@@ -15,7 +15,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { connect, evalIn } from "./cdp.mjs";
 import { elementLabel, reactProbe, uiDiagnostics, checkMethods, redact, scrub } from "./diagnostics.mjs";
-import { createConnection, SSH_OPTIONS } from "./connection.mjs";
+import { createConnection, sshOptions } from "./connection.mjs";
 import { TOAST_TARGET, TOAST_SELECTOR, TOAST_LIMIT, toastStartExpr, toastReadExpr, toastResetExpr, toastStopExpr } from "./toast.mjs";
 import { createTunnel, tunnelIO } from "./tunnel.mjs";
 import { ACTIVE_TARGET, activeDocExpr } from "./active.mjs";
@@ -151,7 +151,7 @@ class Pad {
   async start() {
     const b64 = fs.readFileSync(path.join(HERE, "pad.py")).toString("base64");
     // The script travels as an argument so stdin stays free for the button lines.
-    this.proc = spawn("ssh", [...SSH_OPTIONS, deckHost(),
+    this.proc = spawn("ssh", [...sshOptions(ENV), deckHost(),
       `python3 -c "import base64;exec(base64.b64decode('${b64}'))" --settle 3000 --stdin`]);
     this.lines = readline.createInterface({ input: this.proc.stdout })[Symbol.asyncIterator]();
     let err = "";
@@ -613,7 +613,7 @@ const PLUGIN = "/home/deck/homebrew/plugins/wowdeck";
 const DATA = "/home/deck/homebrew/data/wowdeck";
 const say = (line) => console.log(line);
 function ownedTunnel(host = ENV.DECK || "configured device") {
-  return createTunnel({ port: PORT, mcpPort: MCP_PORT, host,
+  return createTunnel({ port: PORT, mcpPort: MCP_PORT, host, ssh: sshOptions(ENV),
     file: path.join(HERE, `.tunnel-${PORT}.pid`) }, tunnelIO(run), sleep, say);
 }
 

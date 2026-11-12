@@ -13,5 +13,10 @@ here=$(dirname "$0")
 if [[ -z "${DECK:-}" && -f "$here/local.env" ]]; then
   DECK=$(sed -n 's/^DECK=//p' "$here/local.env")
 fi
+if [[ -z "${DECK_SSH_KEY:-}" && -f "$here/local.env" ]]; then
+  DECK_SSH_KEY=$(sed -n 's/^DECK_SSH_KEY=//p' "$here/local.env")
+fi
+key=()
+[[ -n "${DECK_SSH_KEY:-}" ]] && key=(-i "$DECK_SSH_KEY" -o IdentitiesOnly=yes)
 : "${DECK:?set DECK=deck@<deck-ip> or add it to tools/deck-ui/local.env}"
-exec ssh -o BatchMode=yes "$DECK" python3 - "$@" <"$here/pad.py"
+exec ssh -o BatchMode=yes "${key[@]}" "$DECK" python3 - "$@" <"$here/pad.py"
