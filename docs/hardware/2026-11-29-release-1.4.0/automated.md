@@ -69,12 +69,19 @@ refreshes every minute. Saved records and addon files are unaffected.
 The issue stays open until item pages refresh with the period and a
 manual-clock regression test covers the boundary.
 
+[#356](https://github.com/sigboe/wowdeck/issues/356) records an existing
+limitation also present in stable 1.3.0. Dependencies installed automatically
+do not pull in their own required libraries. Direct library installation
+works around it. The issue requires bounded traversal with cycle and
+duplicate protection.
+
 The first device pass also filed [#354](https://github.com/sigboe/wowdeck/issues/354)
 for archive-install RSS above the R-15 budget and
 [#355](https://github.com/sigboe/wowdeck/issues/355) for Ledger focus insets.
 The archive operations completed without a crash or data loss. Both issues
-remain open for triage and correction. A follow-up device run is completing
-deployment and smoke coverage before release preparation can be accepted.
+remain open for triage and correction. The follow-up completed ZIP deployment and more smoke paths, but its
+interruption left full regression incomplete. The device report records the
+remaining assertions and the verified cleanup.
 
 The DroidDeck phone at its configured wireless-adb address was unreachable
 with `No route to host`. The owner chose to continue with arm64 device testing pending. The candidate

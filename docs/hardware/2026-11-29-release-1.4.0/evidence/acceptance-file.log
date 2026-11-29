@@ -1,0 +1,28 @@
+seek Browse → found "Browse…" (jump, 3 matches) → focus="Browse…"
+press a → tree="ModalDialogOverlay_Modal_41" focus="" tab=null
+probe text items → text="scrollTop=[0,0,0] Show Hidden Files A-Z zip, rar, 7z Applications Folder 11/9/2026, 6:40:13 PM Desktop Folder 6/28/2026, 11:29:31 AM Documents Folder 11/26/2026, 11:29:16 AM dot-steam.bak.1777445779 Folder 4/29/2026, 8:55:45 AM Downloads Folder 11/23/2026, 11:28:03 AM emudeck Folder 3/28/2024, 8:35:52 PM fgmod Folder 8/11/2025, 9:18:32 AM Games Folder 3/20/2026, 10:36:31 AM git Folder 9/27/2026, 4:36:08 PM homebrew" items="A-Z | zip, rar, 7z | Applications Folder 11/9/2026, 6:40:13 P | Desktop Folder 6/28/2026, 11:29:31 AM | Documents Folder 11/26/2026, 11:29:16 AM | dot-steam.bak.1777445779 Folder 4/29/202 | Downloads Folder 11/23/2026, 11:28:03 AM | emudeck Folder 3/28/2024, 8:35:52 PM | fgmod Folder 8/11/2025, 9:18:32 AM | Games Folder 3/20/2026, 10:36:31 AM | git Folder 9/27/2026, 4:36:08 PM | homebrew Folder 9/26/2026, 3:24:31 PM | Logs Folder 11/18/2026, 11:22:24 PM | Music Folder 1/18/2022, 1:28:02 PM | naiseika-repair-backups Folder 11/5/2026 | nixos Folder 1/12/2026, 1:25:16 PM | Pictures Folder 6/17/2026, 12:24:57 PM | Projects Folder 10/24/2026, 6:57:35 PM | Public Folder 1/18/2022, 1:28:02 PM | rxp-vault Folder 10/2/2026, 9:17:19 AM"
+FAIL eval: ReferenceError: input is not defined
+at: tree="ModalDialogOverlay_Modal_41" focus="" route="/routes/library/app/4221385996" plugin="WoWDeck" tab=null
+seek homebrew → found "homebrew Folder 9/26/2026, 3:24:31 PM" (jump) → focus="homebrew Folder 9/26/2026, 3:24:31 PM"
+press a → focus="settings Folder 11/7/2026, 7:53:48 PM"
+seek data → found "data Folder 11/7/2026, 7:53:48 PM" (jump, 3 matches) → focus="data Folder 11/7/2026, 7:53:48 PM"
+press a → focus=""
+FAIL no match for "wowdeck"; focusables here: Show Hidden Files A-Z zip, rar, 7z Bluet | Show Hidden Files A-Z zip, rar, 7z | Show Hidden Files | A-Z | zip, rar, 7z | Bluetooth Folder 10/26/2024, 1:08:54 PM
+at: tree="ModalDialogOverlay_Modal_41" focus="" route="/routes/library/app/4221385996" plugin="WoWDeck" tab=null
+seek wowdeck Folder → found "wowdeck Folder 11/29/2026, 11:45:40 AM" (jump) → focus="wowdeck Folder 11/29/2026, 11:45:40 AM"
+press a → focus="wtf-backups Folder 11/16/2026, 5:45:26 PM"
+seek release-1.4.0-acceptance → found "release-1.4.0-acceptance Folder 11/29/2026, 11:46:19 AM" (jump) → focus="release-1.4.0-acceptance Folder 11/29/2026, 11:46:"
+press a → focus="Acceptance-2.0.zip 214 B 11/29/2026, 11:46:19 AM"
+probe items → items="A-Z | zip, rar, 7z | WoW Folder 11/29/2026, 11:45:23 AM | Acceptance-1.0.zip 214 B 11/29/2026, 11: | Acceptance-2.0.zip 214 B 11/29/2026, 11: | Select this file"
+seek Acceptance-1.0.zip → found "Acceptance-1.0.zip 214 B 11/29/2026, 11:46:19 AM" (jump, 3 matches) → focus="Acceptance-1.0.zip 214 B 11/29/2026, 11:46:19 AM"
+press a → tree="QuickAccess-NA" focus="Install" tab="Get Addons"
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Acceptance empty Search Latest Popular Manual Install TradeSkillMaster From a link Look up A GitHub repository URL, owner/repository or github:owner/repository, a WoWInterface addon URL, or a direct link to a .zip, .rar or .7z file From a file Browse… Pick a .zip, .rar or .7z archive on this Deck. Downloads, a USB stick and the SD card all work Only install archives from" items="GET ADDONS | Acceptance empty | Search | Latest | Popular | Manual Install | TradeSkillMaster | Look up | Browse… | Install"
+seek Install --exact → found "Install" (jump)
+press a → no change
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Acceptance empty Search Latest Popular Manual Install TradeSkillMaster From a link Look up A GitHub repository URL, owner/repository or github:owner/repository, a WoWInterface addon URL, or a direct link to a .zip, .rar or .7z file From a file Browse… Pick a .zip, .rar or .7z archive on this Deck. Downloads, a USB stick and the SD card all work Only install archives from" items="GET ADDONS | Acceptance empty | Search | Latest | Popular | Manual Install | TradeSkillMaster | Look up | Browse… | Install"
+press lb → focus="Acceptance empty" tab="My Addons"
+probe text items → text="scrollTop=[0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (1) All up to date Acceptance Fixture Local file · 1.0" items="MY ADDONS | Acceptance empty | All up to date"
+seek Acceptance Fixture → found "Acceptance empty" (jump, 5 matches)
+press menu → no change
+probe text items → text="scrollTop=[0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (1) All up to date Acceptance Fixture Local file · 1.0" items="MY ADDONS | Acceptance empty | All up to date"
+press b → focus=null plugin=null tab=null

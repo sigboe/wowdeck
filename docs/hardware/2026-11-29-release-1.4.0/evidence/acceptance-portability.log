@@ -1,0 +1,55 @@
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+seek Copy export code → found "Copy export code To paste into WowUp or another Deck" (jump, 2 matches) → focus="Copy export code To paste into WowUp or another De"
+press a → no change
+probe text items → text="scrollTop=[70] Export addon list Moves the addon list for Acceptance empty, not addon settings or WoW's saved variables. Works with lists exported by WowUp, and the other way round. Installation Acceptance empty Create export code Copy it or save it to a file Export code Copy export code To paste into WowUp or another Deck Save to file wowdeck-addons-retail-2026-11-29.txt 3 addon(s) exported." items="Acceptance empty | Create export code Copy it or save it to | Copy export code To paste into WowUp or  | Save to file wowdeck-addons-retail-2026-"
+toast-read → 1 notice(s) ["Controller Connected Xbox 360 controller"]
+press b → tree="QuickAccess-NA" focus="Export addon list Share it with WowUp or another d" tab="Options"
+seek Import addon list → found "Import addon listFrom another computer or WowUp" (jump, 2 matches) → focus="Import addon list From another computer or WowUp"
+press a → tree="ModalDialogOverlay_Modal_54" focus="Acceptance empty" tab=null
+probe text items → text="scrollTop=[0] Import addon list Moves the addon list for Acceptance empty, not addon settings or WoW's saved variables. Works with lists exported by WowUp, and the other way round. Installation Acceptance empty Export code Load from file A .txt export from WowUp or WoWDeck Addon Manager The list is checked as soon as you paste or load it Install Close" items="Acceptance empty | Load from file A .txt export from WowUp  | Install | Close"
+toast cleanup → 2 notice(s) ["Controller Connected Xbox 360 controller","Export code copied"]
+toast cleanup: observer removed
+{ documentTitle: 'Steam Big Picture Mode' }
+text="scrollTop=[0] Import addon list Moves the addon list for Acceptance empty, not addon settings or WoW's saved variables. Works with lists exported by WowUp, and the other way round. Installation Acceptance empty Export code Load from file A .txt export from WowUp or WoWDeck Addon Manager The list is checked as soon as you paste or load it Install Close" items="Acceptance empty | Load from file A .txt export from WowUp  | Install | Close"
+seek Load from file → found "Load from file A .txt export from WowUp or WoWDeck Addon Manager" (jump, 2 matches) → focus="Load from file A .txt export from WowUp or WoWDeck"
+press a → tree="ModalDialogOverlay_Modal_55" focus=""
+probe text items → text="scrollTop=[0,0] Show Hidden Files A-Z txt Interface Folder 11/29/2026, 11:45:23 AM WTF Folder 11/29/2026, 11:47:19 AM Select this file" items="A-Z | txt | Interface Folder 11/29/2026, 11:45:23 AM | WTF Folder 11/29/2026, 11:47:19 AM | Select this file"
+press b → tree="ModalDialogOverlay_Modal_54" focus="Load from file A .txt export from WowUp or WoWDeck"
+seek Acceptance empty → found "Acceptance empty" (jump, 5 matches) → focus="Acceptance empty"
+press a → tree=null focus=null
+probe text items → text="scrollTop=[] " items=""
+FAIL no match for "Acceptance"
+at: tree=null focus=null route="/routes/library/app/4221385996" plugin="WoWDeck" tab=null
+probe text items → text="scrollTop=[] Acceptance empty Acceptance second Cancel" items="Acceptance empty | Acceptance second | Cancel"
+seek Acceptance second → found "Acceptance empty" (jump, 3 matches)
+press a → tree="ModalDialogOverlay_Modal_54"
+seek Load from file → found "Load from file A .txt export from WowUp or WoWDeck Addon Manager" (jump, 2 matches) → focus="Load from file A .txt export from WowUp or WoWDeck"
+press a → tree="ModalDialogOverlay_Modal_57" focus=""
+probe text items → text="scrollTop=[0,0] Show Hidden Files A-Z txt Interface Folder 11/29/2026, 11:45:23 AM WTF Folder 11/29/2026, 11:47:19 AM Select this file" items="A-Z | txt | Interface Folder 11/29/2026, 11:45:23 AM | WTF Folder 11/29/2026, 11:47:19 AM | Select this file"
+FAIL no match for "addons.txt"; focusables here: Show Hidden Files A-Z txt Interface Fold | Show Hidden Files A-Z txt | Show Hidden Files | A-Z | txt | Interface Folder 11/29/2026, 11:45:23 AM
+at: tree="ModalDialogOverlay_Modal_57" focus="" route="/routes/library/app/4221385996" plugin="WoWDeck" tab=null
+press b → tree="ModalDialogOverlay_Modal_54" focus="Load from file A .txt export from WowUp or WoWDeck"
+FAIL no match for "Acceptance"; focusables here: Import addon list Moves the addon list f | Moves the addon list for Acceptance empt | Installation Acceptance empty | Acceptance empty | Export code | Load from file A .txt export from WowUp
+at: tree="ModalDialogOverlay_Modal_54" focus="Load from file A .txt export from WowUp or WoWDeck" route="/routes/library/app/4221385996" plugin="WoWDeck" tab=null
+press up up → focus="Acceptance empty"
+probe focus → focus="Acceptance empty"
+press a → tree="ModalDialogOverlay_Modal_58"
+wait items ~ second --t=5000 → items="Acceptance empty | Acceptance second | Cancel"
+press down → focus="Acceptance second"
+probe focus → focus="Acceptance second"
+press a → tree="ModalDialogOverlay_Modal_54"
+probe text → text="scrollTop=[0] Import addon list Moves the addon list for Acceptance second, not addon settings or WoW's saved variables. Works with lists exported by WowUp, and the other way round. Installation Acceptance second Export code Load from file A .txt export from WowUp or WoWDeck Addon Manager The list is checked as soon as you paste or load it Install Close"
+seek Load from file → found "Load from file A .txt export from WowUp or WoWDeck Addon Manager" (jump, 2 matches) → focus="Load from file A .txt export from WowUp or WoWDeck"
+press a → tree="ModalDialogOverlay_Modal_59" focus=""
+probe text items → text="scrollTop=[0,0] Show Hidden Files A-Z txt Interface Folder 11/29/2026, 11:54:08 AM addons.txt 688 B 11/29/2026, 11:58:42 AM Select this file" items="A-Z | txt | Interface Folder 11/29/2026, 11:54:08 AM | addons.txt 688 B 11/29/2026, 11:58:42 AM | Select this file"
+seek addons.txt → found "addons.txt 688 B 11/29/2026, 11:58:42 AM" (jump, 3 matches) → focus="addons.txt 688 B 11/29/2026, 11:58:42 AM"
+press a → tree="ModalDialogOverlay_Modal_54" focus="Load from file A .txt export from WowUp or WoWDeck"
+probe text items → text="scrollTop=[0] Import addon list Moves the addon list for Acceptance second, not addon settings or WoW's saved variables. Works with lists exported by WowUp, and the other way round. Installation Acceptance second Export code Load from file A .txt export from WowUp or WoWDeck Addon Manager 1 NEW · 2 ALREADY INSTALLED Acceptance Fixture New Baganator Already installed Syndicator Already installed Install 1 new Cl" items="Acceptance second | Load from file A .txt export from WowUp  | Acceptance Fixture New | Baganator Already installed | Syndicator Already installed | Install 1 new | Close"
+probe text items → text="scrollTop=[0] Import addon list Moves the addon list for Acceptance second, not addon settings or WoW's saved variables. Works with lists exported by WowUp, and the other way round. Installation Acceptance second Export code Load from file A .txt export from WowUp or WoWDeck Addon Manager 1 NEW · 2 ALREADY INSTALLED Acceptance Fixture New Baganator Already installed Syndicator Already installed Install 1 new Cl" items="Acceptance second | Load from file A .txt export from WowUp  | Acceptance Fixture New | Baganator Already installed | Syndicator Already installed | Install 1 new | Close"
+seek Install → found "Install 1 new" (jump, 7 matches) → focus="Install 1 new"
+press a → focus="Install"
+probe text items → text="scrollTop=[340.6666564941406] Import addon list Moves the addon list for Acceptance second, not addon settings or WoW's saved variables. Works with lists exported by WowUp, and the other way round. Installation Acceptance second Export code Load from file A .txt export from WowUp or WoWDeck Addon Manager 3 ALREADY INSTALLED Acceptance Fixture Already installed Baganator Already installed Syndicator Already installed Acceptance" items="Acceptance second | Load from file A .txt export from WowUp  | Acceptance Fixture Already installed | Baganator Already installed | Syndicator Already installed | Install | Close"
+press b → tree="QuickAccess-NA" focus="Import addon list From another computer or WowUp" tab="Options"
+probe focus → focus="Import addon list From another computer or WowUp"
+press lb → focus="Acceptance empty" tab="Get Addons"
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Acceptance empty Search Latest Popular Manual Install TradeSkillMaster" items="GET ADDONS | Acceptance empty | Search | Latest | Popular | Manual Install | TradeSkillMaster"

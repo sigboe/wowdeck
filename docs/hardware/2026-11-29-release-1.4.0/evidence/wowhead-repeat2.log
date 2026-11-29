@@ -1,0 +1,6 @@
+seek Shiny Red Apple → found "Shiny Red Apple44c––4c" (jump, 2 matches) → focus="Shiny Red Apple 4 4c – – 4c"
+press a → tree="GamepadUI_Full_Root" focus="" route="/routes/externalweb" tab=null
+probe route → route="/routes/externalweb"
+press b → tree="QuickAccess-NA" focus="Shiny Red Apple 4 4c – – 4c" route="/routes/library/app/4221385996" tab="Get Addons"
+wait tab = Get Addons --t=4000 → tab="Get Addons"
+probe focus → focus="Shiny Red Apple 4 4c – – 4c"

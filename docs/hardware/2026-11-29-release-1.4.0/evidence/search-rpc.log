@@ -1,0 +1,3 @@
+rpc addons.search {"installationId":"5e80311f078e"… → {"results[].name":[],"results[].providerId":[],"providerErrors":[]}
+rpc addons.search {"installationId":"5e80311f078e"… → {"results[].name":["Questie v12.16.0","XenQuest","shupaz ForeverQuestLog"],"results[].providerId":["WowUpHub","WowUpHub","WowUpHub"],"providerErrors":[]}
+rpc addons.search {"installationId":"5e80311f078e"… → {"results":[],"providerErrors":[]}

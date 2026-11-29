@@ -1,0 +1,37 @@
+wait text ~ acceptance-old --t=20000 → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (3) Update all (1) Baganator LIBRARYUPDATEDCurseForge · acceptance-old · not needed by any addon → 870 Acceptance Fixture Local file · 1.0 Syndicator LIBRARYCurseForge · 293 · needed by Baganator Show libraries Addons installed only because another needs them"
+rpc installations.list --pick=installations[].disp… → {"installations[].displayName":["Acceptance empty","Acceptance second","Acceptance PTR"],"installations[].path":["/home/deck/homebrew/data/wowdeck/release-1.4.0-acceptance/WoW/_retail_","/home/deck/homebrew/data/wowdeck/release-1.4.0-acceptance/WoW2/_retail_","/home/deck/homebrew/data/wowdeck/release-1.4.0-acceptance/WoW/_ptr_"]}
+press rb rb → focus=null tab="Options"
+target SharedJSContext → target=SharedJSContext
+eval --file=/home/sigurdb/.scratch/release140-tmp/… → {"row":"Update automatically\nLast run 27 Nov at 17:57: updated Forever Loot Sparkles","focused":true,"node":"<div aria-labelledby=\"«r1t1»_Label\" aria-describedby=\"«r1t1»_Description\" role=\"checkbox\" aria-checked=\"false\" class=\"afIqIzaVohw-  Focusable\" tabindex=\"0\"><div class=\"mF7P-GaWW84-"} → focus=""
+press a → no change
+rpc settings.get --pick=settings.autoUpdate → true
+close → tree="GamepadUI_Full_Root" focus="Play" tab=null
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+FAIL no match for "Check"; focusables here: 12:08 Play Last Played Nov 27 Play Time  | 12:08 | Play Last Played Nov 27 Play Time 1,406. | Play Last Played Nov 27 Play Time 1,406. | Play | Last Played Nov 27
+at: tree="GamepadUI_Full_Root" focus="Play" route="/routes/library/app/4221385996" plugin="WoWDeck" tab=null
+toast cleanup → 0 notice(s) []
+toast cleanup: observer removed
+rpc settings.get --pick=settings.steamAddedGames,s… → {"settings.steamAddedGames":[{"appId":4221385996,"name":"World of Warcraft"}],"settings.autoUpdate":true,"settings.steamEnabled":true}
+FAIL unknown method "linkedGames.list" (an unknown name hangs the call); near: system.listPrBuilds installations.list linkedGames.get linkedGames.add linkedGames.remove linkedGames.find addons.list providers.list
+at: tree="GamepadUI_Full_Root" focus="Play" route="/routes/library/app/4221385996" plugin="WoWDeck" tab=null
+rpc linkedGames.get --full → {"enabled":true,"games":[{"appId":4221385996,"name":"World of Warcraft","source":"added"}],"removed":[],"playOwner":"wowdeck"}
+nav /library/home → focus="" route="/routes/library/home"
+nav /library/app/4221385996 → focus="Play" route="/routes/library/app/4221385996"
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0] 12:09 Play LAST PLAYED Nov 27 PLAY TIME 1,406.4 hours World of Warcraft WoW addons · 3 updates ready Acceptance empty 1 · Acceptance second 1 · Acceptance PTR 1 Update all My Addons ACTIVITY YOUR STUFF COMMUNITY GAME INFO SCROLL TO TOP" items="12:09 | Play | LAST PLAYED Nov 27 | Update all | My Addons | ACTIVITY | YOUR STUFF | COMMUNITY | GAME INFO"
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+FAIL no match for "Check"; focusables here: 12:09 Play Last Played Nov 27 Play Time  | 12:09 | Play Last Played Nov 27 Play Time 1,406. | Play Last Played Nov 27 Play Time 1,406. | Play | Last Played Nov 27
+at: tree="GamepadUI_Full_Root" focus="Play" route="/routes/library/app/4221385996" plugin="WoWDeck" tab=null
+toast cleanup → 0 notice(s) []
+toast cleanup: observer removed
+FAIL toast-start: no CEF at http://localhost:18080/json: start the tunnel (README "Connect")
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+target SharedJSContext → target=SharedJSContext
+eval --file=/home/sigurdb/.scratch/release140-tmp/… → new frontend registered; engine readiness not awaited
+wait toasts ~ automatically --t=30000 → toasts="3 addons updated automatically Updated Baganator, Baganator +1"
+rpc settings.get --pick=settings.autoUpdate,settin… → {"settings.autoUpdate":true,"settings.lastAutoUpdate":{"at":1795963435736,"updated":["Baganator","Baganator","Baganator"],"failed":[],"skipped":null}}
+rpc installations.select {"installationId":"f57774… → {"installation":{"autoUpdateEnabled":true,"hidden":false,"id":"f57774b8d0be","gameType":"retail","path":"/home/deck/homebrew/data/wowdeck/release-1.4.0-acceptance/WoW/_retail_","addonsPath":"/home/deck/homebrew/data/wowdeck/release-1.4.0-acceptance/WoW/_retail_/Interface/AddOns","displayName":"Acceptance empty","clientName":"Retail","clientFullName":"World of Warcraft","source":"manual","selected":true,"version":null,"steamGames":[]}}
+open → tree="QuickAccess-NA" tab="My Addons"
+probe text items → text="scrollTop=[0,0,0,0,0,0,0] 15:44 WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (6) All up to date Baganator LIBRARYUPDATEDCurseForge · 870 · not needed by any addon Acceptance Fixture Local file · 1.0 DBM - Deadly Boss Mods (DBM-Core) CurseForge · 12.1.26 Speedy AutoLoot CurseForge · 126 Syndicator LIBRARYCurseForge · 293 · needed by Baganator AcceptancePrivate UNMANAGEDInstalled manually Show libraries Addons instal" items="15:44 | MY ADDONS | Acceptance empty | All up to date"
+toast-read → 1 notice(s) ["3 addons updated automatically Updated Baganator, Baganator +1"]
+toast cleanup → 1 notice(s) ["3 addons updated automatically Updated Baganator, Baganator +1"]
+toast cleanup: observer removed

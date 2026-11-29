@@ -1,0 +1,33 @@
+seek Look up → found "" (jump, 7 matches)
+press a → tree="virtual keyboard" focus="g" tab=null
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] § | ! 1 \" 2 @ # 3 £ ¤ 4 $ % 5 € & 6 / 7 { ( 8 [ ) 9 ] = 0 } ? + ` \\ ´ Backspace Tab q w e € r t y u i o p å ^ ¨ ~ * ' Caps a s d f g h j k l ø æ Enter Shift > < z x c v b n m µ ; , : . _ - Shift AltGr Paste g" items="§ | | ! 1 | \" 2 @ | # 3 £ | ¤ 4 $ | % 5 € | & 6 | / 7 { | ( 8 [ | ) 9 ] | = 0 } | ? + | ` \\ ´ | Backspace | Tab | q | w | e € | r | t"
+FAIL wait items ~ Install: items="§ | | ! 1 | \" 2 @ | # 3 £ | ¤ 4 $ | % 5 € | & 6 | / 7 { | ( 8 [ | ) 9 ] | = 0 } | ? + | ` \\ ´ | Backspace | Tab | q | w | e € | r | t"
+at: tree="virtual keyboard" focus="g" route="/routes/library/app/4221385996" plugin="WoWDeck" tab=null
+probe tab → tab="Get Addons"
+press rb → no change
+probe tab text → tab="Get Addons" text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] § | ! 1 \" 2 @ # 3 £ ¤ 4 $ % 5 € & 6 / 7 { ( 8 [ ) 9 ] = 0 } ? + ` \\ ´ Backspace Tab q w e € r t y u i o p å ^ ¨ ~ * ' Caps a s d f g h j k l ø æ Enter Shift > < z x c v b n m µ ; , : . _ - Shift AltGr Paste g"
+press b → tree="QuickAccess-NA" focus="" tab="Get Addons"
+probe text focus → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Acceptance empty Search Latest Popular Manual Install TradeSkillMaster From a link Look up A GitHub repository URL, owner/repository or github:owner/repository, a WoWInterface addon URL, or a direct link to a .zip, .rar or .7z file From a file Browse… Pick a .zip, .rar or .7z archive on this Deck. Downloads, a USB stick and the SD card all work Only install archives from" focus=""
+press right → focus="Look up"
+probe focus → focus="Look up"
+press a → no change
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Acceptance empty Search Latest Popular Manual Install TradeSkillMaster From a link Look up A GitHub repository URL, owner/repository or github:owner/repository, a WoWInterface addon URL, or a direct link to a .zip, .rar or .7z file From a file Browse… Pick a .zip, .rar or .7z archive on this Deck. Downloads, a USB stick and the SD card all work Only install archives from" items="GET ADDONS | Acceptance empty | Search | Latest | Popular | Manual Install | TradeSkillMaster | Look up | Browse… | Baganator-870.zip Direct link · by edge."
+wait items ~ Install --t=20000 → items="GET ADDONS | Acceptance empty | Search | Latest | Popular | Manual Install | TradeSkillMaster | Look up | Browse… | Baganator-870.zip Direct link · by edge."
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Acceptance empty Search Latest Popular Manual Install TradeSkillMaster From a link Look up A GitHub repository URL, owner/repository or github:owner/repository, a WoWInterface addon URL, or a direct link to a .zip, .rar or .7z file From a file Browse… Pick a .zip, .rar or .7z archive on this Deck. Downloads, a USB stick and the SD card all work Only install archives from" items="GET ADDONS | Acceptance empty | Search | Latest | Popular | Manual Install | TradeSkillMaster | Look up | Browse… | Baganator-870.zip Direct link · by edge."
+rpc installations.select {"installationId":"ef921b… → {"installation":{"autoUpdateEnabled":true,"hidden":false,"id":"ef921bb666aa","gameType":"retail","path":"/home/deck/homebrew/data/wowdeck/release-1.4.0-acceptance/URL/_retail_","addonsPath":"/home/deck/homebrew/data/wowdeck/release-1.4.0-acceptance/URL/_retail_/Interface/AddOns","displayName":"Acceptance URL","clientName":"Retail","clientFullName":"World of Warcraft","source":"manual","selected":true,"version":null,"steamGames":[]}}
+close → tree="GamepadUI_Full_Root" focus="My Addons" tab=null
+open → tree="QuickAccess-NA" focus="GET ADDONS" tab="Get Addons"
+seek Manual Install → found "Manual Install" (jump, 5 matches) → focus="Manual Install"
+press right → focus=""
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Acceptance URL Search Latest Popular Manual Install TradeSkillMaster From a link Look up A GitHub repository URL, owner/repository or github:owner/repository, a WoWInterface addon URL, or a direct link to a .zip, .rar or .7z file From a file Browse… Pick a .zip, .rar or .7z archive on this Deck. Downloads, a USB stick and the SD card all work Only install archives from s" items="GET ADDONS | Acceptance URL | Search | Latest | Popular | Manual Install | TradeSkillMaster | Look up | Browse… | Baganator-870.zip Direct link · by edge."
+seek Baganator-870.zip → found "Baganator-870.zipDirect link · by edge.forgecdn.net" (jump) → focus="Baganator-870.zip Direct link · by edge.forgecdn.n"
+probe focus → focus="Baganator-870.zip Direct link · by edge.forgecdn.n"
+toast-start → observer on notificationtoasts (limit 50; 1 notice(s) displayed)
+press x → focus="Baganator-870.zip INSTALLED Direct link · by edge."
+wait toasts ~ Installed --t=25000 → toasts="Installed Baganator-870.zip"
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Acceptance URL Search Latest Popular Manual Install TradeSkillMaster From a link Look up A GitHub repository URL, owner/repository or github:owner/repository, a WoWInterface addon URL, or a direct link to a .zip, .rar or .7z file From a file Browse… Pick a .zip, .rar or .7z archive on this Deck. Downloads, a USB stick and the SD card all work Only install archives from s" items="GET ADDONS | Acceptance URL | Search | Latest | Popular | Manual Install | TradeSkillMaster | Look up | Browse… | Baganator-870.zip INSTALLED Direct link "
+press lb → focus="" tab="My Addons"
+probe text items → text="scrollTop=[0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance URL INSTALLED (1) All up to date Baganator Direct link · 870" items="MY ADDONS | Acceptance URL | All up to date"
+toast-read → 2 notice(s) ["Controller Connected Xbox 360 controller","Installed Baganator-870.zip"]
+toast cleanup → 2 notice(s) ["Controller Connected Xbox 360 controller","Installed Baganator-870.zip"]
+toast cleanup: observer removed

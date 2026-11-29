@@ -1,0 +1,5 @@
+rpc settings.get --pick=settings.autoUpdate → false
+rpc installations.list --pick=installations[].id → ["351cab445486","032c354a655f","5e80311f078e"]
+open → tree="QuickAccess-NA" focus="GET ADDONS" tab="Get Addons"
+probe text → text="scrollTop=[0,0,0,0,0] 15:46 WoWDeck Manager GET ADDONS Forever Search Latest Popular Manual Install TradeSkillMaster SELECT"
+close → tree="GamepadUI_Full_Root" focus="" tab=null

@@ -1,0 +1,16 @@
+target Steam Big Picture Mode → target=Steam
+eval --file=/home/sigurdb/.scratch/release140-tmp/… → read-only UI trace started
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+seek Update all → found "Update all" (jump, 4 matches) → focus="Update all"
+press a → no change
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0] 12:09 Play LAST PLAYED Nov 27 PLAY TIME 1,406.4 hours World of Warcraft Checking for updates All installations Update all My Addons ACTIVITY YOUR STUFF COMMUNITY GAME INFO SCROLL TO TOP" items="12:09 | Play | LAST PLAYED Nov 27 | Update all | My Addons | ACTIVITY | YOUR STUFF | COMMUNITY | GAME INFO"
+wait text ~ up to date --t=30000 → text="scrollTop=[0,0,0,0,0,0,0,0,0] 12:09 Play LAST PLAYED Nov 27 PLAY TIME 1,406.4 hours World of Warcraft WoW addons are up to date Checked today at 12:08 · 3 installations Check for updates My Addons ACTIVITY YOUR STUFF COMMUNITY GAME INFO SCROLL TO TOP"
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0] 12:09 Play LAST PLAYED Nov 27 PLAY TIME 1,406.4 hours World of Warcraft WoW addons are up to date Checked today at 12:08 · 3 installations Check for updates My Addons ACTIVITY YOUR STUFF COMMUNITY GAME INFO SCROLL TO TOP" items="12:09 | Play | LAST PLAYED Nov 27 | Check for updates | My Addons | ACTIVITY | YOUR STUFF | COMMUNITY | GAME INFO"
+eval (()=>{window.acceptanceObserver?.disconnect()… → ["WoW addons · 3 updates ready | Update all","Checking for updates | All installations | Update all","Updating 1 of 3 · 0% | Update all","Updating 2 of 3 · 33% | Update all","Updating 3 of 3 · 66% | Update all","Done · 3 of 3 | Update all","Checked today at 12:08 · 3 installations | Check for updates"]
+wait toasts ~ updated --t=20000 → toasts="Updated 3 addons"
+seek My Addons → found "My Addons" (jump, 4 matches) → focus="My Addons"
+press a → tree="QuickAccess-NA" focus="MY ADDONS" tab="My Addons"
+probe text items → text="scrollTop=[148,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (3) All up to date Baganator LIBRARYUPDATEDCurseForge · 870 · not needed by any addon Acceptance Fixture Local file · 1.0 Syndicator LIBRARYCurseForge · 293 · needed by Baganator Show libraries Addons installed only because another needs them" items="MY ADDONS | Acceptance empty | All up to date"
+toast-read → 2 notice(s) ["Controller Connected Xbox 360 controller","Updated 3 addons"]
+toast cleanup → 2 notice(s) ["Controller Connected Xbox 360 controller","Updated 3 addons"]
+toast cleanup: observer removed

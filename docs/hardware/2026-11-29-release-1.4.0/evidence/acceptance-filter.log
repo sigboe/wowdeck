@@ -1,0 +1,27 @@
+seek MY ADDONS → found "My Addons" (jump, 4 matches) → focus="MY ADDONS"
+press down down → focus=""
+press right → no change
+press a → tree="ModalDialogOverlay_Modal_80" tab=null
+probe text items → text="scrollTop=[] Filter My Addons Name, folder, author or source Filter Show all" items="Filter | Show all"
+{ title: 'Steam Big Picture Mode', tag: 'INPUT', placeholder: '' }
+seek Filter → found "Filter" (jump, 3 matches) → focus="Filter"
+press a → tree="QuickAccess-NA" focus="" tab="My Addons"
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (1 OF 6) All up to date Baganator LIBRARYUPDATEDCurseForge · 870 · not needed by any addon Show libraries Addons installed only because another needs them Show unmanaged addons Installed manually, so WoWDeck Addon Manager doesn't update them" items="MY ADDONS | Acceptance empty | All up to date"
+FAIL no match for "Filter"; focusables here: Notifications Quick Settings Performance | WoWDeck Manager My Addons Acceptance emp | WoWDeck Manager | My Addons Acceptance empty Installed (1  | My Addons | Acceptance empty
+at: tree="QuickAccess-NA" focus="" route="/routes/library/app/4221385996" plugin="WoWDeck" tab="My Addons"
+press x → no change
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (6) All up to date Baganator LIBRARYUPDATEDCurseForge · 870 · not needed by any addon Acceptance Fixture Local file · 1.0 DBM - Deadly Boss Mods (DBM-Core) CurseForge · 12.1.26 Speedy AutoLoot CurseForge · 126 Syndicator LIBRARYCurseForge · 293 · needed by Baganator AcceptancePrivate UNMANAGEDInstalled manually Show libraries Addons installed on"
+press a → tree="ModalDialogOverlay_Modal_81" tab=null
+probe text → text="scrollTop=[] Filter My Addons Name, folder, author or source Filter Show all"
+{ title: 'Steam Big Picture Mode', tag: 'INPUT', placeholder: '' }
+seek Filter → found "Filter" (jump, 3 matches) → focus="Filter"
+press a → tree="QuickAccess-NA" focus="" tab="My Addons"
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (0 OF 6) All up to date No addons match “DoesNotExistReleaseAcceptance”. Change the filter to see more. Show libraries Addons installed only because another needs them Show unmanaged addons Installed manually, so WoWDeck Addon Manager doesn't update them"
+press a → tree="ModalDialogOverlay_Modal_82" tab=null
+press b → tree="QuickAccess-NA" tab="My Addons"
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (0 OF 6) All up to date No addons match “DoesNotExistReleaseAcceptance”. Change the filter to see more. Show libraries Addons installed only because another needs them Show unmanaged addons Installed manually, so WoWDeck Addon Manager doesn't update them"
+press x → no change
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (6) All up to date Baganator LIBRARYUPDATEDCurseForge · 870 · not needed by any addon Acceptance Fixture Local file · 1.0 DBM - Deadly Boss Mods (DBM-Core) CurseForge · 12.1.26 Speedy AutoLoot CurseForge · 126 Syndicator LIBRARYCurseForge · 293 · needed by Baganator AcceptancePrivate UNMANAGEDInstalled manually Show libraries Addons installed on"
+press rb → focus="Acceptance empty" tab="Get Addons"
+seek Manual Install → found "Manual Install" (jump, 5 matches) → focus="Manual Install"
+press right → focus=""

@@ -1,0 +1,6 @@
+x86_64 6696c6d466f8edb460b45423392f4a92d64287a1ddea7832ac71278e6ec55478 82036192 bytes; ELF, loader and execute bits pass
+aarch64 e2a07c9df913783bffaa81f66587e2cfb2114161e13f8484004892234968f62d 81971496 bytes; ELF, loader and execute bits pass
+Entries: 17 ; CRC, path, version and source-secret exclusions pass
+Bundled project key: present
+ZIP sha256: 406298d5abf081783d4b69b61f02d95eaf8f6c6025704ed52af9a67e1fd962df
+ZIP bytes: 73944076

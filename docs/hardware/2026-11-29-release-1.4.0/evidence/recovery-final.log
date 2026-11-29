@@ -1,0 +1,6 @@
+seek Get Addons → found "Get Addons" (jump, 4 matches)
+press lb → focus=null tab="My Addons"
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Forever INSTALLED (14) Update all (2) ConsolePort CurseForge · 3.3.16 → 3.3.17 OneForAll - Forever CurseForge · 6.3.0 → 6.4.0 Addon Update Notifications WowUp Hub · 1.0.30 Baganator CurseForge · 870 Forever Loot Sparkles CurseForge · v2.1.0 MinimapButtonButton CurseForge · 1.24.18 RestedXP Guide CurseForge · v4.11.40 Road To Sixty CurseForge · 1.20.13 Syndicator CurseForg"
+rpc system.getStatus → {"backendVersion":"1.4.0","protocolVersion":1,"pid":140992,"homeDir":"/home/deck"}
+rpc settings.get --pick=settings.tsmLedgerExportFo… → {"settings.tsmLedgerExportFolder":"/home/deck/Documents","settings.selectedInstallationId":"5e80311f078e","settings.autoUpdate":false}
+close → tree="GamepadUI_Full_Root" focus="Play Forever" tab=null

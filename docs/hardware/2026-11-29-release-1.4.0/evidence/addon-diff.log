@@ -1,0 +1,10 @@
+types list list
+counts 51 51 added 0 removed 0
+changed TradeSkillMaster_AppHelper fields ['updatedAt']
+changed MinimapButtonButton fields ['updatedAt']
+changed Forever Loot Sparkles fields ['updatedAt']
+changed RestedXP Guide fields ['updatedAt']
+changed TradeSkillMaster fields ['updatedAt']
+changed OneForAll - Forever fields ['hasNewerPrerelease', 'latestVersion', 'downloadUrl', 'releasedAt', 'externalLatestReleaseId']
+changed What's Training? fields ['updatedAt']
+changed ConsolePort fields ['latestVersion', 'releasedAt', 'downloadUrl', 'updatedAt', 'externalLatestReleaseId']
