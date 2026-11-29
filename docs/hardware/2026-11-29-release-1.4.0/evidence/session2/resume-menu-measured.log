@@ -1,0 +1,37 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Popular → found "Popular" (jump, 6 matches) → focus="Popular"
+seek CurseForge --exact → found "CurseForge" (jump) → focus="CurseForge"
+press a → no change
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":["CurseForgeWowUp Hub"],"focus":"CurseForge","tab":"Get Addons"}
+eval@QuickAccess_uid --file=.scratch/release-1.4.0… → [{"t":22555425.099999994,"w":854}]
+press b → no change
+expect plugin = WoWDeck → plugin="WoWDeck"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":[],"focus":"CurseForge","tab":"Get Addons"}
+press a → no change
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":["CurseForgeWowUp Hub"],"focus":"CurseForge","tab":"Get Addons"}
+press b → no change
+expect plugin = WoWDeck → plugin="WoWDeck"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":[],"focus":"CurseForge","tab":"Get Addons"}
+press a → no change
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":["CurseForgeWowUp Hub"],"focus":"CurseForge","tab":"Get Addons"}
+press b → no change
+expect plugin = WoWDeck → plugin="WoWDeck"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":[],"focus":"CurseForge","tab":"Get Addons"}
+press a → no change
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":["CurseForgeWowUp Hub"],"focus":"CurseForge","tab":"Get Addons"}
+press b → no change
+expect plugin = WoWDeck → plugin="WoWDeck"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":[],"focus":"CurseForge","tab":"Get Addons"}
+press a → no change
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":["CurseForgeWowUp Hub"],"focus":"CurseForge","tab":"Get Addons"}
+press b → no change
+expect plugin = WoWDeck → plugin="WoWDeck"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":[],"focus":"CurseForge","tab":"Get Addons"}
+press a → no change
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":["CurseForgeWowUp Hub"],"focus":"CurseForge","tab":"Get Addons"}
+press down → focus="WowUp Hub"
+press a → no change
+probe items → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | WowUp Hub"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":[],"focus":"WowUp Hub","tab":"Get Addons"}
+eval@QuickAccess_uid --file=.scratch/release-1.4.0… → {"active":false,"values":[{"t":22555425.099999994,"w":854}]}

@@ -1,0 +1,12 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+press x → no change
+wait toasts ~ up to date --t=15000 → toasts="WoWDeck is up to date"
+toast-read → 2 notice(s) ["Controller Connected Xbox 360 controller","WoWDeck is up to date"]
+eval --active --file=.scratch/release-1.4.0/update… → {"updates":"UPDATES\nUpdate automatically\nLast run today at 16:07: updated ConsolePort, OneForAll - Forever\nPrevious versions\nOn · 1.4 GB for 58 addons\nWoWDeck 1.4.0\nUp to date\nUpdate channel\nSTEAM LIBRARY\nSteam library\nOn · World of Warcraft\nNOTIFICATIONS\nUpdate notifications\nAt most once a day, when the Deck starts or wakes up\nUpdates inside WoW\nShown in game when the WowUp Companion addon is installed. Not installed in Resume fixture and Forever Beta.\nABOUT\nSupport WoWDeck\nScan a code with your phone to fund WoWDeck\nThird-party notices\nWhat WoWDeck is built from, and under which licenses\nDiagnostics\nVersions and recent errors to share when asking for h","focused":"Update channel"}
+press a → tree="ModalDialogOverlay_Modal_102" focus="Stable Recommended for most users." tab=null
+probe text items → text="scrollTop=[] WoWDeck Update Channel Stable Recommended for most users. Beta Built from every merged change. Newer features, may have bugs. PR builds… Builds of open pull requests, for testing changes before they are released." items="Stable Recommended for most users. | Beta Built from every merged change. New | PR builds… Builds of open pull requests,"
+press b → tree="QuickAccess-NA" focus="Update channel" tab="Options"
+probe focus → focus="Update channel"
+toast cleanup → 2 notice(s) ["Controller Connected Xbox 360 controller","WoWDeck is up to date"]
+toast cleanup: observer removed

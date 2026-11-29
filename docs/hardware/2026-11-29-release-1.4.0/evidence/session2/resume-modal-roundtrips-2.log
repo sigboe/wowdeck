@@ -1,0 +1,24 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Popular → found "Popular" (jump, 6 matches)
+seek WowUp Hub --exact → found "WowUp Hub" (jump) → focus="WowUp Hub"
+press a → no change
+press up → focus="CurseForge"
+press a → no change
+wait items ~ Auctionator --t=15000 → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | CurseForge | All categories | Auctionator CurseForge · by plusmouse, b | Details! Damage Meter CurseForge · by Te | DBM - Deadly Boss Mods (DBM-Core) CurseF | RareScanner CurseForge · by maqjav · Rar | Leatrix Plus CurseForge · by Leatrix · 1 | Bagnon CurseForge · by jaliborc · 12.1.1 | Leatrix Maps CurseForge · by Leatrix · 1 | BagBrother CurseForge · by jaliborc · 12 | TomTom CurseForge · by jnwhiteh, Ludovic | Baganator INSTALLED CurseForge · by plus | Load more 10 shown"
+target SharedJSContext → target=SharedJSContext
+eval@QuickAccess_uid --file=.scratch/release-1.4.0… → [{"t":22662301.599999994,"w":854}]
+seek Resume fixture → found "Resume fixture" (jump, 6 matches) → focus="Resume fixture"
+press a → tree="ModalDialogOverlay_Modal_91" tab=null
+probe tree items → tree="ModalDialogOverlay_Modal_91" items="Resume fixture | Classic Era | Forever | Cancel"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"menus":[],"focus":"Resume fixture"}
+press b → tree="QuickAccess-NA" tab="Get Addons"
+expect plugin = WoWDeck → plugin="WoWDeck"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":[],"focus":"Resume fixture","tab":"Get Addons"}
+seek Auctionator → found "Auctionator CurseForge · by plusmouse, borjamacare · 357 Makes it easier to use " (jump, 5 matches) → focus="Auctionator CurseForge · by plusmouse, borjamacare"
+press a → tree="ModalDialogOverlay_Modal_92" focus="Auctionator plusmouse, borjamacare 222.9M download" tab=null
+probe tree items → tree="ModalDialogOverlay_Modal_92" items="Auctionator plusmouse, borjamacare 222.9"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":854,"menus":[],"focus":"Auctionatorplusmouse, borjamacare222.9M downloads357Updated 28 NovCurseForgeClassic EraTitan Reforge"}
+press b → tree="QuickAccess-NA" focus="Auctionator CurseForge · by plusmouse, borjamacare" tab="Get Addons"
+expect plugin = WoWDeck → plugin="WoWDeck"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":[],"focus":"AuctionatorCurseForge · by plusmouse, borjamacare · 357Makes it easier to use the auction house and ","tab":"Get Addons"}
+eval@QuickAccess_uid --file=.scratch/release-1.4.0… → {"active":false,"values":[{"t":22662301.599999994,"w":854}]}

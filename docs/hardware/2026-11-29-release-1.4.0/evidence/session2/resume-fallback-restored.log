@@ -1,0 +1,11 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Manual Install → found "Manual Install" (jump, 6 matches) → focus="Manual Install"
+probe items → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | Look up | Browse…"
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":false,"expanded":false,"width":300,"focus":"Manual Install","tab":"Get Addons"}
+eval --file=.scratch/release-1.4.0/fallback-off.js → {"restoredLive":true}
+close → tree=null focus=null tab=null
+open → tree="QuickAccess-NA" focus="GET ADDONS" tab="Get Addons"
+seek Latest → found "Latest" (jump, 5 matches) → focus="Latest"
+wait items ~ Load more --t=15000 → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | CurseForge | Ronin - GSE Suite CurseForge · by Ron1n9 | Transmog Hub CurseForge · by kagor4 · v1 | GuildHelper (Guild-GroupFinder, Share/Tr | RurutiaSuite_Setup 露露的预设安装器 CurseForge · | Grapevine - Chat Cleaner & Rare Radar Cu | RurutiaSuite 露露的工具箱 CurseForge · by Ruru | DugoReagents CurseForge · by dugoYe · Du | 🎯 SharpAim Forever/Retail CurseForge ·  | Routine - Knowledge Points & Rares (Alt  | Skylee CurseForge · by Skylee15 · v3.4.0 | Load more 10 shown"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"focus":"Latest","tab":"Get Addons"}

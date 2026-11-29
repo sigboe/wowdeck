@@ -1,0 +1,10 @@
+log-mark → log checkpoint saved for this run
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Update --exact → found "Update" (jump)
+press a → focus=null
+wait text ~ Preparing --t=30000 → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager OPTIONS WoWDeck 1.4.1 available PREPARING… WOW INSTALLATIONS Active installation Version unknown Added manually Resume fixture Find WoW installations Looks in Steam, Lutris and other game folders Add WoW folder The World of Warcraft folder, or a version folder such as _retail_ ADDON LIST Export addon list Share it with WowUp or another device Import addon list From another computer"
+wait tree ~ Modal --t=60000 → tree="ModalDialogOverlay_Modal_105"
+probe text items → text="scrollTop=[] Update WoWDeck Are you sure you want to update WoWDeck to version 1.4.1? Update Cancel" items="Update | Cancel"
+press b → tree="QuickAccess-NA" focus=""
+log-wait \[self-update\] --since=mark → ["[2026-11-29 18:15:32,780][INFO]: [engine] [self-update] staged WoWDeck 1.4.1 for Decky's installer (sha256 32211ee9…)"]
+probe focus → focus=""

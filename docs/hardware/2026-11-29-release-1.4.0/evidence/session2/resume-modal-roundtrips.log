@@ -1,0 +1,4 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Popular → found "Popular" (jump, 6 matches) → focus="Popular"
+FAIL no match for "WowUp"; focusables here: Notifications Quick Settings Performance | WoWDeck Manager Get Addons Resume fixtur | WoWDeck Manager | Get Addons Resume fixture Search Latest  | Get Addons | Resume fixture Search Latest Popular Man
+at: tree="QuickAccess-NA" focus="Popular" route="/routes/decky/store" plugin="WoWDeck" tab="Get Addons"

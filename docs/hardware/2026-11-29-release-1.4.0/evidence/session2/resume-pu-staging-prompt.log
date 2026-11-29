@@ -1,0 +1,6 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Update --exact → found "Update" (jump) → focus="Update"
+probe focus → focus="Update"
+press a → focus=null
+wait tree ~ Modal --t=30000 → tree="ModalDialogOverlay_Modal_104"
+probe text items → text="scrollTop=[] Update WoWDeck Are you sure you want to update WoWDeck to version 1.4.1? Update Cancel" items="Update | Cancel"

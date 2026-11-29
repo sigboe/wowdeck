@@ -1,0 +1,37 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/fallback-on.js → {"live":false}
+close → tree="GamepadUI_Full_Root" focus="BROWSE 118" tab=null
+open → tree="QuickAccess-NA" focus="GET ADDONS" tab="Get Addons"
+seek Latest → found "Latest" (jump, 6 matches) → focus="Latest"
+probe items → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | CurseForge | Ronin - GSE Suite CurseForge · by Ron1n9 | Transmog Hub CurseForge · by kagor4 · v1 | GuildHelper (Guild-GroupFinder, Share/Tr | RurutiaSuite_Setup 露露的预设安装器 CurseForge · | Grapevine - Chat Cleaner & Rare Radar Cu | RurutiaSuite 露露的工具箱 CurseForge · by Ruru | DugoReagents CurseForge · by dugoYe · Du | 🎯 SharpAim Forever/Retail CurseForge ·  | Routine - Knowledge Points & Rares (Alt  | Skylee CurseForge · by Skylee15 · v3.4.0 | Load more 10 shown"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":false,"expanded":false,"width":300,"focus":"Latest","tab":"Get Addons"}
+seek Popular → found "Popular" (jump, 6 matches) → focus="Popular"
+probe items → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | CurseForge | Achievements | RareScanner CurseForge · by maqjav · Rar | RestedXP Guide CurseForge · by RestedXP  | HandyNotes: Midnight (Treasures and Rare | SilverDragon - Rare Scanner CurseForge · | HandyNotes: The War Within Treasures and | Legion Remix Helper CurseForge · by Lars | HandyNotes: Dragonflight (Dragon Isles)  | HandyNotes: Legion (Broken Isles) Treasu | Narcissus CurseForge · by Peterodox · 1. | Decor Vendor CurseForge · by Midnitedest | Load more 10 shown"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":false,"expanded":false,"width":300,"focus":"Popular","tab":"Get Addons"}
+seek Manual Install → found "Manual Install" (jump, 6 matches) → focus="Manual Install"
+probe items → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | Look up | Browse…"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":false,"expanded":false,"width":300,"focus":"Manual Install","tab":"Get Addons"}
+seek TradeSkillMaster → found "TradeSkillMaster" (jump, 6 matches) → focus="TradeSkillMaster"
+probe items → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | AUCTION DATA | Signed in as s•••@gmail.com | Manage | Install TradeSkillMaster | Refresh auction data | No auction data yet | No saved character evidence in this inst"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":false,"expanded":false,"width":300,"focus":"TradeSkillMaster","tab":"Get Addons"}
+seek Search → found "Search" (jump, 6 matches) → focus="Search"
+press a → focus=""
+key enter → no change
+wait items ~ Baganator --t=20000 → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | Baganator INSTALLED CurseForge · by plus | [ItemEra] Expansion, Reagents, Professio | Auctionator, TSM and Vendor price, Base  | Easy Gear Upgrade CurseForge · by Henkib | Baganator - Reagent Bag Category CurseFo | Item Level & Durability Forever (iLVL, W | Baganator Unofficial Tweaks CurseForge · | Excavatinator WowUp Hub · by Tutti (Azjo | SimpleEllesmereExtras CurseForge · by de | Baganator Category Counts INSTALLED Curs | BagSort WowUp Hub · by Shururu · v0.6 (5 | NoRushFlow CurseForge · by NoRushFlow · "
+seek Baganator Category Counts → found "Baganator Category Counts Installed CurseForge · by Ginsu · 1.2.1 Adds slot coun" (jump, 12 matches) → focus="Baganator Category Counts INSTALLED CurseForge · b"
+probe focus → focus="Baganator Category Counts INSTALLED CurseForge · b"
+toast-start → observer on notificationtoasts (limit 50; 1 notice(s) displayed)
+press x → no change
+wait toasts ~ Installed --t=30000 → toasts="Reinstalled Baganator Category Counts"
+toast-read → 2 notice(s) ["Controller Connected Xbox 360 controller","Reinstalled Baganator Category Counts"]
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":false,"expanded":false,"width":300,"focus":"Baganator Category CountsInstalledCurseForge · by Ginsu · 1.2.1Adds slot counts to categories and se","tab":"Get Addons"}
+eval --file=.scratch/release-1.4.0/fallback-off.js → {"restoredLive":true}
+close → tree="GamepadUI_Full_Root" focus="BROWSE 118" tab=null
+open → tree="QuickAccess-NA" focus="GET ADDONS" tab="Get Addons"
+seek Latest → found "Latest" (jump, 5 matches) → focus="Latest"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"focus":"Latest","tab":"Get Addons"}
+toast cleanup → 2 notice(s) ["Controller Connected Xbox 360 controller","Reinstalled Baganator Category Counts"]
+toast cleanup: observer removed
+CONSOLE_SUMMARY {"started":1795970072629,"events":[{"target":"QuickAccess_uid","type":"exception","timestamp":1795970074187.592},{"target":"QuickAccess_uid","type":"exception","timestamp":1795970075057.556},{"target":"QuickAccess_uid","type":"exception","timestamp":1795970077716.869},{"target":"QuickAccess_uid","type":"exception","timestamp":1795970079302.108},{"target":"QuickAccess_uid","type":"exception","timestamp":1795970080889.586},{"target":"QuickAccess_uid","type":"exception","timestamp":1795970082464.36},{"target":"QuickAccess_uid","type":"exception","timestamp":1795970089400.858},{"target":"QuickAccess_uid","type":"exception","timestamp":1795970089768.078},{"target":"QuickAccess_uid","type":"exception","timestamp":1795970092021.284},{"target":"QuickAccess_uid","type":"exception","timestamp":1795970093032.761},{"target":"QuickAccess_uid","type":"exception","timestamp":1795970094097.611}],"complete":true}
+OVERRIDE_CLEANUP {"override":false}

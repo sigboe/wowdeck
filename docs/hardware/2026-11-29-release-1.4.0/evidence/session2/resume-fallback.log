@@ -1,0 +1,18 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/fallback-on.js → {"live":false}
+close → tree="GamepadUI_Full_Root" focus="BROWSE 118" tab=null
+open → tree="QuickAccess-NA" focus="GET ADDONS" tab="Get Addons"
+seek Latest → found "Latest" (jump, 6 matches) → focus="Latest"
+probe items → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | CurseForge | Ronin - GSE Suite CurseForge · by Ron1n9 | Transmog Hub CurseForge · by kagor4 · v1 | GuildHelper (Guild-GroupFinder, Share/Tr | RurutiaSuite_Setup 露露的预设安装器 CurseForge · | Grapevine - Chat Cleaner & Rare Radar Cu | RurutiaSuite 露露的工具箱 CurseForge · by Ruru | DugoReagents CurseForge · by dugoYe · Du | 🎯 SharpAim Forever/Retail CurseForge ·  | Routine - Knowledge Points & Rares (Alt  | Skylee CurseForge · by Skylee15 · v3.4.0 | Load more 10 shown"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":false,"expanded":false,"width":300,"focus":"Latest","tab":"Get Addons"}
+seek Popular → found "Popular" (jump, 6 matches) → focus="Popular"
+probe items → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | CurseForge | Achievements | RareScanner CurseForge · by maqjav · Rar | RestedXP Guide CurseForge · by RestedXP  | HandyNotes: Midnight (Treasures and Rare | SilverDragon - Rare Scanner CurseForge · | HandyNotes: The War Within Treasures and | Legion Remix Helper CurseForge · by Lars | HandyNotes: Dragonflight (Dragon Isles)  | HandyNotes: Legion (Broken Isles) Treasu | Narcissus CurseForge · by Peterodox · 1. | Decor Vendor CurseForge · by Midnitedest | Load more 10 shown"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":false,"expanded":false,"width":300,"focus":"Popular","tab":"Get Addons"}
+seek TradeSkillMaster → found "TradeSkillMaster" (jump, 6 matches) → focus="TradeSkillMaster"
+probe items → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | AUCTION DATA | Signed in as s•••@gmail.com | Manage | Install TradeSkillMaster | Refresh auction data | No auction data yet | No saved character evidence in this inst"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":false,"expanded":false,"width":300,"focus":"TradeSkillMaster","tab":"Get Addons"}
+seek Search → found "Search" (jump, 6 matches) → focus="Search"
+press right → no change
+eval --active --file=.scratch/release-1.4.0/type-s… → {"value":"Baganator"}
+probe items → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster"

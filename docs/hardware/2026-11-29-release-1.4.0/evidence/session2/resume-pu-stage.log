@@ -1,0 +1,10 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Update --exact → found "Update" (jump)
+log-mark → log checkpoint saved for this run
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+press a → focus=null
+wait text ~ Downloading --t=30000 → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager OPTIONS WoWDeck 1.4.1 available DOWNLOADING 0.0 OF 73.9 MB WOW INSTALLATIONS Active installation Version unknown Added manually Resume fixture Find WoW installations Looks in Steam, Lutris and other game folders Add WoW folder The World of Warcraft folder, or a version folder such as _retail_ ADDON LIST Export addon list Share it with WowUp or another device Import addon list From "
+FAIL wait text ~ Preparing: text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager OPTIONS WoWDeck 1.4.1 available Update WOW INSTALLATIONS Active installation Version unknown Added manually Resume fixture Find WoW installations Looks in Steam, Lutris and other game folders Add WoW folder The World of Warcraft folder, or a version folder such as _retail_ ADDON LIST Export addon list Share it with WowUp or another device Import addon list From another computer or "
+at: tree="QuickAccess-NA" focus=null route="/routes/decky/store" plugin="WoWDeck" tab="Options"
+toast cleanup → 2 notice(s) ["Controller Connected Xbox 360 controller","Couldn't update WoWDeck That took too long. Try again"]
+toast cleanup: observer removed

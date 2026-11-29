@@ -1,0 +1,7 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek resume-file → found "BaganatorLocal file · resume-file" (jump, 3 matches) → focus="Baganator Local file · resume-file"
+press menu → tree="ModalDialogOverlay_Modal_96" focus="Details" tab=null
+seek Remove → found "Remove…" (jump, 3 matches) → focus="Remove…"
+press a → tree="ModalDialogOverlay_Modal_97" focus="Remove Baganator only"
+probe text items → text="scrollTop=[] Remove addon? Baganator and its folders will be deleted from your AddOns folder. Nothing else needs Syndicator: remove it too, or keep it installed. You can install Baganator again later. Remove Baganator only Remove both Cancel" items="Remove Baganator only | Remove both | Cancel"
+probe focus → focus="Remove Baganator only"

@@ -1,0 +1,5 @@
+press b → tree="QuickAccess-NA" focus=""
+open → focus="Update" plugin="WoWDeck" tab="Options"
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Update --exact → found "Update" (jump)
+probe focus → focus="Update"
