@@ -1,0 +1,11 @@
+6696c6d466f8edb460b45423392f4a92d64287a1ddea7832ac71278e6ec55478  /home/deck/homebrew/plugins/wowdeck/bin/wowdeck-x86_64
+bc35fe3d721e19bece69deff6d4d13305690f9f596212699ffb11e5aa36f119a  /home/deck/homebrew/plugins/wowdeck/plugin.json
+target: deck
+ssh: deck@10.10.1.39
+tunnel: reusing owned tunnel to deck@10.10.1.39
+up: deployed nothing · backup /home/deck/homebrew/data/wowdeck/test-backups/2026-11-29-103322-2072531 · reloaded 1.4.0, engine pid 139565→140035
+open → tree="QuickAccess-NA" focus="" plugin="WoWDeck" tab="My Addons"
+probe tab → tab="My Addons"
+press rb rb → focus=null tab="Options"
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager OPTIONS WOW INSTALLATIONS Active installation Version 1.60.1 Detected automatically Forever Find WoW installations Looks in Steam, Lutris and other game folders Add WoW folder The World of Warcraft folder, or a version folder such as _retail_ ADDON LIST Export addon list Share it with WowUp or another device Import addon list From another computer or WowUp SETTINGS BACKUP WoW Setti"
+close → tree="GamepadUI_Full_Root" focus="Play Forever" tab=null

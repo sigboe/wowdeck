@@ -1,0 +1,27 @@
+{"addon":{"id":"6adb9596-6699-40bf-8a2d-2e59db3f5794","installationId":"f57774b8d0be","folderName":"DBM-Core","name":"DBM - Deadly Boss Mods (DBM-Core)","version":"12.1.26","author":"MysticalOS, QartemisT","notes":"A Swiss Army knife that gives you fight info & tools for dungeons & raids. Supporting  Midnight, Forever, Mists of Pandaria, Wrath Titan, Burning Crusade, Vanilla.","interfaceVersion":"11509","dependencies":[],"optionalDependencies":[],"missingDependencies":[],"installedAsDependency":false,"neededBy":[],"leavesUnneeded":[],"previousVersion":null,"autoUpdatePaused":false,"newlyUpdated":false,"loadOnDemand":false,"providerId":"Curse","externalId":"3358","externalUrl":"https://www.curseforge.com/wow/addons/deadly-boss-mods","gameVersion":null,"availableVersion":null,"updateAvailable":false,"ignored":false,"ignoreReason":null,"broken":false,"problem":null,"sourceOff":false,"canReinstall":true,"channel":"stable","canChangeChannel":true,"thumbnailUrl":"https://media.forgecdn.net/avatars/thumbnails/199/661/256/256/636908483866103322.png"},"operation":{"operationId":"op-mx1qof7t-6","addonId":"6adb9596-6699-40bf-8a2d-2e59db3f5794","status":"installed","error":null}}
+close → tree="GamepadUI_Full_Root" focus="My Addons" tab=null
+open → tree="QuickAccess-NA" focus="AcceptancePrivate UNMANAGEDInstalled manually" tab="My Addons"
+seek DBM → found "DBM - Deadly Boss Mods (DBM-Core)CurseForge · 12.1.26" (jump, 3 matches) → focus="DBM - Deadly Boss Mods (DBM-Core) CurseForge · 12."
+press menu → tree="ModalDialogOverlay_Modal_78" focus="Details" tab=null
+probe text items → text="scrollTop=[0] DBM - Deadly Boss Mods (DBM-Core) Details Reinstall Release channel: Stable Pause automatic updates Ignore updates Change source… Folders… Remove… Cancel" items="Details | Reinstall | Release channel: Stable | Pause automatic updates | Ignore updates | Change source… | Folders… | Remove… | Cancel"
+seek Release channel → found "Release channel: Stable" (jump, 3 matches) → focus="Release channel: Stable"
+press a → focus="Stable"
+probe text items → text="scrollTop=[] Release channel Stable Beta Alpha Cancel" items="Stable | Beta | Alpha | Cancel"
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+press down down → focus="Alpha"
+probe focus → focus="Alpha"
+press a → tree="QuickAccess-NA" focus="DBM - Deadly Boss Mods (DBM-Core) CurseForge · 12." tab="My Addons"
+wait toasts ~ Alpha --t=25000 → toasts="Switched DBM - Deadly Boss Mods (DBM-Core) to Alpha Version 12.1.26-4-gfc433f7 installed"
+probe text items → text="scrollTop=[92,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (6) All up to date Baganator LIBRARYUPDATEDCurseForge · 870 · not needed by any addon Acceptance Fixture Local file · 1.0 DBM - Deadly Boss Mods (DBM-Core) ALPHACurseForge · 12.1.26-4-gfc433f7 Speedy AutoLoot CurseForge · 126 Syndicator LIBRARYCurseForge · 293 · needed by Baganator AcceptancePrivate UNMANAGEDInstalled manually Show libraries Add" items="MY ADDONS | Acceptance empty | All up to date"
+seek DBM → found "DBM - Deadly Boss Mods (DBM-Core)AlphaCurseForge · 12.1.26-4-gfc433f7" (jump, 3 matches)
+press menu → tree="ModalDialogOverlay_Modal_79" focus="Details" tab=null
+seek Release channel → found "Release channel: Alpha" (jump, 3 matches) → focus="Release channel: Alpha"
+press a → focus="Alpha"
+probe text items focus → text="scrollTop=[] Release channel Stable Beta Alpha Cancel" items="Stable | Beta | Alpha | Cancel" focus="Alpha"
+press up up → focus="Stable"
+press a → tree="QuickAccess-NA" focus="DBM - Deadly Boss Mods (DBM-Core) ALPHACurseForge " tab="My Addons"
+wait toasts ~ Stable --t=25000 → toasts="Switched DBM - Deadly Boss Mods (DBM-Core) to Stable Version 12.1.26 installed"
+probe text items → text="scrollTop=[108,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (6) All up to date Baganator LIBRARYUPDATEDCurseForge · 870 · not needed by any addon Acceptance Fixture Local file · 1.0 DBM - Deadly Boss Mods (DBM-Core) CurseForge · 12.1.26 Speedy AutoLoot CurseForge · 126 Syndicator LIBRARYCurseForge · 293 · needed by Baganator AcceptancePrivate UNMANAGEDInstalled manually Show libraries Addons installed on" items="MY ADDONS | Acceptance empty | All up to date"
+toast-read → 3 notice(s) ["Controller Connected Xbox 360 controller","Switched DBM - Deadly Boss Mods (DBM-Core) to Alpha Version 12.1.26-4-gfc433f7 installed","Switched DBM - Deadly Boss Mods (DBM-Core) to Stable Version 12.1.26 installed"]
+toast cleanup → 3 notice(s) ["Controller Connected Xbox 360 controller","Switched DBM - Deadly Boss Mods (DBM-Core) to Alpha Version 12.1.26-4-gfc433f7 installed","Switched DBM - Deadly Boss Mods (DBM-Core) to Stable Version 12.1.26 installed"]
+toast cleanup: observer removed

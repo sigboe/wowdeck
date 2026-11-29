@@ -1,0 +1,5 @@
+Preference equality: {"selectedInstallationId": true, "autoUpdate": true, "tsmLedgerExportFolder": true, "customWowPaths": true, "steamAddedGames": true, "steamRemovedGames": true, "steamLaunchTargets": true}
+Active installations: 3 original: 3
+Addon records equal: False
+Fixture tombstones: 0
+Fixture directory removed: True

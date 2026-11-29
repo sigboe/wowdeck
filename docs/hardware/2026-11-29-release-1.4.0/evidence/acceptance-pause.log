@@ -1,0 +1,51 @@
+press b → tree="QuickAccess-NA" focus="Manage backups Restore, delete or import (WowUp ba" tab="Options"
+press lb lb → focus="All up to date" tab="My Addons"
+rpc settings.set {"settings":{"autoUpdate":true}} … → true
+seek MY ADDONS → found "My Addons" (jump, 4 matches) → focus="MY ADDONS"
+press down down down → focus="Baganator LIBRARYUPDATEDCurseForge · 870 · not nee"
+probe focus → focus="Baganator LIBRARYUPDATEDCurseForge · 870 · not nee"
+press menu → tree="ModalDialogOverlay_Modal_66" focus="Details" tab=null
+probe text items → text="scrollTop=[0] Baganator Details Reinstall Roll back to acceptance-old Ignore updates Change source… Folders… Remove… Cancel" items="Details | Reinstall | Roll back to acceptance-old | Ignore updates | Change source… | Folders… | Remove… | Cancel"
+FAIL no match for "Pause"; focusables here: Baganator Details Reinstall Roll back to | Details Reinstall Roll back to acceptanc | Details | Reinstall | Roll back to acceptance-old | Ignore updates
+at: tree="ModalDialogOverlay_Modal_66" focus="Details" route="/routes/library/app/4221385996" plugin="WoWDeck" tab=null
+press b → tree="QuickAccess-NA" focus="Baganator LIBRARYUPDATEDCurseForge · 870 · not nee" tab="My Addons"
+press rb rb → focus="Manage backups Restore, delete or import (WowUp ba" tab="Options"
+seek Update automatically → found "Update channel" (jump, 5 matches) → focus="Update channel"
+press a → tree="ModalDialogOverlay_Modal_67" focus="Stable Recommended for most users." tab=null
+probe text items → text="scrollTop=[] WoWDeck Update Channel Stable Recommended for most users. Beta Built from every merged change. Newer features, may have bugs. PR builds… Builds of open pull requests, for testing changes before they are released." items="Stable Recommended for most users. | Beta Built from every merged change. New | PR builds… Builds of open pull requests,"
+press lb lb → no change
+FAIL no match for "MY"; focusables here: WoWDeck Update Channel Stable Recommende | Stable Recommended for most users. | Beta Built from every merged change. New | PR builds… Builds of open pull requests,
+at: tree="ModalDialogOverlay_Modal_67" focus="Stable Recommended for most users." route="/routes/library/app/4221385996" plugin="WoWDeck" tab=null
+press b → tree="QuickAccess-NA" focus="Update channel" tab="Options"
+eval --active --file=/home/sigurdb/.scratch/releas… → [{"tag":"DIV","c":"ApdBYSq-TZo-","text":"Update automatically"},{"tag":"DIV","c":"bQjqavPfRH4-","text":"Update automatically"},{"tag":"DIV","c":"KCUAMncpiAg-","text":"Update automatically\nLast run 27 Nov at 17:57: updated Forever Loot Sparkles"},{"tag":"DIV","c":"kwxrGJQL5-4- -EO4FT59VAE- FMpWcLvqFIY- CF7n8ePpMiI- umeu-qXKQjo- yEWiNUJm9rE- ypXE1Kh2LZY- Panel Focusable","text":"Update automatically\nLast run 27 Nov at 17:57: updated Forever Loot Sparkles"},{"tag":"DIV","c":"Panel Focusable","text":"Update automatically\nLast run 27 Nov at 17:57: updated Forever Loot Sparkles"}]
+target SharedJSContext → target=SharedJSContext
+eval --file=/home/sigurdb/.scratch/release140-tmp/… → {"row":"Update automatically\nLast run 27 Nov at 17:57: updated Forever Loot Sparkles","focused":true,"node":"<div aria-labelledby=\"«r1ph»_Label\" aria-describedby=\"«r1ph»_Description\" role=\"checkbox\" aria-checked=\"true\" class=\"afIqIzaVohw- kYWJ-fTvdPQ- Focusable\" tabindex=\"0\"><div class=\"m"} → focus=""
+press a → no change
+rpc settings.get --pick=settings.autoUpdate → false
+press lb lb → focus="Baganator LIBRARYUPDATEDCurseForge · 870 · not nee" tab="My Addons"
+seek MY ADDONS → found "My Addons" (jump, 4 matches) → focus="MY ADDONS"
+press down down down → focus="Baganator LIBRARYUPDATEDCurseForge · 870 · not nee"
+press menu → tree="ModalDialogOverlay_Modal_68" focus="Details" tab=null
+probe text items → text="scrollTop=[0] Baganator Details Reinstall Roll back to acceptance-old Ignore updates Change source… Folders… Remove… Cancel" items="Details | Reinstall | Roll back to acceptance-old | Ignore updates | Change source… | Folders… | Remove… | Cancel"
+press b → tree="QuickAccess-NA" focus="Baganator LIBRARYUPDATEDCurseForge · 870 · not nee" tab="My Addons"
+press rb rb → focus="" tab="Options"
+target SharedJSContext → target=SharedJSContext
+eval --file=/home/sigurdb/.scratch/release140-tmp/… → {"row":"Update automatically\nLast run 27 Nov at 17:57: updated Forever Loot Sparkles","focused":true,"node":"<div aria-labelledby=\"«r1qe»_Label\" aria-describedby=\"«r1qe»_Description\" role=\"checkbox\" aria-checked=\"false\" class=\"afIqIzaVohw-  Focusable gpfocus gpfocuswithin\" tabindex=\"0\"><d"}
+press a → no change
+rpc settings.get --pick=settings.autoUpdate → true
+press lb lb → focus="Baganator LIBRARYUPDATEDCurseForge · 870 · not nee" tab="My Addons"
+seek MY ADDONS → found "My Addons" (jump, 4 matches) → focus="MY ADDONS"
+press down down down → focus="Baganator LIBRARYUPDATEDCurseForge · 870 · not nee"
+press menu → tree="ModalDialogOverlay_Modal_69" focus="Details" tab=null
+probe text items → text="scrollTop=[0] Baganator Details Reinstall Roll back to acceptance-old Pause automatic updates Ignore updates Change source… Folders… Remove… Cancel" items="Details | Reinstall | Roll back to acceptance-old | Pause automatic updates | Ignore updates | Change source… | Folders… | Remove… | Cancel"
+seek Pause automatic → found "Pause automatic updates" (jump, 3 matches) → focus="Pause automatic updates"
+press a → tree="QuickAccess-NA" focus="Baganator LIBRARYUPDATEDPAUSEDCurseForge · 870 · n" tab="My Addons"
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (3) All up to date Baganator LIBRARYUPDATEDPAUSEDCurseForge · 870 · not needed by any addon Acceptance Fixture Local file · 1.0 Syndicator LIBRARYCurseForge · 293 · needed by Baganator Show libraries Addons installed only because another needs them" items="MY ADDONS | Acceptance empty | All up to date"
+press menu → tree="ModalDialogOverlay_Modal_70" focus="Details" tab=null
+seek Resume automatic → found "Resume automatic updates" (jump, 3 matches) → focus="Resume automatic updates"
+press a → tree="QuickAccess-NA" focus="Baganator LIBRARYUPDATEDCurseForge · 870 · not nee" tab="My Addons"
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (3) All up to date Baganator LIBRARYUPDATEDCurseForge · 870 · not needed by any addon Acceptance Fixture Local file · 1.0 Syndicator LIBRARYCurseForge · 293 · needed by Baganator Show libraries Addons installed only because another needs them" items="MY ADDONS | Acceptance empty | All up to date"
+press rb rb → focus="" tab="Options"
+eval --file=/home/sigurdb/.scratch/release140-tmp/… → {"row":"Update automatically\nLast run 27 Nov at 17:57: updated Forever Loot Sparkles","focused":true,"node":"<div aria-labelledby=\"«r1rc»_Label\" aria-describedby=\"«r1rc»_Description\" role=\"checkbox\" aria-checked=\"true\" class=\"afIqIzaVohw- kYWJ-fTvdPQ- Focusable gpfocus gpfocuswithin\" tabi"}
+press a → no change
+rpc settings.get --pick=settings.autoUpdate → false

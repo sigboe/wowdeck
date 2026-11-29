@@ -1,0 +1,15 @@
+seek Installed manually → found "Release Large FixtureUnmanagedInstalled manually" (jump, 5 matches) → focus="Release Large Fixture UNMANAGEDInstalled manually"
+press a → tree="ModalDialogOverlay_Modal_32" focus="Find online source…" tab=null
+probe modal text → modal="Release Large Fixture Find online source… Folders… Remove folder… Cancel" text="scrollTop=[] Release Large Fixture Find online source… Folders… Remove folder… Cancel"
+press b → tree="QuickAccess-NA" focus="Release Large Fixture UNMANAGEDInstalled manually" tab="My Addons"
+press menu → tree="ModalDialogOverlay_Modal_33" focus="Find online source…" tab=null
+probe modal text → modal="Release Large Fixture Find online source… Folders… Remove folder… Cancel" text="scrollTop=[] Release Large Fixture Find online source… Folders… Remove folder… Cancel"
+press b → tree="QuickAccess-NA" focus="Release Large Fixture UNMANAGEDInstalled manually" tab="My Addons"
+seek My Addons → found "My Addons" (jump, 4 matches) → focus="MY ADDONS"
+press rb → focus="Release 1.4.0 fixture" tab="Get Addons"
+seek TradeSkillMaster --enter → pressed Enter on "TradeSkillMaster" (jump) → focus="Manage"
+seek Dashboard → found "Auction data" (jump, 5 matches) → focus="AUCTION DATA"
+press right right → focus="LEDGER"
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Release 1.4.0 fixture Search Latest Popular Manual Install TradeSkillMaster TradeSkillMaster AUCTION DATA DASHBOARD LEDGER Export ledger All realms · every character and period Export REALM All realms CHARACTER All characters PERIOD All 234 items ITEM SOLD EARNED BOUGHT SPENT NET Plaguefang 2 48s 94c 1 24s 47c 24s 47c Rough Bronze Leggings 12 69s 24c – – 69s 24c Crescent"
+eval --file=.scratch/release-1.4.0/icon-stats.js -… → {"count":40,"icons":[],"header":"ITEM\nSOLD\nEARNED\nBOUGHT\nSPENT\nNET","overflow":0}
+shot docs/hardware/2026-11-29-release-1.4.0/no-ico… → docs/hardware/2026-11-29-release-1.4.0/no-icons.png 800x425

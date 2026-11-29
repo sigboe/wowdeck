@@ -1,0 +1,33 @@
+import os,subprocess,json,time,threading
+root='/home/deck/homebrew/data/wowdeck/release-1.4.0-fixture'
+os.makedirs(root+'/isolated-home',exist_ok=True)
+env=dict(os.environ,HOME=root+'/isolated-home',WOWDECK_CHILD='1',WOWDECK_DATA_DIR=root+'/isolated-data')
+p=subprocess.Popen(['/home/deck/homebrew/plugins/wowdeck/bin/wowdeck-x86_64'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=open(root+'/isolated-stderr.log','w'),text=True,env=env)
+stop=False; rss=[]
+def sample():
+ while not stop:
+  try:
+   for l in open('/proc/'+str(p.pid)+'/status'):
+    if l.startswith('VmRSS:'): rss.append(int(l.split()[1]))
+  except FileNotFoundError: break
+  time.sleep(.03)
+threading.Thread(target=sample,daemon=True).start()
+def call(n,m,params):
+ start=len(rss); t=time.monotonic(); p.stdin.write(json.dumps(dict(id=n,method=m,params=params))+'\n'); p.stdin.flush()
+ for l in p.stdout:
+  try: r=json.loads(l)
+  except: continue
+  if r.get('id')==n:
+   print(m,json.dumps(r), 'seconds',round(time.monotonic()-t,2),'peakRSSKiB',max(rss[start:] or [0]),flush=True); return r.get('result',{})
+ raise RuntimeError('engine exited')
+try:
+ call(1,'settings.set',{'settings':{'autoUpdate':False}})
+ a=call(2,'installations.add',{'path':root+'/WoW/_retail_','clientType':'retail'})
+ iid=a['installations'][0]['id']
+ a=call(3,'addons.install',{'installationId':iid,'providerId':'File','externalId':root+'/Large-1.zip'})
+ aid=a['addon']['id']
+ call(4,'addons.install',{'installationId':iid,'providerId':'File','externalId':root+'/Large-2.zip'})
+ call(5,'addons.rollback',{'addonId':aid})
+ call(6,'addons.install',{'installationId':iid,'providerId':'File','externalId':root+'/Large-2.zip'})
+finally:
+ stop=True;p.terminate();p.wait(timeout=10)

@@ -1,0 +1,24 @@
+open → focus="Export addon list Share it with WowUp or another d" plugin="WoWDeck" tab="Options"
+press rb rb → no change
+seek Export addon list → found "Export addon listShare it with WowUp or another device" (jump)
+press a → tree="ModalDialogOverlay_Modal_36" focus="Acceptance empty" tab=null
+probe text items → text="scrollTop=[] Export addon list Moves the addon list for Acceptance empty, not addon settings or WoW's saved variables. Works with lists exported by WowUp, and the other way round. Installation Acceptance empty Create export code Copy it or save it to a file" items="Acceptance empty | Create export code Copy it or save it to"
+press b → tree="QuickAccess-NA" focus="Export addon list Share it with WowUp or another d" tab="Options"
+probe focus → focus="Export addon list Share it with WowUp or another d"
+seek Import addon list → found "Import addon listFrom another computer or WowUp" (jump, 2 matches) → focus="Import addon list From another computer or WowUp"
+press a → tree="ModalDialogOverlay_Modal_37" focus="Acceptance empty" tab=null
+probe text items → text="scrollTop=[0] Import addon list Moves the addon list for Acceptance empty, not addon settings or WoW's saved variables. Works with lists exported by WowUp, and the other way round. Installation Acceptance empty Export code Load from file A .txt export from WowUp or WoWDeck Addon Manager The list is checked as soon as you paste or load it Install Close" items="Acceptance empty | Load from file A .txt export from WowUp  | Install | Close"
+press b → tree="QuickAccess-NA" focus="Import addon list From another computer or WowUp" tab="Options"
+probe focus → focus="Import addon list From another computer or WowUp"
+seek Manage backups → found "Manage backupsRestore, delete or import (WowUp backups too)" (jump, 4 matches) → focus="Manage backups Restore, delete or import (WowUp ba"
+press a → tree="ModalDialogOverlay_Modal_38" focus="Back up now Save a copy of your settings" tab=null
+probe text items → text="scrollTop=[0] Settings backups: Acceptance empty WTF is the folder where WoW keeps your addon settings, keybinds, macros and UI layout. Restoring replaces it; a safety backup of your current settings is made first. Back up now Save a copy of your settings Import from file… Add a backup zip made on this or another computer Copy settings from another version… Bring over another WoW version's addon settings, keybi" items="Back up now Save a copy of your settings | Import from file… Add a backup zip made  | Copy settings from another version… Brin"
+press down up → no change
+probe focus → focus="Back up now Save a copy of your settings"
+seek Back up now → found "Back up now Save a copy of your settings" (jump, 4 matches)
+press a → focus=null
+probe text items → text="scrollTop=[0] Settings backups: Acceptance empty WTF is the folder where WoW keeps your addon settings, keybinds, macros and UI layout. Restoring replaces it; a safety backup of your current settings is made first. Backup created. Back up now Save a copy of your settings Import from file… Add a backup zip made on this or another computer Copy settings from another version… Bring over another WoW version's addon" items="Back up now Save a copy of your settings | Import from file… Add a backup zip made  | Copy settings from another version… Brin | just now · 1.2 KB Manual · 2 files From "
+press b → tree="QuickAccess-NA" focus="Manage backups Restore, delete or import (WowUp ba" tab="Options"
+seek Manage backups → found "Manage backupsRestore, delete or import (WowUp backups too)" (jump, 4 matches)
+press a → tree="ModalDialogOverlay_Modal_39" focus="Back up now Save a copy of your settings" tab=null
+probe text items → text="scrollTop=[0] Settings backups: Acceptance empty WTF is the folder where WoW keeps your addon settings, keybinds, macros and UI layout. Restoring replaces it; a safety backup of your current settings is made first. Backup created. Back up now Save a copy of your settings Import from file… Add a backup zip made on this or another computer Copy settings from another version… Bring over another WoW version's addon" items="Back up now Save a copy of your settings | Import from file… Add a backup zip made  | Copy settings from another version… Brin | just now · 1.2 KB Manual · 2 files From "

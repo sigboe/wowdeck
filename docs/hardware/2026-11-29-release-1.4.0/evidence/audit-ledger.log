@@ -1,0 +1,8 @@
+audit → issues=46 rules=INSET focusables=55
+seek Dashboard → found "Ledger" (jump, 5 matches)
+press right → no change
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Release 1.4.0 fixture Search Latest Popular Manual Install TradeSkillMaster TradeSkillMaster AUCTION DATA DASHBOARD LEDGER Export ledger All realms · every character and period Export REALM All realms CHARACTER All characters PERIOD All 234 items ITEM SOLD EARNED BOUGHT SPENT NET Plaguefang 2 48s 94c 1 24s 47c 24s 47c Rough Bronze Leggings 12 69s 24c – – 69s 24c Crescent"
+audit → issues=46 rules=INSET focusables=55
+press right → no change
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Release 1.4.0 fixture Search Latest Popular Manual Install TradeSkillMaster TradeSkillMaster AUCTION DATA DASHBOARD LEDGER Export ledger All realms · every character and period Export REALM All realms CHARACTER All characters PERIOD All 234 items ITEM SOLD EARNED BOUGHT SPENT NET Plaguefang 2 48s 94c 1 24s 47c 24s 47c Rough Bronze Leggings 12 69s 24c – – 69s 24c Crescent"
+audit → issues=46 rules=INSET focusables=55
