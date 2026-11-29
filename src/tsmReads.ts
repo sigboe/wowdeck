@@ -82,11 +82,20 @@ export function createTsmModule(deps: {
   // Switching between the Dashboard and the Ledger reads nothing again: a
   // save invalidates every key (ledgerChanged), and the poll restarts with
   // the view (DEVICE 2026-11-26, LEDGER-PILL-2).
+  let handlingLedgerChange = false;
   const ledger = createKeyedResource<TradeSkillMasterLedger>({
     pollMs: 60_000,
     revalidateOnReturn: false,
     read: (key) => {
       const { installationId, filters, plotWidth } = JSON.parse(key) as LedgerKey;
+      // A rolling period moves even without a saved-file event. Keep cached
+      // item pages on the summary cadence; unviewed pages refresh on return.
+      if (!handlingLedgerChange)
+        ledgerItems.invalidate(
+          (itemKey) =>
+            (JSON.parse(itemKey) as TradeSkillMasterLedgerItemsParams).installationId ===
+            installationId,
+        );
       return deps.rpc("tradeskillmaster.ledger", {
         installationId,
         ...ledgerParams(filters),
@@ -161,7 +170,12 @@ export function createTsmModule(deps: {
     ledgerChanged({ installationId }: EventMap["tradeskillmaster.ledgerChanged"]) {
       const matches = (key: string) =>
         (JSON.parse(key) as LedgerKey).installationId === installationId;
-      ledger.invalidate(matches);
+      handlingLedgerChange = true;
+      try {
+        ledger.invalidate(matches);
+      } finally {
+        handlingLedgerChange = false;
+      }
       ledgerItems.invalidate(matches);
     },
     cleanupPreview,
