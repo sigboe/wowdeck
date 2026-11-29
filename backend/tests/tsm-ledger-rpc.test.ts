@@ -35,7 +35,7 @@ const empty = {
   "f@Horde - Silvermoon@internalData@guildGoldLog": '{ ["Guild"] = "minute,copper" }',
 };
 
-function fixture() {
+function fixture(now?: () => number) {
   const dir = mkdtempSync(join(tmpdir(), "tsm-ledger-"));
   const installation = { id: "era", location: join(dir, "_classic_era_"), clientType: WowClientType.ClassicEra } as WowInstallation;
   mkdirSync(installation.location, { recursive: true });
@@ -47,6 +47,7 @@ function fixture() {
   };
   let running: GameRunning = "not_running";
   const ledger = new TradeSkillMasterLedgerReader({
+    now,
     gameRunning: async () => running,
     reader: new SavedVariablesReader(),
   });
@@ -1241,4 +1242,30 @@ test("Export's folder picker starts in Documents, created when missing, then in 
   // A remembered folder that is gone falls back to Documents.
   rmSync(folder, { recursive: true });
   expect((await call("tradeskillmaster.ledgerExportFolder")).result).toEqual({ folder: join(home, "Documents") });
+});
+
+test("saved sales expire without a file change and update item amounts and order", async () => {
+  let now = 1_800_000_000_000;
+  const start = now / 1000;
+  const f = fixture(() => now);
+  const csv = "itemString,stackSize,quantity,price,otherPlayer,player,time,source";
+  f.write(account("MAIN"), saved({ ...empty,
+    "r@Silvermoon@internalData@csvSales": JSON.stringify(csv +
+      "\ni:1,1,1,100,Buyer,Hero," + (start - 86400 + 30) + ",Auction" +
+      "\ni:1,1,1,10,Buyer,Hero," + (start - 60) + ",Auction" +
+      "\ni:2,1,1,50,Buyer,Hero," + (start - 60) + ",Auction" +
+      "\ni:3,1,1,200,Buyer,Hero," + (start - 86400 + 30) + ",Auction"),
+  }));
+  const params = { period: "1D", sort: "earned", descending: true };
+  const items = async () => (await f.call(params, "tradeskillmaster.ledgerItems")).result.rows;
+  try {
+    expect((await items()).map((r: { itemString: string; earned: number }) => [r.itemString, r.earned])).toEqual([["i:3", 200], ["i:1", 110], ["i:2", 50]]);
+    now += 60000;
+    const summary = (await f.call(params)).result;
+    expect(summary.itemCount).toBe(2);
+    expect(summary.figures.earned.total).toBe(60);
+    expect((await items()).map((r: { itemString: string; earned: number }) => [r.itemString, r.earned])).toEqual([["i:2", 50], ["i:1", 10]]);
+  } finally {
+    rmSync(f.dir, { recursive: true, force: true });
+  }
 });

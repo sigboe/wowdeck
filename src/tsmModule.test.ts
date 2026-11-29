@@ -166,3 +166,122 @@ test("a viewed Ledger reads again every minute, so period figures move as record
   off();
   expect(clock.activeTimers()).toBe(0);
 });
+
+test("Ledger item rows expire with the summary without a saved-file change", async () => {
+  let expired = false;
+  const row = {
+    itemString: "i:1",
+    name: "Sale",
+    sold: 1,
+    bought: 0,
+    earned: 100,
+    spent: 0,
+    net: 100,
+    quality: null,
+    texture: null,
+  };
+  const fake = createFakeEngine({
+    "tradeskillmaster.ledger": () =>
+      ({
+        realm: null,
+        character: null,
+        itemCount: expired ? 0 : 1,
+        figures: { earned: { total: expired ? 0 : 100 } },
+      }) as never,
+    "tradeskillmaster.ledgerItems": () => ({ rows: expired ? [] : [row], nextOffset: null }),
+  });
+  const clock = createManualClock();
+  const module = createTsmModule({ rpc: fake.rpc, clock, reloadSources: async () => {} });
+  const summaryKey = JSON.stringify({
+    installationId: "era",
+    filters: { realm: null, character: null, period: "1D" },
+  });
+  const itemsKey = JSON.stringify({ installationId: "era", period: "1D" });
+  const offSummary = module.ledger.subscribe(summaryKey, () => {});
+  let offItems = module.ledgerItems.subscribe(itemsKey, () => {});
+  try {
+    await settle();
+    expect(module.ledgerItems.get(itemsKey).data?.rows).toEqual([row]);
+    expect(fake.paramsOf("tradeskillmaster.ledgerItems")).toHaveLength(1);
+    expired = true;
+    clock.advance(60_000);
+    await settle();
+    expect(module.ledger.get(summaryKey).data?.itemCount).toBe(0);
+    expect(module.ledger.get(summaryKey).data?.figures?.earned.total).toBe(0);
+    expect(module.ledgerItems.get(itemsKey).data?.rows).toEqual([]);
+    const reads = fake.paramsOf("tradeskillmaster.ledgerItems").length;
+    offItems();
+    offItems = module.ledgerItems.subscribe(itemsKey, () => {});
+    await settle();
+    expect(fake.paramsOf("tradeskillmaster.ledgerItems")).toHaveLength(reads);
+  } finally {
+    offSummary();
+    offItems();
+  }
+  expect(clock.activeTimers()).toBe(0);
+});
+
+test("the minute refresh publishes reordered item totals and preserves immediate switching", async () => {
+  const row = (id: number, earned: number) => ({
+    itemString: `i:${id}`,
+    name: `Item ${id}`,
+    sold: 1,
+    bought: 0,
+    earned,
+    spent: 0,
+    net: earned,
+    quality: null,
+    texture: null,
+  });
+  let now = 0;
+  const before = [row(3, 200), row(1, 110), row(2, 50)];
+  const after = [row(2, 50), row(1, 10)];
+  const fake = createFakeEngine({
+    "tradeskillmaster.ledger": () =>
+      ({
+        realm: null,
+        character: null,
+        itemCount: now < 30_000 ? 3 : 2,
+        figures: { earned: { total: now < 30_000 ? 360 : 60 } },
+      }) as never,
+    "tradeskillmaster.ledgerItems": () => ({
+      rows: now < 30_000 ? before : after,
+      nextOffset: null,
+    }),
+  });
+  const clock = createManualClock();
+  const module = createTsmModule({ rpc: fake.rpc, clock, reloadSources: async () => {} });
+  const summary = JSON.stringify({
+    installationId: "era",
+    filters: { realm: null, character: null, period: "1D" },
+  });
+  const items = JSON.stringify({
+    installationId: "era",
+    period: "1D",
+    sort: "earned",
+    descending: true,
+  });
+  let offSummary = module.ledger.subscribe(summary, () => {});
+  let offItems = module.ledgerItems.subscribe(items, () => {});
+  try {
+    await settle();
+    expect(module.ledgerItems.get(items).data?.rows).toEqual(before);
+    now = 60_000;
+    clock.advance(60_000);
+    await settle();
+    expect(module.ledger.get(summary).data?.itemCount).toBe(2);
+    expect(module.ledger.get(summary).data?.figures?.earned.total).toBe(60);
+    expect(module.ledgerItems.get(items).data?.rows).toEqual(after);
+    const reads = fake.calls.length;
+    offItems();
+    offSummary();
+    offSummary = module.ledger.subscribe(summary, () => {});
+    offItems = module.ledgerItems.subscribe(items, () => {});
+    await settle();
+    expect(fake.calls).toHaveLength(reads);
+  } finally {
+    offItems();
+    offSummary();
+  }
+  expect(clock.activeTimers()).toBe(0);
+});

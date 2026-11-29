@@ -1,0 +1,9 @@
+write at 1795987369; aged sales expire at 1795987444
+
+wait text ~ 3 items --t=30000 -> text="... PERIOD 1D 3 items ITEM SOLD v EARNED BOUGHT SPENT NET Item 3 1 200g - - 200g Item 1 2 110g - - 110g Item 2 1 50g - - 50g"
+probe text -> text="... PERIOD 1D 3 items ITEM SOLD v EARNED BOUGHT SPENT NET Item 3 1 200g - - 200g Item 1 2 110g - - 110g Item 2 1 50g - - 50g"
+eval window.__ledger352.calls -> [{"method":"tradeskillmaster.ledger","at":1795987369946},{"method":"tradeskillmaster.ledgerItems","at":1795987369946}]
+
+wait text ~ 2 items --t=150000 -> text="... PERIOD 1D 2 items ITEM SOLD v EARNED BOUGHT SPENT NET Item 2 1 50g - - 50g Item 1 1 10g - - 10g"
+probe text -> text="... PERIOD 1D 2 items ITEM SOLD v EARNED BOUGHT SPENT NET Item 2 1 50g - - 50g Item 1 1 10g - - 10g"
+eval window.__ledger352.calls -> [{"method":"tradeskillmaster.ledger","at":1795987369946},{"method":"tradeskillmaster.ledgerItems","at":1795987369946},{"method":"tradeskillmaster.ledgerItems","at":1795987408481},{"method":"tradeskillmaster.ledger","at":1795987408481},{"method":"tradeskillmaster.ledgerItems","at":1795987468481},{"method":"tradeskillmaster.ledger","at":1795987468481}]

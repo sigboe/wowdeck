@@ -6,6 +6,10 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Ledger items and totals stay in sync as sales age out of the selected period.
+
 ## [1.4.0] - 2026-11-29
 
 ### Added
