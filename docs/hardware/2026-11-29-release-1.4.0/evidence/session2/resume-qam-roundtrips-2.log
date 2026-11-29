@@ -1,0 +1,28 @@
+seek Get Addons → found "Get Addons" (jump, 4 matches) → focus="GET ADDONS"
+probe tab focus → tab="Get Addons" focus="GET ADDONS"
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"focus":"Get Addons","tab":"Get Addons"}
+seek Latest → found "Latest" (jump, 6 matches) → focus="Latest"
+wait items ~ Load more --t=15000 → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | CurseForge | Ronin - GSE Suite CurseForge · by Ron1n9 | Transmog Hub CurseForge · by kagor4 · v1 | GuildHelper (Guild-GroupFinder, Share/Tr | RurutiaSuite_Setup 露露的预设安装器 CurseForge · | Grapevine - Chat Cleaner & Rare Radar Cu | RurutiaSuite 露露的工具箱 CurseForge · by Ruru | DugoReagents CurseForge · by dugoYe · Du | 🎯 SharpAim Forever/Retail CurseForge ·  | Routine - Knowledge Points & Rares (Alt  | Skylee CurseForge · by Skylee15 · v3.4.0 | Load more 10 shown"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"focus":"Latest","tab":"Get Addons"}
+press rb → focus=null tab="Options"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":false,"width":300,"tab":"Options"}
+press lb → focus="Resume fixture" tab="Get Addons"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":false,"width":300,"focus":"Resume fixture","tab":"Get Addons"}
+seek Popular → found "Popular" (jump, 5 matches) → focus="Popular"
+wait items ~ Auctionator --t=15000 → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | CurseForge | All categories | Auctionator CurseForge · by plusmouse, b | Details! Damage Meter CurseForge · by Te | DBM - Deadly Boss Mods (DBM-Core) CurseF | RareScanner CurseForge · by maqjav · Rar | Leatrix Plus CurseForge · by Leatrix · 1 | Bagnon CurseForge · by jaliborc · 12.1.1 | Leatrix Maps CurseForge · by Leatrix · 1 | BagBrother CurseForge · by jaliborc · 12 | TomTom CurseForge · by jnwhiteh, Ludovic | Baganator CurseForge · by plusmouse · 87 | Load more 10 shown"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"focus":"Popular","tab":"Get Addons"}
+close → tree="GamepadUI_Full_Root" focus="Play" tab=null
+open → tree="QuickAccess-NA" focus="GET ADDONS" tab="Get Addons"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":false,"width":300,"focus":"Get Addons","tab":"Get Addons"}
+seek Popular → found "Popular" (jump, 5 matches) → focus="Popular"
+seek CurseForge --enter → pressed Enter on "CurseForge" (jump) → focus="CurseForge"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"focus":"CurseForge","tab":"Get Addons"}
+press b → focus="GET ADDONS"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":false,"width":300,"focus":"Get Addons","tab":"Get Addons"}
+seek All categories --enter → pressed Enter on "Manual Install" (jump) → focus="Manual Install"
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Resume fixture Search Latest Popular Manual Install TradeSkillMaster From a link Look up A GitHub repository URL, owner/repository or github:owner/repository, a WoWInterface addon URL, or a direct link to a .zip, .rar or .7z file From a file Browse… Pick a .zip, .rar or .7z archive on this Deck. Downloads, a USB stick and the SD card all work Only install archives from s"
+press down → focus="TradeSkillMaster"
+press a → focus="Manage"
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Resume fixture Search Latest Popular Manual Install TradeSkillMaster TradeSkillMaster AUCTION DATA DASHBOARD LEDGER Signed in as s•••@gmail.com 3 of 10 realms followed Manage Install TradeSkillMaster Refresh auction data No auction data yet No saved character evidence in this installation To discover a realm or region, create a character there (or use an existing one), l"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"focus":"Manage","tab":"Get Addons"}

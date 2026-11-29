@@ -1,0 +1,6 @@
+press down → focus=""
+probe focus → focus=""
+press right → no change
+probe focus → focus=""
+press a → tree="ModalDialogOverlay_Modal_90" tab=null
+probe text tree → text="scrollTop=[] Filter My Addons Name, folder, author or source Filter Show all" tree="ModalDialogOverlay_Modal_90"

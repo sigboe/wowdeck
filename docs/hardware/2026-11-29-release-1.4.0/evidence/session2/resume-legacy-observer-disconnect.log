@@ -1,0 +1,4 @@
+dryRun {"status":"Ok"}
+apply {"status":"Ok"}
+trigger true
+check {"disconnected":true}

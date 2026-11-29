@@ -1,0 +1,12 @@
+open → focus="Update channel" plugin="WoWDeck" tab="Options"
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Update channel --exact → found "Update channel" (jump)
+press a → tree="ModalDialogOverlay_Modal_110" focus="Stable Recommended for most users." tab=null
+wait tree ~ Modal --t=15000 → tree="ModalDialogOverlay_Modal_110"
+key down → focus="Beta Built from every merged change. Newer feature"
+key down → focus="PR builds… Builds of open pull requests, for testi"
+press a → tree="ModalDialogOverlay_Modal_111" focus="Close"
+wait tree ~ Modal --t=15000 → tree="ModalDialogOverlay_Modal_111"
+probe text items → text="scrollTop=[] PR Builds No PR builds right now. Close" items="No PR builds right now. | Close"
+press b → tree="QuickAccess-NA" focus="Update channel" tab="Options"
+press b → focus=null plugin=null tab=null

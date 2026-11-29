@@ -1,0 +1,5 @@
+eval --active --file=.scratch/release-1.4.0/type-f… → {"typed":"ResumeManaged"}
+seek Filter --enter → pressed Enter on "Filter" (jump) → tree="QuickAccess-NA" tab="My Addons"
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0] WoWDeck Manager F6 MY ADDONS F7 Resume fixture INSTALLED (1 OF 111) All up to date ResumeManaged Local file · 1.0 Show unmanaged addons Installed manually, so WoWDeck Addon Manager doesn't update them" items="MY ADDONS | Resume fixture | All up to date"
+FAIL eval: SyntaxError: Invalid left-hand side in assignment
+at: tree="QuickAccess-NA" focus="" route="/routes/library/app/945360" plugin="WoWDeck" tab="My Addons"

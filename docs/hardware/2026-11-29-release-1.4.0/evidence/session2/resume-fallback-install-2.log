@@ -1,0 +1,14 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Baganator → found "Baganator Category CountsCurseForge · by Ginsu · 1.2.1Adds slot counts to catego" (jump, 12 matches) → focus="Baganator Category Counts CurseForge · by Ginsu · "
+probe focus → focus="Baganator Category Counts CurseForge · by Ginsu · "
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":false,"expanded":false,"width":300,"focus":"Baganator Category CountsCurseForge · by Ginsu · 1.2.1Adds slot counts to categories and sections in","tab":"Get Addons"}
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+press x → no change
+wait toasts ~ Installed --t=30000 → toasts="Installed Baganator Category Counts"
+toast-read → 2 notice(s) ["Controller Connected Xbox 360 controller","Installed Baganator Category Counts"]
+probe items → items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | Baganator INSTALLED CurseForge · by plus | [ItemEra] Expansion, Reagents, Professio | Auctionator, TSM and Vendor price, Base  | Easy Gear Upgrade CurseForge · by Henkib | Baganator - Reagent Bag Category CurseFo | Item Level & Durability Forever (iLVL, W | Baganator Unofficial Tweaks CurseForge · | Excavatinator WowUp Hub · by Tutti (Azjo | SimpleEllesmereExtras CurseForge · by de | Baganator Category Counts INSTALLED Curs | BagSort WowUp Hub · by Shururu · v0.6 (5 | NoRushFlow CurseForge · by NoRushFlow · "
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":false,"expanded":false,"width":300,"focus":"Baganator Category CountsInstalledCurseForge · by Ginsu · 1.2.1Adds slot counts to categories and se","tab":"Get Addons"}
+diagnose → {"ui":{"tree":"QuickAccess-NA","focus":"Baganator Category Counts INSTALLED CurseForge · b","route":"/routes/decky/store","plugin":"WoWDeck","tab":"Get Addons"},"panel":{"tab":null,"busy":null,"alerts":[]},"engine":{"backendVersion":"1.4.0","protocolVersion":1,"pid":151760},"installations":{"count":4,"active":[{"id":"1953d1417a0d","gameType":"retail"}]},"errors":[]}
+toast cleanup → 2 notice(s) ["Controller Connected Xbox 360 controller","Installed Baganator Category Counts"]
+toast cleanup: observer removed

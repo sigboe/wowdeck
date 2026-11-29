@@ -1,0 +1,7 @@
+seek wowdeck → found "wowdeck Folder 11/29/2026, 5:43:10 PM" (jump) → focus="wowdeck Folder 11/29/2026, 5:43:10 PM"
+press a → focus="wtf-backups Folder 11/16/2026, 5:45:26 PM"
+seek release-1.4.0-resume → found "release-1.4.0-resume Folder 11/29/2026, 5:38:12 PM" (jump) → focus="release-1.4.0-resume Folder 11/29/2026, 5:38:12 PM"
+press a → focus="ResumeManaged-2.0.zip 221 B 11/29/2026, 5:23:15 PM"
+seek Baganator-file.zip → found "Baganator-file.zip 237 B 11/29/2026, 5:38:12 PM" (jump, 3 matches) → focus="Baganator-file.zip 237 B 11/29/2026, 5:38:12 PM"
+press a → tree="QuickAccess-NA" focus="Install" tab="Get Addons"
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Resume fixture Search Latest Popular Manual Install TradeSkillMaster From a link Look up A GitHub repository URL, owner/repository or github:owner/repository, a WoWInterface addon URL, or a direct link to a .zip, .rar or .7z file From a file Browse… Pick a .zip, .rar or .7z archive on this Deck. Downloads, a USB stick and the SD card all work Only install archives from s" items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster | Look up | Browse… | Install"

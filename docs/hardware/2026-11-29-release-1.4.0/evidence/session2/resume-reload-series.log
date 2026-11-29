@@ -1,0 +1,40 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Latest → found "Latest" (jump, 6 matches)
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":true,"width":806,"menus":[],"focus":"Latest","tab":"Get Addons"}
+eval@Steam --file=.scratch/release-1.4.0/placehold… → []
+RELOAD_REPEAT 1
+{"opened":true,"elapsedMs":570,"engineReadinessWait":false}
+{"tab":"My Addons","body":"WoWDeck Manager\nMY ADDONS\nFIND WOW\nFind your WoW installation to start managing addons. Looks in Steam, Lutris and other game folders.\nFind WoW\nAdd WoW folder"}
+wait plugin = WoWDeck → plugin="WoWDeck"
+probe text tab → text="scrollTop=[0] WoWDeck Manager MY ADDONS FIND WOW Find your WoW installation to start managing addons. Looks in Steam, Lutris and other game folders. Find WoW Add WoW folder" tab="My Addons"
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":false,"width":300,"menus":[],"focus":"My Addons","tab":"My Addons"}
+eval@Steam --file=.scratch/release-1.4.0/placehold… → []
+press rb → focus="Resume fixture" tab="Get Addons"
+press rb → focus=null tab="Options"
+probe text tab → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager OPTIONS WOW INSTALLATIONS Active installation Version unknown Added manually Resume fixture Find WoW installations Looks in Steam, Lutris and other game folders Add WoW folder The World of Warcraft folder, or a version folder such as _retail_ ADDON LIST Export addon list Share it with WowUp or another device Import addon list From another computer or WowUp SETTINGS BACKUP WoW Setti" tab="Options"
+RELOAD_REPEAT 2
+{"opened":true,"elapsedMs":454,"engineReadinessWait":false}
+{"tab":"My Addons","body":"WoWDeck Manager\nMY ADDONS\nFIND WOW\nFind your WoW installation to start managing addons. Looks in Steam, Lutris and other game folders.\nFind WoW\nAdd WoW folder"}
+wait plugin = WoWDeck → plugin="WoWDeck"
+probe text tab → text="scrollTop=[0] WoWDeck Manager MY ADDONS FIND WOW Find your WoW installation to start managing addons. Looks in Steam, Lutris and other game folders. Find WoW Add WoW folder" tab="My Addons"
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":false,"width":300,"menus":[],"focus":"My Addons","tab":"My Addons"}
+eval@Steam --file=.scratch/release-1.4.0/placehold… → []
+press rb → focus="Resume fixture" tab="Get Addons"
+press rb → focus=null tab="Options"
+probe text tab → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager OPTIONS WOW INSTALLATIONS Active installation Version unknown Added manually Resume fixture Find WoW installations Looks in Steam, Lutris and other game folders Add WoW folder The World of Warcraft folder, or a version folder such as _retail_ ADDON LIST Export addon list Share it with WowUp or another device Import addon list From another computer or WowUp SETTINGS BACKUP WoW Setti" tab="Options"
+RELOAD_REPEAT 3
+{"opened":true,"elapsedMs":498,"engineReadinessWait":false}
+{"tab":"My Addons","body":"WoWDeck Manager\nMY ADDONS\nFIND WOW\nFind your WoW installation to start managing addons. Looks in Steam, Lutris and other game folders.\nFind WoW\nAdd WoW folder"}
+wait plugin = WoWDeck → plugin="WoWDeck"
+probe text tab → text="scrollTop=[0] WoWDeck Manager MY ADDONS FIND WOW Find your WoW installation to start managing addons. Looks in Steam, Lutris and other game folders. Find WoW Add WoW folder" tab="My Addons"
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":false,"width":300,"menus":[],"focus":"My Addons","tab":"My Addons"}
+eval@Steam --file=.scratch/release-1.4.0/placehold… → []
+press rb → focus="Resume fixture" tab="Get Addons"
+press rb → focus=null tab="Options"
+probe text tab → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager OPTIONS WOW INSTALLATIONS Active installation Version unknown Added manually Resume fixture Find WoW installations Looks in Steam, Lutris and other game folders Add WoW folder The World of Warcraft folder, or a version folder such as _retail_ ADDON LIST Export addon list Share it with WowUp or another device Import addon list From another computer or WowUp SETTINGS BACKUP WoW Setti" tab="Options"
+CONSOLE_SUMMARY {"started":1795970502445,"events":[],"complete":true}
+OVERRIDE_CLEANUP {"override":false}

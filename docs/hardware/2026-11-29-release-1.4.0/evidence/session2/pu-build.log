@@ -1,0 +1,4 @@
+  [31ms]  bundle  171 modules
+ [233ms] compile  out/wowdeck-x86_64
+  [26ms]  bundle  171 modules
+ [185ms] compile  out/wowdeck-aarch64 bun-linux-aarch64-v1.4.2

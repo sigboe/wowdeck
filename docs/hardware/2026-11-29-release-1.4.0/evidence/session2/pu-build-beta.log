@@ -1,0 +1,5 @@
+  [27ms]  bundle  171 modules
+ [222ms] compile  out/wowdeck-x86_64
+  [30ms]  bundle  171 modules
+ [171ms] compile  out/wowdeck-aarch64 bun-linux-aarch64-v1.4.2
+Diagnostic package complete: 1.4.1-beta.99 compiled backend version verified; never published.

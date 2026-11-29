@@ -1,0 +1,12 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Search → found "Search" (jump, 6 matches) → focus="Search"
+press a → focus=""
+probe tree focus → tree="QuickAccess-NA" focus=""
+press a → tree="virtual keyboard" focus="g" tab=null
+probe tree items → tree="virtual keyboard" items="§ | | ! 1 | \" 2 @ | # 3 £ | ¤ 4 $ | % 5 € | & 6 | / 7 { | ( 8 [ | ) 9 ] | = 0 } | ? + | ` \\ ´ | Backspace | Tab | q | w | e € | r | t"
+press rb → no change
+probe tab tree → tab="Get Addons" tree="virtual keyboard"
+expect tab = Get Addons → tab="Get Addons"
+press b → tree="QuickAccess-NA" focus="" tab="Get Addons"
+probe tab tree → tab="Get Addons" tree="QuickAccess-NA"
+expect plugin = WoWDeck → plugin="WoWDeck"

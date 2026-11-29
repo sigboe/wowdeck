@@ -1,0 +1,12 @@
+open → tree="QuickAccess-NA" focus="Update channel" tab="Options"
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Update channel --exact → found "Update channel" (jump)
+press a → tree="ModalDialogOverlay_Modal_107" focus="Stable Recommended for most users." tab=null
+wait tree ~ Modal --t=15000 → tree="ModalDialogOverlay_Modal_107"
+key down → focus="Beta Built from every merged change. Newer feature"
+press a → tree="ModalDialogOverlay_Modal_106" focus="Stable Recommended for most users."
+toast-start → observer on notificationtoasts (limit 50; 1 notice(s) displayed)
+FAIL wait toasts ~ beta: toasts="none"
+at: tree="ModalDialogOverlay_Modal_106" focus="Stable Recommended for most users." route="/routes/decky/store" plugin="WoWDeck" tab=null
+toast cleanup → 1 notice(s) ["Controller Connected Xbox 360 controller"]
+toast cleanup: observer removed

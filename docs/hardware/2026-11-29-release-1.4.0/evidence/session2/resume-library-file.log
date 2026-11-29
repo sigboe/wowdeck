@@ -1,0 +1,13 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Manual Install → found "Manual Install" (jump, 4 matches) → focus="Manual Install"
+press a → focus=""
+seek Browse… → found "Browse…" (jump, 3 matches) → focus="Browse…"
+press a → tree="ModalDialogOverlay_Modal_93" focus="" tab=null
+wait tree ~ Modal → tree="ModalDialogOverlay_Modal_93"
+probe items → items="A-Z | zip, rar, 7z | Applications Folder 11/9/2026, 6:40:13 P | Desktop Folder 6/28/2026, 11:29:31 AM | Documents Folder 11/26/2026, 11:29:16 AM | dot-steam.bak.1777445779 Folder 4/29/202 | Downloads Folder 11/23/2026, 11:28:03 AM | emudeck Folder 3/28/2024, 8:35:52 PM | fgmod Folder 8/11/2025, 9:18:32 AM | Games Folder 3/20/2026, 10:36:31 AM | git Folder 9/27/2026, 4:36:08 PM | homebrew Folder 9/26/2026, 3:24:31 PM | Logs Folder 11/18/2026, 11:22:24 PM | Music Folder 1/18/2022, 1:28:02 PM | naiseika-repair-backups Folder 11/5/2026 | nixos Folder 1/12/2026, 1:25:16 PM | Pictures Folder 6/17/2026, 12:24:57 PM | Projects Folder 10/24/2026, 6:57:35 PM | Public Folder 1/18/2022, 1:28:02 PM | rxp-vault Folder 10/2/2026, 9:17:19 AM"
+seek homebrew → found "homebrew Folder 9/26/2026, 3:24:31 PM" (jump) → focus="homebrew Folder 9/26/2026, 3:24:31 PM"
+press a → focus="settings Folder 11/7/2026, 7:53:48 PM"
+seek data → found "data Folder 11/7/2026, 7:53:48 PM" (jump, 3 matches) → focus="data Folder 11/7/2026, 7:53:48 PM"
+press a → focus=""
+FAIL no match for "wowdeck"; focusables here: Show Hidden Files A-Z zip, rar, 7z Bluet | Show Hidden Files A-Z zip, rar, 7z | Show Hidden Files | A-Z | zip, rar, 7z | Bluetooth Folder 10/26/2024, 1:08:54 PM
+at: tree="ModalDialogOverlay_Modal_93" focus="" route="/routes/decky/store" plugin="WoWDeck" tab=null

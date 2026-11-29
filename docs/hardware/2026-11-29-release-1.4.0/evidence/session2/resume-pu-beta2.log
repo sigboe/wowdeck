@@ -1,0 +1,4 @@
+press b → tree="QuickAccess-NA" focus="Update channel" tab="Options"
+wait tree ~ QuickAccess --t=15000 → tree="QuickAccess-NA"
+FAIL no match for "Update"; focusables here: Notifications Quick Settings Performance | WoWDeck Manager Options WoW installation | WoWDeck Manager | Options WoW installations Active install | Options | WoW installations Active installation Ve
+at: tree="QuickAccess-NA" focus="Update channel" route="/routes/decky/store" plugin="WoWDeck" tab="Options"
