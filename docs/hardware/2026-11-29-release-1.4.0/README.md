@@ -2,8 +2,11 @@
 
 Status: partial device run finished. This is not a completed full or smoke regression.
 The continuation was interrupted before finishing. The parent recovered the
-evidence and restored the owner state. No historical pass counts toward this
-candidate.
+evidence and restored the owner state. A second resumed session, run after
+the owner confirmed the Deck was free, finished the plugin self-update
+drills against a local fixture and restored the Deck fully; see
+"Resumed verification, session 2" below. No historical pass counts toward
+this candidate.
 
 ## Build
 
@@ -48,8 +51,10 @@ after a shell temporary-file failure. No unrelated /tmp files were removed.
 
 ## Results
 
-Of 435 cases: 25 passed, 94 partial, 2 failed and 314 pending.
-Of 134 smoke cases: 11 passed, 52 partial, 1 failed and 70 pending.
+Of 435 cases: 30 passed, 102 partial, 2 failed and 301 pending.
+Of 134 smoke cases: 16 passed, 58 partial, 1 failed and 59 pending.
+The session-2 delta over the interrupted run is thirteen plugin-update cases:
+five passed and eight partial, all from the local self-update fixture.
 
 The unnumbered guideline audit is failed on the Ledger and incomplete for
 other views. It is outside the 435-case totals. Details reported zero audit
@@ -167,6 +172,66 @@ copy remains under the plugin's `test-backups/release-1.4.0-interrupted`.
 No owner addon version or WTF file changed. The complete 1.4.0 package is
 left installed. See `evidence/parent-owner-restore.log`.
 
+## Resumed verification, session 2
+
+DEVICE, 29 November 2026, 16:22 onward, after the owner confirmed the Deck
+was free. The audited 1.4.0 engine kept running. A loopback HTTPS fixture on
+the Deck answered the engine's update checks: a generated self-signed
+certificate trusted only by the engine process through NODE_EXTRA_CA_CERTS,
+the owner's GitHub token emptied in the live settings with the original kept
+in a private backup, and `bin/wowdeck-x86_64` temporarily a shell launcher
+that exec'd the unchanged audited engine with the fixture URLs and a fixture
+TMPDIR. No TLS validation was disabled and no system trust changed. The
+server, certificate, key and assets lived under the plugin's test data and
+were removed at the end. Diagnostic packages for 1.4.1, 1.4.1-beta.99,
+1.4.1-pr.9001 and 1.4.1-pr.9001.2 were compiled locally with their backends
+reporting those exact versions, never published, and offered only through
+the fixture. The owner's catalog stayed registered; a disposable 110-row
+fixture installation carried the list tests.
+
+Claims observed this session, all DEVICE, evidence under
+`evidence/session2/`:
+
+| Claim | Result and method | Evidence |
+| --- | --- | --- |
+| Long-list controller walk | Partial, UI | Upward and downward walks over the 110-row fixture recorded 112 distinct focus positions, all inside the visible panel. Physical handheld observation remains. |
+| My Addons filtering | Passed, UI | The filter narrows 111 addons to 1, the glyph marks the active filter and X restores the full list. |
+| Get Addons panel width | Passed, UI | Opening widened the pane to 806 CSS px, bumper exit and QAM close collapsed it, reopening stayed collapsed, five Source-menu cycles kept the wide pane and a category refresh repopulated without collapsing. |
+| Fallback narrow view | Partial, UI | Browsing stays at 300 px, search typed into the QuickAccess document found an addon, and install completed with the pane at 300 px. Console exceptions seen during fallback came from a leftover test-only observer, not the shipped plugin; after removing it the capture was clean. |
+| Library preservation | Partial, UI | File replacement kept the needed-by relationship, removing an unrelated addon left the dependency installed, Remove-one kept it, Remove-both removed both and named it in the toast, a needed library hid with Show libraries off while an orphaned one stayed visible. |
+| Reload and recovery | Partial, UI | Three reloads opened My Addons and reached Options without an error screen, without waiting for engine readiness. |
+| Update check, up to date | Passed, UI | Forced check against the current fixture: row "WoWDeck 1.4.0 / Up to date", one toast "WoWDeck is up to date", no panel. |
+| Offered update | Passed, UI | One toast "WoWDeck 1.4.1 is available", row "1.4.0 → 1.4.1" with no URL, the release-notes modal opens with Update focused and B returns focus. |
+| Stage and prompt, stable | Passed, UI | Update press shows progress, "Preparing…", then Decky's own prompt naming 1.4.1; the engine log reads `[self-update] staged WoWDeck 1.4.1 for Decky's installer (sha256 32211ee9…)`, matching the diagnostic package, and the staged zip is mode 0600 with the exact size. The prompt was cancelled, the old build kept running and Update worked again. |
+| Stage and prompt, beta | Passed, UI | The channel modal picks Beta, a forced check offers 1.4.1-beta.99 with toast and row, Update stages it (sha256 d54c0d66…) and Decky's prompt names 1.4.1-beta.99. Cancelled, channel restored to Stable. |
+| PR builds list | Partial, UI | The empty list reads "No PR builds right now.", the populated list shows "#9001 … 1.4.1-pr.9001", A on the row opens the install dialog and Cancel returns, Install starts an in-modal download whose Cancel download returns to Options. |
+| Update failures | Partial, UI | A 503 asset and a truncated transfer each gave the toast "Couldn't update WoWDeck / Couldn't download the update. Try again", left no staged file and kept the panel's offer. An unreachable fixture and an all-404 fixture each gave "Couldn't check for updates". |
+| Throttled download | Failed expectation, UI | With the asset throttled to about 160 KiB/s the panel showed "Couldn't update WoWDeck / That took too long. Try again", but the engine finished the transfer and staged the file anyway; a later Update press went straight to Preparing. The failure toast and the completed staging disagree. |
+
+Two observations, recorded here and not filed as issues:
+
+- The PR-build staged zip was written mode 0644, where the stable and beta
+  paths wrote 0600.
+- The throttled-download row above: the panel reports failure while the
+  engine completes and stages the update.
+
+Cleanup incident. Stopping the plugin's Python process, needed to keep it
+from flushing the fixture-era catalog over the restored one, wedged the
+Decky Loader v4.0.0-pre1 at 100 percent CPU, and `loader/reload_plugin`
+stopped answering. No sudo was used. The owner restarted Steam, which
+recovered the loader and started WoWDeck again. The defect is in the
+loader, triggered by this cleanup path, not by the tested build.
+
+Final state. With the engine and plugin stopped, the owner's `state.json`
+was restored from the pre-run backup and verified against it: three
+installations, 51 records, the original token, autoUpdate true, channel
+stable. The audited x86_64 engine binary was swapped back and verified by
+hash 6696c6d4…. The fixture folder, HTTPS server, certificate, diagnostic
+packages and staged files were removed. Both in-memory test hooks were gone.
+Owned tunnels were closed. After the owner's Steam restart, WoWDeck runs
+from the plugin's own binary, reports 1.4.0 and serves the owner's data.
+Arm64 remains pending. Issues #352, #354, #355 and #356 remain open.
+
 ## Remaining work
 
 The run went beyond preflight, but it did not execute all feasible UI cases.
@@ -178,9 +243,13 @@ local-file installation, updates, rollback, shared Update all and disposable
 WTF backup/restore/import now have continuation evidence. The inventory
 keeps multi-part cases partial where their remaining assertions were not
 observed. Many cases remain unexecuted; this is not full release acceptance.
-Self-update channel scenarios need recorded response fixtures. Production
-PRs/releases were not altered to create those states. Transaction interruption
-and the remaining account-state cases still need disposable fixtures.
+Self-update channel scenarios now have recorded response fixtures and a
+second session exercised them; see "Resumed verification, session 2". The
+confirm-install path for the diagnostic packages, the PR follow, merged,
+closed and unlisted follow states, and the private-repo token cases remain.
+Production PRs/releases were not altered to create those states. Transaction
+interruption and the remaining account-state cases still need disposable
+fixtures.
 
 The phone was unreachable according to the parent, so arm64 remains pending.
 Physical touch, sound, SD insertion/removal and in-game comparisons need the
@@ -406,9 +475,9 @@ the row or the observed-claims table above.
 | L-33 |  | pending | unavailable | Named Steam integration branch not exercised; use plugin-only fixtures and preserve session/settings |
 | PU-1 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-1b |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-2 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-3 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-4 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
+| PU-2 |  | partial | UI + SSH | Loopback fixture that accepts TLS then drops, twice: toast "Couldn't check for updates", engine and every other feature kept running. Real Wi-Fi-off and log-error detail remain. session2/resume-pu-offline.log |
+| PU-3 | yes | passed | UI | Fixture "current": forced check, row "WoWDeck 1.4.0 / Up to date", one toast "WoWDeck is up to date", no panel. session2/resume-pu-current-ui.log |
+| PU-4 | yes | passed | UI | Fixture "stable-newer": one toast "WoWDeck 1.4.1 is available", row "WoWDeck update available 1.4.0 → 1.4.1" with no URL, so it ends inside the QAM. session2/resume-pu-offer-ui.log and stage logs |
 | PU-5 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-5b |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-5c |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
@@ -419,9 +488,9 @@ the row or the observed-claims table above.
 | PU-10 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-16 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-17 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-11 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
+| PU-11 | yes | passed | UI | Diagnostic 1.4.1 package through the fixture: progress, "Preparing…", Decky's own prompt "Update WoWDeck to version 1.4.1?", engine log `[self-update] staged WoWDeck 1.4.1 … (sha256 32211ee9…)`, staged zip mode 0600 and exact size. Prompt cancelled. session2/resume-pu-stage2.log |
 | PU-12 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-13 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
+| PU-13 |  | passed | UI | Decky prompt cancelled with B twice, nothing changed, the old version kept running and Update worked again. session2/resume-pu-stage2.log and resume-pu-503.log |
 | PU-14 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-15 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-18 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
@@ -429,23 +498,23 @@ the row or the observed-claims table above.
 | PU-20 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-21 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-22 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-23 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-24 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-25 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-26 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
+| PU-23 | yes | passed | UI | Diagnostic 1.4.1-beta.99 through the fixture on Beta: "Preparing…", Decky's prompt names 1.4.1-beta.99, never "could not be verified", engine log `[self-update] staged WoWDeck 1.4.1-beta.99 … (sha256 d54c0d66…)`, staged zip mode 0600. Prompt cancelled; channel restored to Stable. session2/resume-pu-beta3.log |
+| PU-24 | yes | partial | UI | Y on the Updates section opened "WoWDeck 1.4.1 release notes", plain fixture text with Update focused and B returned focus. A on the modal's Update, real published notes and length scroll remain. session2/resume-pu-offer-ui.log |
+| PU-25 | yes | partial | UI | Check again ran the forced check; an unreachable fixture and an all-404 fixture each gave "Couldn't check for updates" with the offer kept. Double-press dedupe, "up to date" wording path and WoW-running case remain. session2/resume-pu-fail404.log and resume-pu-offline.log |
+| PU-26 | yes | partial | UI | X on the Updates section ran a check; up-to-date case toasted "WoWDeck is up to date" and A opened the channel modal with Stable focused. The ⋯ row's exact focus matrix and no-Y state remain. session2/resume-pu-current-ui.log |
 | PU-27 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-28 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-28b |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-29 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-30 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-31 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-32 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-33 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-34 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
+| PU-32 | yes | partial | UI | PR list opened from the channel modal: empty list reads "No PR builds right now.", populated list shows "#9001 … 1.4.1-pr.9001", rows are focusable and B closes. Label-removal and long multi-PR navigation remain. session2/resume-pu-pr-empty.log and resume-pu-pr-row.log |
+| PU-33 |  | partial | UI | A on the PR row opens the install dialog with Install focused; Cancel returns. Install started an in-modal download, wrote `wowdeck-update-1.4.1-pr.9001.zip` (mode 0644, where stable and beta wrote 0600) and Cancel download returned to Options. Confirm-install and the PR-persisted channel remain. session2/resume-pu-pr-install.log |
+| PU-34 | yes | pending | unavailable | Requires a running PR-stamped diagnostic engine and a rebuild publish; not exercised |
 | PU-35 |  | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-36 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-37 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
-| PU-38 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
+| PU-37 | yes | partial | UI | Progress replaced the button with "DOWNLOADING X OF 73.9 MB"; B stopped a slow download with no staged zip left; a 503 asset and a truncated transfer gave "Couldn't update WoWDeck / Couldn't download the update. Try again" and Update worked again. Bar width, Wi-Fi-off mid-download and the throttled case (failure toast while the engine still staged) are recorded in the session-2 observations. session2/resume-pu-download-cancel.log and resume-pu-503.log |
+| PU-38 | yes | partial | UI | Install in the PR list started an in-modal download whose Cancel download returned to Options; the staged PR zip was written. Bar-span measurement and mid-download Wi-Fi-off remain. session2/resume-pu-pr-install.log |
 | PU-39 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-40 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
 | PU-41 | yes | pending | unavailable | Update/channel response fixture not set up; run named scenario with recorded responses and restore channel |
