@@ -283,7 +283,8 @@ export function wowdeckSharedStyleCss(): string {
    focused as Steam's tab pills are (S15), its text kept clear of the
    highlight's edges (S27). */
 .wowdeck-ledger-items-sort {
-  padding: 2px 6px; border-radius: 4px; white-space: nowrap; cursor: pointer;
+  padding-top: 6px; padding-bottom: 6px; padding-left: 6px; padding-right: 6px;
+  border-radius: 4px; white-space: nowrap; cursor: pointer;
   transition: background-color .1s ease, color .1s ease;
 }
 .wowdeck-ledger-items-sort.gpfocus { background: ${STEAM.header}; color: ${STEAM.row}; }
@@ -320,10 +321,10 @@ export function wowdeckSharedStyleCss(): string {
    wider than the pane, then the figures under it in the header's columns.
    Steam's Field pads 12 px on every side in Game Mode, and its "compact"
    padding is the same there (Classic only differs). The row takes back
-   6 px above and below inside our own class, so rows are 12 px shorter
-   while Steam's padding, separator and highlight stay as Steam draws them
-   (owner, #335 review). */
-.wowdeck-ledger-items-row { display: flex; align-items: stretch; gap: 8px; width: 100%; min-width: 0; margin-top: -6px; margin-bottom: -6px; }
+   4 px above and below inside our own class, keeping the compact rows
+   requested in #335 while leaving text and icons at least 6 px inside
+   the highlight (S27, #355). */
+.wowdeck-ledger-items-row { display: flex; align-items: stretch; gap: 8px; width: 100%; min-width: 0; margin-top: -4px; margin-bottom: -4px; }
 .wowdeck-ledger-items-icon { flex: none; align-self: center; width: 36px; height: 36px; }
 .wowdeck-ledger-items-icon > img { display: block; width: 100%; height: 100%; border-radius: 2px; }
 .wowdeck-ledger-items-lines { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
