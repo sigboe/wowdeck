@@ -389,13 +389,17 @@ export interface OperationResult {
   error: string | null;
   /** The addon's name, set where the caller has no addon record to look it up (import results). */
   addonName?: string;
-  /** Provider external ids of required dependencies not currently installed for this installation. Informational only — never auto-installed, matching upstream WowUp. */
+  /**
+   * Unique provider external ids of required targets that failed at any
+   * depth during this install. Protected existing libraries are omitted.
+   */
   missingRequiredDependencies?: string[];
   /**
    * The operation succeeded, but its cleanup didn't finish: temporary files
    * or its transaction marker are left. Plain text to show with the success;
    * the leftovers stay known as committed (never restored or undone) and go
-   * at the next addon change. Never set on a failed operation.
+   * at the next addon change. Root install results aggregate warnings from
+   * successful descendants too. Never set on a failed operation.
    */
   cleanupWarning?: string;
   /**
@@ -408,12 +412,14 @@ export interface OperationResult {
   /**
    * The separate addon operations this one ran after its own addon
    * committed, in order, each with `addonName` when known: the required
-   * dependencies installed with it, or the libraries its removal left
-   * unneeded. Each committed or failed on its own and stays that way;
+   * dependencies installed with it at every depth, or the libraries its
+   * removal left unneeded. Each committed or failed on its own and stays that way;
    * this operation's `status` is its own addon's. An ordinary failure lets
    * the next one run; after one sets `recoveryRequired`, the rest are
    * refused (failed, `recoveryRequired`) and nothing more changes in the
-   * installation. Absent when there were none.
+   * installation. Install follow-ups are flat, unique per target, in execution
+   * order, with no nested follow-ups. The returned and broadcast root result
+   * include the complete traversal. Absent when there were none.
    */
   followUps?: OperationResult[];
 }

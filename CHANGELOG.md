@@ -8,6 +8,8 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ### Fixed
 
+- Installing an addon now also installs the libraries its required libraries need.
+
 - Installing and updating large addon archives use less memory.
 - Restoring large settings backups and preparing WoWDeck updates use less memory.
 
