@@ -6,18 +6,6 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
-### Fixed
-
-- Slow WoWDeck downloads keep showing progress until they finish or you cancel them.
-
-- Installing an addon now also installs the libraries its required libraries need.
-
-- Installing and updating large addon archives use less memory.
-- Restoring large settings backups and preparing WoWDeck updates use less memory.
-
-- Ledger column headers and item rows leave more space inside their focus highlights.
-- Ledger items and totals stay in sync as sales age out of the selected period.
-
 ## [1.4.0] - 2026-11-29
 
 ### Added
@@ -27,7 +15,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 ### Changed
 
 - Play uses Battle.net's local Retail, Classic and Forever artwork when available, and keeps icons after WoWDeck restarts or updates.
-- Log improvements, and your TradeSkillMaster sign-in now shows as a shortened email address.
+- Your TradeSkillMaster sign-in now shows as a shortened email address.
 - WoW's Steam game page shows your addon updates in a box under Play, with Update all's progress and the addon it is updating.
 
 ### Fixed
@@ -42,9 +30,12 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - After you unfollow a realm, focus moves to the next realm in the list instead of Done.
 - TradeSkillMaster finds your Classic realms to follow even when the addon has saved a lot of data.
 - Addons with many large files, such as media packs, install and update instead of failing partway with an error.
+- Installing an addon now also installs the libraries its required libraries need.
 - Searching Get Addons for an exact CurseForge name with punctuation, such as LibSharedMedia-3.0, finds the addon.
 - Opening WoWDeck on Options right after it reloads or updates no longer shows an error screen.
 - Updating or reloading WoWDeck no longer pauses partway, and the previous copy stops instead of running in the background.
+- Slow WoWDeck downloads keep showing progress until they finish or you cancel them.
+- Restoring large settings backups and preparing WoWDeck updates use less memory.
 
 ## [1.3.0] - 2026-11-22
 
