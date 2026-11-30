@@ -498,6 +498,27 @@ describe("addon actions: install", () => {
     );
   });
 
+  test("a failed grandchild warns even when the intermediate library installed", async () => {
+    const h = harness({
+      "addons.install": {
+        addon,
+        operation: {
+          ...op("installed"),
+          missingRequiredDependencies: ["2"],
+          followUps: [
+            { ...op("installed"), addonName: "Library" },
+            { ...op("failed", "offline"), addonName: "Base" },
+          ],
+        },
+      },
+      "addons.lookup": { addons: [lib("2", "Base")] },
+    });
+    await h.actions.install(result);
+    expect(h.log).toContain(
+      "toast Details may not work | It needs Base, which couldn't be installed. Install it from Get Addons.",
+    );
+  });
+
   test("a failed install changes nothing; a rejected one reloads", async () => {
     const failed = harness({ "addons.install": { addon, operation: op("failed", "HTTP 404") } });
     await failed.actions.install(result);
