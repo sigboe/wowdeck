@@ -8,6 +8,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ### Fixed
 
+- Ledger column headers and item rows leave more space inside their focus highlights.
 - Ledger items and totals stay in sync as sales age out of the selected period.
 
 ## [1.4.0] - 2026-11-29

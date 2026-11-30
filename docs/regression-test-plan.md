@@ -1468,3 +1468,9 @@ encoding pages, root blocks by locale and flags, each texture encoding and
 mipmap choice, and the PNG output. `backend/tests/tsm-ledger-rpc.test.ts`
 checks the rows' icon IDs and the icon method. `src/tsmDestination.test.tsx`
 checks that the slot holds while icons read and goes when none come.
+
+### Ledger focus insets (#355)
+
+| ID | Pri | S | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| LEDGER-INSET-1 | P2 | Passed, DEVICE 2026-11-30. See `docs/hardware/2026-11-30-ledger-insets/report.md` | Open the Ledger with records and run `node tools/deck-ui/audit-view.mjs QuickAccess`. Repeat with icons, without icons, and with a wrapping item name. Focus a header, sort, and scroll through the rows | All six headers and every item row keep text and icons at least 6 px inside their focus highlight. No audit findings at the top of the list; no INSET findings when scrolled. Rows passing behind the sticky header can produce TOUCH findings. Columns stay aligned and the sticky header stays below the title |
