@@ -164,8 +164,11 @@ once it has a commit. Never keep release prep in a stash. A stash stays
 on one machine and nobody else sees it, and the 1.2.0 version bump once
 sat in one unnoticed.
 
-1. In `CHANGELOG.md`, rename `[Unreleased]` to `[X.Y.Z] - <date>`, put a
-   fresh empty `[Unreleased]` above it and update the link references.
+1. Audit `CHANGELOG.md` against the newest stable release
+   (`docs/changelog.md` "Checking the changelog"), drop lines for fixes to
+   features new in this release, then rename `[Unreleased]` to
+   `[X.Y.Z] - <date>`, put a fresh empty `[Unreleased]` above it and update
+   the link references.
 2. Run `make version-set VERSION=X.Y.Z` and commit both.
 3. Merge `release/X.Y.Z` into `next` through a PR, then open the PR
    `next` → `main`.
@@ -174,7 +177,9 @@ The PR's "Release gate" check (`ci.yml`, `tools/release-check.ts`) fails
 while the version is already tagged, its changelog section is missing, or
 anything is left under `[Unreleased]`. Work that lands on `next` after
 step 1 adds to `[Unreleased]` and fails the gate again, so fold it into
-the version's section before merging. Never merge with the gate red.
+the version's section before merging, dropping lines for fixes to features
+that are new in this release and re-running the audit from step 1 on the
+whole section. Never merge with the gate red.
 
 The merge pushes to `main`, which starts `.github/workflows/release.yml`.
 It repeats the gate and reruns the CI checks. Then it packages the zip
