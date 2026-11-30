@@ -3,7 +3,7 @@
  *
  * Reads the central directory with ranged reads and inflates one entry at
  * a time, straight to its file, in small chunks. Memory stays at one read
- * chunk plus what it inflates to, whatever the archive's size.
+ * chunk plus a bounded output buffer, whatever the archive's size.
  *
  * It replaces fflate's whole-archive `unzip`, which holds the archive and
  * every inflated file in memory and starts one worker thread per entry of
@@ -16,10 +16,13 @@
  * the data) and zip64 archives both read correctly.
  */
 
-import { Inflate, strFromU8 } from "fflate";
+import { strFromU8 } from "fflate";
 import { closeSync, openSync, readSync, writeSync } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { inflateRawSync } from "node:zlib";
+import { consumeZipEntry } from "./ZipEntryStream";
+import { ZipFormatError } from "./ZipFormatError";
+export { ZipFormatError } from "./ZipFormatError";
 
 const EOCD_SIG = 0x06054b50;
 const ZIP64_LOCATOR_SIG = 0x07064b50;
@@ -31,11 +34,6 @@ const MAX_EOCD_SEARCH = EOCD_SIZE + 0xffff;
 const ZIP64_EXTRA_ID = 0x0001;
 const METHOD_STORED = 0;
 const METHOD_DEFLATE = 8;
-/**
- * Compressed bytes read per step. Deflate expands at most about 1032 times,
- * so one step inflates to 66 MiB in the worst case and far less in practice.
- */
-const READ_CHUNK = 64 * 1024;
 /**
  * An entry no larger than this, compressed and inflated, is read and
  * inflated in one step: most addon files are small, and a stream per file
@@ -49,14 +47,6 @@ const READ_CHUNK = 64 * 1024;
  */
 const ONE_STEP_COMPRESSED = 1024 * 1024;
 const ONE_STEP_INFLATED = 8 * 1024 * 1024;
-
-/** The archive is not a zip this reader can unpack; the message says why (for the log). */
-export class ZipFormatError extends Error {
-  constructor(reason: string) {
-    super(reason);
-    this.name = "ZipFormatError";
-  }
-}
 
 export interface ZipEntry {
   /** The entry's path as stored; a directory ends in a slash. */
@@ -249,42 +239,7 @@ export async function writeZipEntry(fh: FileHandle, entry: ZipEntry, destination
 
   const fd = openSync(destinationPath, "w");
   try {
-    let written = 0;
-    const write = (chunk: Uint8Array): void => {
-      written += chunk.length;
-      // Also the zip-bomb guard: an entry never grows past its declared size.
-      if (written > entry.uncompressedSize) {
-        bad("an entry is larger than declared");
-      }
-      writeAll(fd, chunk);
-    };
-    const inflate = entry.method === METHOD_DEFLATE ? new Inflate((chunk) => write(chunk)) : null;
-    const buffer = Buffer.alloc(Math.min(READ_CHUNK, Math.max(entry.compressedSize, 1)));
-    for (let read = 0; read < entry.compressedSize; ) {
-      const want = Math.min(buffer.length, entry.compressedSize - read);
-      const { bytesRead } = await fh.read(buffer, 0, want, dataStart + read);
-      if (bytesRead === 0) {
-        bad("unexpected end of file");
-      }
-      read += bytesRead;
-      const chunk = buffer.subarray(0, bytesRead);
-      if (inflate) {
-        try {
-          inflate.push(chunk, read === entry.compressedSize);
-        } catch (err) {
-          if (err instanceof ZipFormatError) throw err;
-          bad(`an entry does not inflate: ${err instanceof Error ? err.message : String(err)}`);
-        }
-      } else {
-        write(chunk);
-      }
-    }
-    if (inflate && entry.compressedSize === 0) {
-      bad("a compressed entry has no data");
-    }
-    if (written !== entry.uncompressedSize) {
-      bad("an entry is smaller than declared");
-    }
+    await consumeZipEntry(fh, entry, (chunk) => writeAll(fd, chunk));
   } finally {
     closeSync(fd);
   }
