@@ -1,0 +1,60 @@
+"""Throttled self-update fixture for the live engine (UI-level check).
+
+Serves a stub 1.4.1 release from loopback HTTP at ~64 KiB/s so the whole
+download takes ~160 s, past the bridge's old 120 s request deadline. The
+live engine is pointed here by the bin/wowdeck-x86_64 launcher for the
+duration of the check only. Nothing under the owner's data is touched: the
+engine keeps its real data dir, and staged files land in this fixture's
+TMPDIR.
+"""
+import json, os, pathlib, threading, time, zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+root = pathlib.Path('/home/deck/homebrew/data/wowdeck/release-1.4.0-ui')
+root.mkdir(exist_ok=True)
+(root / 'tmp').mkdir(exist_ok=True)
+package = root / 'update.zip'
+if not package.exists():
+    with zipfile.ZipFile(package, 'w', zipfile.ZIP_STORED) as z:
+        z.writestr('wowdeck/plugin.json', json.dumps({'name': 'WoWDeck', 'version': '1.4.1'}))
+        z.writestr('wowdeck/package.json', json.dumps({'name': 'wowdeck', 'version': '1.4.1'}))
+        z.writestr('wowdeck/main.py', '# fixture\n')
+        z.writestr('wowdeck/dist/index.js', 'fixture\n')
+        z.writestr('wowdeck/bin/wowdeck-x86_64', 'fixture')
+        z.writestr('wowdeck/padding', b'x' * (10 * 1024 * 1024))
+body = package.read_bytes()
+
+origin = ['http://127.0.0.1:0']
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        if self.path == '/asset':
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            try:
+                for i in range(0, len(body), 65536):
+                    self.wfile.write(body[i:i + 65536])
+                    self.wfile.flush()
+                    time.sleep(1)  # ~64 KiB/s; 10 MiB in ~160 s
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+        release = {'tag_name': 'v1.4.1', 'assets': [{'name': 'WoWDeck.zip', 'url': origin[0] + '/asset'}]}
+        data = json.dumps(release if self.path.endswith('/latest') else []).encode()
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+server.daemon_threads = True
+origin[0] = 'http://127.0.0.1:' + str(server.server_port)
+(root / 'fixture.port').write_text(str(server.server_port))
+print(json.dumps({'listening': origin[0], 'packageBytes': len(body)}), flush=True)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+while True:
+    time.sleep(3600)

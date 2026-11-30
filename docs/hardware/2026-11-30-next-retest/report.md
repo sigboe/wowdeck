@@ -4,6 +4,11 @@ Status: finished. The changed behavior from all three PRs merged into `next`
 today passed the checks below on the owner's Steam Deck. This was a focused
 regression pass, not the full release regression plan.
 
+A second pass the same evening, after the slow-download bridge fix landed
+locally, deployed the branch build (main.py 924f81a, engine from `next`) and
+verified the throttled self-update fix at the bridge and UI levels; see
+"Slow self-update downloads" below.
+
 ## Build and scope
 
 Target was `deck`, the default target for the owner's Deck request. The Deck
@@ -57,6 +62,27 @@ R-15 sampled the engine's RSS every 10 ms. Its per-operation peaks were:
 The process's final VmHWM was 91,464 KiB. Sampled RSS and the kernel's
 high-water accounting are separate observations; both were below the bound.
 
+## Slow self-update downloads
+
+The 29 November session-2 observation — a throttled self-update download
+toasts failure while the engine keeps downloading and stages the package —
+was fixed on the release branch (the bridge no longer ends
+`system.updateStage` and `system.installPrBuild` at the 120 s request
+deadline). Verified on the same Deck, 30 November 2026, on the branch build
+`924f81a` with `next`'s engine:
+
+| Claim | Result | Method and evidence |
+| --- | --- | --- |
+| A slow download outlives the old deadline at the bridge | Passed | SSH harness against the deployed main.py and engine: a ~128 s fixture download answered with the staged artifact, 66 progress events, mode 0600 and a verified sha256, instead of the previous 120 s timeout error with late staging. slow-bridge-after.log and slow-bridge-before.log |
+| Cancelling a slow download stays clean | Passed | Same harness; `system.cancelDownload` mid-download resolved the stage call as `cancelled`, staged nothing and left no partial file. cancel-bridge-after.log |
+| A throttled update in the UI keeps showing progress past 120 s | Passed | UI with a loopback fixture launcher (~64 KiB/s, 10.5 MB). At 130 s the Options row read "DOWNLOADING 8.7 OF 10.5 MB"; the toast capture held only the controller notice, no failure toast. The download then completed into Preparing and Decky's own 1.4.1 prompt, which was cancelled. Engine log shows the staged package; the staged zip was mode 0600 with the exact fixture size. ui-throttled-update.log |
+
+The fixture method matched the 29 November session 2: a temporary launcher
+for the engine binary with a fixture release URL and TMPDIR, the owner's
+real data dir untouched, and full restoration afterwards — including
+restoring `state.json` from the pre-test backup after the update check had
+written the fixture's release records into it.
+
 ## Fixtures and limits
 
 All writable game fixtures lived under
@@ -85,6 +111,15 @@ this effort.
 
 ## Final state
 
+The slow-download pass left the Deck on the branch build: the real engine
+binary (sha256 `acc8870fc696ffee3029975959249cc6832f0794229dcb8baf98e9c0a18a0307`,
+identical to the deployed build) restored over the fixture launcher and the
+plugin reloaded from it; `state.json` restored from the pre-test backup with
+no fixture URLs or 1.4.1 release records remaining and the plugin-update
+fields at their pre-test values; autoUpdate on; the fixture server, package,
+staged zip and scripts removed; the owned tunnel closed. The earlier
+retest's state below still applies otherwise.
+
 The disposable engine exited after the archive sequence. All diagnostic
 executables, fixture games, settings backups, ZIPs and staged files under
 `next-1130-test` were deleted. No owner addon was installed, updated, removed
@@ -103,6 +138,13 @@ system setting or other plugin was changed.
 
 ## Evidence
 
+- Slow-download fix: [bridge run before/after](evidence/slow-bridge-before.log),
+  [after](evidence/slow-bridge-after.log),
+  [cancellation](evidence/cancel-bridge-after.log),
+  [UI throttled update](evidence/ui-throttled-update.log),
+  [fixture server](evidence/update-fixture.py.txt),
+  [bridge harnesses](evidence/slow-bridge.py.txt) and
+  [cancel harness](evidence/cancel-bridge.py.txt).
 - [Deployment](evidence/deployment.log), [initial state](evidence/initial.log),
   [memory and integrity results](evidence/device-memory.log).
 - [Diagnostic harness source](evidence/device-check.ts.txt) and
