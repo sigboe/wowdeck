@@ -8,6 +8,8 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ### Fixed
 
+- Slow WoWDeck downloads keep showing progress until they finish or you cancel them.
+
 - Installing an addon now also installs the libraries its required libraries need.
 
 - Installing and updating large addon archives use less memory.

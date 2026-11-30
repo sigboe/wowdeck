@@ -124,6 +124,65 @@ class EngineReplyTests(unittest.TestCase):
         self.assertEqual(self.read_reply(b'{"id":1,"result":{"ok":true}}'), {"ok": True})
 
 
+class DownloadRequestTests(unittest.IsolatedAsyncioTestCase):
+    async def request(self, method: str, *, error: bool = False, end: str = "reply") -> Any:
+        backend = main.BackendProcess("unused")
+
+        async def started() -> None:
+            return None
+
+        class Writer:
+            def write(self, payload: bytes) -> None:
+                self.message = main.json.loads(payload)
+
+            async def drain(self) -> None:
+                loop = asyncio.get_running_loop()
+                if end == "exit":
+                    loop.call_soon(backend._fail_all_pending, "engine_exited", "Engine process exited")
+                    return
+                if end == "cancel":
+                    loop.call_soon(asyncio.current_task().cancel)
+                    return
+                # Deliver after request starts awaiting. A zero deadline
+                # expires deterministically, without real-time sleeps.
+                reply = {"id": self.message["id"]}
+                reply.update({"error": {"code": "download_failed", "message": "offline"}}
+                             if error else {"result": {"staged": True}})
+                loop.call_soon(backend._resolve, reply)
+
+        backend.ensure_started = started
+        backend.proc = types.SimpleNamespace(stdin=Writer())
+        try:
+            with mock.patch.object(main, "REQUEST_TIMEOUT", 0):
+                return await backend.request(method)
+        finally:
+            self.assertEqual(backend._pending, {})
+
+    async def test_update_downloads_outlive_the_normal_request_deadline(self) -> None:
+        for method in ("system.updateStage", "system.installPrBuild"):
+            with self.subTest(method=method):
+                self.assertEqual(await self.request(method), {"staged": True})
+
+    async def test_download_failure_still_reaches_the_caller(self) -> None:
+        with self.assertRaises(main.BackendError) as raised:
+            await self.request("system.updateStage", error=True)
+        self.assertEqual(raised.exception.code, "download_failed")
+
+    async def test_other_requests_keep_their_deadline(self) -> None:
+        with self.assertRaises(main.BackendError) as raised:
+            await self.request("system.getStatus")
+        self.assertEqual(raised.exception.code, "timeout")
+
+    async def test_engine_exit_ends_a_download_wait(self) -> None:
+        with self.assertRaises(main.BackendError) as raised:
+            await self.request("system.updateStage", end="exit")
+        self.assertEqual(raised.exception.code, "engine_exited")
+
+    async def test_cancelled_caller_leaves_no_pending_request(self) -> None:
+        with self.assertRaises(asyncio.CancelledError):
+            await self.request("system.installPrBuild", end="cancel")
+
+
 class RpcForwarderTests(unittest.TestCase):
     def test_forwards_method_and_params_unchanged(self) -> None:
         backend = StubBackend(result={"addon": {"id": "x"}})

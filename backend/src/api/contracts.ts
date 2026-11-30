@@ -1268,6 +1268,8 @@ export interface MethodMap {
      * (total from Content-Length). system.cancelDownload aborts it: the
      * partial file is deleted, nothing is staged, and `error.code` is
      * "cancelled". A failure partway is "download_failed".
+     * The bridge waits for the download's terminal answer without its
+     * ordinary request deadline; slow downloads remain cancellable.
      * A `prUpdate` offer stages through system.installPrBuild's path: the
      * PR builds list is read again, the build must still be the offered
      * version ("not_listed" otherwise), and its zip must match the
@@ -1313,6 +1315,8 @@ export interface MethodMap {
      * "cancelled" (system.cancelDownload). The download reports its bytes
      * as `system.downloadProgress` events, the total from the list's
      * `zipSize`.
+     * Like system.updateStage, the bridge waits for its terminal answer
+     * without the ordinary request deadline.
      */
     params: {
       /** The PR's number. */

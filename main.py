@@ -282,13 +282,18 @@ class BackendProcess:
         try:
             proc.stdin.write((payload + "\n").encode("utf-8"))
             await proc.stdin.drain()
-            return await asyncio.wait_for(fut, REQUEST_TIMEOUT)
+            # Download bodies intentionally have no total time limit. Ending
+            # this wait after 120 s reported failure while the engine kept
+            # downloading and staged a package. Wait for success, failure or
+            # system.cancelDownload; engine exit also fails pending futures.
+            timeout = None if method in {"system.updateStage", "system.installPrBuild"} else REQUEST_TIMEOUT
+            return await asyncio.wait_for(fut, timeout)
         except (BrokenPipeError, ConnectionResetError):
-            self._pending.pop(msg_id, None)
             raise BackendError("engine_unavailable", "Engine process is not responding") from None
         except TimeoutError:
-            self._pending.pop(msg_id, None)
             raise BackendError("timeout", f"Request {method} timed out") from None
+        finally:
+            self._pending.pop(msg_id, None)
 
     def stop(self) -> None:
         """Stops the engine without ever yielding to the event loop.
