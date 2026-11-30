@@ -8,6 +8,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ### Fixed
 
+- Installing and updating large addon archives use less memory.
 - Restoring large settings backups and preparing WoWDeck updates use less memory.
 
 - Ledger column headers and item rows leave more space inside their focus highlights.

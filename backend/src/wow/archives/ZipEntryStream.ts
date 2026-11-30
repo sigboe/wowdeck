@@ -1,11 +1,12 @@
-/** Bounded entry decoding for backups and package verification (project-owned). */
+/** Bounded entry decoding for addon archives, backups and package verification (project-owned). */
 import { readSync } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createInflateRaw, crc32 } from "node:zlib";
 import { strFromU8 } from "fflate";
-import { ZipFormatError, type ZipEntry } from "./ZipFile";
+import type { ZipEntry } from "./ZipFile";
+import { ZipFormatError } from "./ZipFormatError";
 
 /** A decoded entry differs from the size its listing declares. */
 export class ZipEntrySizeError extends ZipFormatError {}

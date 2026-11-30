@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { deflateSync, zipSync } from "fflate";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
@@ -10,6 +10,7 @@ import { readZipEntries } from "../src/wow/archives/ZipFile";
 const TMP = "/tmp/opencode/wowdeck-tests/zip-file";
 rmSync(TMP, { recursive: true, force: true });
 mkdirSync(TMP, { recursive: true });
+afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
 const text = (value: string): Uint8Array => new TextEncoder().encode(value);
 
@@ -191,8 +192,28 @@ describe("streaming zip extraction", () => {
     expect(fileCount).toBe(41);
     expect(totalBytes).toBe(TOC.length + 40 * 1_200_000);
     expect(readFileSync(join(dest, "Foo/media/texture39.blp")).equals(halfCompressible(1_200_000, 40))).toBe(true);
-    // The streaming extractor grows by about 22 MiB; the whole-archive unzip by about 1.6 GiB.
-    expect(grownKiB / 1024).toBeLessThan(256);
+    // R-15 keeps the engine near 200 MB; leave room for its other work.
+    expect(grownKiB / 1024).toBeLessThan(128);
+  }, 30_000);
+
+  test("highly compressible large entries stay within R-15's memory budget", () => {
+    const content = new Uint8Array(32 * 1024 * 1024).fill(1);
+    const deflated = deflateRawSync(content);
+    const entries: RawEntry[] = [{ name: "Foo/Foo.toc", content: TOC }];
+    for (let i = 0; i < 8; i++) {
+      entries.push({ name: `Foo/data${i}.bin`, content, deflated });
+    }
+    const { zipPath, dest } = fixture("compressible-large", rawZip(entries));
+    const run = Bun.spawnSync([process.execPath, join(import.meta.dir, "helpers/extract-peak.ts"), zipPath, dest]);
+    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+    const { grownKiB, fileCount, totalBytes } = JSON.parse(run.stdout.toString());
+    expect(fileCount).toBe(9);
+    expect(totalBytes).toBe(TOC.length + 8 * content.length);
+    for (let i = 0; i < 8; i++) {
+      expect(readFileSync(join(dest, `Foo/data${i}.bin`)).equals(content)).toBe(true);
+    }
+    // R-15 keeps the engine near 200 MB; measure only extraction in a fresh child.
+    expect(grownKiB / 1024).toBeLessThan(128);
   }, 30_000);
 
   for (const stored of [false, true]) {
