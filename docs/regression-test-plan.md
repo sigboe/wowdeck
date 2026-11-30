@@ -475,6 +475,7 @@ PU-42 passed through the normal Beta .52-to-.53 offer and native install.
 
 | ID | Pri | S | Steps | Expected |
 |---|---|---|---|---|
+| PU-MEM | P1 | | Prepare a full WoWDeck update package; cancel once during verification, then retry | Cancellation stages nothing. Retry reaches Decky's prompt. Child-process memory coverage is in `backend/tests/backup-update-memory.test.ts`. |
 | PU-1 | P1 | S | Repo private (the state until the public flip), no token or one GitHub won't accept for it: reload the plugin, open Options → Updates | Row "WoWDeck \<version\>" / "Couldn't check for a newer release"; **no toast, no error**; one log line `[plugin-update] check unavailable: … HTTP 404` (verified DEVICE 2026-10-25) |
 | PU-1b | P1 | | Private repo, GitHub token configured with read access to it — a fine-grained PAT needs **this repo selected** and **Contents: Read** (the owner's pre-flip setup): reload the plugin | Row "WoWDeck \<version\>" / "Up to date"; no toast; the log shows the one successful call — the token is used opportunistically and never logged (verified DEVICE 2026-10-25, owner-run: repo-scoped classic token saved in Options, row "Up to date", no `plugin-update` line in the fresh session log) |
 | PU-2 | P1 | | Wi-Fi off, reload the plugin (a fresh engine session), open Options → Updates | Same row as PU-1; the log shows the network error; the engine and every other feature start normally |
@@ -539,6 +540,7 @@ or restore strays remain. The pre-test snapshot is
 
 | ID | Pri | S | Steps | Expected |
 |---|---|---|---|---|
+| W-MEM | P1 | | Restore a backup containing a 256 MiB settings file; repeat with a damaged copy | The valid file restores exactly. Failure leaves the live WTF untouched. Child-process memory coverage is in `backend/tests/backup-update-memory.test.ts`. |
 | W-1 | P1 | S | Options → WTF backup | Caption plus "Last backup …" or "No backups yet" for the active installation |
 | W-2 | P0 | S | **Back up** on the **Back up now** row | Progress bar with percent, then a "Backup created" notification (also when you left Options while it ran); the zip is under `<plugin data>/wtf-backups/<flavor>/` |
 | W-3 | P1 | | **Manage backups** | Dialog in Steam's style; each backup is one row (no Restore/Delete buttons on it, a chevron); A Restore, X Delete in the footer; B closes. Scroll down and back up: rows keep room above them |

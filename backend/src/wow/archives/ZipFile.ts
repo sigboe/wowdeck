@@ -63,6 +63,7 @@ export interface ZipEntry {
   name: string;
   method: number;
   encrypted: boolean;
+  crc32: number;
   compressedSize: number;
   uncompressedSize: number;
   localHeaderOffset: number;
@@ -183,6 +184,7 @@ export async function readZipEntries(fh: FileHandle): Promise<ZipEntry[]> {
       name: strFromU8(directory.subarray(nameAt, extraAt), !(flags & 0x800)),
       method: directory.readUInt16LE(at + 10),
       encrypted: (flags & 1) !== 0,
+      crc32: directory.readUInt32LE(at + 16),
       compressedSize,
       uncompressedSize,
       localHeaderOffset,
