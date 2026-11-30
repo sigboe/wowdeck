@@ -1,0 +1,107 @@
+import os,sys,json,zipfile,subprocess,threading,time,queue,hashlib,struct,shutil
+root='/home/deck/homebrew/data/wowdeck/next-1130-test'
+engine='/home/deck/homebrew/plugins/wowdeck/bin/wowdeck-x86_64'
+def out(**x): print(json.dumps(x),flush=True)
+os.makedirs(root+'/WoW/_retail_/Interface/AddOns',exist_ok=True)
+open(root+'/WoW/_retail_/Wow.exe','wb').close()
+for v in ('1','2'):
+ with zipfile.ZipFile(root+'/Large-'+v+'.zip','w',zipfile.ZIP_DEFLATED) as z:
+  z.writestr('MemoryFixture/MemoryFixture.toc','## Interface: 110200\n## Title: Memory Fixture\n## Version: '+v+'.0\n')
+  for i in range(8):
+   with z.open('MemoryFixture/media'+str(i)+'.dat','w') as f:
+    for j in range(32):f.write(v.encode()*1048576)
+os.makedirs(root+'/home',exist_ok=True)
+env=dict(os.environ,HOME=root+'/home',WOWDECK_DATA_DIR=root+'/data',WOWDECK_CHILD='1')
+p=subprocess.Popen([engine],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=open(root+'/engine-stderr.log','w'),text=True,env=env)
+q=queue.Queue(); rss=[];stop=False
+def reader():
+ for line in p.stdout:
+  try:q.put(json.loads(line))
+  except ValueError:pass
+def sample():
+ while not stop:
+  try:
+   fields=dict((l.split(':',1)[0],l.split(':',1)[1].strip()) for l in open('/proc/'+str(p.pid)+'/status') if ':' in l)
+   rss.append(int(fields.get('VmRSS','0 kB').split()[0]))
+  except FileNotFoundError:break
+  time.sleep(.01)
+threading.Thread(target=reader,daemon=True).start();threading.Thread(target=sample,daemon=True).start()
+seq=0
+def call(method,params):
+ global seq
+ seq+=1;start=len(rss);t=time.monotonic()
+ p.stdin.write(json.dumps(dict(id=seq,method=method,params=params))+'\n');p.stdin.flush()
+ while True:
+  r=q.get(timeout=90)
+  if r.get('id')==seq:break
+ assert 'error' not in r,r
+ result=r.get('result',{})
+ peak=max(rss[start:] or [0])
+ out(method=method,seconds=round(time.monotonic()-t,3),peakRSSKiB=peak,status=result.get('operation',{}).get('status'),pid=p.pid)
+ if method.startswith('addons.'):
+  assert result.get('operation',{}).get('status')=='installed',result
+  assert peak<200*1024,('R-15 memory bound exceeded',peak)
+ return result
+try:
+ call('settings.set',{'settings':{'autoUpdate':False}})
+ installations=call('installations.add',{'path':root+'/WoW/_retail_','clientType':'retail'})
+ iid=installations['installations'][0]['id']
+ aid=call('addons.install',{'installationId':iid,'providerId':'File','externalId':root+'/Large-1.zip'})['addon']['id']
+ call('addons.install',{'installationId':iid,'providerId':'File','externalId':root+'/Large-2.zip'})
+ call('addons.rollback',{'addonId':aid})
+ call('addons.install',{'installationId':iid,'providerId':'File','externalId':root+'/Large-2.zip'})
+ hwm=next(l for l in open('/proc/'+str(p.pid)+'/status') if l.startswith('VmHWM:')).strip()
+ assert int(hwm.split()[1])<200*1024,hwm
+ expected=hashlib.sha256(b'2'*1048576*32).hexdigest()
+ for i in range(8):
+  h=hashlib.sha256()
+  with open(root+'/WoW/_retail_/Interface/AddOns/MemoryFixture/media'+str(i)+'.dat','rb') as f:
+   while b:=f.read(1048576):h.update(b)
+  assert h.hexdigest()==expected
+ out(addonSequence='passed',hwm=hwm,allEightFilesHashVerified=True)
+finally:
+ stop=True;p.terminate();p.wait(timeout=10)
+# Large settings fixture, then a real service-created backup via the compiled harness.
+os.makedirs(root+'/wtf-game/_retail_/WTF',exist_ok=True)
+h=hashlib.sha256()
+with open(root+'/wtf-game/_retail_/WTF/Config.wtf','wb') as f:
+ for i in range(256):b=b'a'*1048576;f.write(b);h.update(b)
+open(root+'/wtf-sha','w').write(h.hexdigest())
+def check(mode,extra=None):
+ args=[root+'/device-check',mode,root]+([extra] if extra else [])
+ r=subprocess.run(args,capture_output=True,text=True,timeout=120)
+ if r.returncode:print(r.stderr,flush=True)
+ assert r.returncode==0,(mode,r.returncode)
+ data=json.loads(r.stdout.strip().splitlines()[-1]);out(**data)
+ if mode not in ('wtf-prepare',):assert data['peakKiB']<200*1024,data
+ return data
+check('wtf-prepare');check('wtf-cancel');check('wtf-damaged');check('wtf-restore')
+for stored in (False,True):
+ name='update-stored.zip' if stored else 'update.zip'
+ with zipfile.ZipFile(root+'/'+name,'w',zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED) as z:
+  z.writestr('wowdeck/plugin.json','{"name":"WoWDeck","version":"1.0.0"}')
+  for n in ('package.json','main.py','dist/index.js'):z.writestr('wowdeck/'+n,'fixture')
+  for arch in ('x86_64','aarch64'):
+   source='/home/deck/homebrew/plugins/wowdeck/bin/wowdeck-'+arch
+   z.write(source,'wowdeck/bin/wowdeck-'+arch)
+ out(package=name,zipBytes=os.stat(root+'/'+name).st_size)
+ if not stored:check('update-cancel',name)
+ check('update-valid',name)
+# Corrupt an engine body while retaining a complete central directory, then sizes and CRC.
+for damage in ('body','size','crc'):
+ bad=root+'/update-'+damage+'.zip';shutil.copyfile(root+'/update.zip',bad)
+ with zipfile.ZipFile(bad) as z:entry=z.getinfo('wowdeck/bin/wowdeck-x86_64');offset=entry.header_offset
+ with open(bad,'r+b') as f:
+  if damage=='body':
+   f.seek(offset+26);n,e=struct.unpack('<HH',f.read(4));at=offset+30+n+e+entry.compress_size//2
+   f.seek(at);b=f.read(1);f.seek(at);f.write(bytes([b[0]^255]))
+  else:
+   data=f.read();start=data.index(b'PK\x01\x02');at=start
+   while True:
+    n,e,c=struct.unpack_from('<HHH',data,at+28)
+    if data[at+46:at+46+n]==b'wowdeck/bin/wowdeck-x86_64':break
+    at+=46+n+e+c
+   pos=at+(24 if damage=='size' else 16);value=struct.unpack_from('<I',data,pos)[0]
+   f.seek(pos);f.write(struct.pack('<I',value+1 if damage=='size' else value^1))
+ check('update-bad',os.path.basename(bad));os.remove(bad)
+out(result='all memory and integrity checks passed')
