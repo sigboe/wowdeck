@@ -5,6 +5,7 @@
 - [Language](#language)
 - [Get Addons rework](#get-addons-rework)
 - [WoW clients](#wow-clients)
+- [Installing WoW](#installing-wow)
 - [Addon archives](#addon-archives)
 - [Addon recovery](#addon-recovery)
 
@@ -333,6 +334,26 @@ _Avoid_: state restore
 
 ## WoW clients
 
+**WoW client**:
+One game of the World of Warcraft family that Battle.net installs and starts
+on its own: Retail, Classic, Classic Era, Anniversary, Forever and their test
+versions.
+_Avoid_: flavor, game version (in UI text)
+
+**WoW folder**:
+The World of Warcraft folder that holds one folder per installed WoW client.
+_Avoid_: WoW install, game folder, WoW root (in UI text)
+
+**Installation**:
+One WoW client's folder inside a WoW folder, which WoWDeck manages addons for.
+_Avoid_: WoW install, flavor folder
+
+**Unavailable installation**:
+An installation whose folder can't be reached right now, such as one on an SD
+card that's out. WoWDeck keeps it and pauses its addon work until the folder
+returns. It is never removed for being unavailable.
+_Avoid_: missing, broken, offline installation
+
 **Client table**:
 The one record per WoW client in `backend/src/wow/clients.ts` (`WOW_CLIENTS`).
 Each record holds the client's flavor folder, game type, short name, full
@@ -410,6 +431,40 @@ _Avoid_: Forever (beta), Classic Beta
 Restoring one WoW version's WTF (its current settings or one of its backups)
 into another version's installation. The source is only read; nothing moves.
 _Avoid_: migrate, transfer, cross-flavor restore
+
+## Installing WoW
+
+**Battle.net**:
+Blizzard's launcher as WoWDeck sees it: the launcher itself, the Steam
+shortcut that starts it and the Proton prefix it runs in, taken together. One
+Battle.net can install and start several WoW clients.
+_Avoid_: Battle.net install, launcher prefix
+
+**Install WoW**:
+WoWDeck's guided setup for a player with no WoW yet: it gets Battle.net
+ready and downloads the WoW client the player picks. The player signs in to
+Battle.net in Battle.net's own window; WoWDeck never handles the account.
+_Avoid_: WoW installer, setup wizard
+
+**Patch product**:
+The name Blizzard's patch servers give a WoW client's files, for example
+`wowf` for Forever or `wow_classic_era` for Classic Era. Install WoW downloads
+a client by its patch product. It is neither the product code that starts a
+client nor always the same as its version UID.
+_Avoid_: product code, TACT code
+
+**Branding**:
+The name and artwork Install WoW gives the Steam shortcut it creates: World of
+Warcraft, World of Warcraft Classic, World of Warcraft: Forever or Battle.net.
+Each has a curated artwork set with backups. The player picks one once, during
+Install WoW.
+_Avoid_: theme, skin, art pack
+
+**Adopt**:
+WoWDeck creating the Steam shortcut for a WoW it installed on an SD card or
+drive that was set up on another machine, with the branding chosen there.
+It happens by itself when the card is inserted.
+_Avoid_: import, restore, re-add
 
 ## Addon archives
 

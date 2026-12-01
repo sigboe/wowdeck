@@ -1,0 +1,31 @@
+# Install WoW through the Agent's local API, not Battle.net's window
+
+Accepted 2026-12-01, for Install WoW (spike #366).
+
+There are two ways to make Battle.net download a WoW client without a
+player at the screen:
+
+- **Battle.net's window.** `Battle.net.exe --game=<code> --install` opens
+  the install dialog in a running, signed-in Battle.net. On kaptan
+  (2026-11-06) this worked, but only after a sign-in. We also had to type
+  the folder into Wine's file dialog through a virtual keyboard and check a
+  screenshot before every Enter.
+- **The Agent's local API.** Blizzard's Agent serves HTTP on a random
+  loopback port, written to `Agent.dat`. A caller inside the prefix gets an
+  authorization token from `GET /agent`. Calls from the host get 401. The
+  caller then starts the install with `POST /install` and
+  `POST /install/<uid>` and reads progress as JSON. DroidDeck has shipped
+  this route.
+
+We use the Agent's API. It needs no window and no typing, and it reports
+progress WoWDeck can show. If #366 confirms it, it also needs no
+signed-in account, so the player signs in at their first Play. We write
+our own in-prefix helper and engine module from the protocol. We don't copy
+DroidDeck's code, and the README credits DroidDeck for working out the
+protocol.
+
+The API is undocumented. It has been stable for years, but Blizzard can
+change it. When a call fails, Install WoW stops cleanly: it keeps
+Battle.net, removes the partial download, and tells the player to open
+Battle.net and install World of Warcraft there, with a button that starts
+it. We don't fall back to driving Battle.net's window.
