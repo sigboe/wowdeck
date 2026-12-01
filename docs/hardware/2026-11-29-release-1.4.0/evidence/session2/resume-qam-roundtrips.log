@@ -1,0 +1,7 @@
+press rb → focus="Resume fixture" tab="Get Addons"
+probe tab focus → tab="Get Addons" focus="Resume fixture"
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":false,"width":300,"focus":"Resume fixture","tab":"Get Addons"}
+seek Latest → found "Latest" (jump, 5 matches) → focus="Latest"
+FAIL wait text ~ Load more: text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager GET ADDONS Resume fixture Search Latest Popular Manual Install TradeSkillMaster SOURCE CurseForge Ronin - GSE Suite CurseForge · by Ron1n90c · v4.4.0 The ultimate GSE macros. Tank, DPS & Heal for Retail + WoW: Forever. Free, one click. 2.1K 4 29 Nov Transmog Hub CurseForge · by kagor4 · v1.17.0.20261129 Save your transmog, browse and try on other players' outfits on any race, see w"
+at: tree="QuickAccess-NA" focus="Latest" route="/routes/library/app/945360" plugin="WoWDeck" tab="Get Addons"

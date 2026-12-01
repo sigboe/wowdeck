@@ -1,0 +1,11 @@
+import os,zipfile,json
+root='/home/deck/homebrew/data/wowdeck/release-1.4.0-fixture'
+os.makedirs(root+'/WoW/_retail_/Interface/AddOns',exist_ok=True)
+open(root+'/WoW/_retail_/Wow.exe','wb').close()
+for v in ('1','2'):
+ with zipfile.ZipFile(root+'/Large-'+v+'.zip','w',zipfile.ZIP_DEFLATED) as z:
+  z.writestr('ReleaseLarge/ReleaseLarge.toc','## Interface: 110200\n## Title: Release Large Fixture\n## Version: '+v+'.0\n')
+  for i in range(8):
+   with z.open('ReleaseLarge/media'+str(i)+'.dat','w') as f:
+    for j in range(32): f.write((v.encode()*1048576))
+print('fixture: two ZIPs, 256 MiB extracted data each')

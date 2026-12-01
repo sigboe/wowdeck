@@ -1,0 +1,11 @@
+target SharedJSContext → target=SharedJSContext
+eval --file=/home/sigurdb/.scratch/release140-tmp/… → installer requested → tree="ModalDialogOverlay_Modal_34" focus="Update"
+probe text items → text="scrollTop=[] Update WoWDeck Are you sure you want to update WoWDeck to version 1.4.0? Update Cancel" items="Update | Cancel"
+press a → focus="Updating"
+open → tree="QuickAccess-NA" focus=null plugin=null
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0] Decky Decktation MagicPods TunnelDeck Shotty Bluetooth ProtonDB Badges 1 plugin is hidden from this list 4 plugins are disabled" items="Decktation | MagicPods | TunnelDeck | Shotty | Bluetooth | ProtonDB Badges"
+diagnose → {"ui":{"tree":"QuickAccess-NA","focus":null,"route":"/routes/library/app/4221385996","plugin":null,"tab":null},"panel":{"tab":null,"busy":null,"alerts":[]},"engine":{"error":"rpc system.getStatus: Error: no answer in 3000 ms"},"installations":{"error":"rpc installations.list: Error: no answer in 3000 ms"},"errors":[]}
+close → tree="GamepadUI_Full_Root" focus="Play Forever"
+open → tree="QuickAccess-NA" focus=null plugin="WoWDeck" tab="My Addons"
+probe tab text items → tab="My Addons" text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Forever INSTALLED (14) Update all (2) ConsolePort CurseForge · 3.3.16 → 3.3.17 OneForAll - Forever CurseForge · 6.3.0 → 6.4.0 Addon Update Notifications WowUp Hub · 1.0.30 Baganator CurseForge · 870 Forever Loot Sparkles CurseForge · v2.1.0 MinimapButtonButton CurseForge · 1.24.18 RestedXP Guide CurseForge · v4.11.40 Road To Sixty CurseForge · 1.20.13 Syndicator CurseForg" items="MY ADDONS | Forever | Update all (2)"
+diagnose → {"ui":{"tree":"QuickAccess-NA","focus":null,"route":"/routes/library/app/4221385996","plugin":"WoWDeck","tab":"My Addons"},"panel":{"tab":"My Addons","busy":0,"alerts":[]},"engine":{"backendVersion":"1.4.0","protocolVersion":1,"pid":141445},"installations":{"count":3,"active":[{"id":"5e80311f078e","gameType":"forever"}]},"errors":[]}

@@ -1,5 +1,4 @@
 import { backendErrorMessage } from "../errors";
-import { TsmIcon } from "../icons/TsmIcon";
 import { useEffect, useState } from "react";
 import {
   ButtonItem,
@@ -32,6 +31,10 @@ export function allowanceText(
     : `${account.followedCount} of ${account.allowance} realms followed`;
 }
 
+type Follow = TradeSkillMasterAccount["follows"][number];
+/** A follow's row key, stable across reads. */
+const followKey = (follow: Follow) => `${follow.realmId}${follow.auctionHouseType}`;
+
 function ManageFollows({
   initial,
   closeModal,
@@ -41,7 +44,7 @@ function ManageFollows({
 }) {
   const { data, error: refreshError, loading, refresh } = useTsmAccount();
   const account = data ?? initial;
-  const [selected, setSelected] = useState<TradeSkillMasterAccount["follows"][number]>();
+  const [selected, setSelected] = useState<Follow>();
   const [busy, setBusy] = useState(false);
   const [lastRealm, setLastRealm] = useState<string>();
   const [error, setError] = useState<string>();
@@ -62,7 +65,11 @@ function ManageFollows({
         <Focusable key={selected ? "confirmation" : "follows"}>
           {/* Steam's settings: a count is body text, the follows are rows. */}
           <DialogBodyText>{allowanceText(account)}</DialogBodyText>
-          {loading && <DialogBodyText>Loading followed realms…</DialogBodyText>}
+          {/* A fixed slot: always laid out, only hidden, so the line coming
+              and going never moves the rows below it. */}
+          <DialogBodyText style={{ visibility: loading ? "visible" : "hidden" }}>
+            Loading followed realms…
+          </DialogBodyText>
           {refreshError && (
             <>
               <DialogBodyText style={{ color: STEAM.danger }}>{refreshError}</DialogBodyText>
@@ -85,17 +92,13 @@ function ManageFollows({
               style={{ display: "flex", flexDirection: "column", gap: "6px" }}
             >
               {account.follows.map((follow) => (
-                <FocusSlot
-                  key={follow.realmId + follow.auctionHouseType}
-                  view="tsm.manage"
-                  id={follow.realmId + follow.auctionHouseType}
-                >
+                <FocusSlot key={followKey(follow)} view="tsm.manage" id={followKey(follow)}>
                   <ButtonItem
                     label={realmLabel(follow.name, follow.auctionHouseType)}
                     description={`${follow.region} · ${follow.gameVersion}`}
                     onClick={() => {
                       setError(undefined);
-                      setLastRealm(follow.realmId + follow.auctionHouseType);
+                      setLastRealm(followKey(follow));
                       setSelected(follow);
                     }}
                   >
@@ -123,6 +126,12 @@ function ManageFollows({
                     auctionHouseType: selected.auctionHouseType,
                   })
                   .then((result) => {
+                    // The unfollowed row is gone: focus its neighbour, as Steam's lists do.
+                    const index = account.follows.findIndex(
+                      (f) => followKey(f) === followKey(selected),
+                    );
+                    const neighbour = account.follows[index + 1] ?? account.follows[index - 1];
+                    setLastRealm(neighbour && followKey(neighbour));
                     putTsmAccount(result);
                     setSelected(undefined);
                   })
@@ -167,10 +176,6 @@ export function TsmAccount() {
   const { data: account, error } = useTsmAccount();
   return (
     <>
-      <h2>
-        <TsmIcon style={{ verticalAlign: "-0.125em", marginRight: "0.35em" }} />
-        TradeSkillMaster
-      </h2>
       {error && (
         <PanelSectionRow>
           <Field label={error} />

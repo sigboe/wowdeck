@@ -100,7 +100,7 @@ export interface InstallRequest {
  * - stampUpdate: counts as an update for "newly updated" (PC-07);
  * - broadcast: progress and result events (a dependency only reports
  *   through its dependent's result);
- * - withDependencies: installs missing required dependencies (one level);
+ * - withDependencies: walks missing required dependencies of newly installed releases;
  * - keepPrevious: "existing" keeps the folders an install replaces when it
  *   replaces a record's own (if the setting is on); "always" keeps them
  *   whatever the setting, for an adopt: hand-copied files may exist nowhere
@@ -934,31 +934,36 @@ export class AddonService {
       const installed = records.require(addon.id);
       this.#foldersChanged(installation.id, [...(existing ? recordFolders(existing) : []), ...recordFolders(installed)]);
 
-      // Required dependencies install with it (apt/pacman-style: marked as
-      // automatically installed: a library, see libraries.ts), one level
-      // deep only, so this stays bounded however the real graph looks.
-      // Each dependency commits on its own (#110): one that fails leaves the
-      // addon and the others installed; once one leaves the installation
-      // recovery required, its transaction refuses the rest.
+      // Each library commits independently inside this gate turn. A stack
+      // visits children before later siblings without growing the call stack.
+      // Provider and installation are fixed for this traversal, so external
+      // ids identify targets. Mark before lookup, including failures/skips.
       const missingRequiredDependencies: string[] = [];
       const followUps: OperationResult[] = [];
+      const cleanupWarnings = new Set(cleanupWarning ? [cleanupWarning] : []);
       if (intent.withDependencies) {
-        for (const dep of addon.dependencies ?? []) {
-          if (records.find(installation.id, providerId, dep.externalAddonId)) {
-            continue;
-          }
+        const attempted = new Set([externalId]);
+        const pending = [...(installed.dependencies ?? [])].reverse();
+        while (pending.length) {
+          const dep = pending.pop()!;
+          if (attempted.has(dep.externalAddonId)) continue;
+          attempted.add(dep.externalAddonId);
+          if (records.find(installation.id, providerId, dep.externalAddonId)) continue;
           const result = await this.#installDependency(records, provider, dep.externalAddonId, installation);
-          if (!result) {
-            continue;
-          }
-          if (result.status === "failed") {
+          if (!result) continue;
+          const { operation, addon: library } = result;
+          followUps.push(operation);
+          if (operation.status === "failed") {
             missingRequiredDependencies.push(dep.externalAddonId);
+          } else if (library) {
+            for (const required of [...(library.dependencies ?? [])].reverse()) {
+              pending.push(required);
+            }
           }
-          followUps.push(result);
-          // A dependency's leftover is the operation's too: shown with it.
-          cleanupWarning ??= result.cleanupWarning;
+          if (operation.cleanupWarning) cleanupWarnings.add(operation.cleanupWarning);
         }
       }
+      cleanupWarning = [...cleanupWarnings].join(" ") || undefined;
       const operation: OperationResult = {
         operationId,
         addonId: addon.id,
@@ -992,9 +997,11 @@ export class AddonService {
     provider: AddonProvider,
     externalId: string,
     installation: WowInstallation,
-  ): Promise<OperationResult | null> {
+  ): Promise<{ addon?: AddonRecord; operation: OperationResult } | null> {
+    let addonName: string | undefined;
     try {
       const dependency = await this.#readAddon(provider, externalId, installation);
+      addonName = dependency.name;
       const folders = latestFile(dependency.files, installation.defaultAddonChannelType)?.folders ?? [];
       const present = await this.#presentFolders(records, installation);
       if (folders.some((folder) => present.has(folder))) {
@@ -1005,9 +1012,9 @@ export class AddonService {
         { intent: "dependency", providerId: provider.name, externalId, installation },
         dependency,
       );
-      return { ...operation, addonName: addon.name };
+      return { addon, operation: { ...operation, addonName: addon.name } };
     } catch (err) {
-      return failedOperation(this.#nextOperationId(), null, err);
+      return { operation: { ...failedOperation(this.#nextOperationId(), null, err), ...(addonName && { addonName }) } };
     }
   }
 

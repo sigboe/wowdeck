@@ -92,9 +92,10 @@ never suggest the next ticket while one is dangling.
 `CHANGELOG.md` is the players' release notes. Before editing it, read
 `docs/changelog.md`. Add the line in the commit that makes the change
 visible. One feature gets one line, however many tickets build it: a later
-ticket of the same feature edits that line instead of adding one. Before
-`/pr`, check that the branch's `CHANGELOG.md` diff has one line per feature
-or fix it ships.
+ticket of the same feature edits that line instead of adding one. A line
+describes a change from the newest stable release: a fix to something that
+is not in that release gets no line. Before `/pr`, and again on the release
+PR, run the checks in `docs/changelog.md` "Checking the changelog".
 
 ## Branching and merging
 
@@ -117,6 +118,15 @@ Merge PRs with a merge commit, not squash-merge. Before merging, squash
 the branch down to a few meaningful commits with imperative subjects
 (interactive rebase; one commit is fine for a small PR). Never mention this policy in commit
 messages or PR descriptions — the owner asks for it per PR.
+
+A PR from an outside contributor keeps their commits as they made them:
+squash, reword or re-author them only when the owner says so for that PR.
+Your fixes go on top as separate commits. Credit the PR author in the
+merge commit, even when their commits name only their coding agent: merge
+with `gh pr merge <n> --merge --body` (the T3 merge tool takes no message)
+and end the body with
+`Co-authored-by: <name> <<id>+<login>@users.noreply.github.com>`, where
+`gh api users/<login> --jq .id` gives the id.
 
 After a PR merges into `next`, run `make tidy` (dry run; `APPLY=1`
 removes). Never decide by hand whether a branch is merged. Worktree

@@ -1,0 +1,64 @@
+import asyncio, hashlib, importlib.util, json, logging, os, pathlib, sys, threading, time, types, zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+root=pathlib.Path('/home/deck/homebrew/data/wowdeck/release-acceptance-1130')
+root.mkdir(exist_ok=True)
+(root/'tmp').mkdir(exist_ok=True)
+(root/'home').mkdir(exist_ok=True)
+package=root/'slow.zip'
+with zipfile.ZipFile(package,'w',zipfile.ZIP_STORED) as z:
+    z.writestr('wowdeck/plugin.json',json.dumps({'name':'WoWDeck','version':'1.4.1'}))
+    for name in ('package.json','main.py','dist/index.js','bin/wowdeck-x86_64'):
+        z.writestr('wowdeck/'+name,'fixture')
+    z.writestr('wowdeck/padding',b'x'*(128*1024))
+body=package.read_bytes()
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*args):pass
+    def do_GET(self):
+        if self.path=='/asset':
+            self.send_response(200);self.send_header('Content-Length',str(len(body)));self.end_headers()
+            try:
+                for i in range(0,len(body),1024):
+                    self.wfile.write(body[i:i+1024]);self.wfile.flush();time.sleep(1)
+            except (BrokenPipeError,ConnectionResetError):pass
+            return
+        release={'tag_name':'v1.4.1','assets':[{'name':'WoWDeck.zip','url':origin+'/asset'}]}
+        data=json.dumps(release if self.path.endswith('/latest') else []).encode()
+        self.send_response(200);self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.daemon_threads=True
+origin='http://127.0.0.1:'+str(server.server_port)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+progress=[]
+async def emit(_event,message):
+    if message.get('event')=='system.downloadProgress':progress.append(message['params'])
+decky=types.ModuleType('decky');decky.logger=logging.getLogger('fixture')
+decky.DECKY_PLUGIN_DIR='/home/deck/homebrew/plugins/wowdeck'
+decky.DECKY_PLUGIN_RUNTIME_DIR=str(root/'state');decky.DECKY_USER_HOME=str(root/'home');decky.emit=emit
+sys.modules['decky']=decky
+spec=importlib.util.spec_from_file_location('bridge',sys.argv[1]);main=importlib.util.module_from_spec(spec);spec.loader.exec_module(main)
+os.environ.update(WOWDECK_RELEASES_URL=origin+'/releases/latest',TMPDIR=str(root/'tmp'))
+async def run():
+    backend=main.BackendProcess(decky.DECKY_PLUGIN_DIR+'/bin/wowdeck-x86_64')
+    try:
+        await backend.request('settings.set',{'settings':{'autoUpdate':False}})
+        check=await backend.request('system.updateCheck',{'force':True})
+        assert check.get('offer',{}).get('version')=='1.4.1',check
+        started=time.monotonic();print(json.dumps({'step':'download started','deadline':main.REQUEST_TIMEOUT}),flush=True)
+        try:
+            result=await backend.request('system.updateStage')
+            assert result['error'] is None,result
+            path=pathlib.Path(result['result']['artifact'].removeprefix('file://'))
+            assert path.stat().st_mode&0o777==0o600
+            assert result['result']['sha256']==hashlib.sha256(body).hexdigest()
+            print(json.dumps({'result':'passed','seconds':round(time.monotonic()-started,2),'progressEvents':len(progress),'mode':'0600','sha256Verified':True}),flush=True)
+        except main.BackendError as error:
+            print(json.dumps({'result':'bridge error','code':error.code,'seconds':round(time.monotonic()-started,2)}),flush=True)
+            for _ in range(35):
+                await asyncio.sleep(1)
+                staged=root/'tmp/wowdeck-update-1.4.1.zip'
+                if staged.exists() and staged.stat().st_size==len(body):break
+            assert staged.exists(),'no staged file after timeout'
+            print(json.dumps({'lateStaging':True,'size':staged.stat().st_size,'progressEvents':len(progress)}),flush=True)
+            if sys.argv[2]!='before':raise
+    finally:
+        backend.stop();server.shutdown()
+asyncio.run(run())

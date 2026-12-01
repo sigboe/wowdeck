@@ -144,6 +144,12 @@ inactive tabs show only their icon: three uppercase labels overflow 268 px
   and R1 on the last do nothing; `shoulderNav.ts`). Owner decision 2026-10-20
   after trying both: with three tabs in the narrow QAM bar, wrapping is the
   more jarring of the two.
+- **Views inside a pane** (the TradeSkillMaster destination's Auction data,
+  Dashboard and Ledger) use the same pills in a `PillBar`. It has no
+  shoulder glyphs, because L1/R1 keep switching plugin tabs, and every pill
+  shows its label, because the widened pane has the room. D-pad Left and Right switch views. Left on the
+  first pill returns to the destination list, as it does from the rest of the
+  pane (spec #308).
 
 **S16 [PROJECT] MUST** use Steam's QAM row components as they are:
 `PanelSection` / `PanelSectionRow` with `Field`, `ToggleField`, `DropdownItem`,
@@ -361,6 +367,19 @@ Concretely:
   Addons install target and category), goes in the floating pane under the
   tab bar, never as the first row of the list (owner, 2026-10-15). Rows of
   the list itself never float.
+- **Exception: the TradeSkillMaster destination floats only its title row**
+  (owner, 2026-11-24, #319). The row holds the destination's name and its
+  views' pills, right-aligned (`.wowdeck-pane-title`). The two floating rows
+  of filter controls took a fifth of the pane, and the owner asked for them
+  to scroll. Account, Realm, Character and Period are therefore the first
+  rows of the Dashboard and the Ledger, with Export among them on the
+  Ledger. The title row paints the QAM background 16 px above itself,
+  because scrolled rows showed through the scroller's padding above the
+  pills (DEVICE 2026-11-24). The Ledger's column header also floats (owner,
+  PR #318 review): it sticks right under the title row
+  (`.wowdeck-ledger-items-head`, offset by `--wowdeck-pane-bar-height`,
+  which `TsmDestination` measures) and shows its own scroll fade only while
+  rows scroll under it.
 - **Full-screen pages:** Steam's tab header is the pane (S18); view-wide
   controls go in `belowHeaderTabsContent`.
 - The scroll buffer (S21) includes every such pane: Decky's title, our tab
@@ -562,18 +581,19 @@ page audit clean.
 
 **S34 [PROJECT] MUST** keep anything we add to Steam's own pages invisible
 when it cannot be added safely, and never take Steam's focus. What: the
-"WoW addons" band (BEYOND-05) sits between the hero and the Play block and
-starts unfocused (Play keeps the page's first focus; Up reaches our
-buttons). The band, the tile badge and our Play button show only on linked
+"WoW addons" box (BEYOND-05, #252) sits under Steam's Play bar, where Steam
+puts its own Deck feedback box, in that box's measured look (device-notes
+§8.4h). It starts unfocused (Play keeps the page's first focus; Down
+reaches our buttons) and keeps one height in every state. The box, the tile badge and our Play button show only on linked
 games (GLOSSARY: Linked game) and only while Show in Steam is on. Until the
 settings and the linked games have both loaded, they show nothing.
 Why: it lives on Steam's React internals; a Steam update can move them
 (protondb-decky, which used the same patch, is archived). How:
 `steamGamePage.tsx` patches `/library/app/:appid` like protondb-decky and
-game-glance (renderFunc → `createReactTreePatcher` → splice into
-`appDetailsClasses.InnerContainer` at index 1), every step in a guard that
-logs once and leaves the page as Steam drew it, keyed so a re-render never
-adds a second band. State it needs comes from module scope (the QAM is
+game-glance. In renderFunc's output it finds the context provider whose
+`value` is the page's Play section component, and wraps that component to
+put our section after the Play bar. Every step is in a guard that logs once and leaves the
+page as Steam drew it, keyed so a re-render never adds a second box. State it needs comes from module scope (the QAM is
 closed there). The engine decides which games are linked
 (`linkedGames.get`). `linkedGames.ts` holds its answer, and the engine's
 `linkedGames.changed` event keeps it current. Nothing in `src/` works this

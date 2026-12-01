@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { WtfBackupService } from '../../backend/src/wow/wtf/WtfBackupService';
+import { UpdateStager } from '../../backend/src/wow/plugin/UpdateStager';
+
+const [mode, root, extra] = process.argv.slice(2) as [string,string,string];
+const hwm = () => Number(/^VmHWM:\s+(\d+) kB$/m.exec(readFileSync('/proc/self/status','utf8'))![1]);
+async function sha(path:string) { const h=createHash('sha256'); for await(const chunk of createReadStream(path)) h.update(chunk); return h.digest('hex'); }
+const before=hwm();
+const target={wtfPath:join(root,'wtf-game/_retail_/WTF'),flavor:'_retail_'};
+const svc = new WtfBackupService({backupRoot:()=>({path:join(root,'backups'),custom:false}),gameStatus:async()=> 'not_running', freeBytes:async()=>10*1024**3});
+let details:unknown;
+if (mode==='wtf-prepare') {
+  const b=await svc.createBackup(target,{kind:'manual'});
+  writeFileSync(join(root,'backup-name'),b.fileName);
+  writeFileSync(join(target.wtfPath,'Config.wtf'),'CURRENT SETTINGS');
+  details={backup:b.fileName};
+} else if (mode.startsWith('wtf-')) {
+  const name=readFileSync(join(root,'backup-name'),'utf8');
+  const good=join(root,'backups/_retail_',name);
+  const bad=good.replace('.zip','-damaged.zip');
+  const beforeHash=await sha(join(target.wtfPath,'Config.wtf'));
+  if(mode==='wtf-damaged') {
+    const bytes=Buffer.from(readFileSync(good));
+    const cd=bytes.indexOf(Buffer.from([0x50,0x4b,0x01,0x02]));
+    assert(cd>0); bytes.writeUInt32LE((bytes.readUInt32LE(cd+16)^1)>>>0,cd+16);
+    writeFileSync(bad,bytes);
+    await assert.rejects(svc.restoreBackup(target,bad.split('/').at(-1)!), /damaged|match|invalid/i);
+    assert.equal(await sha(join(target.wtfPath,'Config.wtf')),beforeHash);
+    rmSync(bad);
+    details={damagedRejected:true,liveUnchanged:true};
+  } else if(mode==='wtf-cancel') {
+    const ac=new AbortController(); let cancelled=false;
+    await assert.rejects(svc.restoreBackup(target,name,{signal:ac.signal,onProgress:(phase,done)=>{if(phase==='extract'&&done>0){cancelled=true;ac.abort();}}}));
+    assert(cancelled); assert.equal(await sha(join(target.wtfPath,'Config.wtf')),beforeHash);
+    details={cancelled:true,liveUnchanged:true};
+  } else {
+    const restored=await svc.restoreBackup(target,name);
+    assert.equal(statSync(join(target.wtfPath,'Config.wtf')).size,256*1024*1024);
+    assert.equal(await sha(join(target.wtfPath,'Config.wtf')),readFileSync(join(root,'wtf-sha'),'utf8'));
+    assert(restored.snapshotFileName);
+    details={restoredBytes:256*1024*1024,hashVerified:true,safetyBackup:true};
+  }
+} else if(mode.startsWith('update-')) {
+  const zip=join(root,extra||'update.zip');
+  const dest=join(root,mode); mkdirSync(dest,{recursive:true});
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  let staged=false;let cancelAccepted=false;
+  const stager=new UpdateStager({async downloadToFile(_url,path){copyFileSync(zip,path);if(mode==='update-cancel')timer=setTimeout(()=>{cancelAccepted=stager.cancel();},100);return 0;}},
+    {forStaging:async()=>({status:'current',offer:null,downloadUrl:null}),recordStagedVersion(){staged=true;}},undefined,dest);
+  const build={number:360,version:'1.0.0',zipUrl:'https://fixture.invalid/package.zip',sha256:await sha(zip),zipSize:statSync(zip).size};
+  const result=await stager.stagePrBuild(build); if(timer)clearTimeout(timer);
+  if(mode==='update-cancel') {
+    assert(cancelAccepted);assert.equal(result.error?.code,'cancelled');assert(!staged);assert.equal(readdirSync(dest).length,0);
+    details={cancelledAfterDownload:true,stagedNothing:true};
+  } else if(mode==='update-bad') {
+    assert.equal(result.error?.code,'archive_invalid');assert(!staged);assert.equal(readdirSync(dest).length,0);
+    details={rejected:true,error:result.error};
+  } else {
+    assert.equal(result.error,null);assert(staged);assert(result.result);
+    const path=result.result.artifact.replace('file://','');assert(existsSync(path));
+    assert.equal(statSync(path).mode&0o777,0o600);assert.equal(result.result.sha256,build.sha256);
+    details={staged:true,size:statSync(path).size,mode:'0600',hashVerified:true,result:result.result};
+  }
+  if(process.env.KEEP_STAGED!=='1')rmSync(dest,{recursive:true,force:true});
+}
+console.log(JSON.stringify({mode,peakKiB:hwm(),growthKiB:hwm()-before,details}));

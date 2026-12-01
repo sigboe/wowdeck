@@ -36,10 +36,13 @@
  * /tmp on boot anyway; this is belt and braces).
  */
 
-import { chmodSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, createReadStream, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { unzip } from "fflate";
+import { open } from "node:fs/promises";
+import { readZipEntries } from "../archives/ZipFile";
+import { consumeZipEntry } from "../archives/ZipEntryStream";
+import { isSafeArchiveEntryPath } from "../fs/safe-fs";
 import type { EventMap } from "../../api/contracts";
 import type { DownloadOptions, NetworkClient } from "../net/network";
 import type { PluginUpdateCheck, StagingAnswer } from "../notifications/PluginUpdateCheck";
@@ -326,7 +329,7 @@ export class UpdateStager {
         );
         return outcome("download_failed", "Couldn't download the PR build. Try again");
       }
-      if (sha256OfFile(zipPath) !== build.sha256) {
+      if ((await sha256OfFile(zipPath)) !== build.sha256) {
         rmSync(zipPath, { force: true });
         console.error(`[pr-builds] PR #${build.number}'s zip does not match its published sha256; refused`);
         return outcome(
@@ -345,7 +348,7 @@ export class UpdateStager {
    * logging under `log`. Throws when it isn't WoWDeck `version`.
    */
   async #verifyAndRecord(zipPath: string, version: string, log: LogTag): Promise<StageOutcome> {
-    const sha256 = sha256OfFile(zipPath);
+    const sha256 = await sha256OfFile(zipPath);
     await this.#verifyPackage(zipPath, version);
     if (this.#cancelled()) {
       rmSync(zipPath, { force: true });
@@ -370,15 +373,18 @@ export class UpdateStager {
     );
   }
 
-  /** Remove our staging files older than a day; a cancelled prompt leaves one behind. */
+  /**
+   * Remove our staging files older than a day; a cancelled prompt leaves
+   * one behind, and an engine stopped mid-download its `.part` file.
+   */
   #sweepStale(current: string): void {
     try {
       for (const name of readdirSync(this.tempDir)) {
-        if (!/^wowdeck-update-.*\.zip$/.test(name)) {
+        if (!/^wowdeck-update-.*\.zip(\.part)?$/.test(name)) {
           continue;
         }
         const path = join(this.tempDir, name);
-        if (path === current) {
+        if (path === current || path === `${current}.part`) {
           continue;
         }
         try {
@@ -401,21 +407,37 @@ export class UpdateStager {
    * plugin.json names WoWDeck at exactly the release's version.
    */
   async #verifyPackage(zipPath: string, version: string): Promise<void> {
-    const entries = await new Promise<Map<string, Uint8Array>>((resolve, reject) => {
-      unzip(readFileSync(zipPath), (err, unzipped) => {
-        if (err) {
-          reject(new InstallError("The downloaded update is damaged"));
-          return;
+    const entries = new Set<string>();
+    const manifestChunks: Uint8Array[] = [];
+    const fh = await open(zipPath, "r");
+    try {
+      const listing = await readZipEntries(fh);
+      for (const entry of listing) {
+        const name = entry.name.replace(/\\/g, "/");
+        if (!isSafeArchiveEntryPath(name.endsWith("/") ? name.slice(0, -1) : name)) {
+          throw new InstallError("The downloaded update was rejected");
         }
-        const map = new Map<string, Uint8Array>();
-        for (const [path, content] of Object.entries(unzipped)) {
-          map.set(path.replace(/\\/g, "/"), content);
+        entries.add(name);
+        const manifest = name === "wowdeck/plugin.json";
+        if (manifest && entry.uncompressedSize > 64 * 1024) {
+          throw new InstallError("The downloaded update isn't a complete WoWDeck package");
         }
-        resolve(map);
-      });
-    });
-    if ([...entries.keys()].some((p) => p.includes(".."))) {
-      throw new InstallError("The downloaded update was rejected");
+        // Validate even discarded entries, so corruption cannot reach Decky's installer.
+        if (manifest) manifestChunks.length = 0;
+        await consumeZipEntry(
+          fh,
+          entry,
+          (chunk) => {
+            if (manifest) manifestChunks.push(Uint8Array.from(chunk));
+          },
+          this.#inFlight?.signal,
+        );
+      }
+    } catch (err) {
+      if (err instanceof InstallError) throw err;
+      throw new InstallError("The downloaded update is damaged");
+    } finally {
+      await fh.close();
     }
     for (const required of [
       "wowdeck/plugin.json",
@@ -432,7 +454,7 @@ export class UpdateStager {
     }
     let manifest: { name?: string; version?: string };
     try {
-      manifest = JSON.parse(new TextDecoder().decode(entries.get("wowdeck/plugin.json")!));
+      manifest = JSON.parse(Buffer.concat(manifestChunks).toString("utf8"));
     } catch {
       throw new InstallError("The downloaded update isn't a complete WoWDeck package");
     }
@@ -447,6 +469,9 @@ export function outcome(code: string, message: string): StageOutcome {
   return { result: null, error: { code, message } };
 }
 
-function sha256OfFile(path: string): string {
-  return new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
+async function sha256OfFile(path: string): Promise<string> {
+  const hash = new Bun.CryptoHasher("sha256");
+  for await (const chunk of createReadStream(path, { highWaterMark: 64 * 1024 }))
+    hash.update(chunk);
+  return hash.digest("hex");
 }

@@ -1,0 +1,11 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+press lb → tab="Get Addons"
+seek Latest → found "Latest" (jump, 5 matches) → focus="Latest"
+eval@QuickAccess_uid --file=.scratch/release-1.4.0… → {"expandedRoots":1,"roots":[{"expanded":true}],"pluginVisible":true}
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/valve-settings.… → {"section":"Quick Settings","navigationOnly":true} → focus=""
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0] Quick Settings BRIGHTNESS AUDIO OTHER Airplane mode Wi-Fi Bluetooth MX Anywhere 2S SteamController Xbox Wireless Controller CM BT Keyboard-1 Sigurd's Buds2 Harmony Keyboard Add Device Night mode"
+eval@QuickAccess_uid --file=.scratch/release-1.4.0… → {"expandedRoots":0,"roots":[],"pluginVisible":true}
+open → no change
+probe tab → tab="Get Addons"
+eval --file=.scratch/release-1.4.0/qam-measure.js → {"live":true,"expanded":false,"width":300,"menus":[],"focus":"","tab":"Get Addons"}

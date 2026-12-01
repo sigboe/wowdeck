@@ -1,0 +1,10 @@
+open → focus="Update" plugin="WoWDeck" tab="Options"
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Update --exact → found "Update" (jump)
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+press a → focus=null
+wait toasts ~ Couldn't update --t=60000 → toasts="Couldn't update WoWDeck Couldn't download the update. Try again"
+toast-read → 2 notice(s) ["Controller Connected Xbox 360 controller","Couldn't update WoWDeck Couldn't download the update. Try again"]
+eval --active --file=.scratch/release-1.4.0/update… → {"updates":"UPDATES\nUpdate automatically\nLast run today at 16:07: updated ConsolePort, OneForAll - Forever\nPrevious versions\nOn · 1.4 GB for 58 addons\nWoWDeck update available\n1.4.0 → 1.4.1\nUpdate channel\nSTEAM LIBRARY\nSteam library\nOn · World of Warcraft\nNOTIFICATIONS\nUpdate notifications\nAt most once a day, when the Deck starts or wakes up\nUpdates inside WoW\nShown in game when the WowUp Companion addon is installed. Not installed in Resume fixture and Forever Beta.\nABOUT\nSupport WoWDeck\nScan a code with your phone to fund WoWDeck\nThird-party notices\nWhat WoWDeck is built from, and under which licenses\nDiagnostics\nVersions and recent errors to share whe"}
+toast cleanup → 2 notice(s) ["Controller Connected Xbox 360 controller","Couldn't update WoWDeck Couldn't download the update. Try again"]
+toast cleanup: observer removed

@@ -92,14 +92,14 @@ describe("addon session: installations", () => {
     await session.findWow();
     expect(session.get().findingWow).toBe(false);
     expect(session.get().findWowResult).toContain("Couldn't find WoW");
-    answers["installations.detect"] = { installations: [] };
+    answers["installations.detect"] = { installations: [], restored: 0 };
     await session.findWow();
     expect(session.get().findWowResult).toBe("Found 0 installations");
   });
 
   test("Find WoW stays busy across subscribers and ignores a second scan while pending", async () => {
-    let finish!: (value: { installations: Installation[] }) => void;
-    const pending = new Promise<{ installations: Installation[] }>((resolve) => {
+    let finish!: (value: { installations: Installation[]; restored: number }) => void;
+    const pending = new Promise<{ installations: Installation[]; restored: number }>((resolve) => {
       finish = resolve;
     });
     const { session, log } = await harness({
@@ -113,7 +113,7 @@ describe("addon session: installations", () => {
     off();
     await session.findWow();
     expect(log.filter((line) => line === "installations.detect")).toHaveLength(1);
-    finish({ installations: [] });
+    finish({ installations: [], restored: 0 });
     await scan;
     expect(session.get().findingWow).toBe(false);
     expect(session.get().findWowResult).toBe("Found 0 installations");
@@ -121,7 +121,7 @@ describe("addon session: installations", () => {
 
   test("Find WoW detects installations and loads their addons", async () => {
     const { session, log } = await harness({
-      "installations.detect": { installations: [installation("i1", true)] },
+      "installations.detect": { installations: [installation("i1", true)], restored: 0 },
       "installations.list": { installations: [installation("i1", true)] },
       "addons.list": { addons: [addon()] },
     });
@@ -131,6 +131,18 @@ describe("addon session: installations", () => {
     expect(log).toContain("installations.detect");
     expect(log).toContain("toast Found 1 installation");
     expect(session.get().findingWow).toBe(false);
+  });
+
+  test("Find WoW says when it brought back installations the player removed", async () => {
+    const found = [installation("i1", true), installation("i2"), installation("i3")];
+    const { session, log } = await harness({
+      "installations.detect": { installations: found, restored: 1 },
+      "installations.list": { installations: found },
+      "addons.list": { addons: [] },
+    });
+    await session.findWow();
+    expect(session.get().findWowResult).toBe("Found 3 installations, including 1 you removed");
+    expect(log).toContain("toast Found 3 installations, including 1 you removed");
   });
 
   test("the engine says which installation is active, not the list order", async () => {
@@ -240,6 +252,43 @@ describe("addon session: installation writes", () => {
       "installations.list",
     ]);
     expect(session.get().selectedId).toBeNull();
+  });
+
+  test("removing the active installation reads only the next one's addons (#342)", async () => {
+    const { session, log, fake } = await harness({
+      "installations.list": { installations: [installation("i2", true)] },
+      "installations.recoveryStatus": { installations: [], stateFile: { status: "readable" } },
+      "addons.list": ({ installationId }) =>
+        installationId === "i1"
+          ? engineFailure("not_found", "gone")
+          : { addons: [addon({ id: "b1" })] },
+    });
+    const removed = session.removeInstallation("i1");
+    // The engine announces the removal's change before it answers.
+    session.addonsChanged([]);
+    await settle();
+    await fake.next("installations.remove").resolve({ installationId: "i1" });
+    await removed;
+    expect(log.filter((l) => l.startsWith("addons.list"))).toEqual([
+      'addons.list {"installationId":"i2"}',
+    ]);
+    expect(log.filter((l) => l.startsWith("error"))).toEqual([]);
+    expect(session.get().selectedId).toBe("i2");
+    expect(session.get().addons.map((a) => a.id)).toEqual(["b1"]);
+  });
+
+  test("a refused removal reads the list for a change announced while it ran", async () => {
+    const { session, log, fake } = await harness({ "addons.list": { addons: [addon()] } });
+    const removed = session.removeInstallation("i1");
+    session.addonsChanged([]);
+    await settle();
+    expect(log.filter((l) => l.startsWith("addons.list"))).toEqual([]);
+    await fake.next("installations.remove").reject("recovery_required");
+    await expect(removed).rejects.toThrow("recovery_required");
+    await settle();
+    expect(log.filter((l) => l.startsWith("addons.list"))).toEqual([
+      'addons.list {"installationId":"i1"}',
+    ]);
   });
 
   test("addInstallation adds, reads both lists again and answers with the folder's installations", async () => {
@@ -500,6 +549,60 @@ describe("addon session: list reads", () => {
     expect(session.get().updatingAll).toBeNull();
     // A late event from the finished run doesn't bring the bar back.
     session.updateAllProgress(step(3, 3, null));
+    expect(session.get().updatingAll).toBeNull();
+  });
+
+  test("Update all runs once at a time: a second press, from any view, starts nothing (#252)", async () => {
+    let finish!: (value: { operations: [] }) => void;
+    const { session, fake } = await harness({
+      "addons.list": { addons: [] },
+      "addons.updateAll": () => new Promise((resolve) => (finish = resolve)),
+    });
+    const run = session.actions.updateAll("all");
+    session.updateAllProgress({ done: 1, total: 3, failed: 0, addonName: "Details" });
+    // My Addons' ≡ or this installation's Update all while the band's run goes on.
+    await session.actions.updateAll("installation");
+    await session.actions.updateAll("all");
+    expect(fake.paramsOf("addons.updateAll")).toEqual([{ allInstallations: true }]);
+    expect(session.get().updatingAll).toEqual({
+      scope: "all",
+      progress: { done: 1, total: 3, failed: 0, addonName: "Details" },
+    });
+    finish({ operations: [] });
+    await run;
+    expect(session.get().updatingAll).toBeNull();
+    // Once it has ended, Update all starts again.
+    fake.answers["addons.updateAll"] = { operations: [] };
+    await session.actions.updateAll("installation");
+    expect(fake.paramsOf("addons.updateAll")).toHaveLength(2);
+  });
+
+  test("Update all's progress stays until the update summary has been read again (#252)", async () => {
+    const seen: string[] = [];
+    const log: string[] = [];
+    const fake = createFakeEngine(
+      {
+        "installations.list": { installations: [installation("i1", true)] },
+        "installations.recoveryStatus": engineFailure("not_ready"),
+        "addons.list": { addons: [] },
+        "addons.updateAll": new Error("engine went away"),
+      },
+      {},
+      log,
+    );
+    const session = createAddonSession({
+      rpc: fake.rpc,
+      toast: () => {},
+      toastError: (title) => seen.push(`error ${title}`),
+      autoUpdateOn: () => false,
+      afterUpdateAll: async () => {
+        seen.push(`summary ${session.get().updatingAll?.scope ?? "cleared"}`);
+      },
+    });
+    await session.reloadInstallations();
+    await session.actions.updateAll("all");
+    // A failed run too: its error, then the summary while the bar still shows.
+    expect(seen).toEqual(["error Couldn't update addons", "summary all"]);
     expect(session.get().updatingAll).toBeNull();
   });
 

@@ -1,0 +1,8 @@
+rpc addons.install {"installationId":"1953d1417a0d… → installed → focus="Syndicator LIBRARYCurseForge · 293 · needed by Bag"
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/library-state.j… → [{"id":"78c84375-ef49-4dd0-8a37-66c8faee8b2f","name":"Baganator Category Counts","version":"1.2.1","providerId":"Curse","library":false,"neededBy":[],"leavesUnneeded":[]},{"id":"38b0874e-401e-424f-8b69-c6c87136de74","name":"Syndicator","version":"293","providerId":"Curse","library":true,"neededBy":["Baganator"],"leavesUnneeded":[]},{"id":"03d9f732-2e07-4007-a3b4-3d1c4e06445b","name":"Baganator","version":"870","providerId":"Curse","library":false,"neededBy":["Baganator Category Counts"],"leavesUnneeded":["Syndicator"]}]
+seek Baganator --list → - WoWDeck Manager My Addons Resume fixture Installed (113) All
+- My Addons Resume fixture Installed (113) All up to date Baga
+- Baganator Category Counts CurseForge · 1.2.1
+- Syndicator Library CurseForge · 293 · needed by Baganator
+- Baganator CurseForge · 870

@@ -1,0 +1,11 @@
+target: deck
+ssh: deck@10.10.1.39
+tunnel: reusing owned tunnel to deck@10.10.1.39
+up: deployed nothing · backup /home/deck/homebrew/data/wowdeck/test-backups/2026-11-29-103636-2076244 · reloaded 1.4.0, engine pid 140171→140747
+open → tree="QuickAccess-NA" focus=null tab="My Addons"
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Release 1.4.0 fixture INSTALLED (1) All up to date Release Large Fixture UNMANAGEDInstalled manually Show unmanaged addons Installed manually, so WoWDeck Addon Manager doesn't update them"
+seek Release 1.4.0 fixture --enter → pressed Enter on "Release 1.4.0 fixture Hidden installation" (jump) → tree="ModalDialogOverlay_Modal_31" focus="Release 1.4.0 fixture" tab=null
+probe modal text → modal="Release 1.4.0 fixture Classic Era Forever Unhide Release 1.4.0 fixture Cancel" text="scrollTop=[] Release 1.4.0 fixture Classic Era Forever Unhide Release 1.4.0 fixture Cancel"
+press b → tree="QuickAccess-NA" tab="My Addons"
+FAIL no match for "Local"; focusables here: Notifications Quick Settings Performance | WoWDeck Manager My Addons Release 1.4.0  | WoWDeck Manager | My Addons Release 1.4.0 fixture Hidden i | My Addons | Release 1.4.0 fixture Hidden installatio
+at: tree="QuickAccess-NA" focus="Release 1.4.0 fixture" route="/routes/library/app/4221385996" plugin="WoWDeck" tab="My Addons"

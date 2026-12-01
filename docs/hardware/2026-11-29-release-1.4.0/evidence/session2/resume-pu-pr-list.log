@@ -1,0 +1,17 @@
+open → focus="Update channel" plugin="WoWDeck" tab="Options"
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Update channel --exact → found "Update channel" (jump)
+press a → tree="ModalDialogOverlay_Modal_112" focus="Stable Recommended for most users." tab=null
+wait tree ~ Modal --t=15000 → tree="ModalDialogOverlay_Modal_112"
+key down → focus="Beta Built from every merged change. Newer feature"
+key down → focus="PR builds… Builds of open pull requests, for testi"
+press a → tree="ModalDialogOverlay_Modal_113" focus="Close"
+wait tree ~ Modal --t=15000 → tree="ModalDialogOverlay_Modal_113"
+probe text items → text="scrollTop=[] PR Builds #9001 Local fixture PR octocat · 1.4.1-pr.9001 · built Nov 29, 2026, 1:00 AM Close" items="#9001 Local fixture PR octocat · 1.4.1-p | Close"
+probe focus → focus="Close"
+key down → no change
+probe focus → focus="Close"
+press a → tree="QuickAccess-NA" focus="Update channel" tab="Options"
+probe text items → text="scrollTop=[968,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager OPTIONS WOW INSTALLATIONS Active installation Version unknown Added manually Resume fixture Find WoW installations Looks in Steam, Lutris and other game folders Add WoW folder The World of Warcraft folder, or a version folder such as _retail_ ADDON LIST Export addon list Share it with WowUp or another device Import addon list From another computer or WowUp SETTINGS BACKUP WoW Setti" items="OPTIONS | Resume fixture | Find WoW installations Looks in Steam, L | Add WoW folder The World of Warcraft fol | Export addon list Share it with WowUp or | Import addon list From another computer  | WoW Settings Backup No WTF folder yet. S | Manage backups Restore, delete or import | GitHub | Previous versions On · 1.4 GB for 58 add | Update channel | Steam library On · World of Warcraft | Updates inside WoW Shown in game when th | Support WoWDeck Scan a code with your ph | Third-party notices What WoWDeck is buil | Diagnostics Versions and recent errors t"
+press b → focus=null plugin=null tab=null
+press b → focus=""

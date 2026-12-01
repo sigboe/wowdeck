@@ -1,0 +1,19 @@
+Nov 29 11:27:51 steamdeck PluginLoader[118417]: WoWDeck Addon Manager unloaded
+Nov 29 11:27:51 steamdeck PluginLoader[118417]: Unloaded WoWDeck (v1.3.1-pr.350.5)
+Nov 29 11:27:51 steamdeck PluginLoader[138764]: Machine x86_64: engine binary wowdeck-x86_64
+Nov 29 11:27:53 steamdeck PluginLoader[138764]: Starting engine binary: /home/deck/homebrew/plugins/wowdeck/bin/wowdeck-x86_64
+Nov 29 11:30:58 steamdeck PluginLoader[138764]: WoWDeck Addon Manager unloaded
+Nov 29 11:30:58 steamdeck PluginLoader[138764]: Unloaded WoWDeck (v1.3.1-pr.350.5)
+Nov 29 11:30:58 steamdeck PluginLoader[139550]: Machine x86_64: engine binary wowdeck-x86_64
+Nov 29 11:31:00 steamdeck PluginLoader[139550]: Starting engine binary: /home/deck/homebrew/plugins/wowdeck/bin/wowdeck-x86_64
+Nov 29 11:33:23 steamdeck PluginLoader[139550]: WoWDeck Addon Manager unloaded
+Nov 29 11:33:23 steamdeck PluginLoader[139550]: Unloaded WoWDeck (v1.3.1-pr.350.5)
+Nov 29 11:33:23 steamdeck PluginLoader[140019]: Machine x86_64: engine binary wowdeck-x86_64
+Nov 29 11:33:25 steamdeck PluginLoader[140019]: Starting engine binary: /home/deck/homebrew/plugins/wowdeck/bin/wowdeck-x86_64
+Nov 29 11:34:03 steamdeck PluginLoader[140019]: WoWDeck Addon Manager unloaded
+Nov 29 11:34:03 steamdeck PluginLoader[140019]: Unloaded WoWDeck (v1.3.1-pr.350.5)
+Nov 29 11:34:03 steamdeck PluginLoader[140170]: Machine x86_64: engine binary wowdeck-x86_64
+Nov 29 11:34:05 steamdeck PluginLoader[140170]: Starting engine binary: /home/deck/homebrew/plugins/wowdeck/bin/wowdeck-x86_64
+2c8ac0e72b52c6f0b75c57e22a6661289782e542cdec8d70d6d04792e43f0917  /home/deck/homebrew/plugins/wowdeck/dist/index.js
+6696c6d466f8edb460b45423392f4a92d64287a1ddea7832ac71278e6ec55478  /home/deck/homebrew/plugins/wowdeck/bin/wowdeck-x86_64
+ 140171 /home/deck/homebrew/plugins/wowdeck/bin/wowdeck-x86_64

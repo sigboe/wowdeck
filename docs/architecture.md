@@ -60,6 +60,12 @@ unchanged. `main.py` answers a few methods itself (`get_status`,
 via `decky.emit`, declared in `BridgeEventMap`. `tools/test_main_bridge.py`
 fails when `main.py`'s methods or events stop matching the contract.
 
+`main.py` is the only writer of the engine's stdin. When stdin closes, the
+plugin process is gone, so the engine exits after giving requests in flight
+two seconds to finish. Otherwise an engine left behind by a reload keeps
+running beside the new one and writes to the same data folder. A stopped
+backend (unload, uninstall) refuses to start another engine.
+
 The plugin connects Decky's adapter (`src/services/backend.ts`) once, when it
 loads. Tests connect the typed fake (`src/testSupport/fakeEngine.ts`), which
 answers each call at once or holds it until the test answers. Stores take
@@ -216,8 +222,13 @@ TradeSkillMaster has one frontend module, `createTsmModule` in
 `src/tsmReads.ts`, constructed with the typed RPC and clock. Options, the
 nav badge, Get Addons and the sign-in browser share its status resource and
 one poll loop. The browser remains a viewer while the QAM is closed.
-The module reloads sources on status transitions and invalidates status,
-account, destination and cleanup reads on `tradeskillmaster.changed`.
+The module reloads sources on status transitions. On
+`tradeskillmaster.changed` it reads status and destinations again. The
+engine sends that event for every auction data push, so the event carries
+the account only when follows changed. The module stores that account and
+reloads sources without another read. The engine's account read reuses a
+catalogue it loaded in the last minute. Account cleanup always reads the
+server, because its eligibility check authorizes deletions.
 The Manage dialog reads the same account resource as the destination.
 TradeSkillMaster installs and removals use the addon session's operation
 guard, so installation switching waits and recovery answers refresh the

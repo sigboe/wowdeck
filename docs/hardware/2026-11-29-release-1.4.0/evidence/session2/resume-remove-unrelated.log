@@ -1,0 +1,9 @@
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+seek Remove --exact → found "Remove" (jump)
+press a → tree="QuickAccess-NA" focus=null tab="My Addons"
+wait toasts ~ Removed --t=15000 → toasts="Removed ResumeManaged"
+toast-read → 2 notice(s) ["Controller Connected Xbox 360 controller","Removed ResumeManaged"]
+target SharedJSContext → target=SharedJSContext
+eval --file=.scratch/release-1.4.0/library-state.j… → [{"id":"78c84375-ef49-4dd0-8a37-66c8faee8b2f","name":"Baganator Category Counts","version":"1.2.1","providerId":"Curse","library":false,"neededBy":[],"leavesUnneeded":[]},{"id":"c93001f6-cede-431c-89af-54659b78c9dc","name":"Baganator","version":"resume-file","providerId":"File","library":false,"neededBy":["Baganator Category Counts"],"leavesUnneeded":["Syndicator"]},{"id":"38b0874e-401e-424f-8b69-c6c87136de74","name":"Syndicator","version":"293","providerId":"Curse","library":true,"neededBy":["Baganator"],"leavesUnneeded":[]}]
+toast cleanup → 2 notice(s) ["Controller Connected Xbox 360 controller","Removed ResumeManaged"]
+toast cleanup: observer removed

@@ -1,0 +1,6 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+press right → focus="Search"
+probe focus → focus="Search"
+press a → focus="GET ADDONS"
+FAIL wait items ~ Baganator: items="GET ADDONS | Resume fixture | Search | Latest | Popular | Manual Install | TradeSkillMaster"
+at: tree="QuickAccess-NA" focus="GET ADDONS" route="/routes/decky/store" plugin="WoWDeck" tab="Get Addons"

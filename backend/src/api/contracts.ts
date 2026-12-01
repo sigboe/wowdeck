@@ -70,7 +70,10 @@ export type GameType =
 /** How an installation entered the installation list. */
 export type InstallationSource = "detected" | "manual";
 
-/** An installation a folder holds, before it is added (installations.inspect). */
+/**
+ * An installation a folder holds (installations.inspect). Restoration offers
+ * its saved name, and its saved game type when a custom layout has none to detect.
+ */
 export interface FoundInstallation {
   gameType: GameType;
   displayName: string;
@@ -386,13 +389,17 @@ export interface OperationResult {
   error: string | null;
   /** The addon's name, set where the caller has no addon record to look it up (import results). */
   addonName?: string;
-  /** Provider external ids of required dependencies not currently installed for this installation. Informational only — never auto-installed, matching upstream WowUp. */
+  /**
+   * Unique provider external ids of required targets that failed at any
+   * depth during this install. Protected existing libraries are omitted.
+   */
   missingRequiredDependencies?: string[];
   /**
    * The operation succeeded, but its cleanup didn't finish: temporary files
    * or its transaction marker are left. Plain text to show with the success;
    * the leftovers stay known as committed (never restored or undone) and go
-   * at the next addon change. Never set on a failed operation.
+   * at the next addon change. Root install results aggregate warnings from
+   * successful descendants too. Never set on a failed operation.
    */
   cleanupWarning?: string;
   /**
@@ -405,12 +412,14 @@ export interface OperationResult {
   /**
    * The separate addon operations this one ran after its own addon
    * committed, in order, each with `addonName` when known: the required
-   * dependencies installed with it, or the libraries its removal left
-   * unneeded. Each committed or failed on its own and stays that way;
+   * dependencies installed with it at every depth, or the libraries its
+   * removal left unneeded. Each committed or failed on its own and stays that way;
    * this operation's `status` is its own addon's. An ordinary failure lets
    * the next one run; after one sets `recoveryRequired`, the rest are
    * refused (failed, `recoveryRequired`) and nothing more changes in the
-   * installation. Absent when there were none.
+   * installation. Install follow-ups are flat, unique per target, in execution
+   * order, with no nested follow-ups. The returned and broadcast root result
+   * include the complete traversal. Absent when there were none.
    */
   followUps?: OperationResult[];
 }
@@ -709,6 +718,7 @@ export interface WtfJobSnapshot {
 // ---------------------------------------------------------------------------
 
 export interface TradeSkillMasterAccount {
+  /** The signed-in account's label. An email address arrives shortened (`s•••@example.com`); bridge payloads end up in logs. */
   account: string | null;
   followedCount: number;
   allowance: number | null;
@@ -721,10 +731,262 @@ export interface TradeSkillMasterDestination {
   realms: { id: number; name: string; auctionHouseType: string; followed: boolean; owned: boolean; declined: boolean; updated: number | null }[];
   regions: { id: number; name: string; updated: number | null }[];
 }
+/**
+ * Why the Ledger has nothing to show, or "ready" when it has records:
+ * `noAddon`, the addon is not installed and no account's file has records;
+ * `noAccount`, the addon is installed but no account has saved a
+ * TradeSkillMaster.lua yet; `noRecords`, the shown account's file holds no
+ * sales, purchases, income, expenses, expirations, cancellations or gold log
+ * points the addon would read. A file holding only headers, or an empty
+ * TradeSkillMasterDB, has no records.
+ */
+export type TradeSkillMasterLedgerState = "noAddon" | "noAccount" | "noRecords" | "ready";
+/** The Ledger of one WoW account of an installation (GLOSSARY: Ledger). */
+export interface TradeSkillMasterLedger {
+  state: TradeSkillMasterLedgerState;
+  /** The installation's WoW accounts (`WTF/Account/<name>`) holding a TradeSkillMaster.lua, by name. */
+  accounts: string[];
+  /**
+   * The account shown: the one asked for, else the one written last whose
+   * file has records, else the one written last; null without accounts.
+   */
+  account: string | null;
+  /** When the game last wrote the shown account's TradeSkillMaster.lua (it dates the records shown), in ms since the epoch; null without accounts. */
+  recordedAt: number | null;
+  /** World of Warcraft is running, so this session's trades are not on disk yet. */
+  gameRunning: boolean;
+  /**
+   * The installation is Retail (or its test and beta clients), where the
+   * addon records gold rounded to 1,000 gold, so the graph moves in those steps.
+   */
+  retail: boolean;
+  /**
+   * The installation's section of Wowhead, for links to its items: "" for
+   * Retail (the site root), a path segment such as "classic" or
+   * "mop-classic", or null when Wowhead has no section for it (betas, a
+   * Classic client of unknown version).
+   */
+  wowhead: string | null;
+  /**
+   * The shown account's realms with records, sorted: a row of a realm's
+   * record CSVs (`r@<realm>`) or a point of a character's or guild's gold log
+   * there. The Realm filter adds All realms.
+   */
+  realms: string[];
+  /** The realm shown; null is All realms (also when the one asked for has no records). */
+  realm: string | null;
+  /**
+   * The Character filter's choices for the realm shown: each character of
+   * the records' `player` column and of the gold logs, sorted by label,
+   * then the Warband bank and each guild of the realm shown with a gold log,
+   * guilds sorted by label. The Warband bank is a choice under every realm
+   * whenever the addon saved its log (a game with a Warband bank), even one
+   * with no point; picked, it has no gold history.
+   */
+  characters: TradeSkillMasterLedgerCharacter[];
+  /**
+   * The choice shown (a `characters` id); null is All characters (also when
+   * the one asked for is not a choice). The Warband bank or a guild shows
+   * only its gold log, and its trading figures are zero.
+   */
+  character: string | null;
+  period: TradeSkillMasterLedgerPeriod;
+  /** Distinct items bought or sold for this selection. */
+  itemCount: number;
+  /**
+   * Export has something to write for the account and realm shown: a row of
+   * a record CSV on the realm shown, or on any realm under All realms. Gold
+   * logs are no records, so a realm or account with only gold logs has
+   * nothing to export.
+   */
+  exportable: boolean;
+  /** The trading figures for the selection (ADR 0018); null unless `state` is ready. */
+  figures: TradeSkillMasterLedgerFigures | null;
+  /**
+   * The selection's gold graph (ADR 0018); null unless `state` is ready, and
+   * null when the selection's gold logs hold no point ("No gold history").
+   */
+  gold: TradeSkillMasterLedgerGold | null;
+}
+/** The filters shared by the Ledger and its all-items list. */
+export interface TradeSkillMasterLedgerParams {
+  installationId: string;
+  account?: string;
+  realm?: string;
+  character?: string;
+  period?: TradeSkillMasterLedgerPeriod;
+}
+
+/**
+ * What the Ledger's item list sorts by: `volume` is earned plus spent, the list's usual
+ * order; `name` is the name the list shows.
+ */
+export const TSM_LEDGER_ITEM_SORTS = ["volume", "name", "sold", "earned", "bought", "spent", "net"] as const;
+export type TradeSkillMasterLedgerItemSort = (typeof TSM_LEDGER_ITEM_SORTS)[number];
+
+export interface TradeSkillMasterLedgerItemsParams extends TradeSkillMasterLedgerParams {
+  /** Keep the opened selection. Missing named filters produce an empty list. */
+  exact?: boolean;
+  /** Start of the page, from the preceding page's nextOffset. Defaults to zero. */
+  offset?: number;
+  /**
+   * The order of the whole list, applied before paging. Absent: volume.
+   * Ties fall back to volume, highest first, then to the item string. A name
+   * sort compares names in English collation and puts items without a
+   * cached name after the named ones in either direction, by item ID.
+   */
+  sort?: TradeSkillMasterLedgerItemSort;
+  /** Highest (Z) first. Absent: true, except for `name` (A to Z first). */
+  descending?: boolean;
+}
+
+export interface TradeSkillMasterLedgerItemsPage {
+  rows: TradeSkillMasterLedgerItem[];
+  /** The next offset in the same ordered selection, or null at the end. */
+  nextOffset: number | null;
+}
+
+/**
+ * What Export writes: the records of one WoW account for one realm, or every
+ * realm with records, whatever the Character and Period filters show.
+ */
+export interface TradeSkillMasterLedgerExportParams {
+  installationId: string;
+  /** The WoW account (`WTF/Account/<name>`); one without a TradeSkillMaster.lua is an error. */
+  account: string;
+  /**
+   * One realm with a record row (TradeSkillMasterLedger.exportable); absent
+   * is every such realm. With none, the export is an invalid request and
+   * writes nothing.
+   */
+  realm?: string;
+  /** An existing folder, as Decky's folder picker returned it. */
+  folder: string;
+}
+
+export interface TradeSkillMasterLedgerItem {
+  /** Canonical item string, shortened only if the row would exceed the page budget. */
+  itemString: string;
+  /** The cached name, or the item string when no name is available. Oversized strings may be shortened for display. */
+  name: string;
+  /** Items sold and bought: quantities summed over the records, as the Dashboard's daily counts sum them. */
+  sold: number;
+  bought: number;
+  /** Amounts in copper. */
+  earned: number;
+  spent: number;
+  net: number;
+  /**
+   * WoW's item quality (0 Poor … 8 WoW Token): a battle pet's from its item
+   * string, else the addon's current item cache. Null when unknown (no
+   * cached quality, or the older cache format, which stores none).
+   */
+  quality: number | null;
+  /**
+   * The item's icon: a FileDataID in the game's files, from the addon's
+   * current item cache. Null when unknown (no cached item, or the older
+   * cache format). Read it with `tradeskillmaster.itemIcons`.
+   */
+  texture: number | null;
+}
+
+export interface TradeSkillMasterItemIconsParams {
+  installationId: string;
+  /**
+   * The WoW account whose Ledger shows the icons (absent: the engine's
+   * pick, as for the Ledger). The other icons its item cache records are
+   * looked up in the same pass, so later pages read only their files.
+   */
+  account?: string;
+  /** TradeSkillMasterLedgerItem.texture values: at most 64. */
+  textures: number[];
+  /** The icon's width in device pixels, 1 to 512: the smallest stored size at least this large is read. */
+  size: number;
+}
+
+export interface TradeSkillMasterItemIcons {
+  /**
+   * PNG data URLs by texture, decoded from the game's files on each call;
+   * nothing is saved on disk. A texture the files lack is left out, as is
+   * every texture of an installation without Battle.net's local storage.
+   */
+  icons: Record<string, string>;
+}
+/** The Ledger's periods, as the in-game Dashboard offers them; All is the default. */
+export const TSM_LEDGER_PERIODS = ["1D", "1W", "1M", "3M", "6M", "1Y", "2Y", "All"] as const;
+export type TradeSkillMasterLedgerPeriod = (typeof TSM_LEDGER_PERIODS)[number];
+export interface TradeSkillMasterLedgerCharacter {
+  /**
+   * `<Name> - <Realm>`: a character is its name within the realm whose
+   * records hold it (the records' `player` column carries no realm).
+   */
+  id: string;
+  /** The name, with ` - <Realm>` under All realms when the account has several realms; "Warband bank" for the Warband bank. */
+  label: string;
+  /**
+   * A character, the account-wide Warband bank (id `warbank`) or a guild
+   * (id `guild:<Guild> - <Faction> - <Realm>`): the addon logs a guild's
+   * gold while one of the player's characters leads it.
+   */
+  kind: "character" | "warbank" | "guild";
+}
+/**
+ * The selection's gold over time, as the in-game Dashboard's graph and
+ * summary show it: the sum of the selected gold logs, each carrying its last
+ * balance forward and counting zero before its first point.
+ */
+export interface TradeSkillMasterLedgerGold {
+  /**
+   * `[ms since the epoch, copper]`, oldest first, from the period's start
+   * (or the first point, whichever is later) to now, sampled as the addon's
+   * graph samples a plot of the asked width: a step per 3 px, at most 300
+   * steps, keeping every second step and the last (at most about 150 points).
+   */
+  points: [number, number][];
+  /** The highest balance of the last 52 weeks, sampled every 6 hours and now. */
+  high: number;
+  /** The lowest balance of the last 52 weeks, sampled the same way. */
+  low: number;
+  /** Now minus 24 hours ago, or minus the first point when that is later. */
+  dailyChange: number;
+}
+/** Earned, spent or profit over the selection, in copper. */
+export interface TradeSkillMasterLedgerFlow {
+  total: number;
+  /** total ÷ the period's days; for All, ÷ the days since the selection's first gold-log point (at least 1). Unrounded. */
+  perDay: number;
+  /**
+   * The item string with the highest total (for profit: the highest earned
+   * minus spent, and only when above zero); null without one.
+   */
+  topItem: string | null;
+  /** The local item-cache name for topItem, when known. */
+  topItemName?: string;
+  /** total minus the previous period's total of the same length; null for All. */
+  trend: number | null;
+}
+/** The Ledger's figures, calculated as the addon's in-game Dashboard does (ADR 0018). */
+export interface TradeSkillMasterLedgerFigures {
+  /** Sales from every source, Σ price × quantity. Income records never count. */
+  earned: TradeSkillMasterLedgerFlow;
+  /** Purchases from every source, Σ price × quantity. Expense records never count. */
+  spent: TradeSkillMasterLedgerFlow;
+  /** earned − spent. */
+  profit: TradeSkillMasterLedgerFlow;
+  /** Items sold per day (quantity, not records), divided as `perDay`. Unrounded. */
+  dailySales: number;
+  /** Items bought per day, divided as `perDay`. Unrounded. */
+  dailyPurchases: number;
+  /** The highest price per item among the sales, in copper; 0 without sales. */
+  topSale: number;
+  /** The highest price per item among the purchases, in copper; 0 without purchases. */
+  topPurchase: number;
+}
 export interface TradeSkillMasterAuthStatus {
   state: "off" | "signingIn" | "signedIn" | "signedOut";
   tier?: "free" | "gold" | "platinum";
   channels?: string[];
+  /** The signed-in account's label. An email address arrives masked (`s•••@example.com`): Decky's debug log records every bridge payload. */
   account: string | null;
 }
 
@@ -800,6 +1062,54 @@ export interface MethodMap {
   "tradeskillmaster.wake": { params: Record<string, never>; result: void };
   "tradeskillmaster.setFollow": { params: { installationId: string; realmId: number; auctionHouseType: string; followed: boolean }; result: TradeSkillMasterDestination };
   "tradeskillmaster.destination": { params: { installationId: string }; result: TradeSkillMasterDestination };
+  /**
+   * The Ledger of the installation's WoW account (`account`, or the
+   * engine's pick) for a realm and character (absent: All) and a period
+   * (absent: All). `plotWidth` is the gold graph's plot width in CSS px:
+   * the graph samples it as the addon's graph samples a plot that wide
+   * (absent: the addon's limit of 300 steps). Reads WoW files only.
+   */
+  "tradeskillmaster.ledger": {
+    params: TradeSkillMasterLedgerParams & { plotWidth?: number };
+    result: TradeSkillMasterLedger;
+  };
+  /** Items bought or sold for the Ledger selection, highest earned plus spent first. */
+  "tradeskillmaster.ledgerItems": {
+    params: TradeSkillMasterLedgerItemsParams;
+    result: TradeSkillMasterLedgerItemsPage;
+  };
+  /** The Ledger's item icons, read from the installation's game files. */
+  "tradeskillmaster.itemIcons": {
+    params: TradeSkillMasterItemIconsParams;
+    result: TradeSkillMasterItemIcons;
+  };
+  /**
+   * Export (GLOSSARY: Ledger): the account's records, read fresh, as the
+   * ZIP of CSVs TradeSkillMaster's desktop app writes, saved into `folder`
+   * as `TSM_<realm or N_Realms>_<date>.zip` (` (n)` added when that name is
+   * taken). One `TSM_<realm>_<dataset>_<date>.csv` per realm and dataset
+   * (Sales, Buys, Income, Expense, Expired, Cancelled): UTF-8 with a BOM, the
+   * stored header and rows with an `itemName` column after `itemString`.
+   * Realm names are made safe for file names (`_2`, `_3`, … tell apart
+   * realms whose safe names are the same); the date is the UTC day. The ZIP
+   * is written to a hidden temporary file beside its final name and
+   * published without replacing any file, so a failed export leaves no
+   * file; temporary files an interrupted export left go first. On success the engine remembers `folder`
+   * (PluginSettings.tsmLedgerExportFolder). WoW files are only read.
+   */
+  "tradeskillmaster.ledgerExport": {
+    params: TradeSkillMasterLedgerExportParams;
+    result: { path: string };
+  };
+  /**
+   * Where Export's folder picker starts: the folder the last export went to
+   * while it still exists, else `~/Documents`, created when missing (the
+   * home folder if it can't be).
+   */
+  "tradeskillmaster.ledgerExportFolder": {
+    params: Record<string, never>;
+    result: { folder: string };
+  };
   "tradeskillmaster.status": { params: Record<string, never>; result: TradeSkillMasterAuthStatus };
   "tradeskillmaster.signIn": { params: Record<string, never>; result: { authorizeUrl: string } };
   "tradeskillmaster.cancel": { params: Record<string, never>; result: TradeSkillMasterAuthStatus };
@@ -958,6 +1268,8 @@ export interface MethodMap {
      * (total from Content-Length). system.cancelDownload aborts it: the
      * partial file is deleted, nothing is staged, and `error.code` is
      * "cancelled". A failure partway is "download_failed".
+     * The bridge waits for the download's terminal answer without its
+     * ordinary request deadline; slow downloads remain cancellable.
      * A `prUpdate` offer stages through system.installPrBuild's path: the
      * PR builds list is read again, the build must still be the offered
      * version ("not_listed" otherwise), and its zip must match the
@@ -1003,6 +1315,8 @@ export interface MethodMap {
      * "cancelled" (system.cancelDownload). The download reports its bytes
      * as `system.downloadProgress` events, the total from the list's
      * `zipSize`.
+     * Like system.updateStage, the bridge waits for its terminal answer
+     * without the ordinary request deadline.
      */
     params: {
       /** The PR's number. */
@@ -1046,7 +1360,8 @@ export interface MethodMap {
   };
   /**
    * One client's icon for the Play button: a data: URL of a single-image
-   * ICO, the smallest image of at least 48 px. Null means WoWDeck's glyph
+   * ICO, the smallest image of at least 48 px, or validated SVG
+   * (`data:image/svg+xml;base64,`). Null means WoWDeck's glyph
    * (no such client, no icon, or the read failed; a failed read is tried
    * again on the next call). Kept out of `launch.state`, which the page
    * polls every 2 s.
@@ -1083,8 +1398,8 @@ export interface MethodMap {
     result: LinkedGames;
   };
   /**
-   * Find games: run the same detection as installations.detect, then clear
-   * the removed list, so every found game comes back. Answers with what
+   * Find games: run the startup scan (removed installations stay out),
+   * then clear the removed games list, so every found game comes back. Answers with what
    * came back or was found for the first time. Fires linkedGames.changed.
    */
   "linkedGames.find": {
@@ -1096,9 +1411,15 @@ export interface MethodMap {
     params: Record<string, never>;
     result: { installations: Installation[] };
   };
+  /**
+   * Find WoW installations: detect, bringing back every removed
+   * installation found (GLOSSARY: Removed installation). One whose folder
+   * isn't found stays removed. `restored` counts those brought back. The
+   * engine's startup scan leaves removed installations out.
+   */
   "installations.detect": {
     params: Record<string, never>;
-    result: { installations: Installation[] };
+    result: { installations: Installation[]; restored: number };
   };
   "installations.update": {
     params: { installationId: string } & InstallationPreferences;
@@ -1123,7 +1444,8 @@ export interface MethodMap {
    * What a folder holds, without adding it: one entry per WoW version folder
    * found there (the folder itself or flavors below a game root). Fills in
    * Add installation's display name and game version as soon as a folder is
-   * picked. Empty when nothing is recognised.
+   * picked. Offers a removed installation's saved name; a custom layout
+   * with WoW markers also offers its saved game type. Empty when nothing is recognised.
    */
   "installations.inspect": {
     params: { path: string };
@@ -1692,6 +2014,8 @@ export interface PluginSettings {
   pluginUpdateStagedVersion: string | null;
   /** User-chosen folder for WTF backups (e.g. on an SD card); null = the plugin's own data folder. */
   wtfBackupDir: string | null;
+  /** The folder the last Ledger export went to (tradeskillmaster.ledgerExport); engine-written only. Null before the first export. */
+  tsmLedgerExportFolder: string | null;
   /** How many automatic pre-restore safety backups to keep per game version (1-10). */
   wtfKeepSnapshots: number;
   /**
@@ -2010,11 +2334,20 @@ export type UpdateAllProgress = {
 
 export interface EventMap {
   "launch.completed": LaunchCompletion;
+  /** Preferred artwork became available for this target. No image payload. */
+  "launch.iconChanged": { appId: number; targetId: string };
   /** The linked games or Show in Steam changed: after a scan, an add, a remove or a switch change. */
   "linkedGames.changed": LinkedGames;
   /** An automatic update ran and updated or failed something (WF-02). */
   "addons.autoUpdated": { result: AutoUpdateResult };
-  "tradeskillmaster.changed": Record<string, never>;
+  /**
+   * TradeSkillMaster state moved. `account` is the account's follows and
+   * allowance when they changed, so viewers take it without reading the
+   * TradeSkillMaster API again; it is absent when only auction data moved.
+   */
+  "tradeskillmaster.changed": { account?: TradeSkillMasterAccount };
+  /** Saved Ledger records or the WoW running state changed for the active installation. */
+  "tradeskillmaster.ledgerChanged": { installationId: string };
   "addons.changed": { addonIds: string[] };
   /**
    * Update all (addons.updateAll) progress, in order: one when the total is

@@ -1,0 +1,12 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+press x → no change
+wait toasts ~ 1.4.1 --t=15000 → toasts="WoWDeck 1.4.1 is available"
+toast-read → 2 notice(s) ["Controller Connected Xbox 360 controller","WoWDeck 1.4.1 is available"]
+eval --active --file=.scratch/release-1.4.0/update… → {"updates":"UPDATES\nUpdate automatically\nLast run today at 16:07: updated ConsolePort, OneForAll - Forever\nPrevious versions\nOn · 1.4 GB for 58 addons\nWoWDeck update available\n1.4.0 → 1.4.1\nUpdate channel\nSTEAM LIBRARY\nSteam library\nOn · World of Warcraft\nNOTIFICATIONS\nUpdate notifications\nAt most once a day, when the Deck starts or wakes up\nUpdates inside WoW\nShown in game when the WowUp Companion addon is installed. Not installed in Resume fixture and Forever Beta.\nABOUT\nSupport WoWDeck\nScan a code with your phone to fund WoWDeck\nThird-party notices\nWhat WoWDeck is built from, and under which licenses\nDiagnostics\nVersions and recent errors to share whe","focused":"Update channel"}
+press y → tree="ModalDialogOverlay_Modal_103" focus="Update" tab=null
+probe text items → text="scrollTop=[] WoWDeck 1.4.1 release notes Local self-update fixture; not a published release. Update" items="Update"
+press b → tree="QuickAccess-NA" focus="Update channel" tab="Options"
+probe focus → focus="Update channel"
+toast cleanup → 2 notice(s) ["Controller Connected Xbox 360 controller","WoWDeck 1.4.1 is available"]
+toast cleanup: observer removed

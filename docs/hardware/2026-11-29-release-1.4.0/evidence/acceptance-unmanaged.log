@@ -1,0 +1,30 @@
+FAIL unknown method "addons.rescan" (an unknown name hangs the call); near: addons.list addons.refresh addons.folders addons.showFolders addons.search addons.resolveUrlImport addons.inspectArchive addons.getDescription
+at: tree="QuickAccess-NA" focus="MY ADDONS" route="/routes/library/app/4221385996" plugin="WoWDeck" tab="My Addons"
+rpc addons.refresh {"installationId":"f57774b8d0be… → {"addons":[{"id":"af100e59-c662-4014-9b87-fd6d4101a166","installationId":"f57774b8d0be","folderName":"Acceptance","name":"Acceptance Fixture","version":"1.0","author":null,"notes":null,"interfaceVersion":"120100","dependencies":[],"optionalDependencies":[],"missingDependencies":[],"installedAsDependency":false,"neededBy":[],"leavesUnneeded":[],"previousVersion":null,"autoUpdatePaused":false,"newlyUpdated":false,"loadOnDemand":false,"providerId":"File","externalId":"/home/deck/homebrew/data/wowdeck/release-1.4.0-acceptance/Acceptance-1.0.zip","externalUrl":"","gameVersion":"12.1.0","availableVe… (+3638 chars; --full)
+close → tree="GamepadUI_Full_Root" focus="My Addons" tab=null
+open → tree="QuickAccess-NA" focus="MY ADDONS" tab="My Addons"
+probe text items → text="scrollTop=[148,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (5) All up to date Baganator LIBRARYUPDATEDCurseForge · 870 · not needed by any addon Acceptance Fixture Local file · 1.0 Syndicator LIBRARYCurseForge · 293 · needed by Baganator AcceptancePrivate UNMANAGEDInstalled manually SpeedyAutoLoot UNMANAGEDInstalled manually Show libraries Addons installed only because another needs them Show unmanaged " items="MY ADDONS | Acceptance empty | All up to date"
+FAIL no match for "acceptance-manual"; focusables here: Notifications Quick Settings Performance | WoWDeck Manager My Addons Acceptance emp | WoWDeck Manager | My Addons Acceptance empty Installed (5) | My Addons | Acceptance empty
+at: tree="QuickAccess-NA" focus="MY ADDONS" route="/routes/library/app/4221385996" plugin="WoWDeck" tab="My Addons"
+seek AcceptancePrivate → found "AcceptancePrivateUnmanagedInstalled manually" (jump) → focus="AcceptancePrivate UNMANAGEDInstalled manually"
+press a → tree="ModalDialogOverlay_Modal_74" focus="Find online source…" tab=null
+probe text items → text="scrollTop=[] AcceptancePrivate Find online source… Folders… Remove folder… Cancel" items="Find online source… | Folders… | Remove folder… | Cancel"
+press b → tree="QuickAccess-NA" focus="AcceptancePrivate UNMANAGEDInstalled manually" tab="My Addons"
+press x → tree="ModalDialogOverlay_Modal_75" focus="Cancel" tab=null
+wait text ~ No online source --t=20000 → text="scrollTop=[] Find online source Addons that install the “AcceptancePrivate” folder. The one you use replaces this folder and any others it includes, and keeps them up to date. Your files are kept: Roll back returns to them. Addon settings are not touched. No online source found. Cancel"
+probe text items → text="scrollTop=[] Find online source Addons that install the “AcceptancePrivate” folder. The one you use replaces this folder and any others it includes, and keeps them up to date. Your files are kept: Roll back returns to them. Addon settings are not touched. No online source found. Cancel" items="Addons that install the “AcceptancePriva | Cancel"
+press b → tree="QuickAccess-NA" focus="AcceptancePrivate UNMANAGEDInstalled manually" tab="My Addons"
+seek SpeedyAutoLoot → found "SpeedyAutoLootUnmanagedInstalled manually" (jump) → focus="SpeedyAutoLoot UNMANAGEDInstalled manually"
+press x → tree="ModalDialogOverlay_Modal_76" focus="Speedy AutoLoot CurseForge · by Yuyuli · 126 Loot " tab=null
+wait items ~ Speedy --t=20000 → items="Speedy AutoLoot CurseForge · by Yuyuli · | Cancel"
+probe text items → text="scrollTop=[] Find online source Addons that install the “SpeedyAutoLoot” folder. The one you use replaces this folder and any others it includes, and keeps them up to date. Your files are kept: Roll back returns to them. Addon settings are not touched. Speedy AutoLoot CurseForge · by Yuyuli · 126 Loot at ludicrous speed. 12.1M 878 18 Nov Cancel" items="Speedy AutoLoot CurseForge · by Yuyuli · | Cancel"
+press a → tree="ModalDialogOverlay_Modal_77" focus="Speedy AutoLoot Yuyuli 12.1M downloads 126 Updated"
+probe text items → text="scrollTop=[0,0,0] Speedy AutoLoot Yuyuli 12.1M downloads 126 Updated 18 Nov CURSEFORGEMOPANNIVERSARYCLASSIC ERATITAN REFORGEDMIDNIGHTFOREVER Description Want to Fish and relax, even with just a controller? Give Better Fishing a try, double click to fish and bind a single keybind to cast and hook! https://www.curseforge.com/wow/addons/better-fishing Instantaneous Autoloot AddOn that uses your UI loot settings with a" items="Speedy AutoLoot Yuyuli 12.1M downloads 1"
+press b → tree="ModalDialogOverlay_Modal_76" focus="Speedy AutoLoot CurseForge · by Yuyuli · 126 Loot "
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+press x → tree="QuickAccess-NA" focus=null tab="My Addons"
+wait toasts ~ now updates --t=25000 → toasts="Speedy AutoLoot now updates from CurseForge Your files are kept: Roll back returns to acceptance-manual."
+probe text items → text="scrollTop=[208,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager MY ADDONS Acceptance empty INSTALLED (5) All up to date Baganator LIBRARYUPDATEDCurseForge · 870 · not needed by any addon Acceptance Fixture Local file · 1.0 Speedy AutoLoot CurseForge · 126 Syndicator LIBRARYCurseForge · 293 · needed by Baganator AcceptancePrivate UNMANAGEDInstalled manually Show libraries Addons installed only because another needs them Show unmanaged addons Ins" items="MY ADDONS | Acceptance empty | All up to date"
+toast-read → 1 notice(s) ["Speedy AutoLoot now updates from CurseForge Your files are kept: Roll back returns to acceptance-manual."]
+toast cleanup → 1 notice(s) ["Speedy AutoLoot now updates from CurseForge Your files are kept: Roll back returns to acceptance-manual."]
+toast cleanup: observer removed

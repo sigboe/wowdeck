@@ -1,0 +1,31 @@
+rpc installations.select {"installationId":"02e144… → {"installation":{"autoUpdateEnabled":true,"hidden":false,"id":"02e144c52473","gameType":"ptr","path":"/home/deck/homebrew/data/wowdeck/release-1.4.0-acceptance/WoW/_ptr_","addonsPath":"/home/deck/homebrew/data/wowdeck/release-1.4.0-acceptance/WoW/_ptr_/Interface/AddOns","displayName":"Acceptance PTR","clientName":"Retail PTR","clientFullName":"PTR (Midnight)","source":"manual","selected":true,"version":null,"steamGames":[]}}
+close → tree="GamepadUI_Full_Root" focus="Play" tab=null
+open → tree="QuickAccess-NA" focus="GET ADDONS" tab="Get Addons"
+press rb rb → focus="Import addon list From another computer or WowUp" tab="Options"
+seek Manage backups → found "Manage backupsRestore, delete or import (WowUp backups too)" (jump, 4 matches) → focus="Manage backups Restore, delete or import (WowUp ba"
+press a → tree="ModalDialogOverlay_Modal_60" focus="Import from file… Add a backup zip made on this or" tab=null
+probe text items focus → text="scrollTop=[0] Settings backups: Acceptance PTR WTF is the folder where WoW keeps your addon settings, keybinds, macros and UI layout. Restoring replaces it; a safety backup of your current settings is made first. Back up now There's no WTF folder yet. Start WoW and log in once first. Import from file… Add a backup zip made on this or another computer Copy settings from another version… Bring over another WoW ve" items="Back up now There's no WTF folder yet. S | Import from file… Add a backup zip made  | Copy settings from another version… Brin" focus="Import from file… Add a backup zip made on this or"
+press down up → no change
+probe focus → focus="Import from file… Add a backup zip made on this or"
+press b → tree="QuickAccess-NA" focus="Manage backups Restore, delete or import (WowUp ba" tab="Options"
+seek Manage backups → found "Manage backupsRestore, delete or import (WowUp backups too)" (jump, 4 matches)
+press a → tree="ModalDialogOverlay_Modal_61" focus="Import from file… Add a backup zip made on this or" tab=null
+probe text items focus → text="scrollTop=[0] Settings backups: Acceptance PTR WTF is the folder where WoW keeps your addon settings, keybinds, macros and UI layout. Restoring replaces it; a safety backup of your current settings is made first. Back up now There's no WTF folder yet. Start WoW and log in once first. Import from file… Add a backup zip made on this or another computer Copy settings from another version… Bring over another WoW ve" items="Back up now There's no WTF folder yet. S | Import from file… Add a backup zip made  | Copy settings from another version… Brin" focus="Import from file… Add a backup zip made on this or"
+press down → focus="Copy settings from another version… Bring over ano"
+probe focus → focus="Copy settings from another version… Bring over ano"
+press up → focus="Import from file… Add a backup zip made on this or"
+probe focus → focus="Import from file… Add a backup zip made on this or"
+press b → tree="QuickAccess-NA" focus="Manage backups Restore, delete or import (WowUp ba" tab="Options"
+press lb → focus="Acceptance PTR" tab="Get Addons"
+seek Search → found "Search" (jump, 5 matches) → focus="Search"
+press right → focus=""
+press b → focus="GET ADDONS"
+press rb → focus="Manage backups Restore, delete or import (WowUp ba" tab="Options"
+seek Manage backups → found "Manage backupsRestore, delete or import (WowUp backups too)" (jump, 4 matches)
+press a → tree="ModalDialogOverlay_Modal_63" focus="Back up now Save a copy of your settings" tab=null
+wait text ~ Save a copy --t=15000 → text="scrollTop=[0] Settings backups: Acceptance PTR WTF is the folder where WoW keeps your addon settings, keybinds, macros and UI layout. Restoring replaces it; a safety backup of your current settings is made first. Back up now Save a copy of your settings Import from file… Add a backup zip made on this or another computer Copy settings from another version… Bring over another WoW version's addon settings, keybind"
+probe text items focus → text="scrollTop=[0] Settings backups: Acceptance PTR WTF is the folder where WoW keeps your addon settings, keybinds, macros and UI layout. Restoring replaces it; a safety backup of your current settings is made first. Back up now Save a copy of your settings Import from file… Add a backup zip made on this or another computer Copy settings from another version… Bring over another WoW version's addon settings, keybind" items="Back up now Save a copy of your settings | Import from file… Add a backup zip made  | Copy settings from another version… Brin" focus="Back up now Save a copy of your settings"
+press up → no change
+probe focus → focus="Back up now Save a copy of your settings"
+press down → focus="Import from file… Add a backup zip made on this or"
+probe focus → focus="Import from file… Add a backup zip made on this or"

@@ -1,0 +1,20 @@
+rpc wtf.delete {"installationId":"f57774b8d0be","f… → {"fileName":"wtf_1795949214136.zip"}
+press b → tree="QuickAccess-NA" focus="Manage backups Restore, delete or import (WowUp ba" tab="Options"
+rpc installations.select {"installationId":"f57774… → {"installation":{"autoUpdateEnabled":true,"hidden":false,"id":"f57774b8d0be","gameType":"retail","path":"/home/deck/homebrew/data/wowdeck/release-1.4.0-acceptance/WoW/_retail_","addonsPath":"/home/deck/homebrew/data/wowdeck/release-1.4.0-acceptance/WoW/_retail_/Interface/AddOns","displayName":"Acceptance empty","clientName":"Retail","clientFullName":"World of Warcraft","source":"manual","selected":true,"version":null,"steamGames":[]}}
+close → tree="GamepadUI_Full_Root" focus="Play" tab=null
+open → tree="QuickAccess-NA" focus="Manage backups Restore, delete or import (WowUp ba" tab="Options"
+seek Manage backups → found "Manage backupsRestore, delete or import (WowUp backups too)" (jump, 4 matches)
+press a → tree="ModalDialogOverlay_Modal_64" focus="Back up now Save a copy of your settings" tab=null
+seek Import from file → found "Import from file… Add a backup zip made on this or another computer" (jump) → focus="Import from file… Add a backup zip made on this or"
+press a → tree="ModalDialogOverlay_Modal_65" focus=""
+seek homebrew → found "homebrew Folder 9/26/2026, 3:24:31 PM" (jump) → focus="homebrew Folder 9/26/2026, 3:24:31 PM"
+press a → focus="settings Folder 11/7/2026, 7:53:48 PM"
+seek data → found "data Folder 11/7/2026, 7:53:48 PM" (jump, 3 matches) → focus="data Folder 11/7/2026, 7:53:48 PM"
+press a → focus=""
+seek wowdeck Folder → found "wowdeck Folder 11/29/2026, 12:01:51 PM" (jump) → focus="wowdeck Folder 11/29/2026, 12:01:51 PM"
+press a → focus="wtf-backups Folder 11/16/2026, 5:45:26 PM"
+seek release-1.4.0-acceptance → found "release-1.4.0-acceptance Folder 11/29/2026, 12:01:46 PM" (jump) → focus="release-1.4.0-acceptance Folder 11/29/2026, 12:01:"
+press a → focus="backup.zip 1.21 KiB 11/29/2026, 12:01:46 PM"
+seek backup.zip → found "backup.zip 1.21 KiB 11/29/2026, 12:01:46 PM" (jump, 2 matches)
+press a → tree="ModalDialogOverlay_Modal_64" focus="Import from file… Add a backup zip made on this or"
+probe text items → text="scrollTop=[0] Settings backups: Acceptance empty WTF is the folder where WoW keeps your addon settings, keybinds, macros and UI layout. Restoring replaces it; a safety backup of your current settings is made first. Backup added to the list. Back up now Save a copy of your settings Import from file… Add a backup zip made on this or another computer Copy settings from another version… Bring over another WoW versi" items="Back up now Save a copy of your settings | Import from file… Add a backup zip made  | Copy settings from another version… Brin | 14 minutes ago · 1.3 KB Safety backup ·  | 15 minutes ago · 1.2 KB Manual · 2 files"

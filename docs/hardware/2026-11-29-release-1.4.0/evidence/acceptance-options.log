@@ -1,0 +1,12 @@
+press rb → focus="Acceptance empty" tab="Options"
+seek Acceptance empty → found "Acceptance empty" (jump, 7 matches)
+press y → tree="ModalDialogOverlay_Modal_35" focus="" tab=null
+probe text items → text="scrollTop=[0,0,0,0] Acceptance empty Auto updates Updates automatically when 'Update automatically' is on in Options › Updates. Hide Hide from My Addons and Get Addons pickers. Hidden installations never update automatically. Game version Unknown Game type World of Warcraft · _retail_ Retail Added Added manually Game folder ~/homebrew/data/wowdeck/release-1.4.0-acceptance/WoW/_retail_ Addons None installed Rescan add" items="Game version Unknown | Game type World of Warcraft · _retail_ R | Added Added manually | Game folder ~/homebrew/data/wowdeck/rele | Addons None installed | Rescan addons Finds addons added or chan | Remove this installation… Your game and  | Close"
+press b → tree="QuickAccess-NA" focus="Acceptance empty" tab="Options"
+probe focus → focus="Acceptance empty"
+seek Export addon list --press → found "Export addon listShare it with WowUp or another device" after 3 presses (down) → focus="Export addon list Share it with WowUp or another d"
+probe text items → text="scrollTop=[108,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager F6 OPTIONS F7 WOW INSTALLATIONS Active installation Version unknown Added manually Acceptance empty Find WoW installations Looks in Steam, Lutris and other game folders Add WoW folder The World of Warcraft folder, or a version folder such as _retail_ ADDON LIST Export addon list Share it with WowUp or another device Import addon list From another computer or WowUp SETTINGS BACKUP W" items="OPTIONS | Acceptance empty | Find WoW installations Looks in Steam, L | Add WoW folder The World of Warcraft fol | Export addon list Share it with WowUp or | Import addon list From another computer  | WoW Settings Backup No backups yet. | Manage backups Restore, delete or import | GitHub | Previous versions On · 1.4 GB for 57 add | Update channel | Steam library On · World of Warcraft | Updates inside WoW Shown in game when th | Support WoWDeck Scan a code with your ph | Third-party notices What WoWDeck is buil | Diagnostics Versions and recent errors t"
+press b → focus=null plugin=null tab=null
+probe focus → focus="none"
+FAIL no match after 16 presses, focus=""
+at: tree="QuickAccess-NA" focus="" route="/routes/library/app/4221385996" plugin=null tab=null

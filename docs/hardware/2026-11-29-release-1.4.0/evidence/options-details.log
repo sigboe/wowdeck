@@ -1,0 +1,13 @@
+seek Get Addons → found "Get Addons" (jump, 4 matches) → focus="GET ADDONS"
+press rb → focus=null tab="Options"
+seek Diagnostics --enter → pressed Enter on "DiagnosticsVersions and recent errors to share when asking for help" (jump) → tree="ModalDialogOverlay_Modal_25" focus="TradeSkillMaster Enabled: Yes · Signed in: Yes · T" tab=null
+probe modal text → modal="Diagnostics TradeSkillMaster Enabled: Yes · Signed in: Yes · Tier: free · Connected: Yes · Last push: 11/29/2026, 11:31:01 AM · Followed realms: 3 Backend versi" text="scrollTop=[0] Diagnostics TradeSkillMaster Enabled: Yes · Signed in: Yes · Tier: free · Connected: Yes · Last push: 11/29/2026, 11:31:01 AM · Followed realms: 3 Backend version 1.4.0 Decky version v4.0.0-pre1 WoWDeck version 1.3.1-pr.350.5 Platform linux-x64 WoW installations Client: Retail · Companion addon: No; Client: Forever Beta · Companion addon: No; Client: Classic Era · Companion addon: Yes; Client: For"
+press b → tree="QuickAccess-NA" focus="Diagnostics Versions and recent errors to share wh" tab="Options"
+seek Third-party notices --enter → pressed Enter on "Third-party noticesWhat WoWDeck is built from, and under which licenses" (jump) → tree="ModalDialogOverlay_Modal_26" focus="Close" tab=null
+probe modal text → modal="Third-party notices WoWDeck Addon Manager is free software under the GPL-3.0. It is built on other people's open-source work. This page lists that work, its lic" text="scrollTop=[62.66666793823242,0] Third-party notices WoWDeck Addon Manager is free software under the GPL-3.0. It is built on other people's open-source work. This page lists that work, its license and what WoWDeck uses it for. The license texts named here come with WoWDeck in its LICENSE file, or are linked below. WowUp WowUp is a desktop addon manager for World of Warcraft, licensed under the GPL-3.0. WoWDeck's addon engine is "
+press b → tree="QuickAccess-NA" focus="Third-party notices What WoWDeck is built from, an" tab="Options"
+seek WoWDeck 1.4.0 --enter → pressed Enter on "" (jump) → focus=null plugin=null tab=null
+probe modal text → modal="none" text="scrollTop=[77.33333587646484,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] Decky WoWDeck Decktation MagicPods TunnelDeck Shotty Bluetooth ProtonDB Badges 1 plugin is hidden from this list 4 plugins are disabled"
+press b → focus=""
+FAIL no match for "Options"; focusables here: Notifications Quick Settings Performance | Decky WoWDeck Decktation MagicPods Tunne | Decky | WoWDeck | Decktation | MagicPods
+at: tree="QuickAccess-NA" focus="" route="/routes/library/app/4221385996" plugin=null tab=null

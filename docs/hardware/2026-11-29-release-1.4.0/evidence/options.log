@@ -1,0 +1,13 @@
+seek Get Addons → found "Get Addons" (jump, 4 matches) → focus="GET ADDONS"
+press rb → focus="Forever" tab="Options"
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager OPTIONS WOW INSTALLATIONS Active installation Version 1.60.1 Detected automatically Forever Find WoW installations Looks in Steam, Lutris and other game folders Add WoW folder The World of Warcraft folder, or a version folder such as _retail_ ADDON LIST Export addon list Share it with WowUp or another device Import addon list From another computer or WowUp SETTINGS BACKUP WoW Setti"
+seek Add WoW folder --enter → pressed Enter on "Add WoW folderThe World of Warcraft folder, or a version folder such as _retail_" (jump) → tree="ModalDialogOverlay_Modal_22" focus="" tab=null
+probe modal focus → modal="Show Hidden Files A-Z Applications Folder 11/9/2026, 6:40:13 PM Desktop Folder 6/28/2026, 11:29:31 AM Documents Folder 11/26/2026, 11:29:16 AM dot-steam.bak.177" focus=""
+press b → tree="QuickAccess-NA" focus="Add WoW folder The World of Warcraft folder, or a " tab="Options"
+probe focus → focus="Add WoW folder The World of Warcraft folder, or a "
+seek Active installation --enter → pressed Enter on "Forever" (jump) → tree="ModalDialogOverlay_Modal_23" focus="Forever" tab=null
+probe modal text → modal="Forever Beta Classic Era Forever Cancel" text="scrollTop=[] Forever Beta Classic Era Forever Cancel"
+press b → tree="QuickAccess-NA" focus="Release 1.4.0 fixture" tab="Options"
+probe focus → focus="Release 1.4.0 fixture"
+FAIL no match for "Safety"
+at: tree="QuickAccess-NA" focus="Release 1.4.0 fixture" route="/routes/library/app/4221385996" plugin="WoWDeck" tab="Options"

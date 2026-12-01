@@ -107,7 +107,7 @@ export function recoveryNeededFor(state: AddonSessionState): Installation | null
 
 export type AddonSessionDeps = Pick<
   AddonActionDeps,
-  "rpc" | "toast" | "toastError" | "autoUpdateOn"
+  "rpc" | "toast" | "toastError" | "autoUpdateOn" | "afterUpdateAll"
 >;
 
 export interface AddonSession extends Pick<Store<AddonSessionState>, "get" | "subscribe"> {
@@ -125,8 +125,9 @@ export interface AddonSession extends Pick<Store<AddonSessionState>, "get" | "su
   run(addon: Addon, action: SessionActionId): void;
   /**
    * The engine's "addons changed" event. A change an action is making is left
-   * to that action (the engine announces it before it answers); any other
-   * change reads the list again, after the running actions end.
+   * to that action (the engine announces it before it answers), and so is
+   * one during an installation removal; any other change reads the list
+   * again, after the running actions end.
    */
   addonsChanged(addonIds: readonly string[]): void;
   /** The engine's addons.updateAllProgress; ignored with no Update all running. */
@@ -419,6 +420,17 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
   const actions: AddonActions = {
     ...shared,
     /**
+     * One Update all at a time, from any view (#252): the engine's progress
+     * event names no run, so a second run would mix its counts into the
+     * first's bar. A press while one runs starts nothing and is not queued.
+     */
+    async updateAll(scope) {
+      if (store.get().updatingAll) {
+        return;
+      }
+      await shared.updateAll(scope);
+    },
+    /**
      * One install per result at a time, whichever view or release channel
      * asks: a repeat while it is pending sends nothing and is not queued.
      */
@@ -480,6 +492,14 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
     await reloadAddons();
   };
 
+  // Removals the engine hasn't answered yet. It announces a removal's change
+  // before it answers, while the removed installation may still be the
+  // selected one: that change is left to the removal, which reads both lists
+  // once the engine has picked the next active installation (#342). A
+  // refused removal reads the list itself for a change it held back.
+  let removing = 0;
+  let heldBack = false;
+
   return {
     get: store.get,
     subscribe: store.subscribe,
@@ -525,6 +545,10 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       if (addonIds.length > 0 && addonIds.every((id) => busy[id])) {
         return;
       }
+      if (removing > 0) {
+        heldBack = true;
+        return;
+      }
       if (running > 0) {
         reloadWanted = true;
       } else {
@@ -541,7 +565,19 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       return installation;
     },
     async removeInstallation(installationId) {
-      await rpc("installations.remove", { installationId });
+      removing++;
+      try {
+        await rpc("installations.remove", { installationId });
+      } catch (e) {
+        if (--removing === 0 && heldBack) {
+          heldBack = false;
+          void reloadAddons();
+        }
+        throw e;
+      }
+      if (--removing === 0) {
+        heldBack = false;
+      }
       // The engine picks the next active installation when this one was it.
       await reloadAll();
     },
@@ -579,8 +615,9 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       }
       store.patch({ findingWow: true, findWowResult: null });
       try {
-        const { installations } = await rpc("installations.detect");
-        const result = `Found ${plural(installations.length, "installation")}`;
+        const { installations, restored } = await rpc("installations.detect");
+        // Removed installations come back only from here: say so, so Remove doesn't look broken.
+        const result = `Found ${plural(installations.length, "installation")}${restored > 0 ? `, including ${restored} you removed` : ""}`;
         store.patch({ findWowResult: result });
         toast(result);
         await reloadInstallations();

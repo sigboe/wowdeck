@@ -1,0 +1,18 @@
+open → focus="Update channel" plugin="WoWDeck" tab="Options"
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Update channel --exact → found "Update channel" (jump)
+press a → tree="ModalDialogOverlay_Modal_116" focus="Stable Recommended for most users." tab=null
+wait tree ~ Modal --t=15000 → tree="ModalDialogOverlay_Modal_116"
+key down → focus="Beta Built from every merged change. Newer feature"
+key down → focus="PR builds… Builds of open pull requests, for testi"
+press a → tree="ModalDialogOverlay_Modal_117" focus="Close"
+wait tree ~ Modal --t=15000 → tree="ModalDialogOverlay_Modal_117"
+key up → focus="#9001 Local fixture PR octocat · 1.4.1-pr.9001 · b"
+press a → focus="Install"
+wait text ~ INSTALL --t=15000 → text="scrollTop=[] PR Builds INSTALL WOWDECK 1.4.1-PR.9001? #9001 Local fixture PR, by octocat Its code comes from a labeled, unreleased pull request. A maintainer labeled it for testing; it is not a release. To leave it later, pick Stable or Beta in the channel picker. Decky asks you to confirm the install next. Install Cancel"
+press a → focus="Cancel download"
+wait text ~ Preparing --t=30000 → text="scrollTop=[] PR Builds INSTALL WOWDECK 1.4.1-PR.9001? #9001 Local fixture PR, by octocat Its code comes from a labeled, unreleased pull request. A maintainer labeled it for testing; it is not a release. To leave it later, pick Stable or Beta in the channel picker. Decky asks you to confirm the install next. Download progress PREPARING… Cancel download"
+wait tree ~ Modal --t=60000 → tree="ModalDialogOverlay_Modal_117"
+probe text items → text="scrollTop=[] PR Builds INSTALL WOWDECK 1.4.1-PR.9001? #9001 Local fixture PR, by octocat Its code comes from a labeled, unreleased pull request. A maintainer labeled it for testing; it is not a release. To leave it later, pick Stable or Beta in the channel picker. Decky asks you to confirm the install next. Download progress PREPARING… Cancel download" items="Download progress PREPARING… | Cancel download"
+press b → tree="QuickAccess-NA" focus="Update channel" tab="Options"
+log-wait \[self-update\] → ["[2026-11-29 17:58:14,573][INFO]: [engine] [self-update] staged WoWDeck 1.4.1 for Decky's installer (sha256 32211ee9…)","[2026-11-29 18:15:07,812][INFO]: [engine] [self-update] staged WoWDeck 1.4.1 for Decky's installer (sha256 32211ee9…)","[2026-11-29 18:15:32,780][INFO]: [engine] [self-update] staged WoWDeck 1.4.1 for Decky's installer (sha256 32211ee9…)","[2026-11-29 18:16:18,307][INFO]: [engine] [self-update] download failed: GET <URL> failed: HTTP 503","[2026-11-29 18:16:32,583][INFO]: [engine] [self-update] download failed: download of <URL> failed: TypeError: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()","[2026-11-29 18:24:51,440][INFO]: [engine] [self-update] staged WoWDeck 1.4.1-beta.99 for Decky's installer (sha256 d54c0d66…)"]

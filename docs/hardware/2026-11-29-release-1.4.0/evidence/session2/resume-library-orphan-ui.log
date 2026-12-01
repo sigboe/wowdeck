@@ -1,0 +1,16 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek 870 → found "BaganatorCurseForge · 870" (jump, 4 matches) → focus="Baganator CurseForge · 870"
+press menu → tree="ModalDialogOverlay_Modal_100" focus="Details" tab=null
+seek Remove → found "Remove…" (jump, 3 matches) → focus="Remove…"
+press a → tree="ModalDialogOverlay_Modal_101" focus="Remove Baganator only"
+probe text items → text="scrollTop=[] Remove addon? Baganator and its folders will be deleted from your AddOns folder. Nothing else needs Syndicator: remove it too, or keep it installed. You can install Baganator again later. Remove Baganator only Remove both Cancel" items="Remove Baganator only | Remove both | Cancel"
+toast-start → observer on notificationtoasts (limit 50; 1 notice(s) displayed)
+press a → tree="QuickAccess-NA" focus=null tab="My Addons"
+wait toasts ~ Removed --t=15000 → toasts="Removed Baganator"
+seek Syndicator → found "SyndicatorLibraryCurseForge · 293 · not needed by any addon" (jump, 3 matches) → focus="Syndicator LIBRARYCurseForge · 293 · not needed by"
+probe focus → focus="Syndicator LIBRARYCurseForge · 293 · not needed by"
+eval --active --file=.scratch/release-1.4.0/librar… → {"syndicatorLabels":1,"addonText":"MY ADDONS\nResume fixture\nINSTALLED (112)\nAll up to date\nBaganator Category Counts\nCurseForge · 1.2.1 · missing Baganator\nSyndicator\nLIBRARYCurseForge · 293 · not needed by any addon\nResumeRow000\nUNMANAGEDInstalled manually\nResumeRow001\nUNMANAGEDInstalled manually\nResumeRow002\nUNMANAGEDInstalled manually\nResumeRow003\nUNMANAGEDInstalled manually\nResumeRow004\nUNMANAGEDInstalled manually\nResumeRow005\nUNMANAGEDInstalled manually\nResumeRow006\nUNMANAGED"}
+rpc settings.get --pick=settings.hideLibraries → true
+toast-read → 2 notice(s) ["Controller Connected Xbox 360 controller","Removed Baganator"]
+toast cleanup → 2 notice(s) ["Controller Connected Xbox 360 controller","Removed Baganator"]
+toast cleanup: observer removed

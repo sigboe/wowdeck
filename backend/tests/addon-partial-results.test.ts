@@ -35,17 +35,28 @@ interface Entry {
   name: string;
   version: string;
   dependencies?: string[];
+  optional?: string[];
+  embedded?: string[];
+  folders?: string[];
+  files?: AddonSearchResult["files"];
 }
 
 /** A small catalogue: each addon installs one folder named after it. */
 class CatalogProvider extends AddonProvider {
   name: AddonProviderType = "WowUpHub";
   enabled = true;
+  override allowReinstall = true;
+  override allowChannelChange = true;
   constructor(readonly catalog: Map<string, Entry>) {
     super();
   }
 
+  readonly lookups: string[] = [];
+  readonly failLookup = new Set<string>();
+
   override async getById(id: string): Promise<AddonSearchResult | undefined> {
+    this.lookups.push(id);
+    if (this.failLookup.has(id)) throw new Error(`lookup of ${id} failed`);
     return this.result(id);
   }
 
@@ -69,19 +80,20 @@ class CatalogProvider extends AddonProvider {
       name: entry.name,
       providerName: this.name,
       downloadCount: 1,
-      files: [
+      files: entry.files ?? [
         {
           channelType: 0,
-          folders: [entry.name],
+          folders: entry.folders ?? [entry.name],
           gameVersion: "11.0.2",
           downloadUrl: `https://fake/dl/${id}.zip?v=${entry.version}`,
           version: entry.version,
           releaseDate: "2026-06-01T00:00:00.000Z",
           externalId: `${id}-${entry.version}`,
-          dependencies: (entry.dependencies ?? []).map((externalAddonId) => ({
-            externalAddonId,
-            type: AddonDependencyType.Required,
-          })),
+          dependencies: [
+            ...(entry.dependencies ?? []).map((externalAddonId) => ({ externalAddonId, type: AddonDependencyType.Required })),
+            ...(entry.optional ?? []).map((externalAddonId) => ({ externalAddonId, type: AddonDependencyType.Optional })),
+            ...(entry.embedded ?? []).map((externalAddonId) => ({ externalAddonId, type: AddonDependencyType.Embedded })),
+          ],
         },
       ],
     };
@@ -120,9 +132,13 @@ function fixture(name: string, catalog: Record<string, Entry>) {
   const fs = new FaultInjectingFs();
   const failDownload = new Set<string>();
   const stopUndo = new Set<string>();
+  const warnCleanup = new Set<string>();
+  const downloads: string[] = [];
   const network = {
     downloadToFile: async (url: string, dest: string) => {
       const id = /\/dl\/(\d+)\.zip/.exec(url)![1]!;
+      downloads.push(id);
+      if (warnCleanup.delete(id)) fs.failAt("cleanup.remove", { times: 1 });
       if (failDownload.has(id)) {
         throw new Error(`download of ${id} failed`);
       }
@@ -160,6 +176,9 @@ function fixture(name: string, catalog: Record<string, Entry>) {
     entries,
     failDownload,
     stopUndo,
+    warnCleanup,
+    downloads,
+    provider,
     operations,
     a: instA,
     b: instB,
@@ -182,6 +201,216 @@ function fixture(name: string, catalog: Record<string, Entry>) {
 }
 
 describe("required dependencies", () => {
+  test("a newly installed library's requirements install before later siblings", async () => {
+    const f = fixture("transitive", {
+      "100": { name: "Main", version: "1.0", dependencies: ["101", "103"] },
+      "101": { name: "Library", version: "1.0", dependencies: ["102"] },
+      "102": { name: "Base", version: "1.0" },
+      "103": { name: "Sibling", version: "1.0" },
+    });
+    const { operation } = await f.install(f.a, "100");
+    expect(operation.followUps?.map((o) => o.addonName)).toEqual(["Library", "Base", "Sibling"]);
+    expect(f.onDisk(f.addonsA, "Base")).toBe("-- Base 1.0\n");
+    expect((await f.service.listAddons(f.a)).filter((r) => r.installedAsDependency)).toHaveLength(3);
+    expect(f.operations).toEqual([operation]);
+    const rows = await f.service.listAddons(f.a);
+    expect(rows.find((r) => r.name === "Base")).toMatchObject({ installedAsDependency: true, neededBy: ["Library"] });
+  });
+
+  test("diamonds, self references and mutual cycles visit each target only once", async () => {
+    const f = fixture("cycles", {
+      "100": { name: "Main", version: "1", dependencies: ["100", "101", "102", "101"] },
+      "101": { name: "Left", version: "1", dependencies: ["103", "101"] },
+      "102": { name: "Right", version: "1", dependencies: ["103"] },
+      "103": { name: "Shared", version: "1", dependencies: ["101", "100"] },
+    });
+    const { operation } = await f.install(f.a, "100");
+    expect(f.provider.lookups).toEqual(["100", "101", "103", "102"]);
+    expect(f.downloads).toEqual(["100", "101", "103", "102"]);
+    expect(operation.followUps?.map((o) => o.addonName)).toEqual(["Left", "Shared", "Right"]);
+    expect(operation.followUps?.every((o) => !o.followUps)).toBe(true);
+    expect(operation.missingRequiredDependencies).toBeUndefined();
+  });
+
+  test("a long finite chain has no depth cutoff", async () => {
+    const catalog: Record<string, Entry> = {};
+    for (let id = 100; id <= 164; id++) {
+      catalog[id] = { name: `Library${id}`, version: "1", dependencies: id < 164 ? [String(id + 1)] : [] };
+    }
+    const f = fixture("long-chain", catalog);
+    const { operation } = await f.install(f.a, "100");
+    expect(operation.followUps).toHaveLength(64);
+    expect(f.downloads).toHaveLength(65);
+    expect(f.onDisk(f.addonsA, "Library164")).toBe("-- Library164 1\n");
+  }, 30_000);
+
+  for (const failure of ["unavailable", "no-compatible-release", "lookup", "download", "install"] as const) {
+    test(`${failure} grandchild is reported once and independent branches continue`, async () => {
+      const f = fixture(`grandchild-${failure}`, {
+        "100": { name: "Main", version: "1", dependencies: ["101", "103", "102"] },
+        "101": { name: "Library", version: "1", dependencies: ["102", "102"] },
+        "102": { name: "Base", version: "1", dependencies: ["104"] },
+        "103": { name: "Sibling", version: "1", dependencies: ["102"] },
+        "104": { name: "Unreached", version: "1" },
+      });
+      if (failure === "unavailable") f.entries.delete("102");
+      if (failure === "no-compatible-release") f.entries.get("102")!.files = [];
+      if (failure === "lookup") f.provider.failLookup.add("102");
+      if (failure === "download") f.failDownload.add("102");
+      if (failure === "install") f.fs.failAt("folder.install", { after: 2, times: 1 });
+      const { operation } = await f.install(f.a, "100");
+      expect(operation.status).toBe("installed");
+      expect(operation.missingRequiredDependencies).toEqual(["102"]);
+      expect(operation.followUps?.map((o) => o.status)).toEqual(["installed", "failed", "installed"]);
+      expect(f.provider.lookups).toEqual(["100", "101", "102", "103"]);
+      expect(f.onDisk(f.addonsA, "Sibling")).toBe("-- Sibling 1\n");
+      expect(f.onDisk(f.addonsA, "Base")).toBeNull();
+      expect(f.operations).toEqual([operation]);
+    });
+  }
+
+  test("a descendant undo failure refuses later transactions only in that installation", async () => {
+    const f = fixture("deep-recovery", {
+      "100": { name: "Main", version: "1", dependencies: ["101", "103"] },
+      "101": { name: "Library", version: "1", dependencies: ["102"] },
+      "102": { name: "Base", version: "1", dependencies: ["104"] },
+      "103": { name: "Sibling", version: "1" },
+      "104": { name: "Unreached", version: "1" },
+    });
+    f.stopUndo.add("102");
+    const { operation } = await f.install(f.a, "100");
+    expect(operation.followUps?.map((o) => [o.status, o.recoveryRequired ?? false])).toEqual([
+      ["installed", false], ["failed", true], ["failed", true],
+    ]);
+    expect(operation.missingRequiredDependencies).toEqual(["102", "103"]);
+    expect(f.onDisk(f.addonsA, "Main")).toBe("-- Main 1\n");
+    expect(f.onDisk(f.addonsA, "Library")).toBe("-- Library 1\n");
+    expect(f.onDisk(f.addonsA, "Sibling")).toBeNull();
+    expect(f.provider.lookups).not.toContain("104");
+    expect((await f.install(f.b, "100")).operation.status).toBe("installed");
+    expect(f.onDisk(f.addonsB, "Base")).toBe("-- Base 1\n");
+  });
+
+  test("descendant cleanup warnings reach the returned and broadcast root result", async () => {
+    const f = fixture("deep-cleanup", {
+      "100": { name: "Main", version: "1", dependencies: ["101"] },
+      "101": { name: "Library", version: "1", dependencies: ["102"] },
+      "102": { name: "Base", version: "1" },
+    });
+    f.warnCleanup.add("102");
+    const { operation } = await f.install(f.a, "100");
+    expect(operation.cleanupWarning).toBeDefined();
+    expect(operation.followUps?.[1]?.cleanupWarning).toBe(operation.cleanupWarning);
+    expect(f.operations).toEqual([operation]);
+    expect(f.onDisk(f.addonsA, "Base")).toBe("-- Base 1\n");
+  });
+
+  test("cleanup warnings from multiple descendants are retained together", async () => {
+    const f = fixture("multiple-cleanup", {
+      "100": { name: "Main", version: "1", dependencies: ["101"] },
+      "101": { name: "Library", version: "1", dependencies: ["102"] },
+      "102": { name: "Base", version: "1" },
+    });
+    f.warnCleanup.add("101");
+    f.warnCleanup.add("102");
+    const { operation } = await f.install(f.a, "100");
+    const [library, base] = operation.followUps!;
+    expect(library.cleanupWarning).toBeDefined();
+    expect(base.cleanupWarning).toBeDefined();
+    expect(operation.cleanupWarning).toContain(library.cleanupWarning!);
+    expect(operation.cleanupWarning).toContain(base.cleanupWarning!);
+    expect(f.operations).toEqual([operation]);
+  });
+
+  for (const kept of ["managed", "other-source", "partial-folder"] as const) {
+    test(`${kept} grandchild stays unchanged and is a traversal boundary`, async () => {
+      const f = fixture(`deep-kept-${kept}`, {
+        "100": { name: "Main", version: "1", dependencies: ["101"] },
+        "101": { name: "Library", version: "1", dependencies: ["102", "102"] },
+        "102": { name: "Base", version: "1" },
+        "103": { name: "Unreached", version: "1" },
+      });
+      let before;
+      if (kept === "partial-folder") {
+        mkdirSync(join(f.addonsA, "Extra"));
+        writeFileSync(join(f.addonsA, "Extra", "Extra.toc"), "## Title: Extra\n");
+        f.entries.get("102")!.folders = ["Base", "Extra"];
+      } else {
+        const { addon } = await f.install(f.a, "102");
+        if (kept === "other-source") f.store.addons.patch(addon.id, { providerName: "TukUI", externalId: "999", isDependency: true });
+        before = (await f.service.listAddons(f.a)).find((r) => r.id === addon.id)!;
+      }
+      f.entries.get("102")!.dependencies = ["103"];
+      f.provider.lookups.length = 0;
+      const { operation } = await f.install(f.a, "100");
+      expect(operation.followUps?.map((o) => o.addonName)).toEqual(["Library"]);
+      expect(operation.missingRequiredDependencies).toBeUndefined();
+      expect(f.provider.lookups).not.toContain("103");
+      if (before) {
+        const after = (await f.service.listAddons(f.a)).find((r) => r.id === before.id)!;
+        expect(after).toMatchObject({
+          providerId: before.providerId, externalId: before.externalId, version: before.version,
+          installedAsDependency: before.installedAsDependency, channel: before.channel,
+          ignored: before.ignored, autoUpdatePaused: before.autoUpdatePaused,
+        });
+      }
+      expect(f.onDisk(f.addonsA, "Base")).toBe(kept === "partial-folder" ? null : "-- Base 1\n");
+      if (kept === "partial-folder") expect(readFileSync(join(f.addonsA, "Extra", "Extra.toc"), "utf8")).toBe("## Title: Extra\n");
+    });
+  }
+
+  test("reinstall follows the installed release's new requirements; optional and embedded relations do not download", async () => {
+    const f = fixture("deep-reinstall", {
+      "100": { name: "Main", version: "1" },
+      "101": { name: "Library", version: "1", dependencies: ["102"], optional: ["998"], embedded: ["999"] },
+      "102": { name: "Base", version: "1" },
+    });
+    const { addon } = await f.install(f.a, "100");
+    f.entries.get("100")!.dependencies = ["101"];
+    const { operation } = await f.service.reinstall(addon.id);
+    expect(operation.followUps?.map((o) => o.addonName)).toEqual(["Library", "Base"]);
+    expect(f.provider.lookups).toEqual(["100", "100", "101", "102"]);
+    expect(operation.missingRequiredDependencies).toBeUndefined();
+  });
+
+  test("new descendant releases use the installation's dependency channel, not the root's channel", async () => {
+    const f = fixture("deep-channel", {
+      "100": { name: "Main", version: "1", dependencies: ["101"], optional: ["997"], embedded: ["996"] },
+      "101": { name: "Library", version: "1" },
+      "102": { name: "Base", version: "1" },
+    });
+    const file = {
+      channelType: 0, folders: ["Library"], gameVersion: "11.0.2", downloadUrl: "https://fake/dl/101.zip",
+      version: "1", releaseDate: "2026-06-01T00:00:00.000Z", externalId: "stable",
+      dependencies: [{ externalAddonId: "102", type: AddonDependencyType.Required }],
+    };
+    f.entries.get("101")!.files = [
+      { ...file, channelType: 1, externalId: "beta", releaseDate: "2026-06-02T00:00:00.000Z", dependencies: [{ externalAddonId: "999", type: AddonDependencyType.Required }] },
+      file,
+    ];
+    const { operation } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "100", installation: f.a, channel: 1 });
+    expect(operation.followUps?.map((o) => o.addonName)).toEqual(["Library", "Base"]);
+    expect((await f.service.listAddons(f.a)).find((r) => r.name === "Library")).toMatchObject({ channel: "stable", version: "1" });
+    expect(f.provider.lookups).toEqual(["100", "101", "102"]);
+  });
+
+  test("an update that installs a release follows transitive requirements; a current update does not audit libraries", async () => {
+    const f = fixture("deep-update", {
+      "100": { name: "Main", version: "1" },
+      "101": { name: "Library", version: "1", dependencies: ["102"] },
+      "102": { name: "Base", version: "1" },
+    });
+    const { addon } = await f.install(f.a, "100");
+    f.entries.get("100")!.dependencies = ["101"];
+    expect((await f.service.updateAddon(addon.id)).operation.status).toBe("current");
+    expect(f.onDisk(f.addonsA, "Library")).toBeNull();
+    await f.publish("100", "2");
+    const { operation } = await f.service.updateAddon(addon.id);
+    expect(operation.status).toBe("updated");
+    expect(operation.followUps?.map((o) => o.addonName)).toEqual(["Library", "Base"]);
+    expect(f.onDisk(f.addonsA, "Base")).toBe("-- Base 1\n");
+  });
+
   test("each commits on its own; the result names every dependency's outcome, and a failure doesn't stop the next", async () => {
     const f = fixture("deps", {
       "100": { name: "Main", version: "1.0", dependencies: ["101", "102", "103"] },

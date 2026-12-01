@@ -6,6 +6,37 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-29
+
+### Added
+
+- TradeSkillMaster has a Dashboard for gold, earnings and spending, and a Ledger with item icons, sorting, Wowhead and exports.
+
+### Changed
+
+- Play uses Battle.net's local Retail, Classic and Forever artwork when available, and keeps icons after WoWDeck restarts or updates.
+- Your TradeSkillMaster sign-in now shows as a shortened email address.
+- WoW's Steam game page shows your addon updates in a box under Play, with Update all's progress and the addon it is updating.
+
+### Fixed
+
+- Removed WoW installations stay removed after restarting Steam. Restoring them keeps their Auto updates, Hide and name.
+- With the active WoW installation hidden, the installation picker lists every installation plus Unhide, so you can switch again.
+- Removing the active installation makes a visible one active, not a hidden one, without a false "Couldn't load addons" error.
+- Closing Get Addons' installation picker keeps focus on it instead of jumping to the tab bar.
+- Get Addons' Source and Category menus line up their choices on the left with the check mark at the end.
+- Low-contrast description and changelog text becomes readable while colours that already work stay unchanged.
+- Manage followed realms no longer flickers while auction data arrives.
+- After you unfollow a realm, focus moves to the next realm in the list instead of Done.
+- TradeSkillMaster finds your Classic realms to follow even when the addon has saved a lot of data.
+- Addons with many large files, such as media packs, install and update instead of failing partway with an error.
+- Installing an addon now also installs the libraries its required libraries need.
+- Searching Get Addons for an exact CurseForge name with punctuation, such as LibSharedMedia-3.0, finds the addon.
+- Opening WoWDeck on Options right after it reloads or updates no longer shows an error screen.
+- Updating or reloading WoWDeck no longer pauses partway, and the previous copy stops instead of running in the background.
+- Slow WoWDeck downloads keep showing progress until they finish or you cancel them.
+- Restoring large settings backups and preparing WoWDeck updates use less memory.
+
 ## [1.3.0] - 2026-11-22
 
 ### Added
@@ -206,7 +237,8 @@ First release.
 - Back up and restore your WoW settings.
 - Import and export addon lists that WowUp understands.
 
-[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/sigboe/wowdeck/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/sigboe/wowdeck/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/sigboe/wowdeck/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/sigboe/wowdeck/compare/v1.1.1...v1.2.0

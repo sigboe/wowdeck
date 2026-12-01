@@ -1,0 +1,17 @@
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Update channel --exact → found "Update channel" (jump)
+toast-start → observer on notificationtoasts (limit 50; 0 notice(s) displayed)
+press x → no change
+wait toasts ~ beta --t=30000 → toasts="WoWDeck 1.4.1-beta.99 is available"
+toast-read → 2 notice(s) ["Controller Connected Xbox 360 controller","WoWDeck 1.4.1-beta.99 is available"]
+eval --active --file=.scratch/release-1.4.0/update… → {"updates":"UPDATES\nUpdate automatically\nLast run today at 16:07: updated ConsolePort, OneForAll - Forever\nPrevious versions\nOn · 1.4 GB for 58 addons\nWoWDeck update available\n1.4.0 → 1.4.1-beta.99\nUpdate channel\nSTEAM LIBRARY\nSteam library\nOn · World of Warcraft\nNOTIFICATIONS\nUpdate notifications\nAt most once a day, when the Deck starts or wakes up\nUpdates inside WoW\nShown in game when the WowUp Companion addon is installed. Not installed in Resume fixture and Forever Beta.\nABOUT\nSupport WoWDeck\nScan a code with your phone to fund WoWDeck\nThird-party notices\nWhat WoWDeck is built from, and under which licenses\nDiagnostics\nVersions and recent errors to s","focused":"Update channel"}
+seek Update --exact → found "Update" (jump) → focus="Update"
+press a → focus=null
+wait text ~ Preparing --t=30000 → text="scrollTop=[1078,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager OPTIONS WoWDeck 1.4.1-beta.99 available PREPARING… WOW INSTALLATIONS Active installation Version unknown Added manually Resume fixture Find WoW installations Looks in Steam, Lutris and other game folders Add WoW folder The World of Warcraft folder, or a version folder such as _retail_ ADDON LIST Export addon list Share it with WowUp or another device Import addon list From another "
+wait tree ~ Modal --t=60000 → tree="ModalDialogOverlay_Modal_108"
+probe text items → text="scrollTop=[] Update WoWDeck Are you sure you want to update WoWDeck to version 1.4.1-beta.99? Update Cancel" items="Update | Cancel"
+press b → tree="QuickAccess-NA" focus=""
+log-wait \[self-update\] → ["[2026-11-29 17:58:14,573][INFO]: [engine] [self-update] staged WoWDeck 1.4.1 for Decky's installer (sha256 32211ee9…)","[2026-11-29 18:15:07,812][INFO]: [engine] [self-update] staged WoWDeck 1.4.1 for Decky's installer (sha256 32211ee9…)","[2026-11-29 18:15:32,780][INFO]: [engine] [self-update] staged WoWDeck 1.4.1 for Decky's installer (sha256 32211ee9…)","[2026-11-29 18:16:18,307][INFO]: [engine] [self-update] download failed: GET <URL> failed: HTTP 503","[2026-11-29 18:16:32,583][INFO]: [engine] [self-update] download failed: download of <URL> failed: TypeError: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()","[2026-11-29 18:24:51,440][INFO]: [engine] [self-update] staged WoWDeck 1.4.1-beta.99 for Decky's installer (sha256 d54c0d66…)"]
+toast-read → 2 notice(s) ["Controller Connected Xbox 360 controller","WoWDeck 1.4.1-beta.99 is available"]
+toast cleanup → 2 notice(s) ["Controller Connected Xbox 360 controller","WoWDeck 1.4.1-beta.99 is available"]
+toast cleanup: observer removed

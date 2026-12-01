@@ -246,6 +246,10 @@ describe("UpdateStager.stage", () => {
     const stale = join(ROOT, "wowdeck-update-0.1.0.zip");
     writeFileSync(stale, pluginZip("0.1.0"));
     utimesSync(stale, new Date(Date.now() - 25 * 60 * 60 * 1000), new Date(Date.now() - 25 * 60 * 60 * 1000));
+    // What an engine stopped mid-download leaves.
+    const stalePart = join(ROOT, "wowdeck-update-0.1.2.zip.part");
+    writeFileSync(stalePart, pluginZip("0.1.2").subarray(0, 100));
+    utimesSync(stalePart, new Date(Date.now() - 25 * 60 * 60 * 1000), new Date(Date.now() - 25 * 60 * 60 * 1000));
     const fresh = join(ROOT, "wowdeck-update-0.1.5.zip");
     writeFileSync(fresh, pluginZip("0.1.5"));
 
@@ -253,6 +257,7 @@ describe("UpdateStager.stage", () => {
     const { stager } = makeStager(() => zip);
     await stager.stage();
     expect(existsSync(stale)).toBe(false);
+    expect(existsSync(stalePart)).toBe(false);
     expect(existsSync(fresh)).toBe(true);
     rmSync(fresh, { force: true });
     rmSync(join(ROOT, "wowdeck-update-0.2.0.zip"), { force: true });
@@ -668,3 +673,25 @@ describe("shared recovery package fixtures", () => {
     rmSync(join(ROOT, stagedFileName("0.2.0")), { force: true });
   });
 });
+
+for (const damage of ["size", "crc", "local-path", "manifest-limit"]) {
+  test(`update verification rejects ${damage} and removes the staged archive`, async () => {
+    mkdirSync(ROOT, { recursive: true });
+    let bytes = Buffer.from(pluginZip("0.2.0"));
+    if (damage === "manifest-limit") {
+      bytes = Buffer.from(zipSync({ "wowdeck/plugin.json": new Uint8Array(65537).fill(32) }));
+    } else {
+      // Damage an entry we only need to validate, never retain.
+      const name = "wowdeck/bin/wowdeck";
+      const local = bytes.indexOf(name);
+      const central = bytes.indexOf(name, local + name.length) - 46;
+      if (damage === "size") bytes.writeUInt32LE(1000, central + 24);
+      if (damage === "crc") bytes.writeUInt32LE(123, central + 16);
+      if (damage === "local-path") bytes.write("../evil/bin/wowdeck", local);
+    }
+    const { stager } = makeStager(() => bytes);
+    const result = await stager.stage();
+    expect(result.error?.code).toBe("archive_invalid");
+    expect(existsSync(join(ROOT, stagedFileName("0.2.0")))).toBe(false);
+  });
+}

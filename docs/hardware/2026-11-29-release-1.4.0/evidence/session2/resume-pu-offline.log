@@ -1,0 +1,9 @@
+open → no change
+expect plugin = WoWDeck → plugin="WoWDeck"
+seek Update --exact → found "Update" (jump)
+toast-start → observer on notificationtoasts (limit 50; 1 notice(s) displayed)
+press x → focus="Checking…"
+wait toasts ~ Couldn't check --t=60000 → toasts="Couldn't check for updates"
+toast-read → 4 notice(s) ["Couldn't check for updates","Controller Disconnected Xbox 360 controller","Controller Connected Xbox 360 controller","Couldn't check for updates"]
+toast cleanup → 4 notice(s) ["Couldn't check for updates","Controller Disconnected Xbox 360 controller","Controller Connected Xbox 360 controller","Couldn't check for updates"]
+toast cleanup: observer removed

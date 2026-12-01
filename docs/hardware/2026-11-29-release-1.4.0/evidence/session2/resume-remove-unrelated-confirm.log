@@ -1,0 +1,3 @@
+seek Remove → found "Remove…" (jump, 3 matches) → focus="Remove…"
+press a → tree="ModalDialogOverlay_Modal_95" focus="Remove"
+probe text items → text="scrollTop=[] Remove addon? ResumeManaged and its folders will be deleted from your AddOns folder. You can install it again later. Remove Cancel" items="Remove | Cancel"

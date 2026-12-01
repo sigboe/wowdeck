@@ -1,0 +1,8 @@
+rpc system.getStatus --pick=backendVersion → 1.4.0
+rpc system.updateCheck {"force":true} --pick=statu… → {"status":"unknown","currentVersion":"1.4.0","checked":true,"failed":true}
+close → tree="GamepadUI_Full_Root" focus="BROWSE 118" tab=null
+open → tree="QuickAccess-NA" focus="ResumeRow109 UNMANAGEDInstalled manually" tab="My Addons"
+press rb → focus="Resume fixture" tab="Get Addons"
+press rb → tab="Options"
+seek WoWDeck → found "" (jump, 6 matches) → focus=""
+probe text items → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager OPTIONS WOW INSTALLATIONS Active installation Version unknown Added manually Resume fixture Find WoW installations Looks in Steam, Lutris and other game folders Add WoW folder The World of Warcraft folder, or a version folder such as _retail_ ADDON LIST Export addon list Share it with WowUp or another device Import addon list From another computer or WowUp SETTINGS BACKUP WoW Setti" items="OPTIONS | Resume fixture | Find WoW installations Looks in Steam, L | Add WoW folder The World of Warcraft fol | Export addon list Share it with WowUp or | Import addon list From another computer  | WoW Settings Backup No WTF folder yet. S | Manage backups Restore, delete or import | GitHub | Previous versions On · 1.4 GB for 58 add | Update channel | Steam library On · World of Warcraft | Updates inside WoW Shown in game when th | Support WoWDeck Scan a code with your ph | Third-party notices What WoWDeck is buil | Diagnostics Versions and recent errors t"

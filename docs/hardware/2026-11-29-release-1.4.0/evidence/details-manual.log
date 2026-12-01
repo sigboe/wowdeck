@@ -1,0 +1,17 @@
+open → focus="GET ADDONS"
+probe tab → tab="Get Addons"
+seek Get Addons → found "Get Addons" (jump, 4 matches)
+seek Popular --enter → pressed Enter on "Popular" (jump) → focus="Questie CurseForge · by TheCrux_BB, yttriumtyclief"
+seek Auctionator → found "AuctionatorCurseForge · by plusmouse, borjamacare · 357Makes it easier to use th" (jump, 2 matches) → focus="Auctionator CurseForge · by plusmouse, borjamacare"
+press a → tree="ModalDialogOverlay_Modal_29" focus="Auctionator plusmouse, borjamacare 222.6M download" tab=null
+probe modal text → modal="Auctionator plusmouse, borjamacare 222.6M downloads 357 Updated 28 Nov CURSEFORGECLASSIC ERATITAN REFORGEDMOPMIDNIGHTANNIVERSARYFOREVER Description Auctionator " text="scrollTop=[0,0,0] Auctionator plusmouse, borjamacare 222.6M downloads 357 Updated 28 Nov CURSEFORGECLASSIC ERATITAN REFORGEDMOPMIDNIGHTANNIVERSARYFOREVER Description Auctionator is designed for frequent and casual auction house users: Auction prices in item tooltips (with an AH full scan function to update the prices) Easy to use interface Protection against posting too low Crafting views show the cost of reagents "
+audit → issues=0 rules=- focusables=?
+shot docs/hardware/2026-11-29-release-1.4.0/detail… → docs/hardware/2026-11-29-release-1.4.0/details.png 800x500
+press b → tree="QuickAccess-NA" focus="Auctionator CurseForge · by plusmouse, borjamacare" tab="Get Addons"
+probe focus → focus="Auctionator CurseForge · by plusmouse, borjamacare"
+seek Manual Install --enter → pressed Enter on "Manual Install" (jump) → focus=""
+probe text → text="scrollTop=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] WoWDeck Manager F6 GET ADDONS F7 Forever Search Latest Popular Manual Install TradeSkillMaster From a link Look up A GitHub repository URL, owner/repository or github:owner/repository, a WoWInterface addon URL, or a direct link to a .zip, .rar or .7z file From a file Browse… Pick a .zip, .rar or .7z archive on this Deck. Downloads, a USB stick and the SD card all work Only install archives from so"
+seek From a file --enter → pressed Enter on "Browse…" (jump) → tree="ModalDialogOverlay_Modal_30" tab=null
+probe modal text → modal="Show Hidden Files A-Z zip, rar, 7z Applications Folder 11/9/2026, 6:40:13 PM Desktop Folder 6/28/2026, 11:29:31 AM Documents Folder 11/26/2026, 11:29:16 AM dot-" text="scrollTop=[0,0,0] Show Hidden Files A-Z zip, rar, 7z Applications Folder 11/9/2026, 6:40:13 PM Desktop Folder 6/28/2026, 11:29:31 AM Documents Folder 11/26/2026, 11:29:16 AM dot-steam.bak.1777445779 Folder 4/29/2026, 8:55:45 AM Downloads Folder 11/23/2026, 11:28:03 AM emudeck Folder 3/28/2024, 8:35:52 PM fgmod Folder 8/11/2025, 9:18:32 AM Games Folder 3/20/2026, 10:36:31 AM git Folder 9/27/2026, 4:36:08 PM homebrew"
+press b → tree="QuickAccess-NA" focus="Browse…" tab="Get Addons"
+probe focus → focus="Browse…"
