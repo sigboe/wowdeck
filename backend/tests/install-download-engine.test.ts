@@ -179,6 +179,8 @@ beforeEach(() => {
   rmSync(ROOT, { recursive: true, force: true });
   mkdirSync(BATTLE_NET, { recursive: true });
   writeFileSync(join(BATTLE_NET, "Battle.net Launcher.exe"), "MZ");
+  // The player's WoW folder is there, as the Agent leaves it after the finalize (spike #366): a missing one means an SD card out.
+  mkdirSync(FOLDER, { recursive: true });
   logged = [];
   console.error = (line: string) => logged.push(String(line));
 });
@@ -528,7 +530,7 @@ describe("a client download (install.download)", () => {
     test("a WoW folder that is a symlink or a file is refused (not_a_folder), since its cleanup couldn't run; nothing reaches the Agent", async () => {
     const real = join(ROOT, "home/deck/sd/World of Warcraft");
     mkdirSync(real, { recursive: true });
-    mkdirSync(join(FOLDER, ".."), { recursive: true });
+    rmSync(FOLDER, { recursive: true });
     symlinkSync(real, FOLDER);
     const e = await readyFor("wow_classic_era");
 
@@ -1515,23 +1517,44 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
     await r.cancel();
   });
 
-  test("a WoW folder that is gone ends in the handoff (wow_folder_gone), with no Agent started and Battle.net kept", async () => {
-    const e = await readyFor("wow_classic_era", { writesClient: true });
+  test("a WoW folder that is missing (an SD card out) waits paused for it, with no Agent started and nothing removed; it carries on once the folder is back", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
     await e.download("wow_classic_era");
-    await e.until((event) => event.phase === "downloading");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
     e.exit();
-    rmSync(FOLDER, { recursive: true, force: true });
+    renameSync(FOLDER, `${FOLDER}.out`);
 
     const r = await restarted(e);
+
+    expect(await r.state()).toMatchObject({
+      phase: "paused",
+      pausedBy: "wow_folder",
+      error: { code: "wow_folder_unavailable", message: "Waiting for the WoW folder. Is the SD card inserted?" },
+    });
+    expect(AGENT_HANDOFF_CODES).not.toContain("wow_folder_gone");
+    // The helper left from before is stopped, as for any restored pause.
+    while (!logged.some((line) => line.includes('"restore":"stopped_left_helper"'))) await new Promise((resolve) => setImmediate(resolve));
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(e.agent.started).toHaveLength(1);
+    expect(r.saved.record).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    expect(readdirSync(`${FOLDER}.out`)).toContain("_classic_era_");
+
+    // A report while the folder is still missing starts nothing.
+    await r.gameplay(false, false);
+    await e.agent.advance(60_000);
+    expect(await r.state()).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    expect(e.agent.started).toHaveLength(1);
+
+    renameSync(`${FOLDER}.out`, FOLDER);
+    options.update = { wow_classic_era: [unsized, ...classicEra.slice(installReads(e.agent, "wow_classic_era").length)] };
+    await r.gameplay(false, false);
     const last = await r.until(ended);
 
-    expect(last).toMatchObject({ phase: "handoff", appId: APPID, error: { code: "wow_folder_gone" } });
-    expect(AGENT_HANDOFF_CODES).toContain("wow_folder_gone");
-    expect(phasesOf(r.events)).toEqual(["stopping", "handoff"]);
-    expect(e.agent.started).toHaveLength(1);
-    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
-    expect(existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"))).toBe(true);
-    expect(r.saved.record).toBeNull();
+    expect(last).toMatchObject({ phase: "finished", playable: true, error: null });
+    expect(e.agent.started).toHaveLength(2);
+    expect(updates(e.agent)).toHaveLength(1);
+    expect(finalizes(e.agent)).toHaveLength(1);
   });
 
   test("a Battle.net that is gone ends in the handoff (battle_net_gone): the partial client goes, another client and what it needs stay", async () => {
@@ -1893,5 +1916,143 @@ describe("Allow downloads during gameplay (install.gameplay, #394)", () => {
     const e = engine();
     const answer = await e.call<{ download: unknown } | undefined>("install.gameplay", { gameRunning: "yes", downloadsAllowed: false });
     expect(answer).toBeUndefined();
+  });
+});
+
+describe("waiting for the WoW folder (#393): an SD card out pauses the download rather than handing it off", () => {
+  const classicEra = progressRecording.sequences.wow_classic_era!;
+  const unsized = resumeRecording.sequences.wow![0]!;
+  const AWAY = `${FOLDER}.out`;
+  const installReads = (agent: FakeAgent) => agent.requests.filter((r) => r.method === "GET" && r.path === "/install/wow_classic_era");
+  const finalizes = (agent: FakeAgent) => agent.requests.filter((r) => r.method === "POST" && r.path.startsWith("/install/"));
+  const carryOn = (options: FakeAgentOptions, agent: FakeAgent) => {
+    options.update = { wow_classic_era: [unsized, ...classicEra.slice(installReads(agent).length)] };
+  };
+  const waiting = (event: InstallDownload) => event.phase === "paused" && event.pausedBy === "wow_folder";
+  /** The Agent answers its progress reads unexpectedly once the WoW folder is gone, as it would with the card pulled. */
+  const failsWithoutFolder = (): FakeAgentOptions => ({
+    writesClient: true,
+    answer: (request) =>
+      request.method === "GET" && request.path === "/install/wow_classic_era" && !existsSync(FOLDER) ? { status: 500, text: "{}" } : undefined,
+  });
+
+  /** A download past 20 %, whose WoW folder then goes away, so the Agent's next read fails: it waits paused for the folder. */
+  async function cardPulled(options: FakeAgentOptions) {
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    renameSync(FOLDER, AWAY);
+    const paused = await e.until(waiting);
+    while ((await e.agent.runner.processes(PREFIX)).length > 0) await new Promise((resolve) => setImmediate(resolve));
+    return { e, paused };
+  }
+
+  test("the Agent failing with the folder gone: the Agent is stopped, nothing is removed, and it waits paused, saved", async () => {
+    const { e, paused } = await cardPulled(failsWithoutFolder());
+
+    expect(paused).toMatchObject({ pausedBy: "wow_folder", bytesPerSecond: 0, error: { code: "wow_folder_unavailable" } });
+    expect(e.events.some((event) => event.phase === "stopping" || event.phase === "handoff")).toBe(false);
+    expect(e.agent.agentRunning).toBe(false);
+    expect(readdirSync(AWAY)).toContain("_classic_era_");
+    expect(existsSync(FOLDER)).toBe(false);
+    expect(e.saved.record).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    await e.cancel();
+  });
+
+  test("an Agent lost with the folder gone waits for the folder too, rather than recovering", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    renameSync(FOLDER, AWAY);
+    await e.agent.runner.stop("");
+
+    expect(await e.until(waiting)).toMatchObject({ error: { code: "wow_folder_unavailable" } });
+    expect(e.agent.started).toHaveLength(1);
+    await e.cancel();
+  });
+
+  test("a gameplay report once the folder is back resumes it through POST /update, and it finishes; the install call is never repeated", async () => {
+    const options = failsWithoutFolder();
+    const { e } = await cardPulled(options);
+
+    await e.gameplay(false, false);
+    await e.agent.advance(60_000);
+    expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    expect(e.agent.started).toHaveLength(1);
+
+    renameSync(AWAY, FOLDER);
+    carryOn(options, e.agent);
+    await e.gameplay(false, false);
+    const last = await e.until(ended);
+
+    expect(last).toMatchObject({ phase: "finished", playable: true, error: null });
+    expect(e.agent.started).toHaveLength(2);
+    expect(finalizes(e.agent)).toHaveLength(1);
+  });
+
+  test("the folder back while a game holds downloads: it waits for the game instead, and goes on when the game stops", async () => {
+    const options = failsWithoutFolder();
+    const { e } = await cardPulled(options);
+    renameSync(AWAY, FOLDER);
+
+    await e.gameplay(true, false);
+    expect(await e.until((event) => event.phase === "paused" && event.pausedBy === "gameplay")).toMatchObject({ error: null });
+    expect(e.agent.started).toHaveLength(1);
+
+    carryOn(options, e.agent);
+    await e.gameplay(false, false);
+    expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+  });
+
+  test("the player's resume with the folder still missing is refused, and it stays waiting; once the folder is back it resumes", async () => {
+    const options = failsWithoutFolder();
+    const { e } = await cardPulled(options);
+
+    const refused = await e.resume();
+
+    expect(refused.error).toEqual({ code: "wow_folder_unavailable", message: "The WoW folder isn't available. Is the SD card inserted?" });
+    expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    expect(e.agent.started).toHaveLength(1);
+
+    renameSync(AWAY, FOLDER);
+    carryOn(options, e.agent);
+    expect((await e.resume()).error).toBeNull();
+    expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+  });
+
+  test("the player's pause takes a wait for the folder over: the folder coming back doesn't resume it", async () => {
+    const { e } = await cardPulled(failsWithoutFolder());
+
+    expect((await e.pause()).result!.download).toMatchObject({ phase: "paused", pausedBy: "player", error: null });
+    renameSync(AWAY, FOLDER);
+    await e.gameplay(false, false);
+    await e.agent.advance(60_000);
+
+    expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "player" });
+    expect(e.agent.started).toHaveLength(1);
+    await e.cancel();
+  });
+
+  test("a cancel while it waits ends it cancelled, and touches nothing of the missing folder", async () => {
+    const { e } = await cardPulled(failsWithoutFolder());
+
+    const answer = await e.cancel();
+
+    expect(answer.error).toBeNull();
+    expect(await e.state()).toMatchObject({ phase: "cancelled", error: null });
+    expect(readdirSync(AWAY)).toContain("_classic_era_");
+    expect(existsSync(FOLDER)).toBe(false);
+  });
+
+  test("with the folder there, the same failure still ends in the handoff", async () => {
+    const e = await readyFor("wow_classic_era", {
+      writesClient: true,
+      progress: { wow_classic_era: [...classicEra.slice(0, 8), { status: 500, body: "{}" }] },
+    });
+
+    await e.download("wow_classic_era");
+
+    expect(await e.until(ended)).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
   });
 });

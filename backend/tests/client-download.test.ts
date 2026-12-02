@@ -427,18 +427,37 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
     expect(restoreDownload(failing, null)).toMatchObject({ phase: "stopping", error: { code: "agent_unexpected" } });
   });
 
-  test("a download whose WoW folder or Battle.net is gone comes back stopping with that error; a cancel and a registration stay theirs", () => {
-    const gone = new EngineError("wow_folder_gone", "The WoW folder is gone");
+  test("a download whose Battle.net is gone comes back stopping with that error; a cancel and a registration stay theirs", () => {
+    const gone = new EngineError("battle_net_gone", "Battle.net is gone");
     const saved = savedDownload(downloading, false, [])!;
     for (const phase of ["preparing", "downloading", "paused", "resuming", "checking"] as const) {
       expect(restoreDownload({ ...saved, phase }, gone)).toMatchObject({
         phase: "stopping",
         bytesPerSecond: 0,
-        error: { code: "wow_folder_gone", message: "The WoW folder is gone" },
+        error: { code: "battle_net_gone", message: "Battle.net is gone" },
       });
     }
     expect(restoreDownload({ ...saved, phase: "stopping" }, gone)).toMatchObject({ phase: "stopping", error: null });
     expect(restoreDownload({ ...saved, phase: "registering" }, gone)).toMatchObject({ phase: "registering", error: null });
+  });
+
+  test("a download whose WoW folder is missing (an SD card out) comes back paused for the folder; a pause, a cancel and a registration stay theirs", () => {
+    const saved = savedDownload(downloading, false, [])!;
+    for (const phase of ["starting", "preparing", "downloading", "resuming", "checking", "repairing"] as const) {
+      expect(restoreDownload({ ...saved, phase }, null, true)).toMatchObject({
+        phase: "paused",
+        pausedBy: "wow_folder",
+        percent: 42.5,
+        bytesPerSecond: 0,
+        error: { code: "wow_folder_unavailable", message: "Waiting for the WoW folder. Is the SD card inserted?" },
+      });
+    }
+    const players = savedDownload(nextDownload(downloading, { type: "paused", by: "player" }), false, [])!;
+    expect(restoreDownload(players, null, true)).toMatchObject({ phase: "paused", pausedBy: "player", error: null });
+    expect(restoreDownload({ ...saved, phase: "stopping" }, null, true)).toMatchObject({ phase: "stopping", error: null });
+    expect(restoreDownload({ ...saved, phase: "registering" }, null, true)).toMatchObject({ phase: "registering" });
+    // A Battle.net that is gone still ends it in the handoff.
+    expect(restoreDownload(saved, new EngineError("battle_net_gone", "gone"), true)).toMatchObject({ phase: "stopping", error: { code: "battle_net_gone" } });
   });
 
   test("an ended phase restores nothing", () => {
@@ -557,5 +576,45 @@ describe("Allow downloads during gameplay (#394): who paused", () => {
     expect(readSavedDownload(older)).toMatchObject({ phase: "paused", pausedBy: "player" });
     const { pausedBy: __, ...olderRunning } = savedDownload(downloading(), false, [])!;
     expect(readSavedDownload(olderRunning)).toMatchObject({ phase: "downloading", pausedBy: null });
+  });
+});
+
+describe("waiting for the WoW folder (#393): an SD card out is a pause, not a handoff", () => {
+  const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
+  const missing = new EngineError("wow_folder_unavailable", "Waiting for the WoW folder. Is the SD card inserted?");
+  const waiting = () => nextDownload(downloading(), { type: "paused", by: "wow_folder", error: missing });
+
+  test("the Agent failing with the folder missing, wherever it works on the download, pauses with why", () => {
+    const resuming = nextDownload(downloading(), { type: "lost" });
+    const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+    const repairing = nextDownload(checking, { type: "checked", playable: false });
+    for (const from of [downloading(), resuming, checking, repairing]) {
+      expect(nextDownload(from, { type: "paused", by: "wow_folder", error: missing })).toMatchObject({
+        phase: "paused",
+        pausedBy: "wow_folder",
+        bytesPerSecond: 0,
+        error: { code: "wow_folder_unavailable", message: missing.message },
+      });
+    }
+    expect(() => nextDownload(startDownload(start), { type: "paused", by: "wow_folder", error: missing })).toThrow(IllegalTransition);
+  });
+
+  test("a gameplay pause whose resume finds the folder missing waits for the folder", () => {
+    const gameplay = nextDownload(downloading(), { type: "paused", by: "gameplay" });
+    expect(nextDownload(gameplay, { type: "paused", by: "wow_folder", error: missing })).toEqual(waiting());
+  });
+
+  test("the folder back while a game holds downloads turns it into a gameplay pause; the player's pause takes it over; a resume or a cancel clears it", () => {
+    expect(nextDownload(waiting(), { type: "paused", by: "gameplay" })).toEqual(nextDownload(downloading(), { type: "paused", by: "gameplay" }));
+    expect(nextDownload(waiting(), { type: "paused", by: "player" })).toEqual(nextDownload(downloading(), { type: "paused", by: "player" }));
+    expect(nextDownload(waiting(), { type: "resumed" })).toMatchObject({ phase: "resuming", pausedBy: null, error: null });
+    expect(nextDownload(waiting(), { type: "cancelled" })).toMatchObject({ phase: "stopping", pausedBy: null, error: null });
+  });
+
+  test("it is saved with its reason and read back", () => {
+    const saved = savedDownload(waiting(), false, [])!;
+
+    expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    expect(restoreDownload(saved, null)).toMatchObject({ phase: "paused", pausedBy: "wow_folder", error: { code: "wow_folder_unavailable" } });
   });
 });

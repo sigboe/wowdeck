@@ -1238,9 +1238,9 @@ export type InstallForm = {
  * it on every phase change and reads it back at its next start. One the
  * Agent worked on comes back "resuming" and is carried on as after a lost
  * Agent (the same bound); "paused" stays paused; "registering" and
- * "stopping" carry on. One whose WoW folder or Battle.net is gone by then
- * comes back "stopping" and ends in the handoff ("wow_folder_gone",
- * "battle_net_gone").
+ * "stopping" carry on. One whose Battle.net is gone by then comes back
+ * "stopping" and ends in the handoff ("battle_net_gone"); one whose WoW
+ * folder is missing waits "paused" for it (`pausedBy` "wow_folder").
  */
 export type InstallDownloadPhase =
   | "starting"
@@ -1268,8 +1268,9 @@ export type InstallDownloadPhase =
  * (Classic Era: at 13 %, spike #366), but the client is ready only once
  * `phase` is "finished", which is always playable. `error` is set in "stopping" and "handoff":
  * one of AGENT_HANDOFF_CODES, why the download ended in the ADR 0022
- * handoff; and in "paused" with `pausedBy` "agent": why the engine couldn't
- * start the Agent again. In "handoff", `appId` is the Battle.net shortcut to start.
+ * handoff; in "paused" with `pausedBy` "agent": why the engine couldn't
+ * start the Agent again; and in "paused" with `pausedBy` "wow_folder":
+ * "wow_folder_unavailable", the folder it waits for. In "handoff", `appId` is the Battle.net shortcut to start.
  * `installationId` is set in "finished" only: the installation the client
  * became (installations.list), linked to shortcut `appId`; null when
  * detection didn't find it, so the player runs Find WoW installations.
@@ -1299,9 +1300,17 @@ export type InstallDownload = {
  * restart) couldn't start the Agent helper again for a reason of
  * WoWDeck's side; `error` says why (e.g. "prefix_busy": something, such as
  * Battle.net, runs in the prefix; "agent_dat_missing"). It waits for
- * install.resume; gameplay reports never resume it.
+ * install.resume; gameplay reports never resume it. "wow_folder" (#393):
+ * the WoW folder is missing, usually an SD card that is out or not
+ * mounted yet; `error` is "wow_folder_unavailable", with a message a
+ * surface can show. The engine pauses so when the Agent fails while the
+ * folder is missing, or at an engine start that finds it missing; it
+ * removes nothing. Each gameplay report checks the folder (no Agent call)
+ * and resumes once it is back, unless a game holds downloads, which makes
+ * it a gameplay pause. The player's pause takes it over; install.resume
+ * is refused while the folder is still missing.
  */
-export type DownloadPauser = "player" | "gameplay" | "agent";
+export type DownloadPauser = "player" | "gameplay" | "agent" | "wow_folder";
 
 /**
  * What the frontend reads from Steam for "Allow downloads during gameplay"
@@ -1324,8 +1333,9 @@ export interface GameplayReport {
  * downloaded client stayed unplayable after Blizzard's repair
  * ("not_playable": its files stay, for Battle.net's Scan and Repair). Never retried. "agent_lost": the Agent kept being lost
  * under the download, and the engine's recoveries (InstallDownloadPhase)
- * didn't keep it running. "wow_folder_gone", "battle_net_gone": at an
- * engine start, the saved download's WoW folder or Battle.net was gone.
+ * didn't keep it running. "battle_net_gone": at an engine start, the
+ * saved download's Battle.net was gone. A missing WoW folder is no
+ * handoff: the download waits paused for it (DownloadPauser "wow_folder").
  */
 export const AGENT_HANDOFF_CODES = [
   "agent_unexpected",
@@ -1336,7 +1346,6 @@ export const AGENT_HANDOFF_CODES = [
   "helper_exited",
   "not_playable",
   "agent_lost",
-  "wow_folder_gone",
   "battle_net_gone",
 ] as const;
 export type AgentHandoffCode = (typeof AGENT_HANDOFF_CODES)[number];
@@ -1578,8 +1587,10 @@ export interface MethodMap {
    * `error.code`: "no_download", "not_paused" (it isn't paused), "busy"
    * (an Agent helper runs in another prefix), a start failure the helper
    * reports ("prefix_busy", "steam_missing", "runtime_missing",
-   * "proton_missing", "gamescope_missing"), which leaves it paused, or one
-   * of AGENT_HANDOFF_CODES, which ends it in the ADR 0022 handoff.
+   * "proton_missing", "gamescope_missing"), which leaves it paused,
+   * "wow_folder_unavailable" (the WoW folder is still missing: it stays
+   * paused), or one of AGENT_HANDOFF_CODES, which ends it in the ADR 0022
+   * handoff.
    * It resumes a pause for gameplay too: the player then chose to
    * download during this game, so the download isn't paused for gameplay
    * again until no game runs.
@@ -1596,7 +1607,9 @@ export interface MethodMap {
    * runs and downloads aren't allowed (`downloadsAllowed` false or null),
    * a "preparing" or "downloading" download pauses with `pausedBy`
    * "gameplay"; a report with no game running resumes a download paused
-   * for gameplay (also one saved paused across an engine restart). A
+   * for gameplay (also one saved paused across an engine restart). Every
+   * report also checks a download waiting for its WoW folder (`pausedBy`
+   * "wow_folder", a stat only) and resumes it once the folder is back. A
    * player's pause stays. Answers at once with the download as it is; the
    * pause or resume then shows in `install.download` events. Before the
    * first report the engine pauses nothing, but a download it restored at

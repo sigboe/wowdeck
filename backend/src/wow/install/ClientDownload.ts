@@ -14,6 +14,8 @@
  *   preparing | downloading --paused{by}--> paused (pausedBy: by)
  *   paused (gameplay) --paused{player}--> paused (player)
  *   resuming    --paused{agent, error}--> paused (agent, error kept)
+ *   preparing … repairing, resuming, paused (gameplay) --paused{wow_folder, error}--> paused (wow_folder, error kept)
+ *   paused (wow_folder) --paused{player | gameplay}--> paused (player | gameplay, error cleared)
  *   paused      --resumed--->  resuming (pausedBy cleared)
  *   preparing | downloading | resuming --lost--> resuming
  *   resuming    --progress-->  resuming (no sized download yet) | downloading | checking
@@ -97,6 +99,19 @@
  * can say why and offer Resume, and nothing but the player's resume (or a
  * cancel) ends it; gameplay reports never retry it.
  *
+ * Waiting for the WoW folder (#393, `pausedBy` "wow_folder"): the folder
+ * is missing, usually an SD card that is out or not mounted yet after a
+ * reboot (Battle.net's prefix is on internal storage, so it stays). A
+ * failure of the Agent's while the folder is missing is the folder's, not
+ * the Agent's: the engine stops the Agent and the download waits paused,
+ * with `wowFolderUnavailable` as its `error`, instead of a recovery or a
+ * handoff, and nothing is removed. A gameplay pause whose resume finds
+ * the folder missing waits the same way. Each gameplay report checks the
+ * folder (a stat, no Agent call) and resumes the download once it is
+ * back; a game holding downloads then makes it a gameplay pause instead.
+ * The player's pause takes it over, and the player's resume is refused
+ * while the folder is still missing.
+ *
  * Recovery, by the engine (#392): the Agent helper or the Agent is lost
  * under the download, or the Agent lost the download's operation (its 404
  * to a progress read, spike #366, after a kill). While the Agent
@@ -117,10 +132,11 @@
  * is recovered as a lost Agent is; "paused" stays paused, by whoever
  * paused it (a gameplay pause resumes at the first report with no game
  * running, ClientDownloadRunner.gameplay); "registering"
- * and "stopping" carry on. A download whose WoW folder or Battle.net is
- * gone comes back "stopping" with that error, so it ends in the handoff
- * instead of starting an Agent that has nothing to carry on. An ended
- * download saves nothing.
+ * and "stopping" carry on. A download whose Battle.net is gone comes back
+ * "stopping" with that error, so it ends in the handoff instead of
+ * starting an Agent that has nothing to carry on. One whose WoW folder is
+ * missing, and that the Agent worked on, comes back waiting paused for
+ * the folder. An ended download saves nothing.
  *
  * The progress answers are the Agent's `GET /install/<uid>`, undocumented
  * (ADR 0022), so `readAgentProgress` checks them against the shape
@@ -158,6 +174,8 @@ export type DownloadEvent =
   | { type: "paused"; by: "player" | "gameplay" }
   /** A recovery couldn't start the Agent again for a reason of WoWDeck's side (`error`): it waits for the player's resume. */
   | { type: "paused"; by: "agent"; error: EngineError }
+  /** The Agent failed, or a resume found, with the WoW folder missing (`error`, wowFolderUnavailable): it waits for the folder. */
+  | { type: "paused"; by: "wow_folder"; error: EngineError }
   /** The player resumed it: the engine starts the Agent again and asks it to continue. */
   | { type: "resumed" }
   /** The Agent helper or the Agent was lost under the download: the engine starts it again and asks it to continue. */
@@ -183,6 +201,9 @@ const ACTIVE: readonly InstallDownloadPhase[] = ["starting", "preparing", "downl
 const RUNNING: readonly InstallDownloadPhase[] = [...ACTIVE, "paused", "registering", "stopping"];
 /** The Agent reports the download's progress. */
 const PROGRESSING: readonly InstallDownloadPhase[] = ["preparing", "downloading", "resuming"];
+
+/** The Agent works on the download: a failure with the WoW folder missing waits for the folder in these. */
+const AGENT_AT_WORK: readonly InstallDownloadPhase[] = ["preparing", "downloading", "resuming", "checking", "repairing"];
 
 /** The player may cancel: the Agent downloads, is stopped for a pause, or is started again. */
 const CANCELLABLE: readonly InstallDownloadPhase[] = ["preparing", "downloading", "paused", "resuming"];
@@ -277,7 +298,17 @@ export interface SavedDownload {
   pausedBy: DownloadPauser | null;
 }
 
-const PAUSERS: readonly DownloadPauser[] = ["player", "gameplay", "agent"];
+const PAUSERS: readonly DownloadPauser[] = ["player", "gameplay", "agent", "wow_folder"];
+
+/** Why a download waits paused for its WoW folder (`pausedBy` "wow_folder"): an SD card out, or not mounted yet. */
+export function wowFolderUnavailable(): EngineError {
+  return new EngineError("wow_folder_unavailable", "Waiting for the WoW folder. Is the SD card inserted?");
+}
+
+/** The player's resume refused while the WoW folder is still missing. */
+export function wowFolderStillMissing(): EngineError {
+  return new EngineError("wow_folder_unavailable", "The WoW folder isn't available. Is the SD card inserted?");
+}
 
 const PHASES: readonly InstallDownloadPhase[] = [...RUNNING, "finished", "handoff", "cancelled"];
 
@@ -290,12 +321,15 @@ export function savedDownload(download: InstallDownload, existed: boolean, share
 
 /**
  * The download a saved record comes back as at engine start; null for an
- * ended one. `gone` (the WoW folder or Battle.net is missing) turns it to
- * "stopping" with that error, so it ends in the handoff. A cancel that was
- * stopping stays a cancel, and a registration stays one: its client is
- * downloaded and playable, so nothing may remove it.
+ * ended one. `gone` (Battle.net is missing) turns it to "stopping" with
+ * that error, so it ends in the handoff. A WoW folder that is missing
+ * (`wowFolderMissing`: an SD card out, or not mounted yet) turns one the
+ * Agent worked on to "paused" for the folder, so no Agent starts until it
+ * is back. A pause stays whoever's it was. A cancel that was stopping
+ * stays a cancel, and a registration stays one: its client is downloaded
+ * and playable, so nothing may remove it.
  */
-export function restoreDownload(saved: SavedDownload, gone: EngineError | null): InstallDownload | null {
+export function restoreDownload(saved: SavedDownload, gone: EngineError | null, wowFolderMissing = false): InstallDownload | null {
   if (!RUNNING.includes(saved.phase)) return null;
   const download: InstallDownload = {
     appId: saved.appId,
@@ -314,6 +348,10 @@ export function restoreDownload(saved: SavedDownload, gone: EngineError | null):
   if (saved.phase === "registering" || saved.phase === "stopping") return download;
   if (gone) return { ...download, phase: "stopping", pausedBy: null, error: { code: gone.code, message: gone.message } };
   if (saved.phase === "paused") return download;
+  if (wowFolderMissing) {
+    const { code, message } = wowFolderUnavailable();
+    return { ...download, phase: "paused", pausedBy: "wow_folder", error: { code, message } };
+  }
   // The Agent worked on it: recovered as a lost Agent is, through POST /update.
   return { ...download, phase: "resuming", error: null };
 }
@@ -373,7 +411,15 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
     const error = { code: event.error.code, message: event.error.message };
     return { ...download, phase: "paused", bytesPerSecond: 0, secondsLeft: null, pausedBy: "agent", error };
   }
-  if (event.type === "paused" && event.by !== "agent" && (downloadPausable(download) || phase === "resuming")) {
+  if (event.type === "paused" && event.by === "wow_folder" && (AGENT_AT_WORK.includes(phase) || (phase === "paused" && download.pausedBy === "gameplay"))) {
+    const error = { code: event.error.code, message: event.error.message };
+    return { ...download, phase: "paused", bytesPerSecond: 0, secondsLeft: null, pausedBy: "wow_folder", error };
+  }
+  // The player's pause, or a game holding downloads once the folder is back, takes a wait for the WoW folder over.
+  if (event.type === "paused" && (event.by === "player" || event.by === "gameplay") && phase === "paused" && download.pausedBy === "wow_folder") {
+    return { ...download, pausedBy: event.by, error: null };
+  }
+  if (event.type === "paused" && (event.by === "player" || event.by === "gameplay") && (downloadPausable(download) || phase === "resuming")) {
     return { ...download, phase: "paused", bytesPerSecond: 0, secondsLeft: null, pausedBy: event.by };
   }
   // The player's pause during a gameplay pause: the Agent is already stopped; it now waits for the player.

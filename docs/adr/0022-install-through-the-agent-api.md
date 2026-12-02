@@ -35,3 +35,11 @@ downloaded but stays unplayable after Blizzard's repair (`not_playable`),
 Install WoW still stops the Agent and hands off, but it leaves the client
 in the WoW folder. The player opens Battle.net and runs Scan and Repair,
 which reuses those files instead of downloading the whole client again.
+
+A missing WoW folder is no handoff (#393, 2026-12-03). It usually means an
+SD card that is out, or not mounted yet after a reboot. Battle.net's prefix
+lives on internal storage, so it is still there. When the Agent fails while
+the folder is missing, or an engine start finds it missing, Install WoW
+stops the Agent and pauses the download, removing nothing. It checks the
+folder at each gameplay report from the frontend and resumes once the
+folder is back. A missing Battle.net still ends in the handoff.

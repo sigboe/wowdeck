@@ -520,6 +520,18 @@ becomes the player's pause and waits for the player. If the player resumes
 during a game, the download goes on until that game stops.
 _Avoid_: auto-pause, throttle
 
+**Folder wait**:
+A pause of a client download that WoWDeck makes when the WoW folder is
+missing, usually because the SD card is out or isn't mounted yet after a
+reboot. If the Agent fails while the folder is missing, WoWDeck stops the
+Agent and waits instead of handing off, and removes nothing. A download that
+finds its folder missing when the engine starts waits the same way, with no
+Agent started. Each time the frontend reports gameplay, about every 30
+seconds, WoWDeck checks the folder and resumes the download once it is back.
+If a game holds downloads by then, it becomes a gameplay pause. The player
+can pause or cancel it. Resume is refused until the folder is back.
+_Avoid_: SD card error, missing folder handoff
+
 **Cancel**:
 The player giving up a client download. WoWDeck stops Blizzard's Agent, then
 removes the partial client from the WoW folder, as the handoff does, and keeps
@@ -550,8 +562,8 @@ starts the shortcut. A client that is fully downloaded but stays unplayable
 keeps its files, and the player repairs it in Battle.net with Scan and Repair. WoWDeck never retries the download, and it doesn't drive
 Battle.net's window instead. An Agent that stops while it downloads gets an
 Agent recovery first, and only a recovery that keeps failing ends in the
-handoff. A saved download whose WoW folder or Battle.net is gone when the
-engine starts also ends in the handoff.
+handoff. A saved download whose Battle.net is gone when the engine starts
+also ends in the handoff. A missing WoW folder never does (see Folder wait).
 _Avoid_: fallback, failed download
 
 **Patch product**:
