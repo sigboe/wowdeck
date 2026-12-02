@@ -57,6 +57,12 @@ function engine(options: FakeAgentOptions & { playOwner?: "wowdeck" | "droiddeck
   };
 }
 
+/** Classic Era's form read twice after one Agent start on kaptan: still estimating (1005), then estimated (1009). */
+const estimate = JSON.parse(readFileSync(join(import.meta.dir, "fixtures/install/agent/forms.json"), "utf8")).estimate as Record<
+  string,
+  { status: number; body: string }[]
+>;
+
 /** Classic Era's recorded answer, loosely typed so a test can break one field. */
 type Form = { response_uri?: string; form?: Record<string, Record<string, unknown>> };
 
@@ -89,6 +95,7 @@ describe("a client's install form (install.form)", () => {
         versionUid: "wow_classic_era",
         folder: FOLDER,
         needsUpTo: 11_500_000_000,
+        estimating: true,
         languages: ["enUS", "esMX", "ptBR", "deDE", "esES", "frFR", "ruRU", "koKR", "zhTW", "zhCN"],
         minSpec: { os: "Windows 7", ramMb: 2048, cpuMhz: 2600, requires64bit: true },
       },
@@ -129,6 +136,27 @@ describe("a client's install form (install.form)", () => {
     });
   });
 
+  test("while the Agent still estimates the size, says so; a later read has the estimate (E-23 on kaptan)", async () => {
+    const [pending, done] = estimate.wow_classic_era!;
+    let reads = 0;
+    const e = engine({
+      answer: (request) => {
+        if (request.path !== "/install") return undefined;
+        const recorded = reads++ === 0 ? pending! : done!;
+        return { status: recorded.status, text: recorded.body };
+      },
+    });
+    await e.start();
+
+    const first = await e.form("wow_classic_era");
+    const second = await e.form("wow_classic_era");
+
+    expect(first.result!.form).toMatchObject({ needsUpTo: 11_500_000_000, estimating: true });
+    expect(second.result!.form).toMatchObject({ needsUpTo: 4_800_000_000, estimating: false });
+    // One POST /install per read: the engine never re-reads on its own.
+    expect(formCalls(e.agent)).toHaveLength(2);
+  });
+
   test("Retail offers Italian, which the Classic clients don't", async () => {
     const e = engine();
     await e.start();
@@ -156,6 +184,11 @@ describe("a client's install form (install.form)", () => {
       ["a form that needs an account", 201, changed((b) => (b.form!.authentication!.error = 1))],
       ["no required space", 201, changed((b) => delete b.form!.game_dir!.required_space)],
       ["a required space that isn't a number", 201, changed((b) => (b.form!.game_dir!.required_space = "11.5 GB"))],
+      ["no size estimate state", 201, changed((b) => delete b.form!.game_dir!.required_space_info)],
+      ["a size estimate state that isn't an object", 201, changed((b) => (b.form!.game_dir!.required_space_info = 1009))],
+      ["a size estimate without its state", 201, changed((b) => (b.form!.game_dir!.required_space_info = { size: 0 }))],
+      ["a size estimate state never recorded", 201, changed((b) => (b.form!.game_dir!.required_space_info = { size: 0, state: 1003 }))],
+      ["a size estimate state that isn't a number", 201, changed((b) => (b.form!.game_dir!.required_space_info = { size: 0, state: "1009" }))],
       ["no languages", 201, changed((b) => (b.form!.language!.list = []))],
       ["a minimum spec without RAM", 201, changed((b) => delete b.form!.min_spec!.required_ram)],
       ["a minimum spec without CPU speeds", 201, changed((b) => (b.form!.min_spec!.required_cpu_speed = []))],

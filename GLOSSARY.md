@@ -464,9 +464,12 @@ _Avoid_: Agent driver, Agent proxy
 
 **Install form**:
 What a WoW client needs before its download starts, as Blizzard's Agent
-answers it: the space it needs, its languages and its minimum specs. The
-space is a generous estimate (11.5 GB for Classic Era, which took 4.6 GB),
-so WoWDeck says the client needs up to that much.
+answers it: the space it needs, its languages and its minimum specs. Right
+after the Agent starts, the space is Blizzard's high default (11.5 GB for
+Classic Era) and the form says the Agent is still estimating; read again a
+few seconds later, it holds the estimate (4.8 GB for Classic Era, which took
+4.6 GB). The estimate still runs a little high, so WoWDeck says the client
+needs up to that much.
 _Avoid_: install dialog, download size
 
 **Client download**:

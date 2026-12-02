@@ -268,7 +268,7 @@ export class InstallWow {
     return { agent: await this.#throughAgent(agent, () => helper.status(agent.appId)) };
   }
 
-  /** install.form (contracts.ts): one read, never retried (ADR 0022). */
+  /** install.form (contracts.ts): one read per call, never retried (ADR 0022); the caller re-reads while `estimating`. */
   async form(versionUid: string, folder: string): Promise<{ form: InstallForm }> {
     if (this.deps.playOwner === "droiddeck") {
       throw new EngineError("not_on_droiddeck", "DroidDeck sets up its WoW clients itself");
@@ -281,7 +281,7 @@ export class InstallWow {
     const helper = agent.helper;
     const form = await this.#throughAgent(agent, () => readInstallForm((...args) => helper.call(...args), client, folder));
     agent.forms.set(versionUid, folder);
-    log({ form: versionUid, needsUpTo: form.needsUpTo });
+    log({ form: versionUid, needsUpTo: form.needsUpTo, estimating: form.estimating });
     return { form };
   }
 

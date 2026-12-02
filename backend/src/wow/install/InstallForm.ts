@@ -12,6 +12,12 @@
  * fields WoWDeck shows are required; `game_dir.error` is not judged (it is
  * 801 for Forever against the Agent's default folder, which WoWDeck never
  * uses), nor is `language.error` (704 until a language is chosen).
+ *
+ * `game_dir.required_space_info.state` says whether `required_space` is
+ * the Agent's size estimate yet (E-23 on kaptan): 1005 while it still
+ * estimates, with Blizzard's high default as `required_space`, and 1009
+ * once the estimate is in. Any other state was never seen and is
+ * "agent_unexpected".
  */
 
 import type { InstallableClient, InstallForm } from "../../api/contracts";
@@ -41,6 +47,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** `required_space_info.state` codes seen on kaptan (E-23). */
+const SPACE_ESTIMATING = 1005;
+const SPACE_ESTIMATED = 1009;
+
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
 
 export async function readInstallForm(
@@ -64,6 +74,9 @@ export async function readInstallForm(
   if (!isRecord(form.authentication) || form.authentication.error !== 0) throw unexpected("authentication");
   const gameDir = form.game_dir;
   if (!isRecord(gameDir) || !positive(gameDir.required_space)) throw unexpected("required_space");
+  const spaceInfo = gameDir.required_space_info;
+  const spaceState = isRecord(spaceInfo) ? spaceInfo.state : undefined;
+  if (spaceState !== SPACE_ESTIMATING && spaceState !== SPACE_ESTIMATED) throw unexpected("required_space_info");
   const language = form.language;
   const languages = isRecord(language) ? language.list : undefined;
   if (!Array.isArray(languages) || languages.length === 0 || !languages.every((l) => typeof l === "string")) {
@@ -84,6 +97,7 @@ export async function readInstallForm(
     versionUid: client.versionUid,
     folder,
     needsUpTo: gameDir.required_space,
+    estimating: spaceState === SPACE_ESTIMATING,
     languages: languages as string[],
     minSpec: { os: spec.required_os, ramMb: spec.required_ram, cpuMhz: cpu, requires64bit: spec.requires_64bit },
   };

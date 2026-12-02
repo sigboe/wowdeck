@@ -1167,6 +1167,12 @@ export type AgentStatus = {
  * the client needs up to: the Agent's estimate runs high (11.5 GB for
  * Classic Era, which downloaded 4.4 GB and took 4.6 GB on disk; spike
  * #366), so show it as "needs up to", never as the download's size.
+ * `estimating` is true while the Agent still estimates that space: then
+ * `needsUpTo` is Blizzard's high default (11.5 GB for Classic Era), and a
+ * later install.form reads the estimate (4.8 GB for Classic Era, 2 to 12 s
+ * after an Agent start's first read on kaptan) with `estimating` false.
+ * A surface that shows the number re-reads the form until `estimating` is
+ * false; the engine reads once per call and never waits for it.
  * `languages` are Blizzard's locales the client offers (`enUS`, `deDE`, …)
  * in the Agent's order. `minSpec` is Blizzard's minimum: Windows version,
  * RAM in MB, CPU speed in MHz, and whether it needs a 64-bit system.
@@ -1177,6 +1183,7 @@ export type InstallForm = {
   versionUid: string;
   folder: string;
   needsUpTo: number;
+  estimating: boolean;
   languages: string[];
   minSpec: { os: string; ramMb: number; cpuMhz: number; requires64bit: boolean };
 };
@@ -1389,8 +1396,10 @@ export interface MethodMap {
    * (install.clients) for the WoW folder `folder`, an absolute host path,
    * read through the running Agent helper (`POST /install`, which starts
    * nothing on disk). The client needs up to `needsUpTo` bytes (see
-   * InstallForm). Battle.net's `DefaultInstallPath` plays no part: the
-   * folder given is where the client goes. One read, never retried.
+   * InstallForm), a placeholder while `estimating` is true: read the form
+   * again for the estimate. Battle.net's `DefaultInstallPath` plays no
+   * part: the folder given is where the client goes. One read per call,
+   * never retried.
    * `error.code`: "invalid_request" (not an absolute folder),
    * "not_installable" (not an installable client's version UID),
    * "not_on_droiddeck", "agent_not_running" (install.agentStart first), or
