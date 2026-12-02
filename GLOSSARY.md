@@ -517,13 +517,26 @@ call is under way, during the playable check or the registration, or while it
 is already stopping.
 _Avoid_: abort, uninstall
 
+**Agent recovery**:
+What WoWDeck does when Blizzard's Agent, or WoWDeck's helper for it, stops
+while the Agent downloads a client. A kill, a Steam restart or a suspend can
+stop it. WoWDeck starts the Agent again and asks Blizzard's update to carry
+the client on from the files on disk, as a resume after a pause does. It
+never sends the install call a second time, because the Agent refuses it. If
+the Agent stops again three times in a row before it reports any progress,
+the download ends in the handoff. When the Agent survives a Steam restart or
+a suspend, WoWDeck has nothing to recover and the download goes on.
+_Avoid_: retry, restart, recovery (that word names the plugin's own repair)
+
 **Handoff**:
 How a client download ends when Blizzard's Agent answers something WoWDeck
 doesn't expect. WoWDeck stops the Agent, removes the partial client from the
 WoW folder and keeps Battle.net and its shortcut. It then tells the player to
 open Battle.net and install World of Warcraft there, with a button that
 starts the shortcut. WoWDeck never retries the download, and it doesn't drive
-Battle.net's window instead.
+Battle.net's window instead. An Agent that stops while it downloads gets an
+Agent recovery first, and only a recovery that keeps failing ends in the
+handoff.
 _Avoid_: fallback, failed download
 
 **Patch product**:
