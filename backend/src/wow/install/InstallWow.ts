@@ -22,8 +22,9 @@ import type {
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClients } from "../clients";
 import { AgentHelper } from "./AgentHelper";
-import { type DownloadEvent, downloadRunning, nextDownload, readAgentProgress, startDownload } from "./ClientDownload";
+import { type DownloadEvent, downloadProgressing, downloadRunning, nextDownload, readAgentProgress, startDownload } from "./ClientDownload";
 import { finalizeInstall, readInstallForm } from "./InstallForm";
+import { removePartialClient } from "./PartialClient";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
 
@@ -118,6 +119,18 @@ interface RunningAgent {
   forms: Map<string, string>;
 }
 
+/**
+ * Where the download puts its client, for the cleanup step: the WoW folder,
+ * the client's folder in it (`_classic_era_`), and whether that client
+ * folder was there before the download started, so it isn't WoWDeck's to
+ * remove.
+ */
+interface DownloadTarget {
+  wowFolder: string;
+  clientFolder: string;
+  existed: boolean;
+}
+
 /** An absolute host path with no control characters. */
 function isFolder(folder: unknown): folder is string {
   return typeof folder === "string" && isAbsolute(folder) && !/\p{Cc}/u.test(folder);
@@ -131,6 +144,8 @@ export class InstallWow {
   #agent: RunningAgent | null = null;
   /** WoWDeck's one client download: running, or the last one to end (ClientDownload). */
   #download: InstallDownload | null = null;
+  /** Where #download puts its client. */
+  #target: DownloadTarget | null = null;
 
   constructor(private deps: InstallWowDeps) {}
 
@@ -310,11 +325,16 @@ export class InstallWow {
     }
     const helper = agent.helper;
     agent.forms.delete(versionUid);
+    const existed = await lstat(join(folder, client.folder)).then(
+      () => true,
+      () => false,
+    );
+    this.#target = { wowFolder: folder, clientFolder: client.folder, existed };
     this.#publish(startDownload({ appId: agent.appId, versionUid, folder }));
     try {
       await this.#throughAgent(agent, () => finalizeInstall((...args) => helper.call(...args), client, folder, language));
     } catch (err) {
-      this.#apply({ type: "failed", error: asEngineError(err) });
+      await this.#handOff(agent, helper, asEngineError(err));
       throw err;
     }
     this.#apply({ type: "accepted" });
@@ -322,18 +342,66 @@ export class InstallWow {
     return { download: { ...this.#download! } };
   }
 
-  /** Read the Agent's progress until the download ends; any failure ends it (ADR 0022: never retried). */
+  /** Read the Agent's progress until the download ends; any failure ends it in the handoff (ADR 0022: never retried). */
   async #follow(agent: RunningAgent, helper: AgentHelper, versionUid: string): Promise<void> {
-    while (downloadRunning(this.#download)) {
+    while (downloadProgressing(this.#download)) {
       await this.deps.wait(PROGRESS_POLL_MS);
       let event: DownloadEvent;
       try {
         const answer = await this.#throughAgent(agent, () => helper.call("GET", `/install/${versionUid}`));
         event = { type: "progress", progress: readAgentProgress(answer) };
       } catch (err) {
-        event = { type: "failed", error: asEngineError(err) };
+        await this.#handOff(agent, helper, asEngineError(err));
+        return;
       }
       this.#apply(event);
+    }
+  }
+
+  /**
+   * ADR 0022: the Agent answered something unexpected. Stop, clean up and
+   * end in the handoff, which names Battle.net's shortcut (the download's
+   * appId) for the player to install from. Battle.net and its shortcut stay.
+   */
+  async #handOff(agent: RunningAgent, helper: AgentHelper, error: EngineError): Promise<void> {
+    this.#apply({ type: "failed", error });
+    await this.#stopAndRemove(agent, helper);
+    this.#apply({ type: "cleaned" });
+  }
+
+  /**
+   * The one cleanup step (ClientDownload "stopping"), shared by the handoff
+   * and #391's cancel: stop the Agent, then remove the partial client.
+   * In that order, because the Agent refuses `/uninstall` while it has a
+   * job (spike #366: error 2410) and would keep writing the files. The
+   * files stay when the Agent can't be shown stopped (nothing may be left
+   * in the prefix), or when the client folder was there before the download.
+   * PartialClient holds the rule for Battle.net's shared root files. Never
+   * throws: the download ends either way.
+   */
+  async #stopAndRemove(agent: RunningAgent, helper: AgentHelper): Promise<void> {
+    const target = this.#target!;
+    try {
+      await helper.stop();
+    } catch (err) {
+      log({ cleanup: "stop", code: err instanceof EngineError ? err.code : "unknown" });
+    } finally {
+      if (this.#agent === agent) this.#agent = null;
+    }
+    const left = await this.deps.runner.processes(helper.compatData).catch(() => null);
+    if (left === null || left.length > 0) {
+      log({ cleanup: "kept", reason: "agent_running" });
+      return;
+    }
+    if (target.existed) {
+      log({ cleanup: "kept", reason: "client_existed" });
+      return;
+    }
+    try {
+      const { removed } = await removePartialClient(target.wowFolder, target.clientFolder);
+      log({ cleanup: "removed", entries: removed });
+    } catch (err) {
+      log({ cleanup: "failed", code: (err as NodeJS.ErrnoException).code ?? "unknown" });
     }
   }
 

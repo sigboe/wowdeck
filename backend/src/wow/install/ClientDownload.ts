@@ -3,7 +3,7 @@
  * download). The state is the contract's InstallDownload; every change is
  * one event through `nextDownload`, which is pure: no clock, no Agent, no
  * I/O. InstallWow drives it (the install call, then the progress polls)
- * and publishes each new state. Later steps (handoff, playable check,
+ * and publishes each new state. Later steps (playable check,
  * registration, pause and resume, cancel, kill recovery, persistence)
  * add their phases and events here.
  *
@@ -12,9 +12,14 @@
  *   starting    --accepted-->  preparing
  *   preparing   --progress-->  preparing | downloading | finished
  *   downloading --progress-->  preparing | downloading | finished
- *   any running --failed---->  failed
+ *   starting, preparing, downloading --failed--> stopping
+ *   stopping    --cleaned--->  handoff      (stopping with an error)
  *
- * "finished" and "failed" take no event: a new download starts a new state.
+ * "stopping" is the one cleanup step (InstallWow's #stopAndRemove): stop
+ * the Agent, then remove the partial client. A failure ends in the ADR 0022
+ * handoff once it is done; #391's cancel enters "stopping" with no error
+ * and adds its own end for "cleaned". "finished" and "handoff" take no
+ * event: a new download starts a new state.
  *
  * The progress answers are the Agent's `GET /install/<uid>`, undocumented
  * (ADR 0022), so `readAgentProgress` checks them against the shape
@@ -45,7 +50,9 @@ export interface AgentProgress {
 export type DownloadEvent =
   | { type: "accepted" }
   | { type: "progress"; progress: AgentProgress }
-  | { type: "failed"; error: EngineError };
+  | { type: "failed"; error: EngineError }
+  /** The cleanup step ended: the Agent is stopped and the partial client removed (or kept, when that wasn't safe). */
+  | { type: "cleaned" };
 
 /** The Agent's install operation states seen on kaptan. */
 const WORKING = 1003;
@@ -53,7 +60,9 @@ const DONE = 1004;
 /** The Agent's stage while it downloads the client's files. */
 const DOWNLOADING = 500;
 
-const RUNNING: readonly InstallDownloadPhase[] = ["starting", "preparing", "downloading"];
+/** The Agent works on the download: a failure from these stops it. */
+const ACTIVE: readonly InstallDownloadPhase[] = ["starting", "preparing", "downloading"];
+const RUNNING: readonly InstallDownloadPhase[] = [...ACTIVE, "stopping"];
 
 /** An event the phase doesn't take: a bug in the caller, never an Agent answer. */
 export class IllegalTransition extends Error {
@@ -65,6 +74,11 @@ export class IllegalTransition extends Error {
 /** The download still runs: a second one is refused, and the Agent helper stays. */
 export function downloadRunning(download: InstallDownload | null): boolean {
   return download !== null && RUNNING.includes(download.phase);
+}
+
+/** The Agent reports progress: the engine reads it until the phase changes to another. */
+export function downloadProgressing(download: InstallDownload | null): boolean {
+  return download !== null && (download.phase === "preparing" || download.phase === "downloading");
 }
 
 /** A new download, before the Agent has taken the install call. */
@@ -88,9 +102,10 @@ function percentOf(fraction: number): number {
 
 export function nextDownload(download: InstallDownload, event: DownloadEvent): InstallDownload {
   const phase = download.phase;
-  if (event.type === "failed" && RUNNING.includes(phase)) {
-    return { ...download, phase: "failed", bytesPerSecond: 0, secondsLeft: null, error: { code: event.error.code, message: event.error.message } };
+  if (event.type === "failed" && ACTIVE.includes(phase)) {
+    return { ...download, phase: "stopping", bytesPerSecond: 0, secondsLeft: null, error: { code: event.error.code, message: event.error.message } };
   }
+  if (event.type === "cleaned" && phase === "stopping" && download.error) return { ...download, phase: "handoff" };
   if (event.type === "accepted" && phase === "starting") return { ...download, phase: "preparing" };
   if (event.type === "progress" && (phase === "preparing" || phase === "downloading")) return progressed(download, event.progress);
   throw new IllegalTransition(phase, event.type);

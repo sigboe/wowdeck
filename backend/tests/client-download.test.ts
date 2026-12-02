@@ -9,6 +9,7 @@ import type { InstallDownload } from "../src/api/contracts";
 import { EngineError } from "../src/bridge/jsonl";
 import {
   type AgentProgress,
+  downloadProgressing,
   downloadRunning,
   IllegalTransition,
   nextDownload,
@@ -69,24 +70,40 @@ describe("the client download's transitions", () => {
     expect(preparing).toMatchObject({ phase: "preparing", bytes: null, secondsLeft: null });
   });
 
-  test.each([["starting"], ["preparing"], ["downloading"]] as const)("fails from %s with the error, keeping the progress so far", (phase) => {
-    const events = { starting: [], preparing: [{ type: "accepted" }], downloading: [{ type: "accepted" }, { type: "progress", progress: working(0.25, 1) }] }[phase] as Parameters<typeof nextDownload>[1][];
-    const before = run(...events);
+  test.each([["starting"], ["preparing"], ["downloading"]] as const)(
+    "a failure from %s stops: the error and the progress so far stay, and it still runs until cleaned up",
+    (phase) => {
+      const events = { starting: [], preparing: [{ type: "accepted" }], downloading: [{ type: "accepted" }, { type: "progress", progress: working(0.25, 1) }] }[phase] as Parameters<typeof nextDownload>[1][];
+      const before = run(...events);
 
-    const failed = nextDownload(before, { type: "failed", error: failure });
+      const stopping = nextDownload(before, { type: "failed", error: failure });
 
-    expect(before.phase).toBe(phase);
-    expect(failed).toMatchObject({ phase: "failed", percent: before.percent, error: { code: "agent_gone" } });
-    expect(downloadRunning(failed)).toBe(false);
+      expect(before.phase).toBe(phase);
+      expect(stopping).toMatchObject({ phase: "stopping", percent: before.percent, bytesPerSecond: 0, secondsLeft: null, error: { code: "agent_gone" } });
+      expect(downloadRunning(stopping)).toBe(true);
+      expect(downloadProgressing(stopping)).toBe(false);
+    },
+  );
+
+  test("once the Agent is stopped and the partial client removed, a failed download ends in the handoff to Battle.net's shortcut", () => {
+    const handoff = run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1) }, { type: "failed", error: failure }, { type: "cleaned" });
+
+    expect(handoff).toMatchObject({ phase: "handoff", appId: 1, percent: 25, error: { code: "agent_gone" } });
+    expect(downloadRunning(handoff)).toBe(false);
   });
 
   test("an ended download takes no event, and progress needs the Agent to have taken the call", () => {
     const finished = run({ type: "accepted" }, { type: "progress", progress: done });
-    const failed = run({ type: "failed", error: failure });
+    const stopping = run({ type: "failed", error: failure });
+    const handoff = run({ type: "failed", error: failure }, { type: "cleaned" });
 
     expect(() => nextDownload(finished, { type: "progress", progress: done })).toThrow(IllegalTransition);
-    expect(() => nextDownload(failed, { type: "accepted" })).toThrow(IllegalTransition);
+    expect(() => nextDownload(stopping, { type: "progress", progress: done })).toThrow(IllegalTransition);
+    expect(() => nextDownload(stopping, { type: "failed", error: failure })).toThrow(IllegalTransition);
+    expect(() => nextDownload(handoff, { type: "accepted" })).toThrow(IllegalTransition);
+    expect(() => nextDownload(handoff, { type: "cleaned" })).toThrow(IllegalTransition);
     expect(() => nextDownload(finished, { type: "failed", error: failure })).toThrow(IllegalTransition);
+    expect(() => nextDownload(finished, { type: "cleaned" })).toThrow(IllegalTransition);
     expect(() => run({ type: "progress", progress: working(0.1, 1) })).toThrow(IllegalTransition);
     expect(() => run({ type: "accepted" }, { type: "accepted" })).toThrow(IllegalTransition);
   });

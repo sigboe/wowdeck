@@ -1193,10 +1193,15 @@ export type InstallForm = {
  * "starting" while the Agent takes the install call; "preparing" while the
  * Agent reads the client's file lists (about 190 MB for Classic Era, before
  * the download's size is known); "downloading"; "finished" once the Agent
- * reports the client downloaded and installed; "failed" when the download
- * stopped with `error`.
+ * reports the client downloaded and installed. When the Agent answers
+ * something WoWDeck doesn't expect (`error`, one of AGENT_HANDOFF_CODES),
+ * the download goes "stopping" while the engine stops the Agent and
+ * removes the partial client, then ends in "handoff" (ADR 0022): the
+ * player opens Battle.net and installs World of Warcraft there. Battle.net
+ * and its shortcut stay; `appId` is that shortcut, so a surface offers a
+ * button that starts it. Never retried.
  */
-export type InstallDownloadPhase = "starting" | "preparing" | "downloading" | "finished" | "failed";
+export type InstallDownloadPhase = "starting" | "preparing" | "downloading" | "finished" | "stopping" | "handoff";
 
 /**
  * WoWDeck's one client download (install.download, install.downloadState,
@@ -1208,8 +1213,9 @@ export type InstallDownloadPhase = "starting" | "preparing" | "downloading" | "f
  * `bytesPerSecond` is the download rate; `secondsLeft` is the Agent's
  * estimate, null when it has none. `playable` turns true before the end
  * (Classic Era: at 18 %, spike #366), but the client is ready only once
- * `phase` is "finished". `error` is set in "failed" only: one of
- * AGENT_HANDOFF_CODES, which ends in the ADR 0022 handoff.
+ * `phase` is "finished". `error` is set in "stopping" and "handoff" only:
+ * one of AGENT_HANDOFF_CODES, why the download ended in the ADR 0022
+ * handoff. In "handoff", `appId` is the Battle.net shortcut to start.
  */
 export type InstallDownload = {
   appId: number;
@@ -1421,8 +1427,10 @@ export interface MethodMap {
    * (`POST /install/<uid>`) with `language`, Blizzard's locale (`enUS`
    * when absent), as the client's language. Answers once the Agent took
    * the call; the engine then follows the download and reports every change
-   * as the `install.download` event, until "finished" or "failed". One
-   * WoWDeck download runs at a time. A failed start is never retried.
+   * as the `install.download` event, until "finished" or "handoff". One
+   * WoWDeck download runs at a time. A failed start is never retried: it
+   * answers its handoff code once the engine has stopped the Agent and
+   * removed the partial client, with the state already in "handoff".
    * `error.code`: "invalid_request" (not an absolute folder or not a
    * locale), "not_installable", "not_on_droiddeck", "agent_not_running",
    * "form_not_read" (no install.form for this client and folder on this
@@ -1436,7 +1444,7 @@ export interface MethodMap {
 
   /**
    * WoWDeck's client download as the engine holds it now: the running one,
-   * or the last one to finish or fail; null when none ran since the engine
+   * or the last one to finish or end in the handoff; null when none ran since the engine
    * started. Every view reads this rather than keeping its own copy.
    */
   "install.downloadState": {

@@ -10,6 +10,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { installableWowClients } from "../../src/wow/clients";
 import type { PrefixRunner, ProtonRun, RunOutcome } from "../../src/wow/install/PrefixRunner";
 
 const recording = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/install/agent/agent.json"), "utf8")) as {
@@ -33,6 +34,11 @@ export interface RecordedAnswer {
 export const progressRecording = JSON.parse(
   readFileSync(join(import.meta.dir, "../fixtures/install/agent/progress.json"), "utf8"),
 ) as { finalize: Record<string, RecordedAnswer>; sequences: Record<string, (RecordedAnswer & { at: string })[]> };
+
+/** The Agent's answers to POST /uninstall (spike #366): refused while a job runs, else not installed. */
+export const uninstallRecording = JSON.parse(
+  readFileSync(join(import.meta.dir, "../fixtures/install/agent/uninstall.json"), "utf8"),
+) as { refusedMidJob: RecordedAnswer; notInstalled: RecordedAnswer };
 
 /** The fake Agent's token: never in a log or a host file. */
 export const TOKEN = "Tk9UQVJFQUxUT0tFTjE";
@@ -73,6 +79,15 @@ export interface FakeAgentOptions {
   answer?: (request: AgentRequest) => { status: number; text: string } | undefined;
   /** The answers to GET /install/<uid> after finalize, one per call, by version UID; the last one repeats. Default: the recording. */
   progress?: Record<string, RecordedAnswer[]>;
+  /**
+   * A finalize the Agent takes writes what Classic Era's did on kaptan
+   * (spike #366, step 5): the client folder, `Data`, `.product.db` and
+   * `Launcher.db` in `game_dir` at once, and `.build.info` (step 9). Only
+   * for a `game_dir` the test owns: Z: is the host's root.
+   */
+  writesClient?: boolean;
+  /** Called as the runner's stop begins, before anything in the prefix ends. */
+  onStop?: () => void;
 }
 
 export class FakeAgent {
@@ -161,6 +176,7 @@ export class FakeAgent {
       const recorded = progressRecording.finalize[operation];
       if (!recorded) return { status: 404, text: "{}" };
       this.#downloads.set(operation, 0);
+      if (this.options.writesClient) this.#writeClient(operation, body);
       return { status: recorded.status, text: recorded.body };
     }
     if (method === "GET" && operation) {
@@ -171,6 +187,11 @@ export class FakeAgent {
       const answer = sequence[Math.min(polls, sequence.length - 1)];
       return answer ? { status: answer.status, text: answer.body } : { status: 404, text: "{}" };
     }
+    if (method === "POST" && path === "/uninstall") {
+      const uid = (JSON.parse(body) as { uid?: string }).uid ?? "";
+      if (!this.#downloads.has(uid)) return { status: 200, text: uninstallRecording.notInstalled.body };
+      return { status: 200, text: uninstallRecording.refusedMidJob.body.replaceAll("wow_anniversary", uid) };
+    }
     if (method === "POST" && path === "/install") {
       const uid = (JSON.parse(body) as { uid?: string }).uid ?? "";
       const form = forms.forms[uid];
@@ -179,6 +200,24 @@ export class FakeAgent {
       return form ? { status: form.status, text: form.body } : { status: 404, text: "{}" };
     }
     return { status: 404, text: "{}" };
+  }
+
+  /** What a finalize put in the WoW folder on kaptan (writesClient). */
+  #writeClient(uid: string, body: string): void {
+    const folder = installableWowClients().find((client) => client.versionUid === uid)!.folder;
+    const wow = this.#host((JSON.parse(body) as { game_dir: string }).game_dir.replaceAll("/", "\\"));
+    mkdirSync(join(wow, folder), { recursive: true });
+    writeFileSync(join(wow, folder, ".flavor.info"), uid);
+    mkdirSync(join(wow, "Data", "data"), { recursive: true });
+    writeFileSync(join(wow, "Data", "data", "data.000"), "casc");
+    writeFileSync(join(wow, ".product.db"), "db");
+    writeFileSync(join(wow, "Launcher.db"), "enUS");
+    writeFileSync(join(wow, ".build.info"), `Branch!STRING:0|Product!STRING:0\nus|${uid}\n`);
+  }
+
+  /** Ask the Agent as the helper would, with its token: what the Agent answers right now. */
+  ask(method: string, path: string, body = ""): { status: number; text: string } {
+    return this.#http(recording.port, method, path, body, TOKEN);
   }
 
   /** Windows Script Host as the helper uses it. */
@@ -230,6 +269,7 @@ export class FakeAgent {
       return running;
     },
     stop: async () => {
+      this.options.onStop?.();
       this.stops++;
       this.#agentStartedAt = null;
       if (this.#helper) this.#finish({ status: "exited", code: 143 });
