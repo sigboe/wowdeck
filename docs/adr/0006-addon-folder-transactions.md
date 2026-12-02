@@ -106,3 +106,15 @@ other installations remain available.
 The specification will define the ledger, commit evidence, typed contracts,
 verification mechanism, and exact UI. They must preserve these rules rather
 than expose folder coordination to callers again.
+
+## Unavailable installations (amendment, 2026-12-01)
+
+While an installation's folder is out, such as on an SD card the player took
+out, Unavailable takes precedence over recovery required. WoWDeck shows no
+recovery prompt, and it refuses that installation's addon changes as
+unavailable. Recovery waits, and every transaction marker stays as it is. When
+the folder returns, the installation is recovery required again if its markers
+say so. The player can still remove an unavailable installation that has a
+marker. WoWDeck then drops its own records and keeps the marker. A card that's
+out is ordinary, and a recovery prompt would ask for a repair nobody can make
+until the card is back.
