@@ -507,6 +507,16 @@ registration or a handoff. A paused download still holds its place, so no
 other starts.
 _Avoid_: suspend, hold
 
+**Cancel**:
+The player giving up a client download. WoWDeck stops Blizzard's Agent, then
+removes the partial client from the WoW folder, as the handoff does, and keeps
+Battle.net and its shortcut, so a new download can start right away. A
+client download can be cancelled while the Agent downloads, while it is
+paused and while it resumes. The player can't cancel it while the install
+call is under way, during the playable check or the registration, or while it
+is already stopping.
+_Avoid_: abort, uninstall
+
 **Handoff**:
 How a client download ends when Blizzard's Agent answers something WoWDeck
 doesn't expect. WoWDeck stops the Agent, removes the partial client from the
