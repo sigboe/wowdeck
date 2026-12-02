@@ -1209,11 +1209,18 @@ export type InstallForm = {
  * player opens Battle.net and installs World of Warcraft there. Battle.net
  * and its shortcut stay; `appId` is that shortcut, so a surface offers a
  * button that starts it. Never retried.
+ * The player can pause it while "preparing" or "downloading"
+ * (install.pause): "paused" while the Agent is stopped and nothing
+ * downloads; install.resume moves it to "resuming" while the engine starts
+ * the Agent again and the Agent picks the download up where it stopped,
+ * then on to "downloading" (or "checking" when it was done).
  */
 export type InstallDownloadPhase =
   | "starting"
   | "preparing"
   | "downloading"
+  | "paused"
+  | "resuming"
   | "checking"
   | "repairing"
   | "registering"
@@ -1474,6 +1481,40 @@ export interface MethodMap {
   "install.downloadState": {
     params: Record<string, never>;
     result: { download: InstallDownload | null };
+  };
+
+  /**
+   * Install WoW: pause WoWDeck's client download while it is "preparing"
+   * or "downloading". The engine stops the Agent (spike #366: no pause
+   * call of the Agent's was found; stopping it stops the download and
+   * keeps what is on disk) and answers the "paused" state once it is
+   * stopped. Nothing downloads while paused; the download keeps its place,
+   * so no other can start. `error.code`: "no_download" (none runs: none
+   * started, or it finished or ended in the handoff) or "not_pausable"
+   * (it is starting, already paused or resuming, or past the download:
+   * checking, repairing, registering or stopping; the message names the
+   * phase).
+   */
+  "install.pause": {
+    params: Record<string, never>;
+    result: Settled<{ download: InstallDownload }>;
+  };
+
+  /**
+   * Install WoW: resume the paused client download. The engine starts the
+   * Agent helper again in the download's prefix (unless one already runs
+   * there) and asks Blizzard's update to continue the client (`POST
+   * /update`, spike #366: it continues from what is on disk, not from
+   * zero), then answers the "resuming" state and follows it as before.
+   * `error.code`: "no_download", "not_paused" (it isn't paused), "busy"
+   * (an Agent helper runs in another prefix), a start failure the helper
+   * reports ("prefix_busy", "steam_missing", "runtime_missing",
+   * "proton_missing", "gamescope_missing"), which leaves it paused, or one
+   * of AGENT_HANDOFF_CODES, which ends it in the ADR 0022 handoff.
+   */
+  "install.resume": {
+    params: Record<string, never>;
+    result: Settled<{ download: InstallDownload }>;
   };
 
   /** The Battle.net setup running now, so a reopened view re-attaches; null when none runs. */

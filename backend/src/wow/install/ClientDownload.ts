@@ -4,18 +4,22 @@
  * one event through `nextDownload`, which is pure: no clock, no Agent, no
  * I/O. InstallWow drives it (the install call, the progress polls, then
  * the playable check, the registration) and publishes each new state.
- * Later steps (pause and resume, cancel, kill recovery, persistence) add
- * their phases and events here.
+ * Later steps (cancel, kill recovery, persistence) add their phases and
+ * events here.
  *
  * Transitions, by phase:
  *
  *   starting    --accepted-->  preparing
  *   preparing   --progress-->  preparing | downloading | checking
  *   downloading --progress-->  preparing | downloading | checking
+ *   preparing | downloading --paused--> paused
+ *   paused      --resumed--->  resuming
+ *   resuming    --progress-->  resuming (no sized download yet) | downloading | checking
+ *   resuming    --paused---->  paused       (the Agent helper didn't start)
  *   checking    --checked--->  registering (playable) | repairing (not)
  *   repairing   --checked--->  registering (playable) | repairing (not)
  *   registering --registered-> finished
- *   starting … repairing --failed--> stopping
+ *   starting … repairing, resuming --failed--> stopping
  *   stopping    --cleaned--->  handoff      (stopping with an error)
  *
  * The playable check (spike #366): the Agent's `playable` turns true early
@@ -37,6 +41,22 @@
  * handoff once it is done; #391's cancel enters "stopping" with no error
  * and adds its own end for "cleaned". "finished" and "handoff" take no
  * event: a new download starts a new state.
+ *
+ * Pause and resume, by the player (install.pause, install.resume).
+ * DEVICE (spike #366, kaptan): no pause call of the Agent's was recorded:
+ * every answer carried `paused: false`, and none of the spike's calls set
+ * it. So "paused" is the engine's own state, not the Agent's: InstallWow
+ * stops the Agent helper, which ends the Agent and with it the download,
+ * and keeps the files. Resuming starts a fresh helper and sends `POST
+ * /update`, which on kaptan carried a killed Retail download on from what
+ * was on disk (GET /install/<uid> answered 404 after the restart). The
+ * resumed download is then read from `GET /update/<uid>`, the same answer
+ * shape. Its first answers (40 s on kaptan) repeat an old progress with a
+ * 0-byte stage, so "resuming" keeps the place the pause left until the
+ * Agent reports a sized download again. "paused" holds no Agent: it takes
+ * no progress and no failure, and stays a running download, so no second
+ * one starts while it waits. A pause is the player's; #394 tells it apart
+ * from a pause for gameplay, #393 keeps it across an engine restart.
  *
  * The progress answers are the Agent's `GET /install/<uid>`, undocumented
  * (ADR 0022), so `readAgentProgress` checks them against the shape
@@ -67,6 +87,10 @@ export interface AgentProgress {
 export type DownloadEvent =
   | { type: "accepted" }
   | { type: "progress"; progress: AgentProgress }
+  /** The player paused it: the Agent is being stopped. */
+  | { type: "paused" }
+  /** The player resumed it: the engine starts the Agent again and asks it to continue. */
+  | { type: "resumed" }
   /** The playable check's read of `GET /game/<uid>`. */
   | { type: "checked"; playable: boolean }
   /** Find WoW's detection ran on the WoW folder: the installation it registered, or null when it registered none. */
@@ -82,8 +106,10 @@ const DONE = 1004;
 const DOWNLOADING = 500;
 
 /** The Agent works on the download: a failure from these stops it. */
-const ACTIVE: readonly InstallDownloadPhase[] = ["starting", "preparing", "downloading", "checking", "repairing"];
-const RUNNING: readonly InstallDownloadPhase[] = [...ACTIVE, "registering", "stopping"];
+const ACTIVE: readonly InstallDownloadPhase[] = ["starting", "preparing", "downloading", "resuming", "checking", "repairing"];
+const RUNNING: readonly InstallDownloadPhase[] = [...ACTIVE, "paused", "registering", "stopping"];
+/** The Agent reports the download's progress. */
+const PROGRESSING: readonly InstallDownloadPhase[] = ["preparing", "downloading", "resuming"];
 
 /** An event the phase doesn't take: a bug in the caller, never an Agent answer. */
 export class IllegalTransition extends Error {
@@ -99,6 +125,11 @@ export function downloadRunning(download: InstallDownload | null): boolean {
 
 /** The Agent reports progress: the engine reads it until the phase changes to another. */
 export function downloadProgressing(download: InstallDownload | null): boolean {
+  return download !== null && PROGRESSING.includes(download.phase);
+}
+
+/** The player may pause it: the Agent downloads. Not before it took the call, nor past the download. */
+export function downloadPausable(download: InstallDownload | null): boolean {
   return download !== null && (download.phase === "preparing" || download.phase === "downloading");
 }
 
@@ -129,7 +160,15 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
   }
   if (event.type === "cleaned" && phase === "stopping" && download.error) return { ...download, phase: "handoff" };
   if (event.type === "accepted" && phase === "starting") return { ...download, phase: "preparing" };
-  if (event.type === "progress" && (phase === "preparing" || phase === "downloading")) return progressed(download, event.progress);
+  if (event.type === "progress" && phase === "resuming" && !resumedDownloading(event.progress)) {
+    return { ...download, bytesPerSecond: 0, secondsLeft: null, playable: event.progress.playable };
+  }
+  if (event.type === "progress" && PROGRESSING.includes(phase)) return progressed(download, event.progress);
+  // From resuming: the Agent helper didn't start, so nothing downloads; the download waits paused again.
+  if (event.type === "paused" && (downloadPausable(download) || phase === "resuming")) {
+    return { ...download, phase: "paused", bytesPerSecond: 0, secondsLeft: null };
+  }
+  if (event.type === "resumed" && phase === "paused") return { ...download, phase: "resuming" };
   if (event.type === "checked" && (phase === "checking" || phase === "repairing")) {
     return { ...download, phase: event.playable ? "registering" : "repairing", playable: event.playable };
   }
@@ -137,6 +176,12 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
     return { ...download, phase: "finished", installationId: event.installationId };
   }
   throw new IllegalTransition(phase, event.type);
+}
+
+/** The resumed Agent reports a download again: sized, or done. Until then it repeats an old progress. */
+function resumedDownloading(progress: AgentProgress): boolean {
+  if (progress.state === DONE && progress.downloadComplete) return true;
+  return progress.stage.state === DOWNLOADING && progress.stage.total > 0;
 }
 
 function progressed(download: InstallDownload, progress: AgentProgress): InstallDownload {

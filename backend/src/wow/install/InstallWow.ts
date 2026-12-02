@@ -6,24 +6,26 @@
 
 import { lstat, mkdir, rm, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import type {
-  AgentStatus,
-  ExistingBattleNet,
-  InstallableClient,
-  InstallDownload,
-  InstallForm,
-  InstallProgress,
-  InstallSetupCompletion,
-  InstallSetupJob,
-  InstallStep,
-  PlayOwner,
-  SavedShortcut,
+import {
+  AGENT_HANDOFF_CODES,
+  type AgentStatus,
+  type ExistingBattleNet,
+  type InstallableClient,
+  type InstallDownload,
+  type InstallForm,
+  type InstallProgress,
+  type InstallSetupCompletion,
+  type InstallSetupJob,
+  type InstallStep,
+  type PlayOwner,
+  type SavedShortcut,
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClients } from "../clients";
 import { AgentHelper } from "./AgentHelper";
 import {
   type DownloadEvent,
+  downloadPausable,
   downloadProgressing,
   downloadRunning,
   nextDownload,
@@ -171,6 +173,10 @@ export class InstallWow {
   #download: InstallDownload | null = null;
   /** Where #download puts its client. */
   #target: DownloadTarget | null = null;
+  /** Bumped by a pause: a #follow started before it reads no more and drops what it was reading. */
+  #follows = 0;
+  /** A pause stopping the Agent; a resume waits for it. */
+  #pausing: Promise<void> | null = null;
 
   constructor(private deps: InstallWowDeps) {}
 
@@ -363,24 +369,120 @@ export class InstallWow {
       throw err;
     }
     this.#apply({ type: "accepted" });
-    void this.#follow(agent, helper, versionUid);
+    void this.#follow(agent, helper, versionUid, `/install/${versionUid}`);
     return { download: { ...this.#download! } };
   }
 
   /**
-   * Read the Agent's progress until it reports the download done, then
-   * check the client is playable. Any failure ends it in the handoff
-   * (ADR 0022: never retried).
+   * install.pause (contracts.ts). DEVICE (spike #366, kaptan): no pause
+   * call of the Agent's was recorded (every answer read `paused: false`),
+   * so WoWDeck doesn't guess one. What the spike proved instead: stopping
+   * the Agent stops the download at once and keeps what is on disk, and
+   * after a fresh Agent start `POST /update` carries it on (resume). So a
+   * pause stops the Agent helper, which ends the Agent. The device check
+   * (E-28, kaptan) must confirm the network goes idle once the pause
+   * answers, that nothing is left running in the prefix, and that the
+   * resumed download finishes playable.
    */
-  async #follow(agent: RunningAgent, helper: AgentHelper, versionUid: string): Promise<void> {
+  async pause(): Promise<{ download: InstallDownload }> {
+    const download = this.#download;
+    if (!downloadRunning(download)) throw new EngineError("no_download", "No WoW client download is running");
+    if (!downloadPausable(download)) {
+      throw new EngineError("not_pausable", `The download can't be paused while it is ${download!.phase}`);
+    }
+    // First, so the progress read under way can't hand off when the Agent goes.
+    this.#follows++;
+    this.#apply({ type: "paused" });
+    const pausing = this.#stopForPause(download!.appId);
+    this.#pausing = pausing;
+    await pausing;
+    if (this.#pausing === pausing) this.#pausing = null;
+    log({ pause: "paused", client: download!.versionUid });
+    return { download: { ...this.#download! } };
+  }
+
+  /** Stop the Agent for a pause, keeping the files. Never throws: the download is paused either way. */
+  async #stopForPause(appId: number): Promise<void> {
+    const agent = this.#agent;
+    this.#agent = null;
+    try {
+      if (agent?.helper) await agent.helper.stop();
+      else await this.deps.runner.stop(await this.#compatData(appId));
+    } catch (err) {
+      // DEVICE: runner.stop ends everything in the prefix; a later resume finds it busy if anything stayed.
+      log({ pause: "stop", code: err instanceof EngineError ? err.code : "unknown" });
+    }
+  }
+
+  /**
+   * install.resume (contracts.ts): start the Agent helper again (or use
+   * the one the player started in the download's prefix), ask Blizzard's
+   * update to carry the client on (`POST /update`, spike #366), then follow
+   * `GET /update/<uid>` as the download was followed. A helper that can't
+   * start for a reason of WoWDeck's side leaves it paused; anything the
+   * Agent answers unexpectedly ends it in the handoff (ADR 0022).
+   */
+  async resume(): Promise<{ download: InstallDownload }> {
+    const download = this.#download;
+    if (!downloadRunning(download)) throw new EngineError("no_download", "No WoW client download is running");
+    if (download!.phase !== "paused") throw new EngineError("not_paused", `The download isn't paused: it is ${download!.phase}`);
+    const { appId, versionUid } = download!;
+    const running = this.#agent;
+    if (running && (running.appId !== appId || !running.helper)) throw new EngineError("busy", "The Agent helper runs for another Battle.net");
+    this.#apply({ type: "resumed" });
+    await this.#pausing;
+    let agent = this.#agent;
+    if (!agent) {
+      agent = { appId, helper: null, forms: new Map() };
+      this.#agent = agent;
+      try {
+        agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId));
+      } catch (err) {
+        if (this.#agent === agent) this.#agent = null;
+        const error = asEngineError(err);
+        if ((AGENT_HANDOFF_CODES as readonly string[]).includes(error.code)) {
+          await this.#handOff(null, null, error);
+        } else {
+          this.#apply({ type: "paused" });
+          log({ resume: "failed", code: error.code });
+        }
+        throw err;
+      }
+    }
+    const helper = agent.helper!;
+    try {
+      const update = await this.#throughAgent(agent, () => helper.call("POST", "/update", updateRequest(versionUid)));
+      readUpdateStarted(update, versionUid);
+    } catch (err) {
+      await this.#handOff(agent, helper, asEngineError(err));
+      throw err;
+    }
+    log({ resume: "resumed", client: versionUid });
+    void this.#follow(agent, helper, versionUid, `/update/${versionUid}`);
+    return { download: { ...this.#download! } };
+  }
+
+  /**
+   * Read the Agent's progress from its operation (`/install/<uid>`, or
+   * `/update/<uid>` once resumed) until it reports the download done, then
+   * check the client is playable. Any failure ends it in the handoff
+   * (ADR 0022: never retried). A pause ends the reading: what was being
+   * read when the Agent stopped is dropped, never handed off.
+   */
+  async #follow(agent: RunningAgent, helper: AgentHelper, versionUid: string, operation: string): Promise<void> {
+    const follow = this.#follows;
+    const paused = () => follow !== this.#follows;
     try {
       while (downloadProgressing(this.#download)) {
         await this.deps.wait(PROGRESS_POLL_MS);
-        const answer = await this.#throughAgent(agent, () => helper.call("GET", `/install/${versionUid}`));
+        if (paused()) return;
+        const answer = await this.#throughAgent(agent, () => helper.call("GET", operation));
+        if (paused()) return;
         this.#apply({ type: "progress", progress: readAgentProgress(answer) });
       }
       if (this.#download?.phase === "checking") await this.#checkPlayable(agent, helper, versionUid);
     } catch (err) {
+      if (paused()) return;
       await this.#handOff(agent, helper, asEngineError(err));
       return;
     }
@@ -436,7 +538,7 @@ export class InstallWow {
    * end in the handoff, which names Battle.net's shortcut (the download's
    * appId) for the player to install from. Battle.net and its shortcut stay.
    */
-  async #handOff(agent: RunningAgent, helper: AgentHelper, error: EngineError): Promise<void> {
+  async #handOff(agent: RunningAgent | null, helper: AgentHelper | null, error: EngineError): Promise<void> {
     this.#apply({ type: "failed", error });
     await this.#stopAndRemove(agent, helper);
     this.#apply({ type: "cleaned" });
@@ -450,18 +552,24 @@ export class InstallWow {
    * files stay when the Agent can't be shown stopped (nothing may be left
    * in the prefix), or when the client folder was there before the download.
    * PartialClient holds the rule for Battle.net's shared root files. Never
-   * throws: the download ends either way.
+   * throws: the download ends either way. With no helper (a resume whose
+   * helper didn't start), everything in the download's prefix is ended.
    */
-  async #stopAndRemove(agent: RunningAgent, helper: AgentHelper): Promise<void> {
+  async #stopAndRemove(agent: RunningAgent | null, helper: AgentHelper | null): Promise<void> {
     const target = this.#target!;
+    let compatData: string | null = helper?.compatData ?? null;
     try {
-      await helper.stop();
+      if (helper) await helper.stop();
+      else {
+        compatData = await this.#compatData(this.#download!.appId);
+        await this.deps.runner.stop(compatData);
+      }
     } catch (err) {
       log({ cleanup: "stop", code: err instanceof EngineError ? err.code : "unknown" });
     } finally {
-      if (this.#agent === agent) this.#agent = null;
+      if (agent && this.#agent === agent) this.#agent = null;
     }
-    const left = await this.deps.runner.processes(helper.compatData).catch(() => null);
+    const left = compatData === null ? null : await this.deps.runner.processes(compatData).catch(() => null);
     if (left === null || left.length > 0) {
       log({ cleanup: "kept", reason: "agent_running" });
       return;
@@ -508,7 +616,10 @@ export class InstallWow {
   async agentStop(): Promise<{ appId: number | null }> {
     const agent = this.#agent;
     if (!agent?.helper) return { appId: null };
-    if (downloadRunning(this.#download)) throw new EngineError("download_running", "WoWDeck's download runs through the Agent");
+    // A paused download holds no helper: one the player started meanwhile may stop.
+    if (downloadRunning(this.#download) && this.#download!.phase !== "paused") {
+      throw new EngineError("download_running", "WoWDeck's download runs through the Agent");
+    }
     try {
       await agent.helper.stop();
     } finally {

@@ -9,6 +9,7 @@ import type { InstallDownload } from "../src/api/contracts";
 import { EngineError } from "../src/bridge/jsonl";
 import {
   type AgentProgress,
+  downloadPausable,
   downloadProgressing,
   downloadRunning,
   IllegalTransition,
@@ -188,6 +189,73 @@ describe("the client download's transitions", () => {
       });
       // The client is downloaded and playable: nothing about registering may remove it.
       expect(() => nextDownload(registering(), { type: "failed", error: failure })).toThrow(IllegalTransition);
+    });
+  });
+
+  describe("pause and resume, by the player", () => {
+    const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
+    const paused = () => nextDownload(downloading(), { type: "paused" });
+    /** Retail's first answers after POST /update (spike #366): the old progress, a 0-byte stage. */
+    const unsized: AgentProgress = { ...working(0.0053, 0, 0), downloadRate: 0, secondsLeft: 0 };
+
+    test("downloading → paused → resuming → downloading: paused keeps where it stopped, with no rate", () => {
+      const stopped = paused();
+      const resuming = nextDownload(stopped, { type: "resumed" });
+      const again = nextDownload(resuming, { type: "progress", progress: working(0.3, 1_320_000_000) });
+
+      expect(stopped).toMatchObject({ phase: "paused", percent: 25, bytes: { done: 1_100_000_000, total: 4_401_709_011 }, bytesPerSecond: 0, secondsLeft: null, error: null });
+      expect(resuming).toMatchObject({ phase: "resuming", percent: 25, bytes: { done: 1_100_000_000, total: 4_401_709_011 } });
+      expect(again).toMatchObject({ phase: "downloading", percent: 30, bytes: { done: 1_320_000_000, total: 4_401_709_011 } });
+    });
+
+    test("paused and resuming still run: no second download starts; only resuming reads the Agent's progress", () => {
+      const stopped = paused();
+      const resuming = nextDownload(stopped, { type: "resumed" });
+
+      expect([downloadRunning(stopped), downloadProgressing(stopped)]).toEqual([true, false]);
+      expect([downloadRunning(resuming), downloadProgressing(resuming)]).toEqual([true, true]);
+    });
+
+    test("while the resumed Agent hasn't sized its download yet, the place it stopped at stays", () => {
+      const resuming = nextDownload(nextDownload(paused(), { type: "resumed" }), { type: "progress", progress: unsized });
+
+      expect(resuming).toMatchObject({ phase: "resuming", percent: 25, bytes: { done: 1_100_000_000, total: 4_401_709_011 }, bytesPerSecond: 0 });
+    });
+
+    test("a resumed download the Agent reports done goes on to the playable check", () => {
+      expect(nextDownload(nextDownload(paused(), { type: "resumed" }), { type: "progress", progress: done })).toMatchObject({ phase: "checking", percent: 100 });
+    });
+
+    test("only preparing and downloading can pause; a failure while resuming stops and hands off", () => {
+      const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+      const resuming = nextDownload(paused(), { type: "resumed" });
+
+      expect([startDownload(start), run({ type: "accepted" }), downloading(), paused(), resuming, checking].map(downloadPausable)).toEqual([
+        false,
+        true,
+        true,
+        false,
+        false,
+        false,
+      ]);
+      expect(downloadPausable(null)).toBe(false);
+      expect(nextDownload(resuming, { type: "failed", error: failure })).toMatchObject({ phase: "stopping", percent: 25, error: { code: "agent_gone" } });
+    });
+
+    test("paused takes no progress and no failure; only paused resumes", () => {
+      const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+
+      expect(() => nextDownload(paused(), { type: "progress", progress: working(0.3, 1) })).toThrow(IllegalTransition);
+      expect(() => nextDownload(paused(), { type: "failed", error: failure })).toThrow(IllegalTransition);
+      expect(() => nextDownload(paused(), { type: "paused" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(checking, { type: "paused" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(downloading(), { type: "resumed" })).toThrow(IllegalTransition);
+    });
+
+    test("a resume whose Agent didn't start waits paused again, where it stopped", () => {
+      const resuming = nextDownload(paused(), { type: "resumed" });
+
+      expect(nextDownload(resuming, { type: "paused" })).toEqual(paused());
     });
   });
 

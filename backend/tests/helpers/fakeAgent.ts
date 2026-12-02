@@ -46,6 +46,15 @@ export const gameRecording = JSON.parse(readFileSync(join(import.meta.dir, "../f
   update: RecordedAnswer;
 };
 
+/**
+ * The Agent's answers to GET /update/<uid> once POST /update took the client
+ * (spike #366): Retail's resumed download after an Agent kill, Classic
+ * Era's update to its end.
+ */
+export const resumeRecording = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/install/agent/resume.json"), "utf8")) as {
+  sequences: Record<string, (RecordedAnswer & { at: string })[]>;
+};
+
 /** The fake Agent's token: never in a log or a host file. */
 export const TOKEN = "Tk9UQVJFQUxUT0tFTjE";
 /** What the Agent's command line looks like in the prefix's process list. */
@@ -101,6 +110,8 @@ export interface FakeAgentOptions {
    * Default: the recorded ready answer, playable.
    */
   game?: Record<string, { answers: RecordedAnswer[]; afterUpdate?: RecordedAnswer[] }>;
+  /** The answers to GET /update/<uid> after a POST /update in this Agent run, one per call, the last one repeating. Default: the recording. */
+  update?: Record<string, RecordedAnswer[]>;
 }
 
 export class FakeAgent {
@@ -116,6 +127,14 @@ export class FakeAgent {
   #forms = new Set<string>();
   /** Finalized clients and how many progress answers each has had. */
   #downloads = new Map<string, number>();
+  /**
+   * Clients a finalize put in a WoW folder: the Agent knows them across its
+   * restarts (spike #366: after a kill, GET /game answered `installed true`
+   * and POST /update carried the download on).
+   */
+  #known = new Set<string>();
+  /** Clients POST /update took in this Agent run and how many GET /update answers each has had. */
+  #updates = new Map<string, number>();
   /** Finalized clients' GET /game answers so far, before and after their POST /update. */
   #games = new Map<string, { reads: number; updated: boolean; readsAfterUpdate: number }>();
   #end: ((outcome: RunOutcome) => void) | null = null;
@@ -191,6 +210,7 @@ export class FakeAgent {
       const recorded = progressRecording.finalize[operation];
       if (!recorded) return { status: 404, text: "{}" };
       this.#downloads.set(operation, 0);
+      this.#known.add(operation);
       if (this.options.writesClient) this.#writeClient(operation, body);
       return { status: recorded.status, text: recorded.body };
     }
@@ -202,13 +222,24 @@ export class FakeAgent {
       const answer = sequence[Math.min(polls, sequence.length - 1)];
       return answer ? { status: answer.status, text: answer.body } : { status: 404, text: "{}" };
     }
+    const update = /^\/update\/(\w+)$/.exec(path)?.[1];
+    if (method === "GET" && update) {
+      const polls = this.#updates.get(update);
+      // DEVICE (spike #366): GET /update before POST /update was read once (state 1008, an Agent's first second); the 404 is a guess.
+      if (polls === undefined) return { status: 404, text: "{}" };
+      const sequence = this.options.update?.[update] ?? resumeRecording.sequences[update] ?? [];
+      this.#updates.set(update, polls + 1);
+      const answer = sequence[Math.min(polls, sequence.length - 1)];
+      return answer ? { status: answer.status, text: answer.body } : { status: 404, text: "{}" };
+    }
     const game = /^\/game\/(\w+)$/.exec(path)?.[1];
     if (method === "GET" && game) return this.#game(game);
     if (method === "POST" && path === "/update") {
       const uid = (JSON.parse(body) as { uid?: string }).uid ?? "";
       // DEVICE (spike #366): /update for a client this Agent never installed was never recorded; the 404 is a guess.
-      if (!this.#downloads.has(uid)) return { status: 404, text: "{}" };
+      if (!this.#known.has(uid)) return { status: 404, text: "{}" };
       this.#gameReads(uid).updated = true;
+      if (!this.#updates.has(uid)) this.#updates.set(uid, 0);
       return { status: gameRecording.update.status, text: gameRecording.update.body.replaceAll("/wow\"", `/${uid}"`) };
     }
     if (method === "POST" && path === "/uninstall") {
@@ -232,9 +263,9 @@ export class FakeAgent {
     return reads;
   }
 
-  /** GET /game/<uid>: known once finalized in this Agent run (the spike never read it before). */
+  /** GET /game/<uid>: known once finalized (the spike never read it before). */
   #game(uid: string): { status: number; text: string } {
-    if (!this.#downloads.has(uid)) return { status: 404, text: "{}" };
+    if (!this.#known.has(uid)) return { status: 404, text: "{}" };
     const reads = this.#gameReads(uid);
     const recorded = gameRecording.game[uid];
     const own = this.options.game?.[uid] ?? (recorded ? { answers: [recorded.ready] } : { answers: [] });
@@ -291,6 +322,7 @@ export class FakeAgent {
         this.#lastRequest = this.now;
         this.#forms.clear();
         this.#downloads.clear();
+        this.#updates.clear();
         this.#games.clear();
         return {
           terminate: () => {
