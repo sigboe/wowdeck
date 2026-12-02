@@ -67,7 +67,8 @@ export function InstallationsSection({ installations, selectedId, session }: Pro
       return;
     }
     const outcome = await session.rescanInstallation(selected.id);
-    // Recovery required: the recovery state shows; nothing was rescanned.
+    // Only a rescan that ran says so. Recovery required shows its recovery
+    // state, and an unavailable installation shows its tag; neither rescanned.
     if (outcome === "refreshed") {
       pluginToast("Addons rescanned", selected.displayName);
     }

@@ -18,6 +18,8 @@ import { wowupModalStyleCss } from "../sharedStyles";
 import { ScrollBuffer } from "./ScrollBuffer";
 import type { Installation, InstallationPreferences } from "../../backend/src/api/contracts";
 import { addonCountText, gameFolder, homePath, splitGameVersion } from "../installationDetails";
+import { isUnavailable, unavailableReason } from "../installationAvailability";
+import { useLiveCounts, useLiveInstallation } from "../liveInstallation";
 
 interface Actions {
   onUpdate: (changes: InstallationPreferences) => Promise<Installation>;
@@ -38,7 +40,7 @@ const RECOVERY_OFF = "Not available until this installation's recovery is done";
  */
 export function InstallationDetailsModal({
   installation: initialInstallation,
-  counts,
+  counts: openingCounts,
   actions,
   closeModal,
 }: {
@@ -47,7 +49,10 @@ export function InstallationDetailsModal({
   actions: Actions;
   closeModal?: () => void;
 }) {
-  const [installation, setInstallation] = useState(initialInstallation);
+  const [updated, setInstallation] = useState(initialInstallation);
+  // A card out or back while this is open shows at once, with its addon counts.
+  const installation = useLiveInstallation(updated);
+  const counts = useLiveCounts(installation.id, openingCounts);
   const [saving, setSaving] = useState(false);
   const update = async (changes: InstallationPreferences) => {
     setSaving(true);
@@ -61,6 +66,12 @@ export function InstallationDetailsModal({
   };
   const close = () => closeModal?.();
   const { version, build } = splitGameVersion(installation.version);
+  // A folder out of reach can't be rescanned; removal touches no files, so it stays.
+  const rescanOff = actions.recoveryRequired
+    ? RECOVERY_OFF
+    : isUnavailable(installation)
+      ? unavailableReason(installation)
+      : null;
   const gameTypeDescription = (
     <span style={descriptionStyle}>
       {installation.clientFullName
@@ -114,21 +125,21 @@ export function InstallationDetailsModal({
               {homePath(installation.path)}
             </Field>
             <Field focusable label="Addons">
-              {addonCountText(counts.installed, counts.managed)}
+              {isUnavailable(installation)
+                ? unavailableReason(installation)
+                : addonCountText(counts.installed, counts.managed)}
             </Field>
             <Field
               focusable
               label="Rescan addons"
-              disabled={actions.recoveryRequired}
+              disabled={!!rescanOff}
               description={
                 <span style={descriptionStyle}>
-                  {actions.recoveryRequired
-                    ? RECOVERY_OFF
-                    : "Finds addons added or changed outside WoWDeck Addon Manager"}
+                  {rescanOff ?? "Finds addons added or changed outside WoWDeck Addon Manager"}
                 </span>
               }
               onClick={() => {
-                if (actions.recoveryRequired) {
+                if (rescanOff) {
                   return;
                 }
                 close();

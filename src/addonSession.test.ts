@@ -17,6 +17,7 @@ import {
   isInstallPending,
   resultInstallLabel,
   resultTags,
+  unavailableActive,
   type AddonSessionDeps,
 } from "./addonSession";
 import { searchDestination } from "./browseDestinations";
@@ -1014,6 +1015,100 @@ describe("addon session: recovery required (#107)", () => {
     answers["installations.recoveryStatus"] = new Error("engine busy");
     await session.reloadInstallations();
     expect(recoveryNeededFor(session.get())?.id).toBe("A");
+  });
+});
+
+describe("addon session: an unavailable installation (#376)", () => {
+  const a = {
+    ...installation("A", true),
+    displayName: "Retail",
+    availability: "available",
+  } as Installation;
+  const out = { ...a, availability: "notInserted" } as Installation;
+  const refusal = "Insert the card that holds Retail first";
+  const refused = engineFailure("installation_unavailable", refusal);
+
+  test.each([
+    ["update", "Couldn't update Details"],
+    ["reinstall", "Couldn't reinstall Details"],
+    ["rollback", "Couldn't roll back Details"],
+    ["setIgnored", "Couldn't ignore Details"],
+    ["setAutoUpdatePaused", "Couldn't pause automatic updates for Details"],
+    ["remove", "Couldn't remove Details"],
+  ] as const)(
+    "a refused %s toasts the refusal under the action's name and reads the installations again",
+    async (action, title) => {
+      const answers: Answers = {
+        "installations.list": { installations: [a] },
+        "installations.recoveryStatus": { installations: [], stateFile: { status: "readable" } },
+        "addons.list": { addons: [addon({ providerId: "Curse" })] },
+        "addons.update": refused,
+        "addons.reinstall": refused,
+        "addons.rollback": refused,
+        "addons.setIgnored": refused,
+        "addons.setAutoUpdatePaused": refused,
+        "addons.remove": refused,
+      };
+      const { session, log } = await harness(answers);
+      await session.reloadAll();
+      answers["installations.list"] = { installations: [out] };
+      log.length = 0;
+
+      const calls = {
+        update: () => session.actions.update(addon()),
+        reinstall: () => session.actions.reinstall(addon()),
+        rollback: () => session.actions.rollback(addon()),
+        setIgnored: () => session.actions.setIgnored(addon(), true),
+        setAutoUpdatePaused: () => session.actions.setAutoUpdatePaused(addon(), true),
+        remove: () => session.actions.remove(addon(), false),
+      };
+      await calls[action]();
+
+      expect(log.filter((l) => l.startsWith("error"))).toEqual([`error ${title} | ${refusal}`]);
+      expect(log).toContain("installations.list");
+      expect(unavailableActive(session.get())?.id).toBe("A");
+      expect(session.get().addons).toEqual([]);
+    },
+  );
+
+  test("Get Addons' install into it toasts the refusal, and installs nothing", async () => {
+    const answers: Answers = {
+      "installations.list": { installations: [a] },
+      "installations.recoveryStatus": { installations: [], stateFile: { status: "readable" } },
+      "addons.list": { addons: [] },
+      "addons.install": refused,
+    };
+    const { session, log } = await harness(answers);
+    await session.reloadAll();
+    answers["installations.list"] = { installations: [out] };
+    log.length = 0;
+
+    await session.actions.install({
+      name: "Bagnon",
+      providerId: "Curse",
+      externalId: "1",
+    } as SearchResult);
+
+    expect(log.filter((l) => l.startsWith("error") || l.startsWith("toast"))).toEqual([
+      `error Couldn't install Bagnon | ${refusal}`,
+    ]);
+    expect(unavailableActive(session.get())?.id).toBe("A");
+  });
+
+  test("an install the engine refuses there reads the installations again", async () => {
+    const answers: Answers = {
+      "installations.list": { installations: [a] },
+      "installations.recoveryStatus": { installations: [], stateFile: { status: "readable" } },
+      "addons.list": { addons: [] },
+    };
+    const { session } = await harness(answers);
+    await session.reloadAll();
+    answers["installations.list"] = { installations: [out] };
+
+    await expect(
+      session.installElsewhere("A", () => Promise.reject({ code: "installation_unavailable" })),
+    ).rejects.toMatchObject({ code: "installation_unavailable" });
+    expect(unavailableActive(session.get())?.id).toBe("A");
   });
 });
 

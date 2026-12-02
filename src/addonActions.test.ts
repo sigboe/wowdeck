@@ -119,12 +119,12 @@ describe("addon actions: update", () => {
     expect(h2.log).toContain("error Couldn't update Details | ");
   });
 
-  test("a rejected call is a generic failure and still clears busy and reloads", async () => {
+  test("a rejected call fails under the action's name and still clears busy and reloads", async () => {
     const h = harness({ "addons.update": new Error("boom") });
     await h.actions.update(addon);
     expect(h.log).toEqual([
       "busy a1 true",
-      "error Something went wrong | boom",
+      "error Couldn't update Details | boom",
       "busy a1 false",
       "reload",
     ]);

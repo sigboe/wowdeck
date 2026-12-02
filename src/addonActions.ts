@@ -39,14 +39,19 @@ export type ListChange = Addon | "reload" | null;
 export function createAddonActions(deps: AddonActionDeps) {
   const { rpc, toast, toastError } = deps;
 
-  const withBusy = async (id: string, fn: () => Promise<ListChange>) => {
+  /**
+   * Run one addon's action with its row busy. A refused or failed call
+   * toasts `failure` ("Couldn't <verb> <name>", C01) with the engine's own
+   * text, such as why an unavailable installation's addons can't change.
+   */
+  const withBusy = async (id: string, failure: string, fn: () => Promise<ListChange>) => {
     deps.begin(id);
     // A rejected call leaves the list unknown: read it again.
     let change: ListChange = "reload";
     try {
       change = await fn();
     } catch (e) {
-      toastError("Something went wrong", e);
+      toastError(failure, e);
     } finally {
       await deps.settled(change, id);
     }
@@ -116,7 +121,7 @@ export function createAddonActions(deps: AddonActionDeps) {
     },
 
     update: (addon: Addon) =>
-      withBusy(addon.id, async () => {
+      withBusy(addon.id, `Couldn't update ${addon.name}`, async () => {
         const { addon: after, operation } = await rpc("addons.update", { addonId: addon.id });
         if (operation.status === "failed") {
           toastError(`Couldn't update ${addon.name}`, operation.error ?? "");
@@ -132,7 +137,7 @@ export function createAddonActions(deps: AddonActionDeps) {
       }),
 
     reinstall: (addon: Addon) =>
-      withBusy(addon.id, async () => {
+      withBusy(addon.id, `Couldn't reinstall ${addon.name}`, async () => {
         const { addon: after, operation } = await rpc("addons.reinstall", { addonId: addon.id });
         if (operation.status === "failed") {
           toastError(`Couldn't reinstall ${addon.name}`, operation.error ?? "");
@@ -148,7 +153,7 @@ export function createAddonActions(deps: AddonActionDeps) {
      * acceptance condition, 2026-10-16. On failure the old channel stays.
      */
     setChannel: (addon: Addon, channel: ReleaseChannel) =>
-      withBusy(addon.id, async () => {
+      withBusy(addon.id, `Couldn't switch ${addon.name} to ${CHANNEL_LABEL[channel]}`, async () => {
         const { addon: after, operation } = await rpc("addons.setChannel", {
           addonId: addon.id,
           channel,
@@ -166,7 +171,7 @@ export function createAddonActions(deps: AddonActionDeps) {
       }),
 
     rollback: (addon: Addon) =>
-      withBusy(addon.id, async () => {
+      withBusy(addon.id, `Couldn't roll back ${addon.name}`, async () => {
         // Before the API call: the addon still shows the kept version (S15).
         const undoing = isUndoRollback(addon);
         const { addon: after, operation } = await rpc("addons.rollback", { addonId: addon.id });
@@ -193,20 +198,28 @@ export function createAddonActions(deps: AddonActionDeps) {
       }),
 
     setAutoUpdatePaused: (addon: Addon, paused: boolean) =>
-      withBusy(addon.id, async () => {
-        const { addon: after } = await rpc("addons.setAutoUpdatePaused", {
-          addonId: addon.id,
-          paused,
-        });
-        toast(paused ? "Automatic updates paused" : "Automatic updates resumed", addon.name);
-        return after;
-      }),
+      withBusy(
+        addon.id,
+        `Couldn't ${paused ? "pause" : "resume"} automatic updates for ${addon.name}`,
+        async () => {
+          const { addon: after } = await rpc("addons.setAutoUpdatePaused", {
+            addonId: addon.id,
+            paused,
+          });
+          toast(paused ? "Automatic updates paused" : "Automatic updates resumed", addon.name);
+          return after;
+        },
+      ),
 
     setIgnored: (addon: Addon, ignored: boolean) =>
-      withBusy(addon.id, async () => {
-        const { addon: after } = await rpc("addons.setIgnored", { addonId: addon.id, ignored });
-        return after;
-      }),
+      withBusy(
+        addon.id,
+        `Couldn't ${ignored ? "ignore" : "stop ignoring"} ${addon.name}`,
+        async () => {
+          const { addon: after } = await rpc("addons.setIgnored", { addonId: addon.id, ignored });
+          return after;
+        },
+      ),
 
     /**
      * Install the source picked in Find online source / Change source: an
@@ -215,7 +228,7 @@ export function createAddonActions(deps: AddonActionDeps) {
      * source (WF-12).
      */
     useSource: (addon: Addon, source: SearchResult) =>
-      withBusy(addon.id, async () => {
+      withBusy(addon.id, `Couldn't install ${source.name}`, async () => {
         const target = { providerId: source.providerId, externalId: source.externalId };
         const adopting = !addon.providerId;
         const { addon: after, operation } = adopting
@@ -244,7 +257,7 @@ export function createAddonActions(deps: AddonActionDeps) {
 
     /** After the view's confirmation: `removeLibraries` is the user's answer about `addon.leavesUnneeded` (ADR 0008). */
     remove: (addon: Addon, removeLibraries: boolean) =>
-      withBusy(addon.id, async () => {
+      withBusy(addon.id, `Couldn't remove ${addon.name}`, async () => {
         const { operation } = addon.providerId
           ? await rpc("addons.remove", { addonId: addon.id, removeLibraries })
           : await rpc("addons.removeUnmanaged", {

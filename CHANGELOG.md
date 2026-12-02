@@ -6,6 +6,10 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A WoW installation on an SD card that's out shows Not inserted, keeps its addons and comes back with the card.
+
 ## [1.4.0] - 2026-11-29
 
 ### Added

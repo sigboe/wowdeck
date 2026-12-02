@@ -280,6 +280,27 @@ describe("Back up now row", () => {
   });
 });
 
+describe("an installation that's out", () => {
+  const out = { id: "retail", displayName: "Retail", availability: "notInserted" } as never;
+  beforeEach(async () => {
+    // The engine can't see the card's WTF folder, so it reports none.
+    readyList.data.wtfExists = false;
+    await act(async () => root!.render(<WtfBackupSection installation={out} />));
+  });
+  afterEach(() => {
+    readyList.data.wtfExists = true;
+  });
+
+  test("says the card is out instead of no WTF folder", async () => {
+    const backUpRow = row(section(), "WoW Settings Backup")!;
+    expect(backUpRow.textContent).toContain("Not available until the card is back");
+    expect(backUpRow.textContent).not.toContain("No WTF folder");
+    await openSettings();
+    expect(modal().textContent).toContain("Not available until the card is back");
+    expect(modal().textContent).not.toContain("No WTF folder");
+  });
+});
+
 describe("Backup settings modal", () => {
   test("holds Backup folder, Use default folder and Safety backups to keep", async () => {
     await openSettings();

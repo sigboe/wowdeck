@@ -18,6 +18,10 @@ export const addonSession = createAddonSession({
 // The list follows the engine's changes while no panel is mounted, so a
 // change made from a modal or by an automatic update is already there.
 engine.events.on("addons.changed", ({ addonIds }) => addonSession.addonsChanged(addonIds));
+// A card out or back: the pickers, Options and My Addons follow it live.
+engine.events.on("installations.changed", ({ installations }) =>
+  addonSession.installationsChanged(installations),
+);
 // Update all's progress, so a QAM closed and reopened mid-run still shows it.
 engine.events.on("addons.updateAllProgress", (progress) =>
   addonSession.updateAllProgress(progress),

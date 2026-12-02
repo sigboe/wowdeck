@@ -7,6 +7,7 @@ import { formatBytes, formatWhen } from "../text";
 import { FocusRow } from "./FocusSlot";
 import { QAM_VIEW } from "../qamState";
 import { descriptionStyle } from "../steamTheme";
+import { isUnavailable, unavailableReason } from "../installationAvailability";
 
 import { openWtfBackupModal } from "./WtfBackupModal";
 import { BACK_UP_ROW, openBackupSettingsModal } from "./BackupSettingsModal";
@@ -22,17 +23,19 @@ export function WtfBackupSection({ installation }: Props) {
 
   const status = !installation
     ? "Select a WoW installation first."
-    : !list
-      ? loading
-        ? "Loading…"
-        : ""
-      : !list.dirAvailable
-        ? "Backup folder not available. Is the SD card inserted?"
-        : !list.wtfExists
-          ? "No WTF folder yet. Start WoW and log in once."
-          : newest
-            ? `Last backup ${formatWhen(newest.createdAt, Date.now())} · ${formatBytes(newest.sizeBytes)} · ${list.backups.length} in total`
-            : "No backups yet.";
+    : isUnavailable(installation)
+      ? unavailableReason(installation)
+      : !list
+        ? loading
+          ? "Loading…"
+          : ""
+        : !list.dirAvailable
+          ? "Backup folder not available. Is the SD card inserted?"
+          : !list.wtfExists
+            ? "No WTF folder yet. Start WoW and log in once."
+            : newest
+              ? `Last backup ${formatWhen(newest.createdAt, Date.now())} · ${formatBytes(newest.sizeBytes)} · ${list.backups.length} in total`
+              : "No backups yet.";
   // Steam settings rows (guide S14, S19); the backup list itself is a modal (P9).
   return (
     <PanelSection title="Settings backup">

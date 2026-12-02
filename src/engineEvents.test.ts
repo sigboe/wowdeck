@@ -49,6 +49,59 @@ describe("engine events with the panel closed", () => {
     expect(engineChanges.get()["tradeskillmaster.changed"]).toBe(before + 1);
   });
 
+  test("a card out and back greys the active installation, then loads its list again", async () => {
+    const at = (availability: Installation["availability"]) => [{ ...retail, availability }];
+    fake.answers["installations.list"] = { installations: at("available") };
+    await addonSession.reloadAll();
+    expect(addonSession.get().addons.map((a) => a.id)).toEqual(["a1"]);
+
+    const lists = () => fake.paramsOf("addons.list").length;
+    const before = lists();
+    fake.emit({ event: "installations.changed", params: { installations: at("notInserted") } });
+    await settle();
+    expect(addonSession.get().installations[0]!.availability).toBe("notInserted");
+    expect(addonSession.get().addons).toEqual([]);
+    expect(lists()).toBe(before);
+
+    fake.answers["addons.list"] = { addons: [addon("a1"), addon("a2")] };
+    fake.emit({ event: "installations.changed", params: { installations: at("available") } });
+    await settle();
+    expect(addonSession.get().installations[0]!.availability).toBe("available");
+    expect(addonSession.get().addons.map((a) => a.id)).toEqual(["a1", "a2"]);
+    expect(lists()).toBe(before + 1);
+    expect(toasts).toEqual([]);
+  });
+
+  test("another installation's flip updates the pickers and leaves the shown list alone", async () => {
+    const classic = { id: "i2", displayName: "Classic", selected: false } as Installation;
+    fake.answers["installations.list"] = {
+      installations: [
+        { ...retail, availability: "available" },
+        { ...classic, availability: "available" },
+      ],
+    };
+    await addonSession.reloadAll();
+    const before = fake.paramsOf("addons.list").length;
+
+    fake.emit({
+      event: "installations.changed",
+      params: {
+        installations: [
+          { ...retail, availability: "available" },
+          { ...classic, availability: "notInserted" },
+        ],
+      },
+    });
+    await settle();
+
+    expect(addonSession.get().installations.map((i) => i.availability)).toEqual([
+      "available",
+      "notInserted",
+    ]);
+    expect(addonSession.get().selectedId).toBe("i1");
+    expect(fake.paramsOf("addons.list").length).toBe(before);
+  });
+
   test("an automatic update says what it did and refreshes the Steam summary", async () => {
     const summary = [{ installationId: "i1", displayName: "Retail", updates: 0 }];
     fake.answers["addons.updateSummary"] = { installations: summary };

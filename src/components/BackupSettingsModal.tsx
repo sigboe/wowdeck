@@ -18,6 +18,8 @@ import { useBackupList, useWtfOperation, wtfLifecycle } from "../wtfSession";
 import { requestFocus } from "../focusMemory";
 import { QAM_VIEW } from "../qamState";
 import { STEAM, descriptionStyle } from "../steamTheme";
+import { isUnavailable, unavailableReason } from "../installationAvailability";
+import { useLiveInstallation } from "../liveInstallation";
 import { wowupModalStyleCss } from "../sharedStyles";
 import { pickerStartPath } from "../pickerStart";
 import type { Installation } from "../types";
@@ -42,27 +44,35 @@ const KEEP_OPTIONS = [1, 2, 3, 5, 10].map((n) => ({ data: n, label: String(n) })
  * is open disables its rows at once.
  */
 export function BackupSettingsModal({
-  installation,
+  installation: openedFor,
   closeModal,
 }: {
   installation: Installation | null;
   closeModal?: () => void;
 }) {
+  // A card out or back while this is open shows at once.
+  const installation = useLiveInstallation(openedFor);
   const op = useWtfOperation();
   const { data: list, error, loading, refresh } = useBackupList(installation?.id ?? null);
   const job = op.job?.installationId === installation?.id ? op.job : null;
   const outcome = op.outcome?.installationId === installation?.id ? op.outcome : null;
   const canBackUp =
-    !!installation && op.activity === null && !!list?.wtfExists && !!list?.dirAvailable;
+    !!installation &&
+    !isUnavailable(installation) &&
+    op.activity === null &&
+    !!list?.wtfExists &&
+    !!list?.dirAvailable;
   const status = !installation
     ? "Select a WoW installation first."
-    : loading
-      ? "Loading…"
-      : !list?.dirAvailable
-        ? "Backup folder not available. Is the SD card inserted?"
-        : !list.wtfExists
-          ? "No WTF folder yet. Start WoW and log in once."
-          : installation.displayName;
+    : isUnavailable(installation)
+      ? unavailableReason(installation)
+      : loading
+        ? "Loading…"
+        : !list?.dirAvailable
+          ? "Backup folder not available. Is the SD card inserted?"
+          : !list.wtfExists
+            ? "No WTF folder yet. Start WoW and log in once."
+            : installation.displayName;
   // Null until the engine answered: the folder and count rows never show a default.
   const stored = useSyncExternalStore(settingsStore.subscribe, settingsStore.get);
   const settings = stored.loaded ? stored.settings : null;

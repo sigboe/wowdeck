@@ -121,7 +121,10 @@ test("hidden-active picker keeps its list and adds Unhide, which reloads its sup
   expect(session.get().installations.find((i) => i.id === "i1")!.hidden).toBe(false);
   expect(session.get().selectedId).toBe("i1");
   renderToStaticMarkup(<InstallationSelect session={session} />);
-  expect(dropdownProps.rgOptions.map((o) => o.label)).toEqual(["Retail", "Classic"]);
+  expect(dropdownProps.rgOptions.map((o) => renderToStaticMarkup(<>{o.label}</>))).toEqual([
+    "Retail",
+    "Classic",
+  ]);
 });
 
 test("a hidden-active picker switches to another installation", async () => {

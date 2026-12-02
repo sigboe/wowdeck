@@ -140,6 +140,7 @@ describe("installationLabel", () => {
     id: "i",
     gameType: "retail",
     path: "/wow/_retail_",
+    availability: "available",
     addonsPath: "/wow/_retail_/Interface/AddOns",
     displayName: "Retail",
     clientName: "Retail",

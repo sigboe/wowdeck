@@ -33,6 +33,8 @@ import { QAM_TABS, QAM_VIEW, qamState, type QamTab } from "./qamState";
 import { CURSE_KEY_ROW, startSourceJump, startInstallationJump } from "./optionsJump";
 import { FocusRow } from "./components/FocusSlot";
 import { RecoveryNotice } from "./components/RecoveryNotice";
+import { UnavailableNotice, useUnavailableSwapFocus } from "./components/UnavailableNotice";
+import { unavailableActive } from "./addonSession";
 import { QAM_DROPDOWN_BELOW_VALUE } from "./components/dropdownValue";
 import { STEAM_NO_TRANSFORM_SCROLL, useScrollBuffer } from "./components/ScrollBuffer";
 // Stores that hear engine events register with the router on import.
@@ -90,8 +92,12 @@ function Content() {
   const selectedTabRef = useRef<HTMLDivElement>(null);
   const remeasureScroll = useScrollBuffer(rootRef, { attach: true });
   // Module scope (addonSession.ts): the panel unmounts for every menu (G4).
-  const { addons, loads, installations, selectedId, findingWow, findWowResult } =
-    useSyncExternalStore(addonSession.subscribe, addonSession.get);
+  const sessionState = useSyncExternalStore(addonSession.subscribe, addonSession.get);
+  const { addons, loads, installations, selectedId, findingWow, findWowResult } = sessionState;
+  // The active installation when its folder is out of reach (GLOSSARY: Unavailable installation).
+  const unavailable = unavailableActive(sessionState);
+  // After a card swap the list doesn't pull focus back to its row: the hook moved it only if it was lost.
+  const listRestores = useUnavailableSwapFocus(QAM_VIEW.installed, rootRef, !!unavailable);
   const [engineOk, setEngineOk] = useState<boolean | null>(null);
   // Set when the bridge reports this machine has no engine at all: no
   // amount of retrying helps, so the panel says so instead (no Retry).
@@ -255,11 +261,19 @@ function Content() {
             session={addonSession}
             restoreRows={restoreRows}
           />
-          {installations.length > 0 && (
+          {/* An active installation that's out of reach explains itself in place of the list. */}
+          {installations.length > 0 && unavailable && (
+            <UnavailableNotice
+              view={QAM_VIEW.installed}
+              installation={unavailable}
+              onCheckAgain={() => void addonSession.reloadAll()}
+            />
+          )}
+          {installations.length > 0 && !unavailable && (
             <InstalledView
               addons={addons}
               loading={loads > 0}
-              restoreRows={restoreRows}
+              restoreRows={restoreRows && listRestores}
               multipleInstallations={installations.length > 1}
             />
           )}

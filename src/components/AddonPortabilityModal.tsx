@@ -28,6 +28,7 @@ import {
   useImportPreview,
 } from "../importPreview";
 import { addonSession } from "../session";
+import { useLiveInstallations } from "../liveInstallation";
 import { copyText } from "../services/clipboard";
 import { errorText } from "../errors";
 import { STEAM, descriptionStyle } from "../steamTheme";
@@ -38,6 +39,8 @@ import { wowupModalStyleCss } from "../sharedStyles";
 import { ellipsisValue } from "./dropdownValue";
 import { TextRow } from "./TextRow";
 import { pickerStartPath } from "../pickerStart";
+import { isUnavailable, unavailableReason } from "../installationAvailability";
+import { LiveOptionLabel } from "./InstallationSelect";
 
 type Mode = "export" | "import";
 
@@ -100,10 +103,12 @@ function defaultExportFilename(installation: Installation | undefined): string {
  */
 function AddonPortabilityModal({
   mode,
-  installations,
+  installations: openedWith,
   selectedInstallationId,
   closeModal,
 }: ModalProps) {
+  // A card out or back while this is open shows at once (#377).
+  const installations = useLiveInstallations(openedWith);
   const [installationId, setInstallationId] = useState(
     selectedInstallationId ?? installations[0]?.id ?? "",
   );
@@ -346,20 +351,36 @@ function AddonPortabilityModal({
     setApplyResults(null);
   };
 
+  // Unavailable (#376): its folder can't be reached, so the engine refuses installs into it.
+  const unreachable =
+    installation && isUnavailable(installation) ? unavailableReason(installation) : null;
+
   const installationPicker = installations.length > 1 && (
     <DropdownItem
       label="Installation"
-      rgOptions={installations.map((i) => ({ data: i.id, label: i.displayName }))}
+      rgOptions={installations.map((i) => ({
+        data: i.id,
+        label: <LiveOptionLabel installation={i} session={addonSession} />,
+      }))}
       selectedOption={installationId}
       onChange={(option) => chooseInstallation(option.data as string)}
       renderButtonValue={ellipsisValue("240px")}
+      description={
+        mode === "import" && unreachable ? (
+          <span style={descriptionStyle}>{unreachable}</span>
+        ) : undefined
+      }
     />
   );
 
   // Recovery required (#107): the engine refuses installs into it.
   const { recoveryRequired } = useSyncExternalStore(addonSession.subscribe, addonSession.get);
   const applyDisabled =
-    applying || !summary || summary.addedCt === 0 || !!recoveryRequired[installationId];
+    applying ||
+    !summary ||
+    summary.addedCt === 0 ||
+    !!recoveryRequired[installationId] ||
+    unreachable !== null;
   const summaryParts = summary
     ? [
         summary.addedCt > 0 ? `${summary.addedCt} new` : "",
@@ -463,6 +484,8 @@ function AddonPortabilityModal({
                 </Field>
               </DialogControlsSection>
 
+              {/* With a picker, its description says why; without one, this line does. */}
+              {!installationPicker && unreachable && muted(unreachable)}
               {previewError && muted(previewError, STEAM.danger)}
               {!summary &&
                 !previewError &&
