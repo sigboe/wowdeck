@@ -124,6 +124,18 @@ export async function steamClientFolder(steam: SteamFolders): Promise<string | n
   return null;
 }
 
+/** True when the NUL-separated `environ` holds exactly the entry `wanted`. */
+function hasEntry(environ: Buffer, wanted: Buffer): boolean {
+  let start = 0;
+  while (start < environ.length) {
+    let end = environ.indexOf(0, start);
+    if (end === -1) end = environ.length;
+    if (end - start === wanted.length && environ.subarray(start, end).equals(wanted)) return true;
+    start = end + 1;
+  }
+  return false;
+}
+
 /**
  * The processes under `procRoot` (`/proc`) whose environment names
  * `compatData` as STEAM_COMPAT_DATA_PATH: everything a run in that prefix
@@ -131,13 +143,13 @@ export async function steamClientFolder(steam: SteamFolders): Promise<string | n
  * spike found them on kaptan.
  */
 export async function prefixProcesses(procRoot: string, compatData: string): Promise<PrefixProcess[]> {
-  const wanted = `STEAM_COMPAT_DATA_PATH=${compatData}`;
+  // Compared as bytes: the kernel keeps no encoding, and the engine's paths are UTF-8.
+  const wanted = Buffer.from(`STEAM_COMPAT_DATA_PATH=${compatData}`, "utf8");
   const found: PrefixProcess[] = [];
   for (const name of await readdir(procRoot).catch(() => [] as string[])) {
     if (!/^\d+$/.test(name)) continue;
     try {
-      const environ = (await readFile(join(procRoot, name, "environ"), "latin1")).split("\0");
-      if (!environ.includes(wanted)) continue;
+      if (!hasEntry(await readFile(join(procRoot, name, "environ")), wanted)) continue;
       const cmdline = (await readFile(join(procRoot, name, "cmdline"), "utf8")).split("\0").filter(Boolean);
       found.push({ pid: Number(name), command: cmdline.join(" ") });
     } catch {

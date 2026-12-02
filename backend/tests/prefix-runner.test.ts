@@ -233,4 +233,15 @@ describe("the processes of a prefix", () => {
 
     expect(await prefixProcesses(proc, COMPAT)).toEqual([{ pid: 10, command: "C:\\Battle.net.exe --session=1" }]);
   });
+
+  test("a compat data under a home with non-ASCII letters is found by its UTF-8 bytes", async () => {
+    const proc = join(ROOT, "proc");
+    const compat = "/home/josé/.local/share/Steam/steamapps/compatdata/3434826859";
+    mkdirSync(join(proc, "20"), { recursive: true });
+    // The kernel hands back the environment's raw bytes, as the process's UTF-8 locale wrote them.
+    writeFileSync(join(proc, "20", "environ"), Buffer.from(`LANG=C.UTF-8\0STEAM_COMPAT_DATA_PATH=${compat}\0`, "utf8"));
+    writeFileSync(join(proc, "20", "cmdline"), "C:\\Battle.net.exe\0");
+
+    expect(await prefixProcesses(proc, compat)).toEqual([{ pid: 20, command: "C:\\Battle.net.exe" }]);
+  });
 });
