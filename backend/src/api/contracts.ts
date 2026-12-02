@@ -1073,7 +1073,32 @@ export type LaunchCompletion = {
   outcome: "confirmed" | "steam-refused" | "never-ready" | "ask-failed" | "not-started" | "unconfirmed";
 };
 
+/**
+ * A Steam shortcut as Steam saved it to `shortcuts.vdf`. Exe and start
+ * folder keep Steam's quotes.
+ */
+export interface SavedShortcut {
+  appId: number;
+  name: string;
+  exe: string;
+  startDir: string;
+}
+
 export interface MethodMap {
+  // ── Install WoW (GLOSSARY) ──────────────────────────────────────────────
+  /**
+   * Install WoW's read-back of the Battle.net shortcut it just created
+   * through Steam's client API (ADR 0021). Steam writes `shortcuts.vdf`
+   * about 50 ms after the last setter and loses the shortcut if it is
+   * killed before that, so the frontend reports the shortcut created only
+   * once this finds it. Null while no Steam user's `shortcuts.vdf` holds
+   * the appid, including a file caught mid-write: the caller retries.
+   */
+  "install.shortcut": {
+    params: { appId: number };
+    result: { shortcut: SavedShortcut | null };
+  };
+
   /** Local removal and optional account cleanup have independent outcomes. */
   "tradeskillmaster.cleanupPreview": { params: { installationId: string }; result: TradeSkillMasterAccount["follows"] };
   "tradeskillmaster.removeAddons": { params: { installationId: string; cleanupFollows?: boolean; cleanupPreview?: TradeSkillMasterAccount["follows"] }; result: { operations: OperationResult[]; cleanup?: { removed: TradeSkillMasterAccount["follows"]; leftBehind: TradeSkillMasterAccount["follows"]; error?: string } } };

@@ -28,6 +28,7 @@ import { CurseForgeProvider } from "./wow/providers/curseforge/CurseForgeProvide
 import { GitHubProvider } from "./wow/providers/github/GitHubProvider";
 import { WowInterfaceProvider } from "./wow/providers/wowinterface/WowInterfaceProvider";
 import { ZipProvider } from "./wow/providers/zip/ZipProvider";
+import { ShortcutReadBack } from "./wow/install/ShortcutReadBack";
 import { FileProvider } from "./wow/providers/file/FileProvider";
 import { CurseForgeAuthService } from "./wow/providers/curseforge/CurseForgeKeyAuth";
 import { TradeSkillMasterData } from "./wow/tsm/TradeSkillMasterData";
@@ -407,6 +408,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   );
   const deps: HandlerDeps = {
     launch,
+    shortcutReadBack: new ShortcutReadBack(() => steam.steamHomes()),
     linkedGames,
     tsmAuth,
     tsmData,

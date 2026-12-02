@@ -25,6 +25,8 @@ import type { About } from "../../about/About";
 
 export interface HandlerDeps {
   launch: import("../../wow/launch/LaunchService").LaunchService;
+  /** Install WoW's read-back of the shortcut it created (install.shortcut). */
+  shortcutReadBack: import("../../wow/install/ShortcutReadBack").ShortcutReadBack;
   /** The linked games and Show in Steam (GLOSSARY: Linked game). */
   linkedGames: import("../../wow/installation/LinkedGames").LinkedGameList;
   tsmData: import("../../wow/tsm/TradeSkillMasterData").TradeSkillMasterData;
