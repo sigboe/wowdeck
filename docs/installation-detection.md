@@ -92,7 +92,10 @@ with `detectionSource ∈ { custom, prefix-registry, steam-shortcut, lutris, ste
 - `custom` — user-configured paths (settings `customWowPaths`), incl.
   `drive_c`/`Program Files (x86)` prefix layouts
 - `prefix-registry` reads Blizzard WoW paths recorded in Wine prefixes.
-- `steam-shortcut` reads program and start folders from Steam shortcuts.
+- `steam-shortcut` reads program and start folders from Steam shortcuts,
+  plus each WoW folder Install WoW downloaded a client into (state
+  `installWowFolders`). Detection treats each as a folder of the Battle.net
+  shortcut the download ran in.
 - `lutris` — `~/Applications`, `~/Games`, Lutris `system.yml` game_path
 - `steam` — every Steam library (from `libraryfolders.vdf`) →
   `steamapps/compatdata/*/pfx/drive_c`
@@ -180,6 +183,14 @@ Quoted absolute program and start paths become candidates. A known WoW
 executable contributes its containing folder. A flavor folder or WoW root
 uses the existing flavor search. No shortcut program is executed. Validity
 tiers and automatic registration follow the same rules as other sources.
+
+Install WoW's WoW folders count as that shortcut's folders. A downloaded
+client usually sits outside the prefix, where no other source would link it
+to the shortcut. The engine records the folder with the shortcut's appid
+when the client download reaches its registration, then runs the automatic
+scan. Every later scan reads the record again, so the link survives restarts
+and Find WoW. When the shortcut no longer exists, detection still searches
+its folder but links nothing to it.
 
 Detection runs in this order:
 

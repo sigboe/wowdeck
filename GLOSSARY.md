@@ -488,6 +488,15 @@ the handoff. The Agent's own progress can say playable long before the end,
 so WoWDeck never takes that as ready.
 _Avoid_: verify, validation
 
+**Registration**:
+The step after the playable check. WoWDeck runs Find WoW's own detection on
+the WoW folder, so the new installation joins the installation list. It is
+linked to the Battle.net shortcut the download ran in. WoWDeck remembers the
+folder for that shortcut, so later scans keep the link. The client download
+is ready only after this step. A registration that finds nothing still
+leaves the client ready, and Find WoW installations can pick it up later.
+_Avoid_: import, adding the installation
+
 **Handoff**:
 How a client download ends when Blizzard's Agent answers something WoWDeck
 doesn't expect. WoWDeck stops the Agent, removes the partial client from the
