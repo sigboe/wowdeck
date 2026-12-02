@@ -497,6 +497,16 @@ is ready only after this step. A registration that finds nothing still
 leaves the client ready, and Find WoW installations can pick it up later.
 _Avoid_: import, adding the installation
 
+**Pause**:
+The player stopping a client download for a while, to pick it up later from
+where it stopped. Blizzard's Agent has no pause that WoWDeck knows of, so
+WoWDeck stops the Agent and keeps the files. Resuming starts the Agent again
+and asks Blizzard's update to carry the client on. A client download can
+pause only while the Agent downloads, never during the playable check, the
+registration or a handoff. A paused download still holds its place, so no
+other starts.
+_Avoid_: suspend, hold
+
 **Handoff**:
 How a client download ends when Blizzard's Agent answers something WoWDeck
 doesn't expect. WoWDeck stops the Agent, removes the partial client from the
