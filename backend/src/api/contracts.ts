@@ -1226,6 +1226,11 @@ export type InstallForm = {
  * stops the Agent (already stopped when paused) and removes the partial
  * client, then "cancelled". Battle.net and its shortcut stay, and a new
  * download can start.
+ * The download follows Steam's "Allow downloads during gameplay"
+ * (`download_while_app_running`, install.gameplay): while a game runs and
+ * the setting is off or can't be read, it pauses with `pausedBy`
+ * "gameplay", and resumes once no game runs. A player's pause
+ * (install.pause, `pausedBy` "player") never resumes by itself.
  * The download outlives an engine restart and a reboot: the engine saves
  * it on every phase change and reads it back at its next start. One the
  * Agent worked on comes back "resuming" and is carried on as after a lost
@@ -1264,6 +1269,7 @@ export type InstallDownloadPhase =
  * `installationId` is set in "finished" only: the installation the client
  * became (installations.list), linked to shortcut `appId`; null when
  * detection didn't find it, so the player runs Find WoW installations.
+ * `pausedBy` is set in "paused" only: who paused it (DownloadPauser).
  */
 export type InstallDownload = {
   appId: number;
@@ -1277,7 +1283,30 @@ export type InstallDownload = {
   playable: boolean;
   error: { code: string; message: string } | null;
   installationId: string | null;
+  pausedBy: DownloadPauser | null;
 };
+
+/**
+ * Who paused the client download. "player": install.pause, or a resume
+ * whose Agent helper couldn't start; it waits for install.resume.
+ * "gameplay": Steam's "Allow downloads during gameplay" held it while a
+ * game ran (install.gameplay); it resumes once no game runs.
+ */
+export type DownloadPauser = "player" | "gameplay";
+
+/**
+ * What the frontend reads from Steam for "Allow downloads during gameplay"
+ * (install.gameplay). `gameRunning`: whether any app runs in Steam's own
+ * running-app list (`SteamUIStore.RunningApps`), as Steam counts it for its
+ * own downloads; WoWDeck's Battle.net shortcut and WoW started through it
+ * count, the Agent helper (run outside Steam) doesn't. `downloadsAllowed`:
+ * Steam's client setting `download_while_app_running`. Either is null when
+ * Steam's store couldn't be read.
+ */
+export interface GameplayReport {
+  gameRunning: boolean | null;
+  downloadsAllowed: boolean | null;
+}
 
 /**
  * The `install.*` error codes after which Install WoW stops and hands the
@@ -1518,9 +1547,11 @@ export interface MethodMap {
    * stopped. Nothing downloads while paused; the download keeps its place,
    * so no other can start. `error.code`: "no_download" (none runs: none
    * started, or it finished or ended in the handoff) or "not_pausable"
-   * (it is starting, already paused or resuming, or past the download:
-   * checking, repairing, registering or stopping; the message names the
-   * phase).
+   * (it is starting, already paused by the player or resuming, or past
+   * the download: checking, repairing, registering or stopping; the
+   * message names the phase). A download paused for gameplay takes the
+   * pause: it stays paused, now the player's, and no longer resumes when
+   * the game stops.
    */
   "install.pause": {
     params: Record<string, never>;
@@ -1538,10 +1569,30 @@ export interface MethodMap {
    * reports ("prefix_busy", "steam_missing", "runtime_missing",
    * "proton_missing", "gamescope_missing"), which leaves it paused, or one
    * of AGENT_HANDOFF_CODES, which ends it in the ADR 0022 handoff.
+   * It resumes a pause for gameplay too: the player then chose to
+   * download during this game, so the download isn't paused for gameplay
+   * again until no game runs.
    */
   "install.resume": {
     params: Record<string, never>;
     result: Settled<{ download: InstallDownload }>;
+  };
+
+  /**
+   * Install WoW: the frontend reports Steam's "Allow downloads during
+   * gameplay" and whether a game runs (GameplayReport), on every change
+   * and again now and then, since only Steam's UI holds both. While a game
+   * runs and downloads aren't allowed (`downloadsAllowed` false or null),
+   * a "preparing" or "downloading" download pauses with `pausedBy`
+   * "gameplay"; a report with no game running resumes a download paused
+   * for gameplay (also one saved paused across an engine restart). A
+   * player's pause stays. Answers at once with the download as it is; the
+   * pause or resume then shows in `install.download` events. Before the
+   * first report the engine pauses nothing.
+   */
+  "install.gameplay": {
+    params: GameplayReport;
+    result: { download: InstallDownload | null };
   };
 
   /**

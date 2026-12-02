@@ -11,11 +11,12 @@
  *   starting    --accepted-->  preparing
  *   preparing   --progress-->  preparing | downloading | checking
  *   downloading --progress-->  preparing | downloading | checking
- *   preparing | downloading --paused--> paused
- *   paused      --resumed--->  resuming
+ *   preparing | downloading --paused{by}--> paused (pausedBy: by)
+ *   paused (gameplay) --paused{player}--> paused (player)
+ *   paused      --resumed--->  resuming (pausedBy cleared)
  *   preparing | downloading | resuming --lost--> resuming
  *   resuming    --progress-->  resuming (no sized download yet) | downloading | checking
- *   resuming    --paused---->  paused       (the Agent helper didn't start)
+ *   resuming    --paused{by}-> paused       (the Agent helper didn't start)
  *   checking    --checked--->  registering (playable) | repairing (not)
  *   repairing   --checked--->  registering (playable) | repairing (not)
  *   registering --registered-> finished
@@ -77,8 +78,16 @@
  * 0-byte stage, so "resuming" keeps the place the pause left until the
  * Agent reports a sized download again. "paused" holds no Agent: it takes
  * no progress and no failure, and stays a running download, so no second
- * one starts while it waits. A pause is the player's; #394 tells it apart
- * from a pause for gameplay, #393 keeps it across an engine restart.
+ * one starts while it waits. #393 keeps it across an engine restart.
+ *
+ * Who paused (#394, `pausedBy`): the player (install.pause) or gameplay
+ * (Steam's "Allow downloads during gameplay", install.gameplay: a game
+ * runs and the setting is off or unreadable, `gameplayHolds`). Both are
+ * the same "paused": the Agent is stopped either way. A gameplay pause
+ * resumes once no game runs; a player's never does by itself. So a
+ * player's pause during a gameplay pause makes it the player's, and
+ * nothing makes a player's pause a gameplay one. A resume whose Agent
+ * helper didn't start waits paused for whoever resumed it.
  *
  * Recovery, by the engine (#392): the Agent helper or the Agent is lost
  * under the download, or the Agent lost the download's operation (its 404
@@ -95,9 +104,11 @@
  *
  * Saved across an engine restart or a reboot (#393): InstallWow saves the
  * download (`savedDownload`) in the engine's state file on every phase
- * change, never on a progress read, and reads it back at the next start
+ * change and every change of who paused it, never on a progress read, and reads it back at the next start
  * (`restoreDownload`). What the Agent worked on comes back "resuming" and
- * is recovered as a lost Agent is; "paused" stays paused; "registering"
+ * is recovered as a lost Agent is; "paused" stays paused, by whoever
+ * paused it (a gameplay pause resumes at the first report with no game
+ * running, InstallWow.gameplay); "registering"
  * and "stopping" carry on. A download whose WoW folder or Battle.net is
  * gone comes back "stopping" with that error, so it ends in the handoff
  * instead of starting an Agent that has nothing to carry on. An ended
@@ -110,7 +121,7 @@
  */
 
 import { isAbsolute } from "node:path";
-import type { InstallDownload, InstallDownloadPhase } from "../../api/contracts";
+import type { DownloadPauser, GameplayReport, InstallDownload, InstallDownloadPhase } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClients } from "../clients";
 import type { AgentAnswer } from "./AgentHelper";
@@ -134,8 +145,8 @@ export interface AgentProgress {
 export type DownloadEvent =
   | { type: "accepted" }
   | { type: "progress"; progress: AgentProgress }
-  /** The player paused it: the Agent is being stopped. */
-  | { type: "paused" }
+  /** The player or gameplay paused it: the Agent is being stopped (or, from paused, already is). */
+  | { type: "paused"; by: DownloadPauser }
   /** The player resumed it: the engine starts the Agent again and asks it to continue. */
   | { type: "resumed" }
   /** The Agent helper or the Agent was lost under the download: the engine starts it again and asks it to continue. */
@@ -195,6 +206,16 @@ export function downloadPausable(download: InstallDownload | null): boolean {
   return download !== null && (download.phase === "preparing" || download.phase === "downloading");
 }
 
+/**
+ * Steam's rule for its own downloads ("Allow downloads during gameplay"):
+ * a running game holds the download unless the setting allows downloads.
+ * A setting that can't be read holds it (spec #371); a running state that
+ * can't be read holds nothing, since there is no game to wait for.
+ */
+export function gameplayHolds(report: GameplayReport): boolean {
+  return report.gameRunning === true && report.downloadsAllowed !== true;
+}
+
 /** The engine recovers from this failure, rather than handing off: the Agent was lost while it downloads. */
 export function downloadRecoverable(download: InstallDownload | null, error: EngineError): boolean {
   return downloadProgressing(download) && LOST.includes(error.code);
@@ -217,6 +238,7 @@ export function startDownload(start: { appId: number; versionUid: string; folder
     playable: false,
     error: null,
     installationId: null,
+    pausedBy: null,
   };
 }
 
@@ -237,15 +259,19 @@ export interface SavedDownload {
   bytes: { done: number; total: number } | null;
   playable: boolean;
   error: { code: string; message: string } | null;
+  /** Who paused it, in "paused" only; a record saved before #394 has none, and a pause in it reads as the player's. */
+  pausedBy: DownloadPauser | null;
 }
+
+const PAUSERS: readonly DownloadPauser[] = ["player", "gameplay"];
 
 const PHASES: readonly InstallDownloadPhase[] = [...RUNNING, "finished", "handoff", "cancelled"];
 
 /** The record to save for `download`; null once it ended, since nothing is left to carry on. */
 export function savedDownload(download: InstallDownload, existed: boolean): SavedDownload | null {
   if (!RUNNING.includes(download.phase)) return null;
-  const { appId, versionUid, folder, phase, percent, bytes, playable, error } = download;
-  return { appId, versionUid, folder, existed, phase, percent, bytes: bytes && { ...bytes }, playable, error: error && { ...error } };
+  const { appId, versionUid, folder, phase, percent, bytes, playable, error, pausedBy } = download;
+  return { appId, versionUid, folder, existed, phase, percent, bytes: bytes && { ...bytes }, playable, error: error && { ...error }, pausedBy };
 }
 
 /**
@@ -269,9 +295,10 @@ export function restoreDownload(saved: SavedDownload, gone: EngineError | null):
     playable: saved.playable,
     error: saved.error && { ...saved.error },
     installationId: null,
+    pausedBy: saved.phase === "paused" ? saved.pausedBy : null,
   };
   if (saved.phase === "registering" || saved.phase === "stopping") return download;
-  if (gone) return { ...download, phase: "stopping", error: { code: gone.code, message: gone.message } };
+  if (gone) return { ...download, phase: "stopping", pausedBy: null, error: { code: gone.code, message: gone.message } };
   if (saved.phase === "paused") return download;
   // The Agent worked on it: recovered as a lost Agent is, through POST /update.
   return { ...download, phase: "resuming", error: null };
@@ -280,7 +307,7 @@ export function restoreDownload(saved: SavedDownload, gone: EngineError | null):
 /** A stored record as saved, or null when anything in it is off: it names no installable client, or isn't one. */
 export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (!isRecord(stored)) return null;
-  const { appId, versionUid, folder, existed, phase, percent, bytes, playable, error } = stored;
+  const { appId, versionUid, folder, existed, phase, percent, bytes, playable, error, pausedBy } = stored;
   if (!Number.isInteger(appId) || (appId as number) <= 0 || (appId as number) >= 2 ** 32) return null;
   if (!installableWowClients().some((client) => client.versionUid === versionUid)) return null;
   if (typeof folder !== "string" || !isAbsolute(folder) || /\p{Cc}/u.test(folder)) return null;
@@ -289,6 +316,7 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (!count(percent) || percent > 100) return null;
   if (bytes !== null && !(isRecord(bytes) && count(bytes.done) && count(bytes.total))) return null;
   if (error !== null && !(isRecord(error) && typeof error.code === "string" && typeof error.message === "string")) return null;
+  if (pausedBy !== undefined && pausedBy !== null && !PAUSERS.includes(pausedBy as DownloadPauser)) return null;
   return {
     appId: appId as number,
     versionUid: versionUid as string,
@@ -299,6 +327,7 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
     bytes: bytes === null ? null : { done: bytes.done as number, total: bytes.total as number },
     playable,
     error: error === null ? null : { code: error.code as string, message: error.message as string },
+    pausedBy: phase !== "paused" ? null : ((pausedBy as DownloadPauser | null | undefined) ?? "player"),
   };
 }
 
@@ -313,7 +342,7 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
     return { ...download, phase: "stopping", bytesPerSecond: 0, secondsLeft: null, error: { code: event.error.code, message: event.error.message } };
   }
   if (event.type === "cancelled" && CANCELLABLE.includes(phase)) {
-    return { ...download, phase: "stopping", bytesPerSecond: 0, secondsLeft: null, error: null };
+    return { ...download, phase: "stopping", bytesPerSecond: 0, secondsLeft: null, error: null, pausedBy: null };
   }
   if (event.type === "cleaned" && phase === "stopping") return { ...download, phase: download.error ? "handoff" : "cancelled" };
   if (event.type === "accepted" && phase === "starting") return { ...download, phase: "preparing" };
@@ -323,9 +352,13 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
   if (event.type === "progress" && PROGRESSING.includes(phase)) return progressed(download, event.progress);
   // From resuming: the Agent helper didn't start, so nothing downloads; the download waits paused again.
   if (event.type === "paused" && (downloadPausable(download) || phase === "resuming")) {
-    return { ...download, phase: "paused", bytesPerSecond: 0, secondsLeft: null };
+    return { ...download, phase: "paused", bytesPerSecond: 0, secondsLeft: null, pausedBy: event.by };
   }
-  if (event.type === "resumed" && phase === "paused") return { ...download, phase: "resuming" };
+  // The player's pause during a gameplay pause: the Agent is already stopped; it now waits for the player.
+  if (event.type === "paused" && phase === "paused" && download.pausedBy === "gameplay" && event.by === "player") {
+    return { ...download, pausedBy: "player" };
+  }
+  if (event.type === "resumed" && phase === "paused") return { ...download, phase: "resuming", pausedBy: null };
   if (event.type === "lost" && PROGRESSING.includes(phase)) {
     return { ...download, phase: "resuming", bytesPerSecond: 0, secondsLeft: null };
   }

@@ -14,6 +14,7 @@ import {
   downloadProgressing,
   downloadRecoverable,
   downloadRunning,
+  gameplayHolds,
   IllegalTransition,
   nextDownload,
   readAgentProgress,
@@ -200,7 +201,7 @@ describe("the client download's transitions", () => {
 
   describe("pause and resume, by the player", () => {
     const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
-    const paused = () => nextDownload(downloading(), { type: "paused" });
+    const paused = () => nextDownload(downloading(), { type: "paused", by: "player" });
     /** Retail's first answers after POST /update (spike #366): the old progress, a 0-byte stage. */
     const unsized: AgentProgress = { ...working(0.0053, 0, 0), downloadRate: 0, secondsLeft: 0 };
 
@@ -253,21 +254,21 @@ describe("the client download's transitions", () => {
 
       expect(() => nextDownload(paused(), { type: "progress", progress: working(0.3, 1) })).toThrow(IllegalTransition);
       expect(() => nextDownload(paused(), { type: "failed", error: failure })).toThrow(IllegalTransition);
-      expect(() => nextDownload(paused(), { type: "paused" })).toThrow(IllegalTransition);
-      expect(() => nextDownload(checking, { type: "paused" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(paused(), { type: "paused", by: "player" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(checking, { type: "paused", by: "player" })).toThrow(IllegalTransition);
       expect(() => nextDownload(downloading(), { type: "resumed" })).toThrow(IllegalTransition);
     });
 
     test("a resume whose Agent didn't start waits paused again, where it stopped", () => {
       const resuming = nextDownload(paused(), { type: "resumed" });
 
-      expect(nextDownload(resuming, { type: "paused" })).toEqual(paused());
+      expect(nextDownload(resuming, { type: "paused", by: "player" })).toEqual(paused());
     });
   });
 
   describe("cancel, by the player", () => {
     const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
-    const paused = () => nextDownload(downloading(), { type: "paused" });
+    const paused = () => nextDownload(downloading(), { type: "paused", by: "player" });
     const resuming = () => nextDownload(paused(), { type: "resumed" });
 
     test("downloading → stopping, with no error, then cancelled once the partial client is removed: not running, never the handoff", () => {
@@ -311,7 +312,7 @@ describe("the client download's transitions", () => {
       const stopping = nextDownload(resuming(), { type: "cancelled" });
 
       expect(() => nextDownload(stopping, { type: "failed", error: failure })).toThrow(IllegalTransition);
-      expect(() => nextDownload(stopping, { type: "paused" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(stopping, { type: "paused", by: "player" })).toThrow(IllegalTransition);
       expect(() => nextDownload(stopping, { type: "progress", progress: working(0.3, 1) })).toThrow(IllegalTransition);
     });
   });
@@ -331,7 +332,7 @@ describe("the client download's transitions", () => {
     test("preparing and resuming are lost the same way; no other phase is", () => {
       const preparing = run({ type: "accepted" });
       const resuming = nextDownload(downloading(), { type: "lost" });
-      const paused = nextDownload(downloading(), { type: "paused" });
+      const paused = nextDownload(downloading(), { type: "paused", by: "player" });
       const checking = run({ type: "accepted" }, { type: "progress", progress: done });
       const stopping = nextDownload(downloading(), { type: "cancelled" });
 
@@ -352,7 +353,7 @@ describe("the client download's transitions", () => {
     });
 
     test("a paused, stopping, cancelled or checked download is left alone", () => {
-      const paused = nextDownload(downloading(), { type: "paused" });
+      const paused = nextDownload(downloading(), { type: "paused", by: "player" });
       const stopping = nextDownload(downloading(), { type: "cancelled" });
       const cancelled = nextDownload(stopping, { type: "cleaned" });
       const checking = run({ type: "accepted" }, { type: "progress", progress: done });
@@ -397,6 +398,7 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
       bytes: { done: 1_870_000_000, total: 4_401_709_011 },
       playable: true,
       error: null,
+      pausedBy: null,
     });
     for (const phase of ["finished", "handoff", "cancelled"] as const) {
       expect(savedDownload({ ...downloading, phase }, false)).toBeNull();
@@ -458,8 +460,66 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
       { ...saved, bytes: { done: 1 } },
       { ...saved, playable: 1 },
       { ...saved, error: { code: 7 } },
+      { ...saved, pausedBy: "steam" },
     ]) {
       expect(readSavedDownload(broken)).toBeNull();
     }
+  });
+});
+
+describe("Allow downloads during gameplay (#394): who paused", () => {
+  const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
+  const pausedBy = (by: "player" | "gameplay") => nextDownload(downloading(), { type: "paused", by });
+
+  test("a pause says who paused it; nothing else names a pauser, and a resume clears it", () => {
+    expect(startDownload(start).pausedBy).toBeNull();
+    expect(downloading().pausedBy).toBeNull();
+    expect(pausedBy("player")).toMatchObject({ phase: "paused", pausedBy: "player", percent: 25, bytesPerSecond: 0 });
+    expect(pausedBy("gameplay")).toMatchObject({ phase: "paused", pausedBy: "gameplay", percent: 25, bytesPerSecond: 0 });
+    expect(nextDownload(pausedBy("gameplay"), { type: "resumed" })).toMatchObject({ phase: "resuming", pausedBy: null });
+  });
+
+  test("a cancelled pause no longer names who paused it", () => {
+    expect(nextDownload(pausedBy("gameplay"), { type: "cancelled" })).toMatchObject({ phase: "stopping", pausedBy: null });
+  });
+
+  test("the player's pause during a gameplay pause turns it into the player's, at the same place", () => {
+    const players = nextDownload(pausedBy("gameplay"), { type: "paused", by: "player" });
+
+    expect(players).toEqual(pausedBy("player"));
+  });
+
+  test("a player's pause is never turned into a gameplay one, nor paused twice", () => {
+    expect(() => nextDownload(pausedBy("player"), { type: "paused", by: "gameplay" })).toThrow(IllegalTransition);
+    expect(() => nextDownload(pausedBy("player"), { type: "paused", by: "player" })).toThrow(IllegalTransition);
+    expect(() => nextDownload(pausedBy("gameplay"), { type: "paused", by: "gameplay" })).toThrow(IllegalTransition);
+  });
+
+  test("a resume whose Agent didn't start waits paused again for whoever resumed it", () => {
+    const resuming = nextDownload(pausedBy("gameplay"), { type: "resumed" });
+
+    expect(nextDownload(resuming, { type: "paused", by: "gameplay" })).toEqual(pausedBy("gameplay"));
+    expect(nextDownload(resuming, { type: "paused", by: "player" })).toEqual(pausedBy("player"));
+  });
+
+  test("Steam's rule: a running game holds the download unless the setting allows downloads; an unreadable setting holds it", () => {
+    expect(gameplayHolds({ gameRunning: true, downloadsAllowed: false })).toBe(true);
+    expect(gameplayHolds({ gameRunning: true, downloadsAllowed: null })).toBe(true);
+    expect(gameplayHolds({ gameRunning: true, downloadsAllowed: true })).toBe(false);
+    expect(gameplayHolds({ gameRunning: false, downloadsAllowed: false })).toBe(false);
+    // Whether a game runs can't be read: nothing to pause for.
+    expect(gameplayHolds({ gameRunning: null, downloadsAllowed: false })).toBe(false);
+  });
+
+  test("the saved record keeps who paused; an older record of a pause reads as the player's", () => {
+    const saved = savedDownload(pausedBy("gameplay"), false)!;
+    expect(saved).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
+    expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    expect(restoreDownload(saved, null)).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
+
+    const { pausedBy: _, ...older } = savedDownload(pausedBy("player"), false)!;
+    expect(readSavedDownload(older)).toMatchObject({ phase: "paused", pausedBy: "player" });
+    const { pausedBy: __, ...olderRunning } = savedDownload(downloading(), false)!;
+    expect(readSavedDownload(olderRunning)).toMatchObject({ phase: "downloading", pausedBy: null });
   });
 });

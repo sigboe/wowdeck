@@ -9,6 +9,8 @@ import { isAbsolute, join } from "node:path";
 import {
   AGENT_HANDOFF_CODES,
   type AgentStatus,
+  type DownloadPauser,
+  type GameplayReport,
   type ExistingBattleNet,
   type InstallableClient,
   type InstallDownload,
@@ -30,6 +32,7 @@ import {
   downloadProgressing,
   downloadRecoverable,
   downloadRunning,
+  gameplayHolds,
   nextDownload,
   readAgentProgress,
   readGamePlayable,
@@ -213,6 +216,10 @@ export class InstallWow {
   #resuming: Promise<unknown> | null = null;
   /** Recoveries in a row since the Agent last answered a progress read (RECOVERIES). */
   #recoveries = 0;
+  /** The frontend's last report of Steam's "Allow downloads during gameplay" (install.gameplay); nothing known before the first. */
+  #gameplay: GameplayReport = { gameRunning: null, downloadsAllowed: null };
+  /** The player resumed while gameplay held the download: it downloads through this game, until no game runs. */
+  #downloadsThroughGame = false;
 
   constructor(private deps: InstallWowDeps) {}
 
@@ -504,18 +511,73 @@ export class InstallWow {
   async pause(): Promise<{ download: InstallDownload }> {
     const download = this.#download;
     if (!downloadRunning(download)) throw new EngineError("no_download", "No WoW client download is running");
+    if (download!.phase === "paused" && download!.pausedBy === "gameplay") {
+      // The Agent is stopped already (or being stopped): the pause only becomes the player's.
+      this.#apply({ type: "paused", by: "player" });
+      await this.#pausing;
+      log({ pause: "paused", client: download!.versionUid, was: "gameplay" });
+      return { download: { ...this.#download! } };
+    }
     if (!downloadPausable(download)) {
       throw new EngineError("not_pausable", `The download can't be paused while it is ${download!.phase}`);
     }
+    await this.#pause("player");
+    log({ pause: "paused", client: download!.versionUid });
+    return { download: { ...this.#download! } };
+  }
+
+  /** Pause a pausable download for the player or for gameplay: stop the Agent, keep the files. Never throws. */
+  async #pause(by: DownloadPauser): Promise<void> {
+    const { appId } = this.#download!;
     // First, so the progress read under way can't hand off when the Agent goes.
     this.#follows++;
-    this.#apply({ type: "paused" });
-    const pausing = this.#stopForPause(download!.appId);
+    this.#apply({ type: "paused", by });
+    const pausing = this.#stopForPause(appId);
     this.#pausing = pausing;
     await pausing;
     if (this.#pausing === pausing) this.#pausing = null;
-    log({ pause: "paused", client: download!.versionUid });
-    return { download: { ...this.#download! } };
+  }
+
+  /**
+   * install.gameplay (contracts.ts): the frontend's report of Steam's
+   * "Allow downloads during gameplay" and whether a game runs. Steam's
+   * rule (ClientDownload gameplayHolds) pauses a downloading download for
+   * gameplay; once it no longer holds, a gameplay pause resumes as
+   * install.resume would. A player's pause stays. Answers at once; the
+   * pause or the resume goes on behind it, and #follow pauses a download
+   * that only reaches "preparing" or "downloading" later.
+   */
+  gameplay(report: GameplayReport): { download: InstallDownload | null } {
+    const known = (value: unknown) => value === null || typeof value === "boolean";
+    if (!report || !known(report.gameRunning) || !known(report.downloadsAllowed)) {
+      throw new EngineError("invalid_request", "Not a gameplay report");
+    }
+    this.#gameplay = { gameRunning: report.gameRunning, downloadsAllowed: report.downloadsAllowed };
+    if (!gameplayHolds(this.#gameplay)) this.#downloadsThroughGame = false;
+    const download = this.#download;
+    if (this.#gameplayPauses()) {
+      log({ gameplay: "paused", client: download!.versionUid });
+      void this.#pause("gameplay");
+    } else if (!gameplayHolds(this.#gameplay) && download?.phase === "paused" && download.pausedBy === "gameplay") {
+      void this.#resumeForGameplay();
+    }
+    return this.downloadState();
+  }
+
+  /** Steam's rule holds the download now, and the player didn't choose to download through this game. */
+  #gameplayPauses(): boolean {
+    return gameplayHolds(this.#gameplay) && !this.#downloadsThroughGame && downloadPausable(this.#download);
+  }
+
+  /** No game holds a download paused for gameplay any more: resume it as install.resume does. Never throws. */
+  async #resumeForGameplay(): Promise<void> {
+    const { appId, versionUid } = this.#download!;
+    try {
+      await this.#startResume(appId, versionUid, "gameplay");
+      log({ gameplay: "resumed", client: versionUid });
+    } catch (err) {
+      log({ gameplay: "resume_failed", client: versionUid, code: asEngineError(err).code });
+    }
   }
 
   /** Stop the Agent for a pause, keeping the files. Never throws: the download is paused either way. */
@@ -544,18 +606,25 @@ export class InstallWow {
     if (!downloadRunning(download)) throw new EngineError("no_download", "No WoW client download is running");
     if (download!.phase !== "paused") throw new EngineError("not_paused", `The download isn't paused: it is ${download!.phase}`);
     const { appId, versionUid } = download!;
+    // The player chose to download now: a game running now doesn't pause it again until no game runs.
+    if (gameplayHolds(this.#gameplay)) this.#downloadsThroughGame = true;
+    await this.#startResume(appId, versionUid, "player");
+    return { download: { ...this.#download! } };
+  }
+
+  /** Resume the paused download for `by`; a helper start that fails for a reason of WoWDeck's side leaves it paused for `by` again. */
+  async #startResume(appId: number, versionUid: string, by: DownloadPauser): Promise<void> {
     const running = this.#agent;
     if (running && (running.appId !== appId || !running.helper)) throw new EngineError("busy", "The Agent helper runs for another Battle.net");
     this.#apply({ type: "resumed" });
     this.#recoveries = 0;
-    const resuming = this.#resume(appId, versionUid);
+    const resuming = this.#resume(appId, versionUid, by);
     this.#resuming = resuming;
     try {
       await resuming;
     } finally {
       if (this.#resuming === resuming) this.#resuming = null;
     }
-    return { download: { ...this.#download! } };
   }
 
   /**
@@ -564,7 +633,7 @@ export class InstallWow {
    * resume then neither hands off nor waits paused again, and answers
    * "cancelled".
    */
-  async #resume(appId: number, versionUid: string): Promise<void> {
+  async #resume(appId: number, versionUid: string, by: DownloadPauser): Promise<void> {
     const follow = this.#follows;
     const cancelled = () => follow !== this.#follows;
     const cancelledError = () => new EngineError("cancelled", "The download was cancelled");
@@ -578,7 +647,7 @@ export class InstallWow {
       if (isHandoffCode(error)) {
         await this.#handOff(null, null, error);
       } else {
-        this.#apply({ type: "paused" });
+        this.#apply({ type: "paused", by });
         log({ resume: "failed", code: error.code });
       }
       throw err;
@@ -673,7 +742,7 @@ export class InstallWow {
         if (isHandoffCode(failure)) {
           await this.#handOff(null, null, failure);
         } else {
-          this.#apply({ type: "paused" });
+          this.#apply({ type: "paused", by: "player" });
           log({ recover: "paused", client: versionUid, code: failure.code });
         }
         return;
@@ -753,6 +822,12 @@ export class InstallWow {
     const paused = () => follow !== this.#follows;
     try {
       while (downloadProgressing(this.#download)) {
+        if (this.#gameplayPauses()) {
+          // A game runs and Steam's setting holds downloads: pause for it; the pause ends this reading.
+          log({ gameplay: "paused", client: versionUid });
+          void this.#pause("gameplay");
+          return;
+        }
         await this.deps.wait(PROGRESS_POLL_MS);
         if (paused()) return;
         const answer = await this.#throughAgent(agent, () => helper.call("GET", operation));
@@ -879,12 +954,13 @@ export class InstallWow {
 
   /**
    * The one place the download state changes: every view hears of it, and
-   * a new phase is saved for an engine restart (never a progress read).
+   * a new phase, or a pause that changed hands, is saved for an engine
+   * restart (never a progress read).
    */
   #publish(download: InstallDownload): void {
     const before = this.#download;
     this.#download = download;
-    if (before?.phase !== download.phase) this.deps.saved.save(savedDownload(download, this.#target!.existed));
+    if (before?.phase !== download.phase || before?.pausedBy !== download.pausedBy) this.deps.saved.save(savedDownload(download, this.#target!.existed));
     this.deps.download({ ...download });
   }
 

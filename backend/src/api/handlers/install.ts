@@ -22,5 +22,6 @@ export function installHandlers({ installWow, shortcutReadBack }: Pick<HandlerDe
     "install.pause": () => settle(() => installWow.pause()),
     "install.resume": () => settle(() => installWow.resume()),
     "install.cancel": () => settle(() => installWow.cancel()),
+    "install.gameplay": async (report) => installWow.gameplay(report),
   } satisfies Partial<HandlerTable>;
 }

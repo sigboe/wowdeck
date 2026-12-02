@@ -54,6 +54,8 @@ import { createPanelShoulderNavigation } from "./shoulderNav";
 import { name as PLUGIN_NAME } from "../plugin.json";
 import type { StatusInfo } from "./types";
 import { rememberEngineHome } from "./pickerStart";
+import { readGameplay, startGameplayReport } from "./gameplayReport";
+import { systemClock } from "./clock";
 
 type Tab = QamTab;
 
@@ -385,6 +387,13 @@ export default definePlugin(() => {
   // too: that unmount looks like a modal round-trip unless Decky's active
   // plugin is checked.
   const stopPluginExitWatch = startPluginExitWatch(PLUGIN_NAME);
+  // Install WoW's client download follows Steam's "Allow downloads during
+  // gameplay" (#394); only Steam's UI holds the setting and its running apps.
+  const stopGameplayReport = startGameplayReport({
+    clock: systemClock,
+    read: () => readGameplay(window as never),
+    send: (report) => engine.rpc("install.gameplay", report),
+  });
   void settingsStore.load();
   void linkedGamesStore.load();
   void addonSession.reloadInstallations();
@@ -444,6 +453,7 @@ export default definePlugin(() => {
       stopHomeBadge();
       stopQamVisibilityWatch();
       stopPluginExitWatch();
+      stopGameplayReport();
       // The whole plugin is unloading (not a modal round-trip): the next
       // opening of Get Addons must land collapsed on the nav bar.
       leaveBrowseSession();
