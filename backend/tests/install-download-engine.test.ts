@@ -1807,6 +1807,68 @@ describe("Allow downloads during gameplay (install.gameplay, #394)", () => {
     expect(await r.until(ended)).toMatchObject({ phase: "finished" });
   });
 
+  test("a running download restored at engine start waits for the first report before it starts the Agent: a game running then pauses it for gameplay", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+
+    e.exit();
+    const r = engine({ agent: e.agent, saved: e.saved });
+    // The engine's waits hold from the restored state on: no report's bound runs out meanwhile.
+    r.holdAt((event) => event.phase === "resuming");
+    await r.restore();
+    await r.gameplay(true, false);
+    await r.until(pausedFor("gameplay"));
+    r.release();
+    await e.agent.advance(60_000);
+
+    expect(await r.state()).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
+    expect(e.agent.started).toHaveLength(1);
+    expect(e.agent.requests.filter((request) => request.method === "POST" && request.path === "/update")).toEqual([]);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+
+    carryOn(options, e.agent);
+    await r.gameplay(false, false);
+    expect(await r.until(ended)).toMatchObject({ phase: "finished" });
+  });
+
+  test("a cancel while the restored download waits for the first report ends it cancelled; the report then starts nothing", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+
+    e.exit();
+    const r = engine({ agent: e.agent, saved: e.saved });
+    r.holdAt((event) => event.phase === "resuming");
+    await r.restore();
+    expect((await r.cancel()).result!.download).toMatchObject({ phase: "cancelled" });
+    await r.gameplay(true, false);
+    r.release();
+    await e.agent.advance(60_000);
+
+    expect(phasesOf(r.events)).toEqual(["resuming", "stopping", "cancelled"]);
+    expect(e.agent.started).toHaveLength(1);
+  });
+
+  test("restored with no game running in the first report, it carries on at once", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    carryOn(options, e.agent);
+
+    e.exit();
+    const r = engine({ agent: e.agent, saved: e.saved });
+    r.holdAt((event) => event.phase === "resuming");
+    await r.restore();
+    await r.gameplay(false, false);
+    r.release();
+
+    expect(await r.until(ended)).toMatchObject({ phase: "finished" });
+    expect(phasesOf(r.events)).not.toContain("paused");
+  });
+
   test("a report with anything but true, false or null is refused", async () => {
     const e = engine();
     const answer = await e.call<{ download: unknown } | undefined>("install.gameplay", { gameRunning: "yes", downloadsAllowed: false });

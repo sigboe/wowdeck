@@ -146,6 +146,15 @@ const RECOVERIES = 3;
 /** How long a recovery waits before it starts the Agent again, so a Steam restart or a wake from suspend settles first. */
 const RECOVERY_WAIT_MS = 5000;
 
+/**
+ * How long a download restored at engine start waits for the frontend's
+ * first gameplay report (install.gameplay) before it starts the Agent
+ * anyway. The frontend reports at plugin load and every 30 s after, so a
+ * running frontend is heard well within this; a missing one doesn't hold
+ * the download forever.
+ */
+const FIRST_REPORT_WAIT_MS = 60_000;
+
 /** Structured and path-free (AGENTS.md rule 8). */
 function log(fields: Record<string, unknown>): void {
   console.error(JSON.stringify({ component: "install", ...fields }));
@@ -223,6 +232,9 @@ export class InstallWow {
   #gameplay: GameplayReport = { gameRunning: null, downloadsAllowed: null };
   /** The player resumed while gameplay held the download: it downloads through this game, until no game runs. */
   #downloadsThroughGame = false;
+  /** Whether the frontend reported gameplay since the engine started, and who waits for its first report. */
+  #reported = false;
+  #reportWaiters: (() => void)[] = [];
 
   constructor(private deps: InstallWowDeps) {}
 
@@ -381,7 +393,9 @@ export class InstallWow {
    * Engine start (#393): read back the download an earlier engine saved,
    * and carry it on (ClientDownload restoreDownload). Answers once the
    * download is in place, so install.downloadState already holds it; the
-   * Agent work goes on in the background. One the Agent worked on is
+   * Agent work goes on in the background. One the Agent worked on waits
+   * for the frontend's first gameplay report (FIRST_REPORT_WAIT_MS at
+   * most): a game running then pauses it for gameplay; otherwise it is
    * recovered as a lost Agent is (#recover: the helper left from before
    * stopped, a fresh one, `POST /update`, the same RECOVERIES bound). A
    * paused one stays paused, with only a helper left from before stopped.
@@ -422,9 +436,21 @@ export class InstallWow {
   async #carryOn(download: InstallDownload): Promise<void> {
     const { appId, versionUid } = download;
     switch (download.phase) {
-      case "resuming":
+      case "resuming": {
+        // Steam's gameplay rule is known only once the frontend reports it: a game may run now.
+        const follow = this.#follows;
+        await this.#firstReport();
+        // A cancel meanwhile owns the download.
+        if (follow !== this.#follows) return;
+        if (gameplayHolds(this.#gameplay) && !this.#downloadsThroughGame) {
+          this.#apply({ type: "paused", by: "gameplay" });
+          log({ gameplay: "paused", client: versionUid });
+          await this.#stopLeftHelper(appId);
+          return;
+        }
         await this.#recover(null, null, versionUid, new EngineError("engine_restarted", "The engine started again"));
         return;
+      }
       case "stopping":
         await this.#stopAndRemove(null, null);
         this.#apply({ type: "cleaned" });
@@ -437,6 +463,13 @@ export class InstallWow {
         await this.#register();
         return;
     }
+  }
+
+  /** The frontend's first gameplay report since the engine started, or FIRST_REPORT_WAIT_MS, whichever comes first. */
+  async #firstReport(): Promise<void> {
+    if (this.#reported) return;
+    const reported = new Promise<void>((resolve) => this.#reportWaiters.push(resolve));
+    await Promise.race([reported, this.deps.wait(FIRST_REPORT_WAIT_MS)]);
   }
 
   /**
@@ -574,6 +607,8 @@ export class InstallWow {
     }
     this.#gameplay = { gameRunning: report.gameRunning, downloadsAllowed: report.downloadsAllowed };
     if (!gameplayHolds(this.#gameplay)) this.#downloadsThroughGame = false;
+    this.#reported = true;
+    for (const waiter of this.#reportWaiters.splice(0)) waiter();
     const download = this.#download;
     if (this.#gameplayPauses()) {
       log({ gameplay: "paused", client: download!.versionUid });

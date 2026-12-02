@@ -1597,7 +1597,9 @@ export interface MethodMap {
    * for gameplay (also one saved paused across an engine restart). A
    * player's pause stays. Answers at once with the download as it is; the
    * pause or resume then shows in `install.download` events. Before the
-   * first report the engine pauses nothing.
+   * first report the engine pauses nothing, but a download it restored at
+   * start waits for that report (up to a minute) before it starts the
+   * Agent again, so it doesn't download during a game meanwhile.
    */
   "install.gameplay": {
     params: GameplayReport;
