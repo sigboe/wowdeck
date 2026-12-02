@@ -8,7 +8,8 @@
  */
 
 import { existsSync } from "node:fs";
-import { access, realpath, stat } from "node:fs/promises";
+import { access, mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { X_OK } from "node:constants";
 import { dirname, join } from "node:path";
 import { readDiagnostic, runtimeFailedToStart } from "../utils/steamRuntime";
@@ -24,20 +25,41 @@ export interface ProtonRun {
   verb: "waitforexitandrun" | "run";
   /** The Windows command line Proton runs, e.g. `["cmd.exe", "/c", "ver"]`. */
   command: string[];
+  /**
+   * Run inside `gamescope --backend headless`, so a program that opens a
+   * window shows nothing in Game Mode (spike #366: Battle.net's setup and
+   * the Battle.net it starts need a display, and got this one).
+   */
+  headless?: boolean;
 }
 
 /**
  * How a run ended. "runtime_missing": Steam Linux Runtime 4 isn't installed
  * or can't run on this system; "proton_missing": Proton Experimental isn't
- * installed. Neither started a process.
+ * installed; "gamescope_missing": a headless run found no gamescope. None
+ * of those started a process.
  */
 export type RunOutcome =
   | { status: "exited"; code: number }
   | { status: "runtime_missing" }
-  | { status: "proton_missing" };
+  | { status: "proton_missing" }
+  | { status: "gamescope_missing" };
 
 export interface PrefixRunner {
   run(run: ProtonRun): Promise<RunOutcome>;
+  /** The command lines of the processes now running in this compat data. */
+  processes(compatData: string): Promise<string[]>;
+  /**
+   * End every process running in this compat data: asked first, killed
+   * when it doesn't end. A run waiting on them returns.
+   */
+  stop(compatData: string): Promise<void>;
+}
+
+/** A process the host found running in a compat data. */
+export interface PrefixProcess {
+  pid: number;
+  command: string;
 }
 
 /** What the local runner needs from the machine; tests fake `spawn`. */
@@ -53,8 +75,14 @@ export interface RunnerHost {
   /** True when the host has the FHS layout the runtime's preflight needs (SteamOS, most distributions). */
   fhs(): boolean;
   which(name: string): string | null;
+  /** Where a headless run's private runtime folder is made. */
+  tmp: string;
   /** Start `argv` and wait for it; `diagnostic` is a bounded prefix of its stderr, never logged. */
   spawn(argv: string[], env: Record<string, string>, cwd: string): Promise<{ code: number; diagnostic: string }>;
+  /** The processes whose STEAM_COMPAT_DATA_PATH is `compatData`. */
+  processes(compatData: string): Promise<PrefixProcess[]>;
+  kill(pid: number, signal: "SIGTERM" | "SIGKILL"): void;
+  wait(ms: number): Promise<void>;
 }
 
 /** Proton Experimental's manifest requires Steam Linux Runtime 4 (tool 4183110). */
@@ -66,6 +94,13 @@ const KEPT = ["HOME", "PATH", "USER", "LOGNAME", "LANG", "LC_ALL"];
 
 /** Where `steam-run` lives on NixOS when Decky's service PATH lacks it. */
 const STEAM_RUN = ["steam-run", "/run/current-system/sw/bin/steam-run"];
+/** gamescope on SteamOS, and on NixOS when Decky's service PATH lacks it. */
+const GAMESCOPE = ["gamescope", "/usr/bin/gamescope", "/run/current-system/sw/bin/gamescope"];
+/** DEVICE (spike #366): the size Battle.net's setup ran at on kaptan; nothing is shown. */
+const HEADLESS = ["--backend", "headless", "-w", "640", "-h", "480", "--"];
+/** How long `stop` waits for asked processes before it kills them: 10 × 0.5 s. */
+const STOP_POLLS = 10;
+const STOP_POLL_MS = 500;
 
 async function firstExecutable(paths: string[]): Promise<string | undefined> {
   for (const path of paths) {
@@ -89,6 +124,29 @@ export async function steamClientFolder(steam: SteamFolders): Promise<string | n
   return null;
 }
 
+/**
+ * The processes under `procRoot` (`/proc`) whose environment names
+ * `compatData` as STEAM_COMPAT_DATA_PATH: everything a run in that prefix
+ * started (gamescope, the runtime, Wine and the Windows programs), as the
+ * spike found them on kaptan.
+ */
+export async function prefixProcesses(procRoot: string, compatData: string): Promise<PrefixProcess[]> {
+  const wanted = `STEAM_COMPAT_DATA_PATH=${compatData}`;
+  const found: PrefixProcess[] = [];
+  for (const name of await readdir(procRoot).catch(() => [] as string[])) {
+    if (!/^\d+$/.test(name)) continue;
+    try {
+      const environ = (await readFile(join(procRoot, name, "environ"), "latin1")).split("\0");
+      if (!environ.includes(wanted)) continue;
+      const cmdline = (await readFile(join(procRoot, name, "cmdline"), "utf8")).split("\0").filter(Boolean);
+      found.push({ pid: Number(name), command: cmdline.join(" ") });
+    } catch {
+      // Gone, or not ours to read.
+    }
+  }
+  return found;
+}
+
 /** This machine, for localPrefixRunner. */
 export function localRunnerHost(home: string, steam: SteamFolders): RunnerHost {
   return {
@@ -98,21 +156,48 @@ export function localRunnerHost(home: string, steam: SteamFolders): RunnerHost {
     steamClient: () => steamClientFolder(steam),
     fhs: () => existsSync("/usr/bin/true"),
     which: (name) => Bun.which(name),
+    tmp: tmpdir(),
     async spawn(argv, env, cwd) {
       const child = Bun.spawn(argv, { cwd, env, stdin: "ignore", stdout: "ignore", stderr: "pipe" });
       const diagnostic = await readDiagnostic(child.stderr).catch(() => "");
       return { code: await child.exited, diagnostic };
     },
+    processes: (compatData) => prefixProcesses("/proc", compatData),
+    kill(pid, signal) {
+      try {
+        process.kill(pid, signal);
+      } catch {
+        // Already gone.
+      }
+    },
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   };
+}
+
+function outcome({ code, diagnostic }: { code: number; diagnostic: string }): RunOutcome {
+  if (runtimeFailedToStart(code, diagnostic)) return { status: "runtime_missing" };
+  return { status: "exited", code };
 }
 
 /**
  * The runner on this machine. On NixOS there is no FHS layout for the
  * runtime's preflight, so it runs inside `steam-run` (spike #366 on kaptan);
- * elsewhere the runtime's entry point is called directly.
+ * elsewhere the runtime's entry point is called directly. A headless run
+ * puts `gamescope --backend headless` outside all of that, as the spike did.
  */
 export function localPrefixRunner(host: RunnerHost): PrefixRunner {
   return {
+    async processes(compatData) {
+      return (await host.processes(compatData)).map((p) => p.command);
+    },
+    async stop(compatData) {
+      for (const p of await host.processes(compatData)) host.kill(p.pid, "SIGTERM");
+      for (let poll = 0; poll < STOP_POLLS; poll++) {
+        if ((await host.processes(compatData)).length === 0) return;
+        await host.wait(STOP_POLL_MS);
+      }
+      for (const p of await host.processes(compatData)) host.kill(p.pid, "SIGKILL");
+    },
     async run(run) {
       const libraries = await host.libraries();
       const runtime = await firstExecutable(libraries.map((library) => join(library, RUNTIME)));
@@ -126,6 +211,11 @@ export function localPrefixRunner(host: RunnerHost): PrefixRunner {
         const steamRun = STEAM_RUN.map((name) => host.which(name)).find((path) => path !== null);
         if (!steamRun) return { status: "runtime_missing" };
         wrapper = [steamRun];
+      }
+      let gamescope: string | undefined;
+      if (run.headless) {
+        gamescope = GAMESCOPE.map((name) => host.which(name)).find((path) => path !== null) ?? undefined;
+        if (!gamescope) return { status: "gamescope_missing" };
       }
 
       const env: Record<string, string> = {};
@@ -141,9 +231,14 @@ export function localPrefixRunner(host: RunnerHost): PrefixRunner {
         PROTON_USE_XALIA: "0",
       });
       const argv = [...wrapper, runtime, `--verb=${run.verb}`, "--", proton, run.verb, ...run.command];
-      const { code, diagnostic } = await host.spawn(argv, env, host.home);
-      if (runtimeFailedToStart(code, diagnostic)) return { status: "runtime_missing" };
-      return { status: "exited", code };
+      if (!gamescope) return outcome(await host.spawn(argv, env, host.home));
+      // gamescope's headless backend wants a runtime folder of its own, not the session's.
+      const runtimeDir = await mkdtemp(join(host.tmp, "wowdeck-headless-"));
+      try {
+        return outcome(await host.spawn([gamescope, ...HEADLESS, ...argv], { ...env, XDG_RUNTIME_DIR: runtimeDir }, host.home));
+      } finally {
+        await rm(runtimeDir, { recursive: true, force: true });
+      }
     },
   };
 }

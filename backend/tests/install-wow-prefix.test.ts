@@ -19,6 +19,14 @@ const ROOT = "/tmp/opencode/wowdeck-tests/install-wow-prefix";
 const COMPAT = join(ROOT, "steamapps/compatdata");
 const APPID = 3434826859;
 
+/** What only install.setupBattleNet uses; this file never calls it. */
+const SETUP_ONLY = {
+  completed: () => {},
+  shortcuts: { find: async () => null },
+  fetchInstaller: async () => {},
+  wait: async () => {},
+};
+
 interface Options {
   /** What the fake runner answers. */
   outcome?: RunOutcome | Error;
@@ -43,12 +51,15 @@ function engine({ outcome = { status: "exited", code: 0 }, writes = true, compat
       if (outcome instanceof Error) throw outcome;
       return outcome;
     },
+    processes: async () => [],
+    stop: async () => {},
   };
   const installWow = new InstallWow({
     runner,
     compatRoot: async () => compatRoot,
     prefixes: { add: (appId) => void registered.push(appId) },
     progress: (event) => progress.push(event),
+    ...SETUP_ONLY,
     playOwner: owner,
   });
   const call = async (method: string, params: unknown) => {
@@ -168,10 +179,13 @@ describe("creating a shortcut's prefix (install.createPrefix)", () => {
           started();
           return new Promise((resolve) => (finish = resolve));
         },
+        processes: async () => [],
+        stop: async () => {},
       },
       compatRoot: async () => COMPAT,
       prefixes: { add: () => {} },
       progress: () => {},
+      ...SETUP_ONLY,
       playOwner: "wowdeck",
     });
 

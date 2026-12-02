@@ -31,6 +31,7 @@ import { GitHubProvider } from "./wow/providers/github/GitHubProvider";
 import { WowInterfaceProvider } from "./wow/providers/wowinterface/WowInterfaceProvider";
 import { ZipProvider } from "./wow/providers/zip/ZipProvider";
 import { ShortcutReadBack } from "./wow/install/ShortcutReadBack";
+import { fetchBattleNetSetup } from "./wow/install/BattleNetInstaller";
 import { FileProvider } from "./wow/providers/file/FileProvider";
 import { CurseForgeAuthService } from "./wow/providers/curseforge/CurseForgeKeyAuth";
 import { TradeSkillMasterData } from "./wow/tsm/TradeSkillMasterData";
@@ -410,6 +411,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     (completion) => server.emit("launch.completed", completion),
     playOwner,
   );
+  const shortcutReadBack = new ShortcutReadBack(() => steam.steamHomes());
   const installWow = new InstallWow({
     runner: config.prefixRunner ?? localPrefixRunner(localRunnerHost(homeDir, steam)),
     // Steam keeps a shortcut's prefix in its own folder's library.
@@ -419,12 +421,16 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     },
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId) },
     progress: (event) => server.emit("install.progress", event),
+    completed: (event) => server.emit("install.setupCompleted", event),
+    shortcuts: shortcutReadBack,
+    fetchInstaller: (destination) => fetchBattleNetSetup(destination),
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     playOwner,
   });
   const deps: HandlerDeps = {
     installWow,
     launch,
-    shortcutReadBack: new ShortcutReadBack(() => steam.steamHomes()),
+    shortcutReadBack,
     linkedGames,
     tsmAuth,
     tsmData,

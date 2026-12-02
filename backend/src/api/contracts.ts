@@ -1086,10 +1086,25 @@ export interface SavedShortcut {
 
 /**
  * A step of Install WoW (GLOSSARY: Install WoW), as `install.progress`
- * reports it. "prefix": the shortcut's Proton prefix is being made
- * (install.createPrefix).
+ * reports it, in the order install.setupBattleNet runs them. "shortcut":
+ * the new shortcut is checked in `shortcuts.vdf`; "prefix": the shortcut's
+ * Proton prefix is being made (also install.createPrefix); "installer":
+ * Blizzard's installer is being fetched; "setup": it runs headless;
+ * "stop": the Battle.net it started at the end is being stopped.
  */
-export type InstallStep = "prefix";
+export type InstallStep = "shortcut" | "prefix" | "installer" | "setup" | "stop";
+
+/** The Battle.net setup that is running (install.setupJob): its shortcut and the step it is on. */
+export type InstallSetupJob = {
+  appId: number;
+  step: InstallStep;
+};
+
+/** How a Battle.net setup ended (`install.setupCompleted`); `error` is null when Battle.net is ready. */
+export type InstallSetupCompletion = {
+  appId: number;
+  error: { code: string; message: string } | null;
+};
 
 /**
  * One step of Install WoW starting, finishing or failing, for the shortcut
@@ -1133,6 +1148,47 @@ export interface MethodMap {
   "install.createPrefix": {
     params: { appId: number };
     result: Settled<{ appId: number }>;
+  };
+
+  /**
+   * Install WoW: where the shortcut `appId` points once its Battle.net is
+   * set up: Battle.net's launcher in the shortcut's own prefix, unquoted.
+   * The frontend asks between AddShortcut and the setters, since the path
+   * holds the appid. `error.code`: "invalid_request" or "steam_missing".
+   */
+  "install.launcher": {
+    params: { appId: number };
+    result: Settled<{ exe: string; startDir: string }>;
+  };
+
+  /**
+   * Install WoW: set up a new Battle.net for the shortcut `appId` the
+   * frontend just created (ADR 0020, 0021). Answers at once; the work runs
+   * as the engine's one setup job (about 90 s): it checks the shortcut in
+   * `shortcuts.vdf`, makes its prefix, fetches `Battle.net-Setup.exe` from
+   * https://downloader.battle.net only, runs it inside a headless gamescope
+   * with `--lang` and `--installpath`, and stops the Battle.net it starts.
+   * Each step reports `install.progress`; the end is `install.setupCompleted`.
+   * WoWDeck writes no Battle.net config. A failed setup stops what it
+   * started, removes the prefix and registers nothing; the shortcut is the
+   * frontend's to remove.
+   * `lang`: Blizzard's locale (`enUS`, `deDE`, …), `enUS` when absent.
+   * Refused at once with `error.code` "invalid_request", "not_on_droiddeck",
+   * "busy" (a setup or prefix is running), "steam_missing" or
+   * "prefix_exists". A failed step ends with "shortcut_missing",
+   * "runtime_missing", "proton_missing", "prefix_failed",
+   * "installer_refused", "installer_failed", "gamescope_missing",
+   * "setup_failed", "setup_timeout" or "stop_failed".
+   */
+  "install.setupBattleNet": {
+    params: { appId: number; lang?: string };
+    result: Settled<{ appId: number }>;
+  };
+
+  /** The Battle.net setup running now, so a reopened view re-attaches; null when none runs. */
+  "install.setupJob": {
+    params: Record<string, never>;
+    result: { job: InstallSetupJob | null };
   };
 
   /** Local removal and optional account cleanup have independent outcomes. */
@@ -2425,6 +2481,8 @@ export type UpdateAllProgress = {
 export interface EventMap {
   /** An Install WoW step started, finished or failed (InstallProgress). */
   "install.progress": InstallProgress;
+  /** A Battle.net setup (install.setupBattleNet) ended: ready, or the failed step's error. */
+  "install.setupCompleted": InstallSetupCompletion;
   "launch.completed": LaunchCompletion;
   /** Preferred artwork became available for this target. No image payload. */
   "launch.iconChanged": { appId: number; targetId: string };

@@ -4,11 +4,18 @@
  * prefix runner (ADR 0020).
  */
 
-import { lstat, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { InstallProgress, PlayOwner } from "../../api/contracts";
+import type {
+  InstallProgress,
+  InstallSetupCompletion,
+  InstallSetupJob,
+  InstallStep,
+  PlayOwner,
+  SavedShortcut,
+} from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
-import type { PrefixRunner } from "./PrefixRunner";
+import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
 
 export interface InstallWowDeps {
   runner: PrefixRunner;
@@ -17,6 +24,13 @@ export interface InstallWowDeps {
   /** The prefixes Install WoW made (ADR 0020: the engine runs Blizzard's programs only in those or the player's chosen one). */
   prefixes: { add(appId: number): void };
   progress: (event: InstallProgress) => void;
+  /** A Battle.net setup ended (`install.setupCompleted`). */
+  completed: (event: InstallSetupCompletion) => void;
+  /** The shortcut read-back (ShortcutReadBack). */
+  shortcuts: { find(appId: number): Promise<SavedShortcut | null> };
+  /** Save Blizzard's installer at this path (BattleNetInstaller); throws an EngineError. */
+  fetchInstaller: (destination: string) => Promise<void>;
+  wait: (ms: number) => Promise<void>;
   playOwner: PlayOwner;
 }
 
@@ -25,24 +39,51 @@ function isShortcutAppId(appId: unknown): appId is number {
   return Number.isInteger(appId) && (appId as number) > 0 && (appId as number) < 2 ** 32;
 }
 
+/** Blizzard's locale form: `enUS`, `deDE`, `zhTW`. */
+const LOCALE = /^[a-z]{2}[A-Z]{2}$/;
+
+/** Battle.net's own folder inside a prefix, as setup's `--installpath` names it. */
+const BATTLE_NET_WINDOWS = "C:\\Program Files (x86)\\Battle.net";
+const BATTLE_NET_DIR = ["pfx", "drive_c", "Program Files (x86)", "Battle.net"];
+const LAUNCHER = "Battle.net Launcher.exe";
+/** Setup's last act starts this (spike #366); its command line is how the engine sees setup finish. */
+const RUNNING_BATTLE_NET = /\\Battle\.net\\Battle\.net\.exe\b/i;
+/** Where the installer waits beside the prefix while it runs; removed after. */
+const INSTALLER_DIR = "wowdeck-setup";
+
+/**
+ * DEVICE (spike #366, kaptan): setup took about 78 s on a fast line. It
+ * downloads Battle.net itself (about 780 MB), so a slow line gets up to
+ * 30 minutes, checked every 2 s.
+ */
+const SETUP_POLL_MS = 2000;
+const SETUP_POLLS = 900;
+
 /** Structured and path-free (AGENTS.md rule 8). */
 function log(fields: Record<string, unknown>): void {
   console.error(JSON.stringify({ component: "install", ...fields }));
 }
 
+/** A step's failure: the step it failed in and why. */
+class StepFailure extends Error {
+  constructor(
+    readonly step: InstallStep,
+    readonly cause: EngineError,
+  ) {
+    super(cause.message);
+  }
+}
+
 export class InstallWow {
   /** A step is running: Install WoW makes one prefix at a time. */
   #busy = false;
+  #job: InstallSetupJob | null = null;
 
   constructor(private deps: InstallWowDeps) {}
 
   /** install.createPrefix (contracts.ts). Throws an EngineError naming the failure. */
   async createPrefix(appId: number): Promise<{ appId: number }> {
-    if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
-    if (this.deps.playOwner === "droiddeck") {
-      throw new EngineError("not_on_droiddeck", "DroidDeck sets up Battle.net itself");
-    }
-    if (this.#busy) throw new EngineError("busy", "A prefix is already being made");
+    this.#refuseToStart(appId);
     this.#busy = true;
     try {
       return await this.#createPrefix(appId);
@@ -51,27 +92,173 @@ export class InstallWow {
     }
   }
 
-  async #createPrefix(appId: number): Promise<{ appId: number }> {
+  /** install.launcher (contracts.ts). */
+  async launcher(appId: number): Promise<{ exe: string; startDir: string }> {
+    if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
+    const startDir = join(await this.#compatData(appId), ...BATTLE_NET_DIR);
+    return { exe: join(startDir, LAUNCHER), startDir };
+  }
+
+  /** install.setupJob (contracts.ts). */
+  setupJob(): InstallSetupJob | null {
+    return this.#job && { ...this.#job };
+  }
+
+  /**
+   * install.setupBattleNet (contracts.ts): checks what it can at once,
+   * then runs the setup as a job and answers without waiting for it.
+   */
+  async setupBattleNet(appId: number, lang = "enUS"): Promise<{ appId: number }> {
+    this.#refuseToStart(appId);
+    if (typeof lang !== "string" || !LOCALE.test(lang)) throw new EngineError("invalid_request", "Not a Blizzard locale");
+    this.#busy = true;
+    let compatData: string;
+    try {
+      compatData = await this.#freshCompatData(appId);
+    } catch (err) {
+      this.#busy = false;
+      throw err;
+    }
+    this.#job = { appId, step: "shortcut" };
+    void this.#setup(appId, compatData, lang).then((completion) => {
+      // Free first, so a view told of the end finds no job running.
+      this.#job = null;
+      this.#busy = false;
+      this.deps.completed(completion);
+    });
+    return { appId };
+  }
+
+  #refuseToStart(appId: number): void {
+    if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
+    if (this.deps.playOwner === "droiddeck") {
+      throw new EngineError("not_on_droiddeck", "DroidDeck sets up Battle.net itself");
+    }
+    if (this.#busy) throw new EngineError("busy", "A prefix is already being made");
+  }
+
+  async #compatData(appId: number): Promise<string> {
     const compatRoot = await this.deps.compatRoot();
     if (!compatRoot) throw new EngineError("steam_missing", "No Steam folder was found");
-    const compatData = join(compatRoot, String(appId));
+    return join(compatRoot, String(appId));
+  }
+
+  /** The shortcut's compat data folder, which must not exist yet. */
+  async #freshCompatData(appId: number): Promise<string> {
+    const compatData = await this.#compatData(appId);
     if (await lstat(compatData).then(() => true, () => false)) {
       throw new EngineError("prefix_exists", "This shortcut already has a prefix");
     }
-    this.deps.progress({ appId, step: "prefix", status: "running" });
+    return compatData;
+  }
+
+  async #createPrefix(appId: number): Promise<{ appId: number }> {
+    const compatData = await this.#freshCompatData(appId);
     try {
-      await this.#makePrefix(compatData);
+      await this.#step(appId, "prefix", () => this.#makePrefix(compatData));
     } catch (err) {
       // Proton may have written part of a prefix, which Steam would reuse.
       await rm(compatData, { recursive: true, force: true });
-      log({ step: "prefix", appId, outcome: err instanceof EngineError ? err.code : "prefix_failed" });
-      this.deps.progress({ appId, step: "prefix", status: "failed" });
-      throw err;
+      throw err instanceof StepFailure ? err.cause : err;
     }
     this.deps.prefixes.add(appId);
-    log({ step: "prefix", appId, outcome: "done" });
-    this.deps.progress({ appId, step: "prefix", status: "done" });
     return { appId };
+  }
+
+  /** Run one step between its "running" and its "done" or "failed" progress. */
+  async #step<T>(appId: number, step: InstallStep, work: () => Promise<T>): Promise<T> {
+    if (this.#job) this.#job.step = step;
+    this.deps.progress({ appId, step, status: "running" });
+    try {
+      const result = await work();
+      log({ step, appId, outcome: "done" });
+      this.deps.progress({ appId, step, status: "done" });
+      return result;
+    } catch (err) {
+      const cause = err instanceof EngineError ? err : new EngineError(`${step}_failed`, `The ${step} step failed`);
+      log({ step, appId, outcome: cause.code });
+      this.deps.progress({ appId, step, status: "failed" });
+      throw new StepFailure(step, cause);
+    }
+  }
+
+  async #setup(appId: number, compatData: string, lang: string): Promise<InstallSetupCompletion> {
+    let setupRun: Promise<RunOutcome> | null = null;
+    try {
+      await this.#step(appId, "shortcut", async () => {
+        if (!(await this.deps.shortcuts.find(appId))) {
+          throw new EngineError("shortcut_missing", "Steam didn't save the Battle.net shortcut");
+        }
+      });
+      await this.#step(appId, "prefix", () => this.#makePrefix(compatData));
+      const installer = join(compatData, INSTALLER_DIR, "Battle.net-Setup.exe");
+      await this.#step(appId, "installer", async () => {
+        await mkdir(join(compatData, INSTALLER_DIR), { recursive: true });
+        await this.deps.fetchInstaller(installer);
+      });
+      await this.#step(appId, "setup", async () => {
+        setupRun = this.deps.runner
+          .run({
+            compatData,
+            verb: "run",
+            headless: true,
+            command: [installer, `--lang=${lang}`, `--installpath=${BATTLE_NET_WINDOWS}`],
+          })
+          .catch(() => ({ status: "exited", code: -1 }) as RunOutcome);
+        await this.#awaitSetup(compatData, setupRun);
+      });
+      await this.#step(appId, "stop", async () => {
+        await this.deps.runner.stop(compatData);
+        await setupRun;
+        if ((await this.deps.runner.processes(compatData)).length > 0) {
+          throw new EngineError("stop_failed", "Battle.net kept running after setup");
+        }
+      });
+      await rm(join(compatData, INSTALLER_DIR), { recursive: true, force: true });
+    } catch (err) {
+      const failure = err instanceof StepFailure ? err.cause : new EngineError("setup_failed", "Battle.net setup failed");
+      // Stop what setup started, then take away the half-made prefix: nothing stays registered.
+      await this.deps.runner.stop(compatData).catch(() => {});
+      await (setupRun as Promise<RunOutcome> | null);
+      await rm(compatData, { recursive: true, force: true }).catch(() => {});
+      return { appId, error: { code: failure.code, message: failure.message } };
+    }
+    this.deps.prefixes.add(appId);
+    return { appId, error: null };
+  }
+
+  /**
+   * Wait until setup starts Battle.net (its last act), or ends by itself.
+   * Battle.net must be in its folder either way.
+   */
+  async #awaitSetup(compatData: string, run: Promise<RunOutcome>): Promise<void> {
+    let ended: RunOutcome | null = null;
+    void run.then((outcome) => (ended = outcome));
+    for (let poll = 0; poll < SETUP_POLLS; poll++) {
+      if (poll > 0) await this.deps.wait(SETUP_POLL_MS);
+      const finished: RunOutcome | null = ended;
+      if (finished) {
+        this.#throwIfNotStarted(finished);
+        break;
+      }
+      const processes = await this.deps.runner.processes(compatData);
+      if (processes.some((command) => RUNNING_BATTLE_NET.test(command))) break;
+      if (poll === SETUP_POLLS - 1) throw new EngineError("setup_timeout", "Battle.net setup didn't finish in time");
+    }
+    const installed = await stat(join(compatData, ...BATTLE_NET_DIR, LAUNCHER)).then((s) => s.isFile(), () => false);
+    if (!installed) throw new EngineError("setup_failed", "Battle.net setup ended without installing Battle.net");
+  }
+
+  #throwIfNotStarted(outcome: RunOutcome): void {
+    if (outcome.status === "runtime_missing") {
+      throw new EngineError("runtime_missing", "Steam Linux Runtime 4 is not installed or cannot run here");
+    }
+    if (outcome.status === "proton_missing") {
+      throw new EngineError("proton_missing", "Proton Experimental is not installed");
+    }
+    if (outcome.status === "gamescope_missing") {
+      throw new EngineError("gamescope_missing", "gamescope was not found");
+    }
   }
 
   async #makePrefix(compatData: string): Promise<void> {
@@ -81,13 +268,8 @@ export class InstallWow {
     } catch {
       throw new EngineError("prefix_failed", "Proton could not be started");
     }
-    if (outcome.status === "runtime_missing") {
-      throw new EngineError("runtime_missing", "Steam Linux Runtime 4 is not installed or cannot run here");
-    }
-    if (outcome.status === "proton_missing") {
-      throw new EngineError("proton_missing", "Proton Experimental is not installed");
-    }
-    if (outcome.code !== 0) {
+    if (outcome.status !== "exited") this.#throwIfNotStarted(outcome);
+    if (outcome.status === "exited" && outcome.code !== 0) {
       throw new EngineError("prefix_failed", `Proton exited with code ${outcome.code}`);
     }
     const made = await stat(join(compatData, "pfx", "drive_c")).then((s) => s.isDirectory(), () => false);
