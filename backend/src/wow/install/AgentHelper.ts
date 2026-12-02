@@ -34,8 +34,8 @@ export interface AgentAnswer {
 /** Beside the prefix, as Battle.net's setup keeps its installer (InstallWow). */
 const MAILBOX = "wowdeck-agent";
 const SCRIPT = "agent-helper.js";
-/** Wine's own cscript; `//E:JScript` so the engine never depends on the file's extension. */
-const CSCRIPT = ["C:\\windows\\system32\\cscript.exe", "//nologo", "//E:JScript"];
+/** Wine's own cscript. No `//E:JScript`: Proton's cscript exits at once on it, and takes the engine from SCRIPT's `.js` ending. */
+const CSCRIPT = ["C:\\windows\\system32\\cscript.exe", "//nologo"];
 
 const POLL_MS = 250;
 /**

@@ -91,7 +91,8 @@ describe("the Agent helper (install.agentStart, install.agentStatus, install.age
     expect(e.agent.runs).toHaveLength(1);
     const run = e.agent.runs[0]!;
     expect(run).toMatchObject({ compatData: PREFIX, verb: "run", headless: true });
-    expect(run.command.slice(0, 3)).toEqual(["C:\\windows\\system32\\cscript.exe", "//nologo", "//E:JScript"]);
+    expect(run.command.slice(0, 2)).toEqual(["C:\\windows\\system32\\cscript.exe", "//nologo"]);
+    expect(run.command[2]).toBe(`Z:${MAILBOX.replaceAll("/", "\\")}\\agent-helper.js`);
     expect(run.command.at(-1)).toBe(`Z:${MAILBOX.replaceAll("/", "\\")}`);
     expect(e.agent.started).toEqual(['"C:\\ProgramData\\Battle.net\\Agent\\Agent.9886\\Agent.exe" --internalclienttools']);
   });

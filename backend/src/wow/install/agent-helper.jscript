@@ -2,7 +2,11 @@
 // as data; AgentHelper.ts writes it into the prefix's mailbox folder and
 // starts it through the prefix runner, in a headless gamescope:
 //
-//   cscript.exe //nologo //E:JScript <mailbox>\agent-helper.js <mailbox>
+//   cscript.exe //nologo <mailbox>\agent-helper.js <mailbox>
+//
+// The .js ending is what selects JScript: Proton's Wine cscript takes the
+// engine from the file extension and exits at once on //E:JScript (E-22 on
+// kaptan).
 //
 // It starts Blizzard's Agent, takes the Agent's token from GET /agent (only
 // a caller inside the prefix gets one; the host gets 401) and stays
