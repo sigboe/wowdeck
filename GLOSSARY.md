@@ -479,6 +479,15 @@ time, and the engine keeps its state: where it is, how far it has got, and why
 it stopped. Every view reads that state, so none keeps a copy of its own.
 _Avoid_: install job, download task
 
+**Playable check**:
+The last step of a client download, after Blizzard's Agent says it is done.
+WoWDeck asks the Agent whether the client is playable. If it isn't, WoWDeck
+asks Blizzard's update to repair it once and asks again for up to five
+minutes. Only a playable client is ready. One that stays unplayable ends in
+the handoff. The Agent's own progress can say playable long before the end,
+so WoWDeck never takes that as ready.
+_Avoid_: verify, validation
+
 **Handoff**:
 How a client download ends when Blizzard's Agent answers something WoWDeck
 doesn't expect. WoWDeck stops the Agent, removes the partial client from the
