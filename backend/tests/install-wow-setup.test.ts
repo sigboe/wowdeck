@@ -67,6 +67,8 @@ function engine({
       async run(run) {
         runs.push(run);
         if (!run.headless) {
+          // Like Proton: no compat data folder, no prefix (it can't take `pfx.lock`).
+          if (!existsSync(run.compatData)) return { status: "exited", code: 1 };
           mkdirSync(join(run.compatData, "pfx/drive_c/windows"), { recursive: true });
           return prefix;
         }

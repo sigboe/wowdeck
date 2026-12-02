@@ -322,6 +322,9 @@ export class InstallWow {
   async #makePrefix(compatData: string): Promise<void> {
     let outcome;
     try {
+      // Steam makes this folder at a shortcut's first launch; before that it
+      // doesn't exist, and Proton fails on its `pfx.lock`.
+      await mkdir(compatData, { recursive: true });
       outcome = await this.deps.runner.run({ compatData, verb: "waitforexitandrun", command: ["cmd.exe", "/c", "ver"] });
     } catch {
       throw new EngineError("prefix_failed", "Proton could not be started");

@@ -45,6 +45,9 @@ function engine({ outcome = { status: "exited", code: 0 }, writes = true, compat
   const runner = {
     async run(run: ProtonRun): Promise<RunOutcome> {
       runs.push(run);
+      // Like Proton: it locks `<compatData>/pfx.lock` first, and exits 1 when
+      // the shortcut's compat data folder doesn't exist yet (kaptan, 2026-12-02).
+      if (!existsSync(run.compatData)) return { status: "exited", code: 1 };
       if (writes) {
         mkdirSync(join(run.compatData, "pfx/drive_c/windows"), { recursive: true });
         writeFileSync(join(run.compatData, "version"), "11.0-100");
