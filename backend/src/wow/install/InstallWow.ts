@@ -5,9 +5,8 @@
  */
 
 import { lstat, mkdir, rm, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import {
-  AGENT_HANDOFF_CODES,
   type AgentStatus,
   type GameplayReport,
   type ExistingBattleNet,
@@ -22,7 +21,7 @@ import {
   type SavedShortcut,
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
-import { installableWowClients } from "../clients";
+import { installableWowClient, installableWowClients } from "../clients";
 import { AgentHelper } from "./AgentHelper";
 import {
   type DownloadEvent,
@@ -42,11 +41,20 @@ import {
   startDownload,
   updateRequest,
 } from "./ClientDownload";
+import {
+  asEngineError,
+  BATTLE_NET_DIR,
+  errorCode,
+  installableClient,
+  isHandoffCode,
+  log,
+  refuseOnDroidDeck,
+} from "./InstallCommon";
 import { finalizeInstall, readInstallForm } from "./InstallForm";
 import { assertWowFolder, existingSharedEntries, NotAFolder, removePartialClient } from "./PartialClient";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
-import { isShortcutAppId } from "./Shapes";
+import { isFolder, isShortcutAppId, LOCALE } from "./Shapes";
 
 export interface InstallWowDeps {
   runner: PrefixRunner;
@@ -84,12 +92,8 @@ export interface InstallWowDeps {
   saved: { load(): SavedDownload | null; save(saved: SavedDownload | null): void };
 }
 
-/** Blizzard's locale form: `enUS`, `deDE`, `zhTW`. */
-const LOCALE = /^[a-z]{2}[A-Z]{2}$/;
-
 /** Battle.net's own folder inside a prefix, as setup's `--installpath` names it. */
 const BATTLE_NET_WINDOWS = "C:\\Program Files (x86)\\Battle.net";
-const BATTLE_NET_DIR = ["pfx", "drive_c", "Program Files (x86)", "Battle.net"];
 const LAUNCHER = "Battle.net Launcher.exe";
 /** The Agent helper's command line names its script (AgentHelper): one an earlier engine left running in a prefix. */
 const LEFT_HELPER = /\bagent-helper\.js\b/i;
@@ -151,19 +155,6 @@ const RECOVERY_WAIT_MS = 5000;
  */
 const FIRST_REPORT_WAIT_MS = 60_000;
 
-/** Structured and path-free (AGENTS.md rule 8). */
-function log(fields: Record<string, unknown>): void {
-  console.error(JSON.stringify({ component: "install", ...fields }));
-}
-
-function isHandoffCode(error: EngineError): boolean {
-  return (AGENT_HANDOFF_CODES as readonly string[]).includes(error.code);
-}
-
-function asEngineError(err: unknown): EngineError {
-  return err instanceof EngineError ? err : new EngineError("agent_unexpected", "The Agent answered with something unexpected");
-}
-
 /** A step's failure: the step it failed in and why. */
 class StepFailure extends Error {
   constructor(
@@ -197,11 +188,6 @@ interface DownloadTarget {
   clientFolder: string;
   existed: boolean;
   sharedExisted: readonly string[];
-}
-
-/** An absolute host path with no control characters. */
-function isFolder(folder: unknown): folder is string {
-  return typeof folder === "string" && isAbsolute(folder) && !/\p{Cc}/u.test(folder);
 }
 
 export class InstallWow {
@@ -244,9 +230,7 @@ export class InstallWow {
    * Battle.net's folder, once each (two Steam folders can be one, linked).
    */
   async battleNets(): Promise<{ battleNets: ExistingBattleNet[] }> {
-    if (this.deps.playOwner === "droiddeck") {
-      throw new EngineError("not_on_droiddeck", "DroidDeck sets up Battle.net itself");
-    }
+    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up Battle.net itself");
     const compatRoot = await this.deps.compatRoot();
     if (!compatRoot) return { battleNets: [] };
     const found = new Map<number, ExistingBattleNet>();
@@ -266,9 +250,7 @@ export class InstallWow {
    * whole list, so a retired client is never offered unchecked.
    */
   async clients(): Promise<{ clients: InstallableClient[] }> {
-    if (this.deps.playOwner === "droiddeck") {
-      throw new EngineError("not_on_droiddeck", "DroidDeck sets up its WoW clients itself");
-    }
+    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
     const candidates = installableWowClients();
     let statuses: PatchStatus[];
     try {
@@ -342,21 +324,12 @@ export class InstallWow {
   /** install.agentStart (contracts.ts). */
   async agentStart(appId: number): Promise<{ appId: number }> {
     if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
-    if (this.deps.playOwner === "droiddeck") {
-      throw new EngineError("not_on_droiddeck", "DroidDeck runs Battle.net's Agent itself");
-    }
+    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck runs Battle.net's Agent itself");
     // ADR 0020: Blizzard's programs run only in a prefix Install WoW made.
     if (!this.deps.prefixes.has(appId)) throw new EngineError("unknown_prefix", "Install WoW didn't make this prefix");
     if (this.#agent) throw new EngineError("busy", "The Agent helper already runs");
     if (this.#busy) throw new EngineError("busy", "A Battle.net setup is running");
-    const agent: RunningAgent = { appId, helper: null, forms: new Map() };
-    this.#agent = agent;
-    try {
-      agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId));
-    } catch (err) {
-      this.#agent = null;
-      throw err;
-    }
+    await this.#startAgent(appId);
     return { appId };
   }
 
@@ -370,12 +343,9 @@ export class InstallWow {
 
   /** install.form (contracts.ts): one read per call, never retried (ADR 0022); the caller re-reads while `estimating`. */
   async form(versionUid: string, folder: string): Promise<{ form: InstallForm }> {
-    if (this.deps.playOwner === "droiddeck") {
-      throw new EngineError("not_on_droiddeck", "DroidDeck sets up its WoW clients itself");
-    }
+    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
     if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
-    const client = installableWowClients().find((candidate) => candidate.versionUid === versionUid);
-    if (!client) throw new EngineError("not_installable", "Not a WoW client Install WoW can download");
+    const client = installableClient(versionUid);
     const agent = this.#agent;
     if (!agent?.helper) throw new EngineError("agent_not_running", "The Agent helper isn't running");
     const helper = agent.helper;
@@ -402,7 +372,7 @@ export class InstallWow {
   async restore(): Promise<void> {
     const saved = this.deps.saved.load();
     if (!saved) return;
-    const client = installableWowClients().find((candidate) => candidate.versionUid === saved.versionUid);
+    const client = installableWowClient(saved.versionUid);
     const gone = saved.phase === "registering" || saved.phase === "stopping" ? null : await this.#gone(saved);
     const download = client ? restoreDownload(saved, gone) : null;
     if (!download) {
@@ -444,11 +414,11 @@ export class InstallWow {
           await this.#stopLeftHelper(appId);
           return;
         }
-        await this.#recover(null, null, versionUid, new EngineError("engine_restarted", "The engine started again"));
+        await this.#recover(null, versionUid, new EngineError("engine_restarted", "The engine started again"));
         return;
       }
       case "stopping":
-        await this.#stopAndRemove(null, null);
+        await this.#stopAndRemove(null);
         this.#apply({ type: "cleaned" });
         return;
       case "paused":
@@ -482,7 +452,7 @@ export class InstallWow {
       await this.deps.runner.stop(compatData);
       log({ restore: "stopped_left_helper" });
     } catch (err) {
-      log({ restore: "stop", code: err instanceof EngineError ? err.code : "unknown" });
+      log({ restore: "stop", code: errorCode(err) });
     }
   }
 
@@ -496,13 +466,10 @@ export class InstallWow {
    * follow the download in the background until it ends.
    */
   async download(versionUid: string, folder: string, language = "enUS"): Promise<{ download: InstallDownload }> {
-    if (this.deps.playOwner === "droiddeck") {
-      throw new EngineError("not_on_droiddeck", "DroidDeck sets up its WoW clients itself");
-    }
+    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
     if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
     if (typeof language !== "string" || !LOCALE.test(language)) throw new EngineError("invalid_request", "Not a Blizzard locale");
-    const client = installableWowClients().find((candidate) => candidate.versionUid === versionUid);
-    if (!client) throw new EngineError("not_installable", "Not a WoW client Install WoW can download");
+    const client = installableClient(versionUid);
     if (this.#claimed || downloadRunning(this.#download)) {
       throw new EngineError("download_running", "WoWDeck is already downloading a WoW client");
     }
@@ -525,11 +492,11 @@ export class InstallWow {
     try {
       await this.#throughAgent(agent, () => finalizeInstall((...args) => helper.call(...args), client, folder, language));
     } catch (err) {
-      await this.#handOff(agent, helper, asEngineError(err));
+      await this.#handOff(agent, asEngineError(err));
       throw err;
     }
     this.#apply({ type: "accepted" });
-    void this.#follow(agent, helper, versionUid, `/install/${versionUid}`);
+    void this.#follow(agent, versionUid, `/install/${versionUid}`);
     return { download: { ...this.#download! } };
   }
 
@@ -635,13 +602,31 @@ export class InstallWow {
   async #stopForPause(appId: number): Promise<void> {
     const agent = this.#agent;
     this.#agent = null;
+    await this.#stopAgent(appId, agent, "pause");
+  }
+
+  /**
+   * Stop the download's Agent, keeping the files: `agent`'s helper, or with
+   * none everything running in appId's prefix; `agent` is no longer the
+   * running one after. Answers the prefix's compat data folder, null when
+   * it couldn't be found. Never throws: a failed stop is logged under `why`,
+   * and a later start finds the prefix busy if anything stayed (DEVICE),
+   * which leaves the download paused.
+   */
+  async #stopAgent(appId: number, agent: RunningAgent | null, why: "pause" | "recover" | "cleanup"): Promise<string | null> {
+    let compatData = agent?.helper?.compatData ?? null;
     try {
       if (agent?.helper) await agent.helper.stop();
-      else await this.deps.runner.stop(await this.#compatData(appId));
+      else {
+        compatData = await this.#compatData(appId);
+        await this.deps.runner.stop(compatData);
+      }
     } catch (err) {
-      // DEVICE: runner.stop ends everything in the prefix; a later resume finds it busy if anything stayed.
-      log({ pause: "stop", code: err instanceof EngineError ? err.code : "unknown" });
+      log({ [why]: "stop", code: errorCode(err) });
+    } finally {
+      if (agent && this.#agent === agent) this.#agent = null;
     }
+    return compatData;
   }
 
   /**
@@ -696,7 +681,7 @@ export class InstallWow {
       if (cancelled()) throw cancelledError();
       const error = asEngineError(err);
       if (isHandoffCode(error)) {
-        await this.#handOff(null, null, error);
+        await this.#handOff(null, error);
       } else {
         this.#apply({ type: "paused", by });
         log({ resume: "failed", code: error.code });
@@ -704,17 +689,16 @@ export class InstallWow {
       throw err;
     }
     if (cancelled()) throw cancelledError();
-    const helper = agent.helper!;
     try {
       await this.#askUpdate(agent, versionUid);
     } catch (err) {
       if (cancelled()) throw cancelledError();
-      await this.#handOff(agent, helper, asEngineError(err));
+      await this.#handOff(agent, asEngineError(err));
       throw err;
     }
     if (cancelled()) throw cancelledError();
     log({ resume: "resumed", client: versionUid });
-    void this.#follow(agent, helper, versionUid, `/update/${versionUid}`);
+    void this.#follow(agent, versionUid, `/update/${versionUid}`);
   }
 
   /** The download's Agent helper: a fresh one, or the one running in its prefix. Another prefix's is "busy". */
@@ -724,6 +708,11 @@ export class InstallWow {
       if (running.appId === appId && running.helper) return running;
       throw new EngineError("busy", "The Agent helper runs for another Battle.net");
     }
+    return this.#startAgent(appId);
+  }
+
+  /** Start a fresh Agent helper in appId's prefix: it is the running one while it starts, and stays so once it runs. */
+  async #startAgent(appId: number): Promise<RunningAgent> {
     const agent: RunningAgent = { appId, helper: null, forms: new Map() };
     this.#agent = agent;
     try {
@@ -752,8 +741,8 @@ export class InstallWow {
    * start for a reason of WoWDeck's side leaves it paused. A cancel that
    * comes meanwhile (#follows bumped) owns the cleanup. Never throws.
    */
-  async #recover(agent: RunningAgent | null, helper: AgentHelper | null, versionUid: string, lost: EngineError): Promise<void> {
-    const recovering = this.#recovering(agent, helper, versionUid, lost).catch((err) => {
+  async #recover(agent: RunningAgent | null, versionUid: string, lost: EngineError): Promise<void> {
+    const recovering = this.#recovering(agent, versionUid, lost).catch((err) => {
       log({ recover: "failed", code: asEngineError(err).code });
     });
     this.#resuming = recovering;
@@ -761,22 +750,21 @@ export class InstallWow {
     if (this.#resuming === recovering) this.#resuming = null;
   }
 
-  async #recovering(agent: RunningAgent | null, helper: AgentHelper | null, versionUid: string, lost: EngineError): Promise<void> {
+  async #recovering(agent: RunningAgent | null, versionUid: string, lost: EngineError): Promise<void> {
     const follow = this.#follows;
     const cancelled = () => follow !== this.#follows;
     const { appId } = this.#download!;
     this.#apply({ type: "lost" });
     let error = lost;
     let current: RunningAgent | null = agent;
-    let currentHelper: AgentHelper | null = helper;
     for (;;) {
       if (++this.#recoveries > RECOVERIES) {
         log({ recover: "gave_up", client: versionUid, code: error.code });
-        await this.#handOff(current, currentHelper, new EngineError("agent_lost", "The Agent kept stopping during the download"));
+        await this.#handOff(current, new EngineError("agent_lost", "The Agent kept stopping during the download"));
         return;
       }
       log({ recover: "lost", client: versionUid, code: error.code, attempt: this.#recoveries });
-      await this.#stopLost(appId, current, currentHelper);
+      await this.#stopAgent(appId, current, "recover");
       if (cancelled()) return;
       await this.deps.wait(RECOVERY_WAIT_MS);
       if (cancelled()) return;
@@ -787,11 +775,11 @@ export class InstallWow {
         if (cancelled()) return;
         const failure = asEngineError(err);
         if (downloadRecoverable(this.#download, failure)) {
-          [error, current, currentHelper] = [failure, null, null];
+          [error, current] = [failure, null];
           continue;
         }
         if (isHandoffCode(failure)) {
-          await this.#handOff(null, null, failure);
+          await this.#handOff(null, failure);
         } else {
           this.#apply({ type: "paused", by: "agent", error: failure });
           log({ recover: "paused", client: versionUid, code: failure.code });
@@ -805,29 +793,16 @@ export class InstallWow {
         if (cancelled()) return;
         const failure = asEngineError(err);
         if (downloadRecoverable(this.#download, failure)) {
-          [error, current, currentHelper] = [failure, started, started.helper];
+          [error, current] = [failure, started];
           continue;
         }
-        await this.#handOff(started, started.helper, failure);
+        await this.#handOff(started, failure);
         return;
       }
       if (cancelled()) return;
       log({ recover: "resumed", client: versionUid, attempt: this.#recoveries });
-      void this.#follow(started, started.helper!, versionUid, `/update/${versionUid}`);
+      void this.#follow(started, versionUid, `/update/${versionUid}`);
       return;
-    }
-  }
-
-  /** Stop what is left of a lost Agent, keeping the files: its helper, or everything in the download's prefix. Never throws. */
-  async #stopLost(appId: number, agent: RunningAgent | null, helper: AgentHelper | null): Promise<void> {
-    try {
-      if (helper) await helper.stop();
-      else await this.deps.runner.stop(await this.#compatData(appId));
-    } catch (err) {
-      // A start then finds the prefix busy, which leaves the download paused.
-      log({ recover: "stop", code: err instanceof EngineError ? err.code : "unknown" });
-    } finally {
-      if (agent && this.#agent === agent) this.#agent = null;
     }
   }
 
@@ -853,8 +828,8 @@ export class InstallWow {
     await this.#pausing;
     await this.#resuming?.catch(() => {});
     const agent = this.#agent?.appId === appId ? this.#agent : null;
-    if (download!.phase === "paused" && !agent?.helper) await this.#stopAndRemove(null, null, false);
-    else await this.#stopAndRemove(agent, agent?.helper ?? null);
+    if (download!.phase === "paused" && !agent?.helper) await this.#removeAfterPause();
+    else await this.#stopAndRemove(agent);
     this.#apply({ type: "cleaned" });
     log({ cancel: "cancelled", client: versionUid });
     return { download: { ...this.#download! } };
@@ -868,7 +843,8 @@ export class InstallWow {
    * (ADR 0022: never retried). A pause ends the reading: what was being
    * read when the Agent stopped is dropped, never handed off.
    */
-  async #follow(agent: RunningAgent, helper: AgentHelper, versionUid: string, operation: string): Promise<void> {
+  async #follow(agent: RunningAgent, versionUid: string, operation: string): Promise<void> {
+    const helper = agent.helper!;
     const follow = this.#follows;
     const paused = () => follow !== this.#follows;
     try {
@@ -886,12 +862,12 @@ export class InstallWow {
         this.#apply({ type: "progress", progress: readAgentProgress(answer) });
         this.#recoveries = 0;
       }
-      if (this.#download?.phase === "checking") await this.#checkPlayable(agent, helper, versionUid);
+      if (this.#download?.phase === "checking") await this.#checkPlayable(agent, versionUid);
     } catch (err) {
       if (paused()) return;
       const error = asEngineError(err);
-      if (downloadRecoverable(this.#download, error)) await this.#recover(agent, helper, versionUid, error);
-      else await this.#handOff(agent, helper, error);
+      if (downloadRecoverable(this.#download, error)) await this.#recover(agent, versionUid, error);
+      else await this.#handOff(agent, error);
       return;
     }
     if (this.#download?.phase === "registering") await this.#register();
@@ -924,7 +900,8 @@ export class InstallWow {
    * client stays unplayable ("not_playable") or the Agent answers anything
    * unexpected.
    */
-  async #checkPlayable(agent: RunningAgent, helper: AgentHelper, versionUid: string): Promise<void> {
+  async #checkPlayable(agent: RunningAgent, versionUid: string): Promise<void> {
+    const helper = agent.helper!;
     const read = async (): Promise<DownloadEvent> => {
       const answer = await this.#throughAgent(agent, () => helper.call("GET", `/game/${versionUid}`));
       return { type: "checked", playable: readGamePlayable(answer, versionUid) };
@@ -946,9 +923,9 @@ export class InstallWow {
    * end in the handoff, which names Battle.net's shortcut (the download's
    * appId) for the player to install from. Battle.net and its shortcut stay.
    */
-  async #handOff(agent: RunningAgent | null, helper: AgentHelper | null, error: EngineError): Promise<void> {
+  async #handOff(agent: RunningAgent | null, error: EngineError): Promise<void> {
     this.#apply({ type: "failed", error });
-    await this.#stopAndRemove(agent, helper);
+    await this.#stopAndRemove(agent);
     this.#apply({ type: "cleaned" });
   }
 
@@ -961,24 +938,26 @@ export class InstallWow {
    * in the prefix), or when the client folder was there before the download.
    * PartialClient holds the rule for Battle.net's shared root files. Never
    * throws: the download ends either way. With no helper (a resume whose
-   * helper didn't start), everything in the download's prefix is ended,
-   * unless `stop` is false (a cancel while paused: the pause stopped the
-   * Agent already), which only checks that nothing runs there.
+   * helper didn't start), everything in the download's prefix is ended.
    */
-  async #stopAndRemove(agent: RunningAgent | null, helper: AgentHelper | null, stop = true): Promise<void> {
-    const target = this.#target!;
-    let compatData: string | null = helper?.compatData ?? null;
+  async #stopAndRemove(agent: RunningAgent | null): Promise<void> {
+    await this.#removeIfStopped(await this.#stopAgent(this.#download!.appId, agent, "cleanup"));
+  }
+
+  /** The cleanup step for a cancel while paused: the pause stopped the Agent already, so it only checks that nothing runs there. */
+  async #removeAfterPause(): Promise<void> {
+    let compatData: string | null = null;
     try {
-      if (helper) await helper.stop();
-      else {
-        compatData = await this.#compatData(this.#download!.appId);
-        if (stop) await this.deps.runner.stop(compatData);
-      }
+      compatData = await this.#compatData(this.#download!.appId);
     } catch (err) {
-      log({ cleanup: "stop", code: err instanceof EngineError ? err.code : "unknown" });
-    } finally {
-      if (agent && this.#agent === agent) this.#agent = null;
+      log({ cleanup: "stop", code: errorCode(err) });
     }
+    await this.#removeIfStopped(compatData);
+  }
+
+  /** Remove the partial client once nothing runs in its prefix (`compatData`, null when unknown); never one that was there before. */
+  async #removeIfStopped(compatData: string | null): Promise<void> {
+    const target = this.#target!;
     const left = compatData === null ? null : await this.deps.runner.processes(compatData).catch(() => null);
     if (left === null || left.length > 0) {
       log({ cleanup: "kept", reason: "agent_running" });
@@ -1053,9 +1032,7 @@ export class InstallWow {
 
   #refuseToStart(appId: number): void {
     if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
-    if (this.deps.playOwner === "droiddeck") {
-      throw new EngineError("not_on_droiddeck", "DroidDeck sets up Battle.net itself");
-    }
+    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up Battle.net itself");
     if (this.#busy) throw new EngineError("busy", "A prefix is already being made");
   }
 

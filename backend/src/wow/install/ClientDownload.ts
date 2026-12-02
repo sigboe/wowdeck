@@ -126,13 +126,12 @@
  * anything else is "agent_unexpected".
  */
 
-import { isAbsolute } from "node:path";
 import type { DownloadPauser, GameplayReport, InstallDownload, InstallDownloadPhase } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
-import { installableWowClients } from "../clients";
+import { installableWowClient } from "../clients";
 import type { AgentAnswer } from "./AgentHelper";
 import { SHARED_ROOT_ENTRIES } from "./PartialClient";
-import { isRecord, isShortcutAppId, unexpected as unexpectedAnswer } from "./Shapes";
+import { isFolder, isRecord, isShortcutAppId, unexpected as unexpectedAnswer } from "./Shapes";
 
 /** One progress answer from the Agent, the fields WoWDeck uses. */
 export interface AgentProgress {
@@ -322,8 +321,8 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (!isRecord(stored)) return null;
   const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy } = stored;
   if (!isShortcutAppId(appId)) return null;
-  if (!installableWowClients().some((client) => client.versionUid === versionUid)) return null;
-  if (typeof folder !== "string" || !isAbsolute(folder) || /\p{Cc}/u.test(folder)) return null;
+  if (!installableWowClient(versionUid)) return null;
+  if (!isFolder(folder)) return null;
   if (typeof existed !== "boolean" || typeof playable !== "boolean") return null;
   if (!PHASES.includes(phase as InstallDownloadPhase)) return null;
   if (!count(percent) || percent > 100) return null;

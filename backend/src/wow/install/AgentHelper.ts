@@ -17,6 +17,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentStatus } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
+import { errorCode, log } from "./InstallCommon";
 import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
 import helperScript from "./agent-helper.jscript" with { type: "text" };
 
@@ -63,11 +64,6 @@ const MESSAGES: Record<string, string> = {
 
 function engineError(code: string): EngineError {
   return new EngineError(code, MESSAGES[code] ?? `The Agent helper failed (${code})`);
-}
-
-/** Structured, with no token and no path (AGENTS.md rule 8). */
-function log(fields: Record<string, unknown>): void {
-  console.error(JSON.stringify({ component: "install", ...fields }));
 }
 
 /** A host path as the prefix sees it: Wine maps `/` to drive Z:. */
@@ -129,7 +125,7 @@ export class AgentHelper {
     try {
       await helper.#ready();
     } catch (err) {
-      log({ agent: "failed", code: err instanceof EngineError ? err.code : "unknown" });
+      log({ agent: "failed", code: errorCode(err) });
       await helper.shutDown().catch(() => {});
       throw err;
     }

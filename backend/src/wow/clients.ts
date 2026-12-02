@@ -257,3 +257,8 @@ export function wowClientForGameType(gameType: string): WowClient | undefined {
 export function installableWowClients(): InstallableWowClient[] {
   return WOW_CLIENTS.filter((c): c is InstallableWowClient => c.installable);
 }
+
+/** The installable client with this version UID; undefined for any other. */
+export function installableWowClient(versionUid: unknown): InstallableWowClient | undefined {
+  return installableWowClients().find((c) => c.versionUid === versionUid);
+}

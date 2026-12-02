@@ -3,7 +3,11 @@
  * ClientDownload) and on what the engine's state file stores (StateStore).
  */
 
+import { isAbsolute } from "node:path";
 import { EngineError } from "../../bridge/jsonl";
+
+/** Blizzard's locale form: `enUS`, `deDE`, `zhTW`. */
+export const LOCALE = /^[a-z]{2}[A-Z]{2}$/;
 
 /** A JSON object: not null, not an array. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -13,6 +17,11 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 /** A Steam shortcut's appid: a positive 32-bit integer. */
 export function isShortcutAppId(appId: unknown): appId is number {
   return Number.isInteger(appId) && (appId as number) > 0 && (appId as number) < 2 ** 32;
+}
+
+/** An absolute host path with no control characters. */
+export function isFolder(folder: unknown): folder is string {
+  return typeof folder === "string" && isAbsolute(folder) && !/\p{Cc}/u.test(folder);
 }
 
 /**
