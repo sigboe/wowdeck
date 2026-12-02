@@ -1,0 +1,157 @@
+/**
+ * Install WoW: setting up a new Battle.net once the player confirmed
+ * (GLOSSARY: Battle.net). The frontend creates the Steam shortcut
+ * (battleNetShortcut), then the engine runs the rest as its setup job
+ * (install.setupBattleNet), reporting each step as an event (A10).
+ *
+ * The state lives in module scope, fed by events registered once, so it
+ * survives the panel unmounting under a modal (G4, P6); a view reads it.
+ */
+
+import type { InstallStep } from "../backend/src/api/contracts";
+import { battleNetShortcut, type ShortcutRequest, type ShortcutResult } from "./battleNetShortcut";
+import { engine, type EventRouter } from "./engineLink";
+import { backendErrorMessage } from "./errors";
+import type { Rpc } from "./services/envelope";
+
+export type BattleNetSetupView =
+  | { phase: "idle" }
+  | { phase: "running"; step: InstallStep }
+  | { phase: "failed"; reason: string }
+  | { phase: "ready"; appId: number };
+
+export interface BattleNetSetupRequest extends ShortcutRequest {
+  /** Blizzard's locale for the installer (`enUS`); the engine's default when absent. */
+  lang?: string;
+}
+
+export interface BattleNetSetupDeps {
+  rpc: Rpc;
+  events: Pick<EventRouter, "on">;
+  shortcut: {
+    create(request: ShortcutRequest): Promise<ShortcutResult>;
+    remove(appId: number): void;
+  };
+}
+
+/** What a failed step's code means to a player (C01, C05, C06). */
+const REASONS: Record<string, string> = {
+  shortcut_missing: "Steam didn't keep the Battle.net shortcut.",
+  busy: "Another Battle.net setup is already running.",
+  steam_missing: "Couldn't find Steam's folder.",
+  prefix_exists: "Steam already has files for this shortcut.",
+  runtime_missing:
+    "Steam Linux Runtime 4 isn't installed. Install it from your Steam library, then try again.",
+  proton_missing:
+    "Proton Experimental isn't installed. Install it from your Steam library, then try again.",
+  prefix_failed: "Couldn't prepare Windows files for Battle.net.",
+  installer_failed: "Couldn't download Blizzard's installer. Check your connection and try again.",
+  installer_refused: "Blizzard's installer wasn't offered from Blizzard's own site.",
+  gamescope_missing: "Couldn't find gamescope to run Blizzard's installer in.",
+  setup_failed: "Blizzard's installer didn't finish.",
+  setup_timeout: "Blizzard's installer didn't finish.",
+  stop_failed: "Battle.net didn't close after setup.",
+};
+
+function reasonFor(error: { code: string; message: string }): string {
+  return REASONS[error.code] ?? backendErrorMessage(error.message);
+}
+
+export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDeps) {
+  let view: BattleNetSetupView = { phase: "idle" };
+  /** The shortcut the running setup works in. */
+  let appId: number | null = null;
+  let last: BattleNetSetupRequest | null = null;
+  const listeners = new Set<() => void>();
+
+  function set(next: BattleNetSetupView): void {
+    view = next;
+    listeners.forEach((listener) => listener());
+  }
+
+  function fail(reason: string): void {
+    if (appId !== null) shortcut.remove(appId);
+    appId = null;
+    set({ phase: "failed", reason });
+  }
+
+  events.on("install.progress", (event) => {
+    if (event.appId !== appId || view.phase !== "running") return;
+    if (event.status !== "failed") set({ phase: "running", step: event.step });
+  });
+
+  events.on("install.setupCompleted", (event) => {
+    if (event.appId !== appId) return;
+    if (event.error) {
+      fail(reasonFor(event.error));
+      return;
+    }
+    appId = null;
+    set({ phase: "ready", appId: event.appId });
+  });
+
+  return {
+    get: (): BattleNetSetupView => view,
+
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    /** Create the shortcut and start the engine's setup; ignored while one runs. */
+    async start(request: BattleNetSetupRequest): Promise<void> {
+      if (view.phase === "running") return;
+      last = request;
+      set({ phase: "running", step: "shortcut" });
+      const created = await shortcut.create({ name: request.name });
+      if (!created.ok) {
+        fail(REASONS.shortcut_missing!);
+        return;
+      }
+      appId = created.shortcut.appId;
+      try {
+        const { error } = await rpc("install.setupBattleNet", {
+          appId,
+          ...(request.lang ? { lang: request.lang } : {}),
+        });
+        if (error) fail(reasonFor(error));
+      } catch (e) {
+        fail(backendErrorMessage(e));
+      }
+    },
+
+    /** Try again: the same request from the start. */
+    async retry(): Promise<void> {
+      if (last) await this.start(last);
+    },
+
+    /** Take the engine's view of a setup that runs, after a reload or a reopened view. */
+    async attach(): Promise<void> {
+      if (view.phase === "running") return;
+      try {
+        const { job } = await rpc("install.setupJob", {});
+        if (job) {
+          appId = job.appId;
+          set({ phase: "running", step: job.step });
+        }
+      } catch {
+        // Nothing to re-attach to; the view stays as it was.
+      }
+    },
+
+    reset(): void {
+      if (view.phase === "running") return;
+      appId = null;
+      last = null;
+      set({ phase: "idle" });
+    },
+  };
+}
+
+export type BattleNetSetup = ReturnType<typeof createBattleNetSetup>;
+
+export const battleNetSetup = createBattleNetSetup({
+  rpc: engine.rpc,
+  events: engine.events,
+  shortcut: battleNetShortcut,
+});

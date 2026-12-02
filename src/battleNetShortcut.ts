@@ -15,14 +15,12 @@ export interface ShortcutApps {
   SetShortcutExe(appId: number, exe: string): void;
   SetShortcutStartDir(appId: number, startDir: string): void;
   SpecifyCompatTool(appId: number, tool: string): void;
+  RemoveShortcut(appId: number): void;
 }
 
 export interface ShortcutRequest {
   /** The branding's shortcut name. */
   name: string;
-  /** Unquoted absolute paths; Steam stores them quoted. */
-  exe: string;
-  startDir: string;
 }
 
 /** `ok` only once Steam has saved the shortcut to `shortcuts.vdf`. */
@@ -46,6 +44,13 @@ const FAILED: ShortcutResult = { ok: false, error: "Couldn't create the Battle.n
 
 const quoted = (path: string) => `"${path}"`;
 
+/**
+ * LIVE (spike #366): AddShortcut took these, and the setters replaced them
+ * at once. The real exe holds the appid, so it is known only after.
+ */
+const PLACEHOLDER_EXE = "/usr/bin/true";
+const PLACEHOLDER_START_DIR = "/tmp";
+
 export function createBattleNetShortcut({ apps, rpc, wait }: BattleNetShortcutDeps) {
   /** The saved shortcut once it holds what was set, else null (not yet, or the read failed). */
   async function readBack(appId: number, expected: SavedShortcut): Promise<SavedShortcut | null> {
@@ -61,26 +66,56 @@ export function createBattleNetShortcut({ apps, rpc, wait }: BattleNetShortcutDe
     }
   }
 
+  /** Remove a shortcut Install WoW made; a Steam that refuses is left as it is. */
+  function remove(appId: number): void {
+    try {
+      apps()?.RemoveShortcut(appId);
+    } catch {
+      console.warn("wowdeck: Steam refused to remove the Battle.net shortcut");
+    }
+  }
+
+  /** Battle.net's launcher in the shortcut's own prefix (install.launcher); null when the engine can't say. */
+  async function launcher(appId: number): Promise<{ exe: string; startDir: string } | null> {
+    try {
+      const { result } = await rpc("install.launcher", { appId });
+      return result;
+    } catch {
+      return null;
+    }
+  }
+
   return {
     /**
-     * Add the shortcut, set its name, exe and start folder, fix Proton
-     * Experimental, then wait for Steam to save it. On failure no shortcut
-     * is claimed; one Steam made but didn't save is lost on its next exit.
+     * Add the shortcut, set its name, point it at Battle.net's launcher in
+     * its own prefix, fix Proton Experimental, then wait for Steam to save
+     * it. On failure no shortcut is claimed and the new one is removed.
      */
     async create(request: ShortcutRequest): Promise<ShortcutResult> {
       const steam = apps();
       if (!steam) return FAILED;
-      const exe = quoted(request.exe);
-      const startDir = quoted(request.startDir);
       let appId: number;
       try {
-        appId = await steam.AddShortcut(request.name, exe, startDir, "");
+        appId = await steam.AddShortcut(request.name, PLACEHOLDER_EXE, PLACEHOLDER_START_DIR, "");
+      } catch {
+        console.warn("wowdeck: Steam refused to create the Battle.net shortcut");
+        return FAILED;
+      }
+      const target = await launcher(appId);
+      if (!target) {
+        remove(appId);
+        return FAILED;
+      }
+      const exe = quoted(target.exe);
+      const startDir = quoted(target.startDir);
+      try {
         steam.SetShortcutName(appId, request.name);
         steam.SetShortcutExe(appId, exe);
         steam.SetShortcutStartDir(appId, startDir);
         steam.SpecifyCompatTool(appId, "proton_experimental");
       } catch {
-        console.warn("wowdeck: Steam refused to create the Battle.net shortcut");
+        console.warn("wowdeck: Steam refused to set up the Battle.net shortcut");
+        remove(appId);
         return FAILED;
       }
       const expected = { appId, name: request.name, exe, startDir };
@@ -90,17 +125,20 @@ export function createBattleNetShortcut({ apps, rpc, wait }: BattleNetShortcutDe
         if (shortcut) return { ok: true, shortcut };
       }
       console.warn("wowdeck: Steam never saved the new Battle.net shortcut");
+      remove(appId);
       return FAILED;
     },
+    remove,
   };
 }
 
 /**
- * G13: `AddShortcut`, the `SetShortcut*` setters and `SpecifyCompatTool`
- * are Steam's own (`@decky/ui` types them). LIVE on kaptan (spike #366,
- * 2026-12-01): AddShortcut resolved the appid in 385 ms, the setters ran
- * synchronously, `SpecifyCompatTool(appid, "proton_experimental")` reached
- * `config.vdf`. Any of them missing: creating fails and says so.
+ * G13: `AddShortcut`, the `SetShortcut*` setters, `SpecifyCompatTool` and
+ * `RemoveShortcut` are Steam's own (`@decky/ui` types them). LIVE on kaptan
+ * (spike #366, 2026-12-01): AddShortcut resolved the appid in 385 ms, the
+ * setters ran synchronously, `SpecifyCompatTool(appid, "proton_experimental")`
+ * reached `config.vdf`, and RemoveShortcut removed the wiped shortcut.
+ * Any of them missing: creating fails and says so.
  */
 function steamShortcutApps(): ShortcutApps | undefined {
   const apps = window.SteamClient?.Apps as Partial<ShortcutApps> | undefined;
@@ -109,7 +147,8 @@ function steamShortcutApps(): ShortcutApps | undefined {
     typeof apps.SetShortcutName !== "function" ||
     typeof apps.SetShortcutExe !== "function" ||
     typeof apps.SetShortcutStartDir !== "function" ||
-    typeof apps.SpecifyCompatTool !== "function"
+    typeof apps.SpecifyCompatTool !== "function" ||
+    typeof apps.RemoveShortcut !== "function"
   ) {
     return undefined;
   }

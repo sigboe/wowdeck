@@ -1,19 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import type { SavedShortcut } from "../backend/src/api/contracts";
 import { createBattleNetShortcut, type ShortcutApps } from "./battleNetShortcut";
-import { createFakeEngine } from "./testSupport/fakeEngine";
+import { createFakeEngine, engineFailure, type Answers } from "./testSupport/fakeEngine";
 
 const APP_ID = 3434826859;
-const request = {
-  name: "World of Warcraft Classic",
-  exe: "/home/deck/Applications/Battle.net/Battle.net Launcher.exe",
-  startDir: "/home/deck/Applications/Battle.net",
-};
+const BATTLE_NET =
+  "/home/deck/.local/share/Steam/steamapps/compatdata/3434826859/pfx/drive_c/Program Files (x86)/Battle.net";
+const launcher = { exe: `${BATTLE_NET}/Battle.net Launcher.exe`, startDir: BATTLE_NET };
+const request = { name: "World of Warcraft Classic" };
 const saved: SavedShortcut = {
   appId: APP_ID,
   name: request.name,
-  exe: `"${request.exe}"`,
-  startDir: `"${request.startDir}"`,
+  exe: `"${launcher.exe}"`,
+  startDir: `"${launcher.startDir}"`,
 };
 
 /** Steam's client API as the spike saw it: AddShortcut resolves an appid, the setters return nothing. */
@@ -28,6 +27,7 @@ function fakeSteam(overrides: Partial<ShortcutApps> = {}) {
     SetShortcutExe: (...args) => void calls.push(["SetShortcutExe", ...args]),
     SetShortcutStartDir: (...args) => void calls.push(["SetShortcutStartDir", ...args]),
     SpecifyCompatTool: (...args) => void calls.push(["SpecifyCompatTool", ...args]),
+    RemoveShortcut: (...args) => void calls.push(["RemoveShortcut", ...args]),
     ...overrides,
   };
   return { apps, calls };
@@ -39,10 +39,14 @@ function fakeWait() {
   return { waits, wait: async (ms: number) => void waits.push(ms) };
 }
 
+function engineWith(answers: Answers) {
+  return createFakeEngine({ "install.launcher": { result: launcher, error: null }, ...answers });
+}
+
 describe("creating the Battle.net shortcut", () => {
-  test("adds it, sets name, exe and start folder, fixes Proton Experimental, and reports it once Steam saved it", async () => {
+  test("adds it, points it at Battle.net's launcher in its own prefix, fixes Proton Experimental, and reports it once Steam saved it", async () => {
     const steam = fakeSteam();
-    const fake = createFakeEngine({ "install.shortcut": { shortcut: saved } });
+    const fake = engineWith({ "install.shortcut": { shortcut: saved } });
     const shortcut = createBattleNetShortcut({
       apps: () => steam.apps,
       rpc: fake.rpc,
@@ -51,12 +55,13 @@ describe("creating the Battle.net shortcut", () => {
 
     expect(await shortcut.create(request)).toEqual({ ok: true, shortcut: saved });
     expect(steam.calls).toEqual([
-      ["AddShortcut", request.name, `"${request.exe}"`, `"${request.startDir}"`, ""],
+      ["AddShortcut", request.name, "/usr/bin/true", "/tmp", ""],
       ["SetShortcutName", APP_ID, request.name],
-      ["SetShortcutExe", APP_ID, `"${request.exe}"`],
-      ["SetShortcutStartDir", APP_ID, `"${request.startDir}"`],
+      ["SetShortcutExe", APP_ID, `"${launcher.exe}"`],
+      ["SetShortcutStartDir", APP_ID, `"${launcher.startDir}"`],
       ["SpecifyCompatTool", APP_ID, "proton_experimental"],
     ]);
+    expect(fake.paramsOf("install.launcher")).toEqual([{ appId: APP_ID }]);
     expect(fake.paramsOf("install.shortcut")).toEqual([{ appId: APP_ID }]);
   });
 
@@ -67,7 +72,7 @@ describe("creating the Battle.net shortcut", () => {
       { shortcut: { ...saved, name: "", exe: "", startDir: "" } },
       { shortcut: saved },
     ];
-    const fake = createFakeEngine({ "install.shortcut": () => answers.shift()! });
+    const fake = engineWith({ "install.shortcut": () => answers.shift()! });
     const clock = fakeWait();
     const shortcut = createBattleNetShortcut({
       apps: () => steam.apps,
@@ -82,7 +87,7 @@ describe("creating the Battle.net shortcut", () => {
 
   test("fails, never claiming a shortcut, when Steam never saves it within the bounded read-back", async () => {
     const steam = fakeSteam();
-    const fake = createFakeEngine({ "install.shortcut": { shortcut: null } });
+    const fake = engineWith({ "install.shortcut": { shortcut: null } });
     const clock = fakeWait();
     const shortcut = createBattleNetShortcut({
       apps: () => steam.apps,
@@ -99,6 +104,8 @@ describe("creating the Battle.net shortcut", () => {
     expect(waited).toBeGreaterThanOrEqual(2000);
     expect(waited).toBeLessThanOrEqual(10_000);
     expect(fake.paramsOf("install.shortcut").length).toBe(clock.waits.length + 1);
+    // Steam may have it in memory: it goes, so no half-made Battle.net stays in the library.
+    expect(steam.calls[steam.calls.length - 1]).toEqual(["RemoveShortcut", APP_ID]);
   });
 
   test("fails without a read-back when Steam's client API is missing or refuses", async () => {
@@ -113,7 +120,7 @@ describe("creating the Battle.net shortcut", () => {
         }).apps,
     ];
     for (const apps of failures) {
-      const fake = createFakeEngine({ "install.shortcut": { shortcut: saved } });
+      const fake = engineWith({ "install.shortcut": { shortcut: saved } });
       const shortcut = createBattleNetShortcut({ apps, rpc: fake.rpc, wait: fakeWait().wait });
       expect(await shortcut.create(request)).toEqual({
         ok: false,
@@ -123,12 +130,31 @@ describe("creating the Battle.net shortcut", () => {
     }
   });
 
+  test("a launcher path the engine can't give removes the new shortcut and fails", async () => {
+    const steam = fakeSteam();
+    const fake = engineWith({
+      "install.launcher": { result: null, error: { code: "steam_missing", message: "no" } },
+    });
+    const shortcut = createBattleNetShortcut({
+      apps: () => steam.apps,
+      rpc: fake.rpc,
+      wait: fakeWait().wait,
+    });
+
+    expect(await shortcut.create(request)).toEqual({
+      ok: false,
+      error: "Couldn't create the Battle.net shortcut",
+    });
+    expect(steam.calls.map((c) => c[0])).toEqual(["AddShortcut", "RemoveShortcut"]);
+    expect(fake.paramsOf("install.shortcut")).toEqual([]);
+  });
+
   test("a read-back the engine fails is tried again", async () => {
     const steam = fakeSteam();
     let calls = 0;
-    const fake = createFakeEngine({
+    const fake = engineWith({
       "install.shortcut": () =>
-        ++calls === 1 ? Promise.reject(new Error("lost")) : { shortcut: saved },
+        ++calls === 1 ? engineFailure("internal_error") : { shortcut: saved },
     });
     const shortcut = createBattleNetShortcut({
       apps: () => steam.apps,
@@ -136,5 +162,35 @@ describe("creating the Battle.net shortcut", () => {
       wait: fakeWait().wait,
     });
     expect(await shortcut.create(request)).toEqual({ ok: true, shortcut: saved });
+  });
+});
+
+describe("removing the Battle.net shortcut", () => {
+  test("asks Steam to remove it", () => {
+    const steam = fakeSteam();
+    const shortcut = createBattleNetShortcut({
+      apps: () => steam.apps,
+      rpc: createFakeEngine().rpc,
+      wait: fakeWait().wait,
+    });
+
+    shortcut.remove(APP_ID);
+
+    expect(steam.calls).toEqual([["RemoveShortcut", APP_ID]]);
+  });
+
+  test("a Steam that refuses doesn't throw", () => {
+    const steam = fakeSteam({
+      RemoveShortcut: () => {
+        throw new Error("no");
+      },
+    });
+    const shortcut = createBattleNetShortcut({
+      apps: () => steam.apps,
+      rpc: createFakeEngine().rpc,
+      wait: fakeWait().wait,
+    });
+
+    expect(() => shortcut.remove(APP_ID)).not.toThrow();
   });
 });
