@@ -357,8 +357,10 @@ _Avoid_: missing, broken, offline installation
 **Client table**:
 The one record per WoW client in `backend/src/wow/clients.ts` (`WOW_CLIENTS`).
 Each record holds the client's flavor folder, game type, short name, full
-name, former names and Battle.net product code. Every client lookup reads it,
-so adding or renaming a client is an edit to that table alone.
+name, former names and Battle.net product code. It also says whether Install
+WoW can download the client, and gives each client it can download a patch
+product and a version UID. Every client lookup reads it, so adding or renaming
+a client is an edit to that table alone.
 _Avoid_: client map, launch table, name table
 
 **Product code**:
@@ -457,7 +459,9 @@ _Avoid_: Wine runner, process launcher
 The name Blizzard's patch servers give a WoW client's files, for example
 `wowf` for Forever or `wow_classic_era` for Classic Era. Install WoW downloads
 a client by its patch product. It is neither the product code that starts a
-client nor always the same as its version UID.
+client nor always the same as its version UID. Before Install WoW offers a
+client, it asks Blizzard's patch service for the patch product's versions. It
+leaves the client out as retired when the answer is a 404 or lists no build.
 _Avoid_: product code, TACT code
 
 **Branding**:
