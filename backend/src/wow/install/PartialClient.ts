@@ -22,6 +22,11 @@
  *   the WoW folder. A client folder is any root entry named like
  *   Blizzard's (`_retail_`, `_classic_`, `_ptr_`, `_event1_`, …), whether
  *   WoWDeck's client table knows it or not;
+ * - and only the shared root entries the download made: one that was there
+ *   before it (`existingSharedEntries`, taken at install.download) stays.
+ *   A `Data` in a folder that was never a WoW folder (`~/Games/Data`) is the
+ *   player's, and an old Retail's `Data` beside its renamed `_retail_.old`
+ *   (not a client folder name) still holds that client's files;
  * - nothing else at the root is touched: the WoW folder itself and the
  *   player's own files stay.
  *
@@ -33,7 +38,7 @@ import { lstat, readdir, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 /** Battle.net's files at a WoW folder's root, shared by every client in it (see above). */
-const SHARED_ROOT_ENTRIES = ["Data", ".build.info", ".product.db", "Launcher.db", ".patch.result"];
+export const SHARED_ROOT_ENTRIES: readonly string[] = ["Data", ".build.info", ".product.db", "Launcher.db", ".patch.result"];
 
 /** Blizzard's client folder names: `_retail_`, `_classic_era_`, `_xptr_`. */
 const CLIENT_FOLDER = /^_[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*_$/;
@@ -59,13 +64,25 @@ async function removeTree(path: string): Promise<boolean> {
   return true;
 }
 
+/** The shared root entries in `wowFolder` now (none when it doesn't exist): what a download must not remove later. */
+export async function existingSharedEntries(wowFolder: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const name of SHARED_ROOT_ENTRIES) if (await lstatOrNull(join(wowFolder, name))) found.push(name);
+  return found;
+}
+
 /**
  * Remove client folder `clientFolder` (e.g. `_classic_era_`) from WoW folder
  * `wowFolder`, then Battle.net's shared root files when no other client is
- * left. Returns the root entries it removed. Throws on a name that isn't
+ * left, except those in `existedBefore` (existingSharedEntries before the
+ * download). Returns the root entries it removed. Throws on a name that isn't
  * one plain client folder name, before touching anything.
  */
-export async function removePartialClient(wowFolder: string, clientFolder: string): Promise<{ removed: string[] }> {
+export async function removePartialClient(
+  wowFolder: string,
+  clientFolder: string,
+  existedBefore: readonly string[],
+): Promise<{ removed: string[] }> {
   if (!CLIENT_FOLDER.test(clientFolder)) throw new Error("Not a WoW client folder name");
   const root = await lstatOrNull(wowFolder);
   if (!root) return { removed: [] };
@@ -74,6 +91,7 @@ export async function removePartialClient(wowFolder: string, clientFolder: strin
   const left = await readdir(wowFolder);
   if (left.some((name) => CLIENT_FOLDER.test(name))) return { removed };
   for (const name of SHARED_ROOT_ENTRIES) {
+    if (existedBefore.includes(name)) continue;
     if (await removeTree(join(wowFolder, name))) removed.push(name);
   }
   return { removed };

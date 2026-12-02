@@ -125,6 +125,7 @@ import type { DownloadPauser, GameplayReport, InstallDownload, InstallDownloadPh
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClients } from "../clients";
 import type { AgentAnswer } from "./AgentHelper";
+import { SHARED_ROOT_ENTRIES } from "./PartialClient";
 
 /** One progress answer from the Agent, the fields WoWDeck uses. */
 export interface AgentProgress {
@@ -246,7 +247,8 @@ export function startDownload(start: { appId: number; versionUid: string; folder
  * What an engine restart needs of a download (state file
  * `installWowDownload`): the client, the WoW folder, Battle.net's shortcut,
  * whether the client folder was there before the download (the cleanup
- * keeps it then), the phase, and the progress last shown. Not the rate:
+ * keeps it then) and which of Battle.net's shared root entries were (the
+ * cleanup keeps those, PartialClient), the phase, and the progress last shown. Not the rate:
  * nothing downloads across a restart.
  */
 export interface SavedDownload {
@@ -254,6 +256,8 @@ export interface SavedDownload {
   versionUid: string;
   folder: string;
   existed: boolean;
+  /** Battle.net's shared root entries in the WoW folder before the download; a record saved before this field counts them all, so its cleanup removes none. */
+  sharedExisted: string[];
   phase: InstallDownloadPhase;
   percent: number;
   bytes: { done: number; total: number } | null;
@@ -268,10 +272,10 @@ const PAUSERS: readonly DownloadPauser[] = ["player", "gameplay"];
 const PHASES: readonly InstallDownloadPhase[] = [...RUNNING, "finished", "handoff", "cancelled"];
 
 /** The record to save for `download`; null once it ended, since nothing is left to carry on. */
-export function savedDownload(download: InstallDownload, existed: boolean): SavedDownload | null {
+export function savedDownload(download: InstallDownload, existed: boolean, sharedExisted: readonly string[]): SavedDownload | null {
   if (!RUNNING.includes(download.phase)) return null;
   const { appId, versionUid, folder, phase, percent, bytes, playable, error, pausedBy } = download;
-  return { appId, versionUid, folder, existed, phase, percent, bytes: bytes && { ...bytes }, playable, error: error && { ...error }, pausedBy };
+  return { appId, versionUid, folder, existed, sharedExisted: [...sharedExisted], phase, percent, bytes: bytes && { ...bytes }, playable, error: error && { ...error }, pausedBy };
 }
 
 /**
@@ -307,7 +311,7 @@ export function restoreDownload(saved: SavedDownload, gone: EngineError | null):
 /** A stored record as saved, or null when anything in it is off: it names no installable client, or isn't one. */
 export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (!isRecord(stored)) return null;
-  const { appId, versionUid, folder, existed, phase, percent, bytes, playable, error, pausedBy } = stored;
+  const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy } = stored;
   if (!Number.isInteger(appId) || (appId as number) <= 0 || (appId as number) >= 2 ** 32) return null;
   if (!installableWowClients().some((client) => client.versionUid === versionUid)) return null;
   if (typeof folder !== "string" || !isAbsolute(folder) || /\p{Cc}/u.test(folder)) return null;
@@ -316,12 +320,16 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (!count(percent) || percent > 100) return null;
   if (bytes !== null && !(isRecord(bytes) && count(bytes.done) && count(bytes.total))) return null;
   if (error !== null && !(isRecord(error) && typeof error.code === "string" && typeof error.message === "string")) return null;
+  if (sharedExisted !== undefined && !(Array.isArray(sharedExisted) && sharedExisted.every((name) => SHARED_ROOT_ENTRIES.includes(name)))) {
+    return null;
+  }
   if (pausedBy !== undefined && pausedBy !== null && !PAUSERS.includes(pausedBy as DownloadPauser)) return null;
   return {
     appId: appId as number,
     versionUid: versionUid as string,
     folder,
     existed,
+    sharedExisted: sharedExisted === undefined ? [...SHARED_ROOT_ENTRIES] : [...(sharedExisted as string[])],
     phase: phase as InstallDownloadPhase,
     percent,
     bytes: bytes === null ? null : { done: bytes.done as number, total: bytes.total as number },

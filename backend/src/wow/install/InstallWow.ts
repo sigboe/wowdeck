@@ -44,7 +44,7 @@ import {
   updateRequest,
 } from "./ClientDownload";
 import { finalizeInstall, readInstallForm } from "./InstallForm";
-import { removePartialClient } from "./PartialClient";
+import { existingSharedEntries, removePartialClient } from "./PartialClient";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
 
@@ -185,12 +185,14 @@ interface RunningAgent {
  * Where the download puts its client, for the cleanup step: the WoW folder,
  * the client's folder in it (`_classic_era_`), and whether that client
  * folder was there before the download started, so it isn't WoWDeck's to
- * remove.
+ * remove, and which of Battle.net's shared root entries were (PartialClient
+ * keeps those).
  */
 interface DownloadTarget {
   wowFolder: string;
   clientFolder: string;
   existed: boolean;
+  sharedExisted: readonly string[];
 }
 
 /** An absolute host path with no control characters. */
@@ -397,7 +399,7 @@ export class InstallWow {
       log({ restore: "cleared", phase: saved.phase });
       return;
     }
-    this.#target = { wowFolder: saved.folder, clientFolder: client!.folder, existed: saved.existed };
+    this.#target = { wowFolder: saved.folder, clientFolder: client!.folder, existed: saved.existed, sharedExisted: saved.sharedExisted };
     this.#recoveries = 0;
     this.#publish(download);
     log({ restore: download.phase, client: download.versionUid, code: download.error?.code });
@@ -483,7 +485,8 @@ export class InstallWow {
       () => true,
       () => false,
     );
-    this.#target = { wowFolder: folder, clientFolder: client.folder, existed };
+    const sharedExisted = await existingSharedEntries(folder);
+    this.#target = { wowFolder: folder, clientFolder: client.folder, existed, sharedExisted };
     this.#recoveries = 0;
     this.#publish(startDownload({ appId: agent.appId, versionUid, folder }));
     try {
@@ -938,7 +941,7 @@ export class InstallWow {
       return;
     }
     try {
-      const { removed } = await removePartialClient(target.wowFolder, target.clientFolder);
+      const { removed } = await removePartialClient(target.wowFolder, target.clientFolder, target.sharedExisted);
       log({ cleanup: "removed", entries: removed });
     } catch (err) {
       log({ cleanup: "failed", code: (err as NodeJS.ErrnoException).code ?? "unknown" });
@@ -960,7 +963,9 @@ export class InstallWow {
   #publish(download: InstallDownload): void {
     const before = this.#download;
     this.#download = download;
-    if (before?.phase !== download.phase || before?.pausedBy !== download.pausedBy) this.deps.saved.save(savedDownload(download, this.#target!.existed));
+    if (before?.phase !== download.phase || before?.pausedBy !== download.pausedBy) {
+      this.deps.saved.save(savedDownload(download, this.#target!.existed, this.#target!.sharedExisted));
+    }
     this.deps.download({ ...download });
   }
 

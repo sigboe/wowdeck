@@ -16,7 +16,7 @@ import { AGENT_HANDOFF_CODES, type InstallDownload } from "../src/api/contracts"
 import { installHandlers } from "../src/api/handlers/install";
 import { JsonlServer } from "../src/bridge/jsonl";
 import { InstallWow } from "../src/wow/install/InstallWow";
-import type { SavedDownload } from "../src/wow/install/ClientDownload";
+import { readSavedDownload, type SavedDownload } from "../src/wow/install/ClientDownload";
 import { FakeAgent, type FakeAgentOptions, gameRecording, progressRecording, resumeRecording, TOKEN } from "./helpers/fakeAgent";
 import { subset } from "./helpers/subset";
 
@@ -91,7 +91,8 @@ function engine(options: EngineOptions = {}) {
     playOwner: options.playOwner ?? "wowdeck",
     patchStatus: async () => "live",
     saved: {
-      load: () => saved.record && structuredClone(saved.record),
+      // As StateStore reads it back: through readSavedDownload.
+      load: () => readSavedDownload(saved.record && structuredClone(saved.record)),
       save: (record) => {
         if (exited) return;
         saved.record = record && structuredClone(record);
@@ -690,6 +691,20 @@ describe("a client download (install.download)", () => {
       expect(last.phase).toBe("handoff");
       expect(readdirSync(join(FOLDER, "_classic_era_")).sort()).toEqual([".flavor.info", "WoWClassic.exe"]);
       expect(existsSync(join(FOLDER, "Data"))).toBe(true);
+    });
+
+    test("Battle.net's shared root entries that were there before the download are kept, even with no client left; the ones it made go", async () => {
+      // The player chose a folder that holds their own `Data` (e.g. ~/Games).
+      mkdirSync(join(FOLDER, "Data"), { recursive: true });
+      writeFileSync(join(FOLDER, "Data", "save.dat"), "the player's");
+      const e = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+
+      await e.download("wow_classic_era");
+      await e.until(ended);
+
+      expect(wowFolder()).toEqual(["Data"]);
+      expect(readdirSync(join(FOLDER, "Data")).sort()).toEqual(["data", "save.dat"]);
+      expect(e.saved.writes[0]!.sharedExisted).toEqual(["Data"]);
     });
 
     test("while it stops, a new download and install.agentStop are refused; after the handoff the next download needs a new Agent helper", async () => {
@@ -1325,6 +1340,7 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
       versionUid: "wow_classic_era",
       folder: FOLDER,
       existed: false,
+      sharedExisted: [],
       phase: "downloading",
       // The Agent's first answer with the download's size: 0 bytes yet.
       percent: 0,
@@ -1472,6 +1488,21 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
     expect(wowFolder()).toContain("_classic_era_");
   });
 
+  test("a record saved before the engine knew which shared root entries were there keeps them all: only the client folder goes", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    e.exit();
+    const { sharedExisted: _, ...older } = e.saved.record!;
+    e.saved.record = older as SavedDownload;
+    rmSync(BATTLE_NET, { recursive: true, force: true });
+
+    const r = await restarted(e);
+    await r.until(ended);
+
+    expect(wowFolder()).toEqual([".build.info", ".product.db", "Data", "Launcher.db"]);
+  });
+
   test("registering carries on: the client is registered and finished, with no Agent started", async () => {
     const e = await readyFor("wow_classic_era", { writesClient: true });
     e.holdAt((event) => event.phase === "registering");
@@ -1505,7 +1536,7 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
 
   test("an ended download saved by an older engine is cleared, and the state is null", async () => {
     const e = engine();
-    e.saved.record = { appId: APPID, versionUid: "wow_classic_era", folder: FOLDER, existed: false, phase: "finished", percent: 100, bytes: null, playable: true, error: null, pausedBy: null };
+    e.saved.record = { appId: APPID, versionUid: "wow_classic_era", folder: FOLDER, existed: false, sharedExisted: [], phase: "finished", percent: 100, bytes: null, playable: true, error: null, pausedBy: null };
 
     await e.restore();
 

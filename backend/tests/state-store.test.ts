@@ -317,6 +317,7 @@ describe("StateStore keeps Install WoW's running download (#393)", () => {
     versionUid: "wow_classic_era",
     folder: "/home/deck/Games/World of Warcraft",
     existed: false,
+    sharedExisted: [],
     phase: "downloading",
     percent: 42.5,
     bytes: { done: 1_870_000_000, total: 4_401_709_011 },
