@@ -109,6 +109,10 @@ function AgentHelper(io, mailbox) {
     }
     return r;
   }
+  // One retry on 401, never a loop. A 401 means the Agent rejected the
+  // token and never ran the call, so repeating it once with a fresh token
+  // can't run it twice: not even the finalize POST /install/<uid>, which
+  // would otherwise install twice. A second 401 is the answer.
   function call(method, path, body) {
     var r = http(method, path, body);
     if (r.status == 401) {
