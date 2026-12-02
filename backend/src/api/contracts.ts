@@ -1215,7 +1215,8 @@ export type InstallForm = {
  * carry on, as install.resume does: the download goes "resuming" with no
  * `error`, then on. A few recoveries in a row that fail end in the handoff
  * with "agent_lost"; one the Agent can't be started for on WoWDeck's side
- * (e.g. `agent_dat_missing`) leaves it "paused".
+ * (e.g. `agent_dat_missing`, `prefix_busy`) leaves it "paused" with
+ * `pausedBy` "agent" and that `error`, until install.resume.
  * The player can pause it while "preparing" or "downloading"
  * (install.pause): "paused" while the Agent is stopped and nothing
  * downloads; install.resume moves it to "resuming" while the engine starts
@@ -1263,9 +1264,10 @@ export type InstallDownloadPhase =
  * `bytesPerSecond` is the download rate; `secondsLeft` is the Agent's
  * estimate, null when it has none. `playable` turns true before the end
  * (Classic Era: at 13 %, spike #366), but the client is ready only once
- * `phase` is "finished", which is always playable. `error` is set in "stopping" and "handoff" only:
+ * `phase` is "finished", which is always playable. `error` is set in "stopping" and "handoff":
  * one of AGENT_HANDOFF_CODES, why the download ended in the ADR 0022
- * handoff. In "handoff", `appId` is the Battle.net shortcut to start.
+ * handoff; and in "paused" with `pausedBy` "agent": why the engine couldn't
+ * start the Agent again. In "handoff", `appId` is the Battle.net shortcut to start.
  * `installationId` is set in "finished" only: the installation the client
  * became (installations.list), linked to shortcut `appId`; null when
  * detection didn't find it, so the player runs Find WoW installations.
@@ -1290,9 +1292,14 @@ export type InstallDownload = {
  * Who paused the client download. "player": install.pause, or a resume
  * whose Agent helper couldn't start; it waits for install.resume.
  * "gameplay": Steam's "Allow downloads during gameplay" held it while a
- * game ran (install.gameplay); it resumes once no game runs.
+ * game ran (install.gameplay); it resumes once no game runs. "agent": the
+ * engine's recovery of a lost Agent (or its carry-on after an engine
+ * restart) couldn't start the Agent helper again for a reason of
+ * WoWDeck's side; `error` says why (e.g. "prefix_busy": something, such as
+ * Battle.net, runs in the prefix; "agent_dat_missing"). It waits for
+ * install.resume; gameplay reports never resume it.
  */
-export type DownloadPauser = "player" | "gameplay";
+export type DownloadPauser = "player" | "gameplay" | "agent";
 
 /**
  * What the frontend reads from Steam for "Allow downloads during gameplay"
@@ -1549,9 +1556,9 @@ export interface MethodMap {
    * stopped. Nothing downloads while paused; the download keeps its place,
    * so no other can start. `error.code`: "no_download" (none runs: none
    * started, or it finished or ended in the handoff) or "not_pausable"
-   * (it is starting, already paused by the player or resuming, or past
-   * the download: checking, repairing, registering or stopping; the
-   * message names the phase). A download paused for gameplay takes the
+   * (it is starting, already paused by the player or the engine, or
+   * resuming, or past the download: checking, repairing, registering or
+   * stopping; the message names the phase). A download paused for gameplay takes the
    * pause: it stays paused, now the player's, and no longer resumes when
    * the game stops.
    */

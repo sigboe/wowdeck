@@ -9,7 +9,6 @@ import { isAbsolute, join } from "node:path";
 import {
   AGENT_HANDOFF_CODES,
   type AgentStatus,
-  type DownloadPauser,
   type GameplayReport,
   type ExistingBattleNet,
   type InstallableClient,
@@ -548,7 +547,7 @@ export class InstallWow {
   }
 
   /** Pause a pausable download for the player or for gameplay: stop the Agent, keep the files. Never throws. */
-  async #pause(by: DownloadPauser): Promise<void> {
+  async #pause(by: "player" | "gameplay"): Promise<void> {
     const { appId } = this.#download!;
     // First, so the progress read under way can't hand off when the Agent goes.
     this.#follows++;
@@ -634,7 +633,7 @@ export class InstallWow {
   }
 
   /** Resume the paused download for `by`; a helper start that fails for a reason of WoWDeck's side leaves it paused for `by` again. */
-  async #startResume(appId: number, versionUid: string, by: DownloadPauser): Promise<void> {
+  async #startResume(appId: number, versionUid: string, by: "player" | "gameplay"): Promise<void> {
     const running = this.#agent;
     if (running && (running.appId !== appId || !running.helper)) throw new EngineError("busy", "The Agent helper runs for another Battle.net");
     this.#apply({ type: "resumed" });
@@ -654,7 +653,7 @@ export class InstallWow {
    * resume then neither hands off nor waits paused again, and answers
    * "cancelled".
    */
-  async #resume(appId: number, versionUid: string, by: DownloadPauser): Promise<void> {
+  async #resume(appId: number, versionUid: string, by: "player" | "gameplay"): Promise<void> {
     const follow = this.#follows;
     const cancelled = () => follow !== this.#follows;
     const cancelledError = () => new EngineError("cancelled", "The download was cancelled");
@@ -763,7 +762,7 @@ export class InstallWow {
         if (isHandoffCode(failure)) {
           await this.#handOff(null, null, failure);
         } else {
-          this.#apply({ type: "paused", by: "player" });
+          this.#apply({ type: "paused", by: "agent", error: failure });
           log({ recover: "paused", client: versionUid, code: failure.code });
         }
         return;

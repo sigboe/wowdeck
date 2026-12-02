@@ -515,6 +515,29 @@ describe("Allow downloads during gameplay (#394): who paused", () => {
     expect(nextDownload(resuming, { type: "paused", by: "player" })).toEqual(pausedBy("player"));
   });
 
+  test("the engine's own pause: a recovery whose Agent couldn't start waits paused by the agent, with why; a resume or a cancel clears it", () => {
+    const resuming = nextDownload(downloading(), { type: "lost" });
+    const why = new EngineError("prefix_busy", "Something else runs in the prefix");
+
+    const paused = nextDownload(resuming, { type: "paused", by: "agent", error: why });
+
+    expect(paused).toMatchObject({ phase: "paused", pausedBy: "agent", error: { code: "prefix_busy", message: "Something else runs in the prefix" } });
+    expect(nextDownload(paused, { type: "resumed" })).toMatchObject({ phase: "resuming", pausedBy: null, error: null });
+    expect(nextDownload(paused, { type: "cancelled" })).toMatchObject({ phase: "stopping", pausedBy: null, error: null });
+    // Neither the player's pause nor gameplay takes it over: only a resume ends it.
+    expect(() => nextDownload(paused, { type: "paused", by: "player" })).toThrow(IllegalTransition);
+    expect(() => nextDownload(paused, { type: "paused", by: "gameplay" })).toThrow(IllegalTransition);
+  });
+
+  test("the agent's pause is saved with its reason and read back", () => {
+    const resuming = nextDownload(downloading(), { type: "lost" });
+    const paused = nextDownload(resuming, { type: "paused", by: "agent", error: new EngineError("prefix_busy", "busy") });
+    const saved = savedDownload(paused, false, [])!;
+
+    expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    expect(restoreDownload(saved, null)).toMatchObject({ phase: "paused", pausedBy: "agent", error: { code: "prefix_busy" } });
+  });
+
   test("Steam's rule: a running game holds the download unless the setting allows downloads; an unreadable setting holds it", () => {
     expect(gameplayHolds({ gameRunning: true, downloadsAllowed: false })).toBe(true);
     expect(gameplayHolds({ gameRunning: true, downloadsAllowed: null })).toBe(true);

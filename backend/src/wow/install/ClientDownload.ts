@@ -13,6 +13,7 @@
  *   downloading --progress-->  preparing | downloading | checking
  *   preparing | downloading --paused{by}--> paused (pausedBy: by)
  *   paused (gameplay) --paused{player}--> paused (player)
+ *   resuming    --paused{agent, error}--> paused (agent, error kept)
  *   paused      --resumed--->  resuming (pausedBy cleared)
  *   preparing | downloading | resuming --lost--> resuming
  *   resuming    --progress-->  resuming (no sized download yet) | downloading | checking
@@ -87,7 +88,12 @@
  * resumes once no game runs; a player's never does by itself. So a
  * player's pause during a gameplay pause makes it the player's, and
  * nothing makes a player's pause a gameplay one. A resume whose Agent
- * helper didn't start waits paused for whoever resumed it.
+ * helper didn't start waits paused for whoever resumed it. The engine
+ * itself ("agent") pauses a recovery whose Agent helper couldn't start for
+ * a reason of WoWDeck's side (`prefix_busy` after a reboot with Battle.net
+ * open, `agent_dat_missing`): the state keeps that `error`, so a surface
+ * can say why and offer Resume, and nothing but the player's resume (or a
+ * cancel) ends it; gameplay reports never retry it.
  *
  * Recovery, by the engine (#392): the Agent helper or the Agent is lost
  * under the download, or the Agent lost the download's operation (its 404
@@ -147,7 +153,9 @@ export type DownloadEvent =
   | { type: "accepted" }
   | { type: "progress"; progress: AgentProgress }
   /** The player or gameplay paused it: the Agent is being stopped (or, from paused, already is). */
-  | { type: "paused"; by: DownloadPauser }
+  | { type: "paused"; by: "player" | "gameplay" }
+  /** A recovery couldn't start the Agent again for a reason of WoWDeck's side (`error`): it waits for the player's resume. */
+  | { type: "paused"; by: "agent"; error: EngineError }
   /** The player resumed it: the engine starts the Agent again and asks it to continue. */
   | { type: "resumed" }
   /** The Agent helper or the Agent was lost under the download: the engine starts it again and asks it to continue. */
@@ -267,7 +275,7 @@ export interface SavedDownload {
   pausedBy: DownloadPauser | null;
 }
 
-const PAUSERS: readonly DownloadPauser[] = ["player", "gameplay"];
+const PAUSERS: readonly DownloadPauser[] = ["player", "gameplay", "agent"];
 
 const PHASES: readonly InstallDownloadPhase[] = [...RUNNING, "finished", "handoff", "cancelled"];
 
@@ -359,14 +367,18 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
   }
   if (event.type === "progress" && PROGRESSING.includes(phase)) return progressed(download, event.progress);
   // From resuming: the Agent helper didn't start, so nothing downloads; the download waits paused again.
-  if (event.type === "paused" && (downloadPausable(download) || phase === "resuming")) {
+  if (event.type === "paused" && event.by === "agent" && phase === "resuming") {
+    const error = { code: event.error.code, message: event.error.message };
+    return { ...download, phase: "paused", bytesPerSecond: 0, secondsLeft: null, pausedBy: "agent", error };
+  }
+  if (event.type === "paused" && event.by !== "agent" && (downloadPausable(download) || phase === "resuming")) {
     return { ...download, phase: "paused", bytesPerSecond: 0, secondsLeft: null, pausedBy: event.by };
   }
   // The player's pause during a gameplay pause: the Agent is already stopped; it now waits for the player.
   if (event.type === "paused" && phase === "paused" && download.pausedBy === "gameplay" && event.by === "player") {
     return { ...download, pausedBy: "player" };
   }
-  if (event.type === "resumed" && phase === "paused") return { ...download, phase: "resuming", pausedBy: null };
+  if (event.type === "resumed" && phase === "paused") return { ...download, phase: "resuming", pausedBy: null, error: null };
   if (event.type === "lost" && PROGRESSING.includes(phase)) {
     return { ...download, phase: "resuming", bytesPerSecond: 0, secondsLeft: null };
   }

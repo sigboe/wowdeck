@@ -1133,13 +1133,21 @@ describe("recovery: an Agent lost while it downloads is started again and asked 
     e.agent.killAgent();
     const paused = await e.until((event) => event.phase === "paused");
 
-    expect(paused).toMatchObject({ phase: "paused", bytesPerSecond: 0, error: null });
+    // Paused by the engine itself, with why, so a surface can explain it and offer Resume.
+    expect(paused).toMatchObject({ phase: "paused", bytesPerSecond: 0, pausedBy: "agent", error: { code: "agent_dat_missing" } });
     expect(phasesOf(e.events).slice(-3)).toEqual(["downloading", "resuming", "paused"]);
     expect(wowFolder()).toContain("_classic_era_");
     expect(logged.join("\n")).toContain('"recover":"paused"');
 
+    // A gameplay report with no game running doesn't retry it: it isn't a gameplay pause.
+    const started = e.agent.started.length;
+    await e.gameplay(false, false);
+    await e.agent.advance(60_000);
+    expect(e.agent.started).toHaveLength(started);
+    expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "agent" });
+
     renameSync(`${agentDat}.away`, agentDat);
-    expect((await e.resume()).error).toBeNull();
+    expect((await e.resume()).result!.download).toMatchObject({ pausedBy: null, error: null });
     expect(await e.until(ended)).toMatchObject({ phase: "finished" });
   });
 
