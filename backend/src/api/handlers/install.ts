@@ -5,6 +5,8 @@ import type { HandlerDeps } from "./deps";
 /** Install WoW (GLOSSARY): every `install.*` method. */
 export function installHandlers({ installWow, shortcutReadBack }: Pick<HandlerDeps, "installWow" | "shortcutReadBack">) {
   return {
+    "install.available": async () => installWow.available(),
+    "install.battleNets": () => settle(() => installWow.battleNets()),
     "install.shortcut": async ({ appId }) => ({ shortcut: await shortcutReadBack.find(appId) }),
     "install.createPrefix": ({ appId }) => settle(() => installWow.createPrefix(appId)),
     "install.launcher": ({ appId }) => settle(() => installWow.launcher(appId)),

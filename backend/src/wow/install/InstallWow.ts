@@ -7,6 +7,7 @@
 import { lstat, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type {
+  ExistingBattleNet,
   InstallProgress,
   InstallSetupCompletion,
   InstallSetupJob,
@@ -28,6 +29,8 @@ export interface InstallWowDeps {
   completed: (event: InstallSetupCompletion) => void;
   /** The shortcut read-back (ShortcutReadBack). */
   shortcuts: { find(appId: number): Promise<SavedShortcut | null> };
+  /** Every Steam user's shortcuts, as Find WoW reads them (InstallationDetector.steamShortcuts). */
+  steamShortcuts: () => Promise<{ appId: number; name?: string }[]>;
   /** Save Blizzard's installer at this path (BattleNetInstaller); throws an EngineError. */
   fetchInstaller: (destination: string) => Promise<void>;
   wait: (ms: number) => Promise<void>;
@@ -80,6 +83,32 @@ export class InstallWow {
   #job: InstallSetupJob | null = null;
 
   constructor(private deps: InstallWowDeps) {}
+
+  /** install.available (contracts.ts): not on DroidDeck, whose store sets up Battle.net. */
+  available(): { available: boolean } {
+    return { available: this.deps.playOwner !== "droiddeck" };
+  }
+
+  /**
+   * install.battleNets (contracts.ts): the shortcuts whose prefix holds
+   * Battle.net's folder, once each (two Steam folders can be one, linked).
+   */
+  async battleNets(): Promise<{ battleNets: ExistingBattleNet[] }> {
+    if (this.deps.playOwner === "droiddeck") {
+      throw new EngineError("not_on_droiddeck", "DroidDeck sets up Battle.net itself");
+    }
+    const compatRoot = await this.deps.compatRoot();
+    if (!compatRoot) return { battleNets: [] };
+    const found = new Map<number, ExistingBattleNet>();
+    for (const shortcut of await this.deps.steamShortcuts()) {
+      if (found.has(shortcut.appId)) continue;
+      const folder = join(compatRoot, String(shortcut.appId), ...BATTLE_NET_DIR);
+      if (await stat(folder).then((s) => s.isDirectory(), () => false)) {
+        found.set(shortcut.appId, { appId: shortcut.appId, name: shortcut.name ?? "" });
+      }
+    }
+    return { battleNets: [...found.values()] };
+  }
 
   /** install.createPrefix (contracts.ts). Throws an EngineError naming the failure. */
   async createPrefix(appId: number): Promise<{ appId: number }> {

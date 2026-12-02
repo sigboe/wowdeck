@@ -423,6 +423,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     progress: (event) => server.emit("install.progress", event),
     completed: (event) => server.emit("install.setupCompleted", event),
     shortcuts: shortcutReadBack,
+    steamShortcuts: () => steam.steamShortcuts(),
     fetchInstaller: (destination) => fetchBattleNetSetup(destination),
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     playOwner,

@@ -92,6 +92,7 @@ function engine({
     },
     completed: (event) => completed(event),
     shortcuts: { find: async (appId) => (shortcut?.appId === appId ? shortcut : null) },
+    steamShortcuts: async () => [],
     fetchInstaller: async (destination) => {
       fetched.push(destination);
       if (installer !== "ok") throw installer;

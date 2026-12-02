@@ -1116,8 +1116,41 @@ export type InstallProgress = {
   status: "running" | "done" | "failed";
 };
 
+/**
+ * A Battle.net already on this machine: a Steam shortcut whose Proton
+ * prefix holds `Program Files (x86)/Battle.net`. `name` is Steam's name
+ * for the shortcut, empty when it has none.
+ */
+export type ExistingBattleNet = {
+  appId: number;
+  name: string;
+};
+
 export interface MethodMap {
   // ── Install WoW (GLOSSARY) ──────────────────────────────────────────────
+  /**
+   * Whether Install WoW is offered on this machine: false on DroidDeck,
+   * whose store sets up Battle.net itself (PlayOwner "droiddeck"). The
+   * frontend hides Install WoW entirely when false.
+   */
+  "install.available": {
+    params: Record<string, never>;
+    result: { available: boolean };
+  };
+
+  /**
+   * Install WoW: the Battle.nets already on this machine, offered before a
+   * new one so the player doesn't get a second launcher. Each is a Steam
+   * shortcut whose prefix in Steam's own `steamapps/compatdata` (where
+   * install.setupBattleNet makes one) holds `Program Files (x86)/Battle.net`;
+   * each appears once, in Steam's shortcut order.
+   * `error.code`: "not_on_droiddeck".
+   */
+  "install.battleNets": {
+    params: Record<string, never>;
+    result: Settled<{ battleNets: ExistingBattleNet[] }>;
+  };
+
   /**
    * Install WoW's read-back of the Battle.net shortcut it just created
    * through Steam's client API (ADR 0021). Steam writes `shortcuts.vdf`

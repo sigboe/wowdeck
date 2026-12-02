@@ -23,6 +23,7 @@ const APPID = 3434826859;
 const SETUP_ONLY = {
   completed: () => {},
   shortcuts: { find: async () => null },
+  steamShortcuts: async () => [],
   fetchInstaller: async () => {},
   wait: async () => {},
 };
