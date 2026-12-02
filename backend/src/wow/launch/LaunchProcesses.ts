@@ -2,6 +2,7 @@ import { access, readFile, readdir, readlink, realpath, stat } from "node:fs/pro
 import { X_OK } from "node:constants";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { isWowClientExecutable } from "../installation/WowExecutables";
+import { readDiagnostic, runtimeFailedToStart } from "../utils/steamRuntime";
 import type { LaunchEntry, LaunchWorld, Observation, Replay } from "./LaunchService";
 
 export interface LaunchProcess {
@@ -226,27 +227,14 @@ function releaseWithSession(child: ReturnType<typeof Bun.spawn>, replay: Replay)
   );
 }
 
-/** The runtime runs a bwrap preflight with `true` before invoking Proton. */
+/** True when the replay never reached Battle.net: the runtime failed its own start. */
 async function replayStartupFailed(
   stderr: ReadableStream<Uint8Array>,
   exited: Promise<number>,
 ): Promise<boolean> {
-  // Drain the pipe so the child cannot block. Keep only a bounded diagnostic
-  // prefix and never log its contents.
-  const prefix = new Uint8Array(16 * 1024);
-  let used = 0;
   try {
-    for await (const chunk of stderr) {
-      const available = Math.min(chunk.length, prefix.length - used);
-      prefix.set(chunk.subarray(0, available), used);
-      used += available;
-    }
-    const code = await exited;
-    const diagnostic = new TextDecoder().decode(prefix.subarray(0, used));
-    const failedPreflight = /^(?:pressure-vessel-wrap\[\d+\]: E: Child process exited with code \d+: )?bwrap: execvp true: No such file or directory\r?$/m;
-    const missingRuntimeTool = /^.*\/_v2-entry-point: (?:line \d+: |\d+: )[^\r\n:]+: (?:command )?not found\r?$/m;
-    const failedNamespace = /^nsenter: (?:reassociate to namespaces failed|setgroups failed|cannot open [^\r\n]*namespace)[^\r\n]*$/m;
-    return code > 0 && (failedPreflight.test(diagnostic) || missingRuntimeTool.test(diagnostic) || failedNamespace.test(diagnostic));
+    const diagnostic = await readDiagnostic(stderr);
+    return runtimeFailedToStart(await exited, diagnostic);
   } catch {
     return false;
   }
