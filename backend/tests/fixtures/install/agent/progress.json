@@ -1,6 +1,6 @@
 {
   "recordedAt": "2026-12-01",
-  "note": "Spike #366 on kaptan: Blizzard's Agent 2.42.1.9886, never signed in. `finalize` is the Agent's answer to POST /install/<uid> (finalize) for Classic Era, recorded; Retail's is the same shape with its own uid (spike report section 7: it was finalized and downloaded, its answer body was not saved). `sequences` are the answers to GET /install/<uid>, polled every 10 s from the spike's helper: Classic Era from finalize to the Agent's first 'done' answers (state 1004, three of the fourteen kept), Retail's first two minutes, then the first answer after the spike killed the Agent and started a new one (404: the install operation is gone). Bodies are the recorded JSON, re-indented; `at` is the recording's clock time.",
+  "note": "Spike #366 on kaptan: Blizzard's Agent 2.42.1.9886, never signed in. `finalize` is the Agent's answer to POST /install/<uid> (finalize) for Classic Era, recorded; Retail's is the same shape with its own uid (spike report section 7: it was finalized and downloaded, its answer body was not saved). `sequences` are the answers to GET /install/<uid>, polled every 10 s from the spike's helper: Classic Era from finalize to the Agent's first 'done' answers (state 1004, three of the fourteen kept), Retail's first two minutes, then the first answer after the spike killed the Agent and started a new one (404: the install operation is gone). Bodies are the recorded JSON, re-indented; `at` is the recording's clock time. `finalizeAfterKill`: the Agent's answer to a repeated finalize (POST /install/<uid>) of Retail after the kill and a fresh Agent start (spike report section 7): 405; its body was not saved.",
   "finalize": {
     "wow_classic_era": {
       "status": 200,
@@ -311,5 +311,9 @@
         "body": "{}"
       }
     ]
+  },
+  "finalizeAfterKill": {
+    "status": 405,
+    "body": "{}"
   }
 }

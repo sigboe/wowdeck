@@ -28,6 +28,7 @@ import {
   downloadCancellable,
   downloadPausable,
   downloadProgressing,
+  downloadRecoverable,
   downloadRunning,
   nextDownload,
   readAgentProgress,
@@ -117,9 +118,28 @@ const PROGRESS_POLL_MS = 2000;
  */
 const REPAIR_POLLS = 150;
 
+/**
+ * How many recoveries in a row (ClientDownload "lost") the engine tries
+ * before it ends the download in the handoff with "agent_lost". In a row:
+ * a progress answer read between two of them starts the count over. One
+ * kill, Steam restart or suspend needs one recovery. A second covers a
+ * recovery that the same event's aftermath ends (Steam still ending what
+ * runs in the prefix as it restarts). A third lost with no progress read
+ * between means this prefix can't keep an Agent running, so more would
+ * only loop. Each try is bounded by the helper's start (about 100 s) and
+ * one `POST /update`, so the handoff comes within about 5 minutes.
+ */
+const RECOVERIES = 3;
+/** How long a recovery waits before it starts the Agent again, so a Steam restart or a wake from suspend settles first. */
+const RECOVERY_WAIT_MS = 5000;
+
 /** Structured and path-free (AGENTS.md rule 8). */
 function log(fields: Record<string, unknown>): void {
   console.error(JSON.stringify({ component: "install", ...fields }));
+}
+
+function isHandoffCode(error: EngineError): boolean {
+  return (AGENT_HANDOFF_CODES as readonly string[]).includes(error.code);
 }
 
 function asEngineError(err: unknown): EngineError {
@@ -178,8 +198,10 @@ export class InstallWow {
   #follows = 0;
   /** A pause stopping the Agent; a resume and a cancel wait for it. */
   #pausing: Promise<void> | null = null;
-  /** A resume starting the Agent and asking it to carry on; a cancel waits for it, then stops what it started. */
+  /** A resume or a recovery starting the Agent and asking it to carry on; a cancel waits for it, then stops what it started. */
   #resuming: Promise<unknown> | null = null;
+  /** Recoveries in a row since the Agent last answered a progress read (RECOVERIES). */
+  #recoveries = 0;
 
   constructor(private deps: InstallWowDeps) {}
 
@@ -364,6 +386,7 @@ export class InstallWow {
       () => false,
     );
     this.#target = { wowFolder: folder, clientFolder: client.folder, existed };
+    this.#recoveries = 0;
     this.#publish(startDownload({ appId: agent.appId, versionUid, folder }));
     try {
       await this.#throughAgent(agent, () => finalizeInstall((...args) => helper.call(...args), client, folder, language));
@@ -433,6 +456,7 @@ export class InstallWow {
     const running = this.#agent;
     if (running && (running.appId !== appId || !running.helper)) throw new EngineError("busy", "The Agent helper runs for another Battle.net");
     this.#apply({ type: "resumed" });
+    this.#recoveries = 0;
     const resuming = this.#resume(appId, versionUid);
     this.#resuming = resuming;
     try {
@@ -454,38 +478,146 @@ export class InstallWow {
     const cancelled = () => follow !== this.#follows;
     const cancelledError = () => new EngineError("cancelled", "The download was cancelled");
     await this.#pausing;
-    let agent = this.#agent;
-    if (!agent) {
-      agent = { appId, helper: null, forms: new Map() };
-      this.#agent = agent;
-      try {
-        agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId));
-      } catch (err) {
-        if (this.#agent === agent) this.#agent = null;
-        if (cancelled()) throw cancelledError();
-        const error = asEngineError(err);
-        if ((AGENT_HANDOFF_CODES as readonly string[]).includes(error.code)) {
-          await this.#handOff(null, null, error);
-        } else {
-          this.#apply({ type: "paused" });
-          log({ resume: "failed", code: error.code });
-        }
-        throw err;
+    let agent: RunningAgent;
+    try {
+      agent = await this.#startAgentFor(appId);
+    } catch (err) {
+      if (cancelled()) throw cancelledError();
+      const error = asEngineError(err);
+      if (isHandoffCode(error)) {
+        await this.#handOff(null, null, error);
+      } else {
+        this.#apply({ type: "paused" });
+        log({ resume: "failed", code: error.code });
       }
+      throw err;
     }
     if (cancelled()) throw cancelledError();
     const helper = agent.helper!;
     try {
-      const update = await this.#throughAgent(agent, () => helper.call("POST", "/update", updateRequest(versionUid)));
-      if (cancelled()) throw cancelledError();
-      readUpdateStarted(update, versionUid);
+      await this.#askUpdate(agent, versionUid);
     } catch (err) {
       if (cancelled()) throw cancelledError();
       await this.#handOff(agent, helper, asEngineError(err));
       throw err;
     }
+    if (cancelled()) throw cancelledError();
     log({ resume: "resumed", client: versionUid });
     void this.#follow(agent, helper, versionUid, `/update/${versionUid}`);
+  }
+
+  /** The download's Agent helper: a fresh one, or the one running in its prefix. Another prefix's is "busy". */
+  async #startAgentFor(appId: number): Promise<RunningAgent> {
+    const running = this.#agent;
+    if (running) {
+      if (running.appId === appId && running.helper) return running;
+      throw new EngineError("busy", "The Agent helper runs for another Battle.net");
+    }
+    const agent: RunningAgent = { appId, helper: null, forms: new Map() };
+    this.#agent = agent;
+    try {
+      agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId));
+    } catch (err) {
+      if (this.#agent === agent) this.#agent = null;
+      throw err;
+    }
+    return agent;
+  }
+
+  /** Ask Blizzard's update to carry the client on (`POST /update`, spike #366); never the install call again. */
+  async #askUpdate(agent: RunningAgent, versionUid: string): Promise<void> {
+    const helper = agent.helper!;
+    const update = await this.#throughAgent(agent, () => helper.call("POST", "/update", updateRequest(versionUid)));
+    readUpdateStarted(update, versionUid);
+  }
+
+  /**
+   * Recovery (ClientDownload "lost", #392): the Agent helper or the Agent
+   * was lost while it downloads. Stop what is left of it (the files stay),
+   * wait RECOVERY_WAIT_MS, start the helper again and send `POST /update`,
+   * as install.resume does, then follow `/update/<uid>`. Another loss on
+   * the way tries again, up to RECOVERIES in a row, then hands off with
+   * "agent_lost". Any other Agent answer hands off; a helper that can't
+   * start for a reason of WoWDeck's side leaves it paused. A cancel that
+   * comes meanwhile (#follows bumped) owns the cleanup. Never throws.
+   */
+  async #recover(agent: RunningAgent, helper: AgentHelper, versionUid: string, lost: EngineError): Promise<void> {
+    const recovering = this.#recovering(agent, helper, versionUid, lost).catch((err) => {
+      log({ recover: "failed", code: asEngineError(err).code });
+    });
+    this.#resuming = recovering;
+    await recovering;
+    if (this.#resuming === recovering) this.#resuming = null;
+  }
+
+  async #recovering(agent: RunningAgent, helper: AgentHelper, versionUid: string, lost: EngineError): Promise<void> {
+    const follow = this.#follows;
+    const cancelled = () => follow !== this.#follows;
+    const { appId } = this.#download!;
+    this.#apply({ type: "lost" });
+    let error = lost;
+    let current: RunningAgent | null = agent;
+    let currentHelper: AgentHelper | null = helper;
+    for (;;) {
+      if (++this.#recoveries > RECOVERIES) {
+        log({ recover: "gave_up", client: versionUid, code: error.code });
+        await this.#handOff(current, currentHelper, new EngineError("agent_lost", "The Agent kept stopping during the download"));
+        return;
+      }
+      log({ recover: "lost", client: versionUid, code: error.code, attempt: this.#recoveries });
+      await this.#stopLost(appId, current, currentHelper);
+      if (cancelled()) return;
+      await this.deps.wait(RECOVERY_WAIT_MS);
+      if (cancelled()) return;
+      let started: RunningAgent;
+      try {
+        started = await this.#startAgentFor(appId);
+      } catch (err) {
+        if (cancelled()) return;
+        const failure = asEngineError(err);
+        if (downloadRecoverable(this.#download, failure)) {
+          [error, current, currentHelper] = [failure, null, null];
+          continue;
+        }
+        if (isHandoffCode(failure)) {
+          await this.#handOff(null, null, failure);
+        } else {
+          this.#apply({ type: "paused" });
+          log({ recover: "paused", client: versionUid, code: failure.code });
+        }
+        return;
+      }
+      if (cancelled()) return;
+      try {
+        await this.#askUpdate(started, versionUid);
+      } catch (err) {
+        if (cancelled()) return;
+        const failure = asEngineError(err);
+        if (downloadRecoverable(this.#download, failure)) {
+          [error, current, currentHelper] = [failure, started, started.helper];
+          continue;
+        }
+        await this.#handOff(started, started.helper, failure);
+        return;
+      }
+      if (cancelled()) return;
+      log({ recover: "resumed", client: versionUid, attempt: this.#recoveries });
+      void this.#follow(started, started.helper!, versionUid, `/update/${versionUid}`);
+      return;
+    }
+  }
+
+  /** Stop what is left of a lost Agent, keeping the files: its helper, or everything in the download's prefix. Never throws. */
+  async #stopLost(appId: number, agent: RunningAgent | null, helper: AgentHelper | null): Promise<void> {
+    try {
+      if (helper) await helper.stop();
+      else await this.deps.runner.stop(await this.#compatData(appId));
+    } catch (err) {
+      // A start then finds the prefix busy, which leaves the download paused.
+      log({ recover: "stop", code: err instanceof EngineError ? err.code : "unknown" });
+    } finally {
+      if (agent && this.#agent === agent) this.#agent = null;
+    }
   }
 
   /**
@@ -520,7 +652,8 @@ export class InstallWow {
   /**
    * Read the Agent's progress from its operation (`/install/<uid>`, or
    * `/update/<uid>` once resumed) until it reports the download done, then
-   * check the client is playable. Any failure ends it in the handoff
+   * check the client is playable. A lost Agent while it downloads is
+   * recovered (#recover); any other failure ends it in the handoff
    * (ADR 0022: never retried). A pause ends the reading: what was being
    * read when the Agent stopped is dropped, never handed off.
    */
@@ -534,11 +667,14 @@ export class InstallWow {
         const answer = await this.#throughAgent(agent, () => helper.call("GET", operation));
         if (paused()) return;
         this.#apply({ type: "progress", progress: readAgentProgress(answer) });
+        this.#recoveries = 0;
       }
       if (this.#download?.phase === "checking") await this.#checkPlayable(agent, helper, versionUid);
     } catch (err) {
       if (paused()) return;
-      await this.#handOff(agent, helper, asEngineError(err));
+      const error = asEngineError(err);
+      if (downloadRecoverable(this.#download, error)) await this.#recover(agent, helper, versionUid, error);
+      else await this.#handOff(agent, helper, error);
       return;
     }
     if (this.#download?.phase === "registering") await this.#register();

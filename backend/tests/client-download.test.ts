@@ -12,9 +12,11 @@ import {
   downloadCancellable,
   downloadPausable,
   downloadProgressing,
+  downloadRecoverable,
   downloadRunning,
   IllegalTransition,
   nextDownload,
+  readAgentProgress,
   startDownload,
 } from "../src/wow/install/ClientDownload";
 
@@ -308,6 +310,60 @@ describe("the client download's transitions", () => {
       expect(() => nextDownload(stopping, { type: "failed", error: failure })).toThrow(IllegalTransition);
       expect(() => nextDownload(stopping, { type: "paused" })).toThrow(IllegalTransition);
       expect(() => nextDownload(stopping, { type: "progress", progress: working(0.3, 1) })).toThrow(IllegalTransition);
+    });
+  });
+
+  describe("recovery, when the Agent is lost under the download", () => {
+    const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
+    const lost = (code: string) => new EngineError(code, code);
+
+    test("downloading → resuming, keeping where it got to, with no rate; the resumed Agent's sized answer goes on downloading", () => {
+      const resuming = nextDownload(downloading(), { type: "lost" });
+      const again = nextDownload(resuming, { type: "progress", progress: working(0.3, 1_320_000_000) });
+
+      expect(resuming).toMatchObject({ phase: "resuming", percent: 25, bytes: { done: 1_100_000_000, total: 4_401_709_011 }, bytesPerSecond: 0, secondsLeft: null, error: null });
+      expect(again).toMatchObject({ phase: "downloading", percent: 30 });
+    });
+
+    test("preparing and resuming are lost the same way; no other phase is", () => {
+      const preparing = run({ type: "accepted" });
+      const resuming = nextDownload(downloading(), { type: "lost" });
+      const paused = nextDownload(downloading(), { type: "paused" });
+      const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+      const stopping = nextDownload(downloading(), { type: "cancelled" });
+
+      expect(nextDownload(preparing, { type: "lost" }).phase).toBe("resuming");
+      expect(nextDownload(resuming, { type: "lost" })).toEqual(resuming);
+      for (const state of [startDownload(start), paused, checking, stopping]) {
+        expect(() => nextDownload(state, { type: "lost" })).toThrow(IllegalTransition);
+      }
+    });
+
+    test("a lost helper, a lost Agent and the Agent's lost operation are recovered while the Agent downloads; nothing else is", () => {
+      for (const code of ["helper_exited", "agent_gone", "agent_unreachable", "agent_no_answer", "operation_lost"]) {
+        expect([code, downloadRecoverable(downloading(), lost(code))]).toEqual([code, true]);
+      }
+      for (const code of ["agent_unexpected", "unauthorized", "not_playable", "prefix_busy"]) {
+        expect([code, downloadRecoverable(downloading(), lost(code))]).toEqual([code, false]);
+      }
+    });
+
+    test("a paused, stopping, cancelled or checked download is left alone", () => {
+      const paused = nextDownload(downloading(), { type: "paused" });
+      const stopping = nextDownload(downloading(), { type: "cancelled" });
+      const cancelled = nextDownload(stopping, { type: "cleaned" });
+      const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+
+      for (const state of [startDownload(start), paused, stopping, cancelled, checking, null]) {
+        expect(downloadRecoverable(state, lost("helper_exited"))).toBe(false);
+      }
+      expect(downloadRecoverable(run({ type: "accepted" }), lost("helper_exited"))).toBe(true);
+      expect(downloadRecoverable(nextDownload(downloading(), { type: "lost" }), lost("operation_lost"))).toBe(true);
+    });
+
+    test("the Agent's 404 to a progress read is its lost operation (spike #366, after a kill); another status is unexpected", () => {
+      expect(() => readAgentProgress({ status: 404, body: "{}" })).toThrow(expect.objectContaining({ code: "operation_lost" }));
+      expect(() => readAgentProgress({ status: 500, body: "{}" })).toThrow(expect.objectContaining({ code: "agent_unexpected" }));
     });
   });
 

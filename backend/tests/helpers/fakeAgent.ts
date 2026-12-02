@@ -33,7 +33,12 @@ export interface RecordedAnswer {
 /** The finalize answers and progress sequences recorded on kaptan (spike #366), by version UID. */
 export const progressRecording = JSON.parse(
   readFileSync(join(import.meta.dir, "../fixtures/install/agent/progress.json"), "utf8"),
-) as { finalize: Record<string, RecordedAnswer>; sequences: Record<string, (RecordedAnswer & { at: string })[]> };
+) as {
+  finalize: Record<string, RecordedAnswer>;
+  /** A repeated finalize of a client the Agent already took, after a kill and a fresh Agent start: 405. */
+  finalizeAfterKill: RecordedAnswer;
+  sequences: Record<string, (RecordedAnswer & { at: string })[]>;
+};
 
 /** The Agent's answers to POST /uninstall (spike #366): refused while a job runs, else not installed. */
 export const uninstallRecording = JSON.parse(
@@ -169,6 +174,11 @@ export class FakeAgent {
     return longest;
   }
 
+  /** `kill -9` of the Agent alone, as spike #366 did: the helper stays and finds it gone. */
+  killAgent(): void {
+    this.#agentStartedAt = null;
+  }
+
   /** Let `ms` pass: the helper ticks as its loop would. */
   async advance(ms: number): Promise<void> {
     for (let passed = 0; passed < ms; passed += TICK_MS) {
@@ -205,6 +215,10 @@ export class FakeAgent {
     if (own) return own;
     const operation = /^\/install\/(\w+)$/.exec(path)?.[1];
     if (method === "POST" && operation) {
+      // DEVICE (spike #366): after a kill and a fresh Agent start, a finalize of the known client, with no form read first, answered 405.
+      if (this.#known.has(operation) && !this.#forms.has(operation)) {
+        return { status: progressRecording.finalizeAfterKill.status, text: progressRecording.finalizeAfterKill.body };
+      }
       // DEVICE (spike #366): finalize without a form first was never recorded; the 404 is a guess.
       if (!this.#forms.has(operation) || this.#downloads.has(operation)) return { status: 404, text: "{}" };
       const recorded = progressRecording.finalize[operation];

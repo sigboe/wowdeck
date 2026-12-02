@@ -4,8 +4,7 @@
  * one event through `nextDownload`, which is pure: no clock, no Agent, no
  * I/O. InstallWow drives it (the install call, the progress polls, then
  * the playable check, the registration) and publishes each new state.
- * Later steps (cancel, kill recovery, persistence) add their phases and
- * events here.
+ * Later steps (persistence) add their phases and events here.
  *
  * Transitions, by phase:
  *
@@ -14,6 +13,7 @@
  *   downloading --progress-->  preparing | downloading | checking
  *   preparing | downloading --paused--> paused
  *   paused      --resumed--->  resuming
+ *   preparing | downloading | resuming --lost--> resuming
  *   resuming    --progress-->  resuming (no sized download yet) | downloading | checking
  *   resuming    --paused---->  paused       (the Agent helper didn't start)
  *   checking    --checked--->  registering (playable) | repairing (not)
@@ -80,6 +80,19 @@
  * one starts while it waits. A pause is the player's; #394 tells it apart
  * from a pause for gameplay, #393 keeps it across an engine restart.
  *
+ * Recovery, by the engine (#392): the Agent helper or the Agent is lost
+ * under the download, or the Agent lost the download's operation (its 404
+ * to a progress read, spike #366, after a kill). While the Agent
+ * downloads (`downloadRecoverable`), that is no handoff: the download goes
+ * "resuming" and InstallWow resumes it as install.resume does, with a
+ * fresh helper and `POST /update`, never the install call again (the
+ * Agent refused a second finalize after a kill: 405). The engine bounds
+ * it (InstallWow's RECOVERIES). Everything else the Agent answers still
+ * hands off, and a paused, stopping or ended download is left alone. A
+ * Steam restart or a suspend that the Agent survives needs nothing: the
+ * next progress read answers (spike #366, kaptan: same Agent pid after
+ * both). One the Agent doesn't survive shows up as a lost Agent.
+ *
  * The progress answers are the Agent's `GET /install/<uid>`, undocumented
  * (ADR 0022), so `readAgentProgress` checks them against the shape
  * recorded on kaptan (spike #366, fixtures/install/agent/progress.json) and
@@ -113,6 +126,8 @@ export type DownloadEvent =
   | { type: "paused" }
   /** The player resumed it: the engine starts the Agent again and asks it to continue. */
   | { type: "resumed" }
+  /** The Agent helper or the Agent was lost under the download: the engine starts it again and asks it to continue. */
+  | { type: "lost" }
   /** The player cancelled it: the Agent is being stopped and the partial client removed. */
   | { type: "cancelled" }
   /** The playable check's read of `GET /game/<uid>`. */
@@ -138,6 +153,14 @@ const PROGRESSING: readonly InstallDownloadPhase[] = ["preparing", "downloading"
 /** The player may cancel: the Agent downloads, is stopped for a pause, or is started again. */
 const CANCELLABLE: readonly InstallDownloadPhase[] = ["preparing", "downloading", "paused", "resuming"];
 
+/**
+ * How the Agent is lost under a download: the helper ended or stops
+ * answering (helper_exited, agent_no_answer), the Agent stops answering the
+ * helper (agent_gone, agent_unreachable), or the Agent no longer knows the
+ * download's operation (operation_lost, readAgentProgress's 404).
+ */
+const LOST: readonly string[] = ["helper_exited", "agent_no_answer", "agent_gone", "agent_unreachable", "operation_lost"];
+
 /** An event the phase doesn't take: a bug in the caller, never an Agent answer. */
 export class IllegalTransition extends Error {
   constructor(phase: InstallDownloadPhase, event: DownloadEvent["type"]) {
@@ -158,6 +181,11 @@ export function downloadProgressing(download: InstallDownload | null): boolean {
 /** The player may pause it: the Agent downloads. Not before it took the call, nor past the download. */
 export function downloadPausable(download: InstallDownload | null): boolean {
   return download !== null && (download.phase === "preparing" || download.phase === "downloading");
+}
+
+/** The engine recovers from this failure, rather than handing off: the Agent was lost while it downloads. */
+export function downloadRecoverable(download: InstallDownload | null, error: EngineError): boolean {
+  return downloadProgressing(download) && LOST.includes(error.code);
 }
 
 /** The player may cancel it: there is a partial client to give up, and no step of the engine's half done (see the rule above). */
@@ -204,6 +232,9 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
     return { ...download, phase: "paused", bytesPerSecond: 0, secondsLeft: null };
   }
   if (event.type === "resumed" && phase === "paused") return { ...download, phase: "resuming" };
+  if (event.type === "lost" && PROGRESSING.includes(phase)) {
+    return { ...download, phase: "resuming", bytesPerSecond: 0, secondsLeft: null };
+  }
   if (event.type === "checked" && (phase === "checking" || phase === "repairing")) {
     return { ...download, phase: event.playable ? "registering" : "repairing", playable: event.playable };
   }
@@ -258,10 +289,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const count = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
-/** The Agent's answer to `GET /install/<uid>`; throws "agent_unexpected" or "unauthorized". */
+/** The Agent's answer to `GET /install/<uid>` or `GET /update/<uid>`; throws "operation_lost", "agent_unexpected" or "unauthorized". */
 export function readAgentProgress(answer: AgentAnswer): AgentProgress {
   if (answer.status === 401) throw new EngineError("unauthorized", "The Agent refused the helper");
-  // DEVICE (spike #366): 404 once the Agent lost the operation (killed); #392 recovers from it.
+  // DEVICE (spike #366): 404 once the Agent lost the operation (killed and started again); the engine recovers from it.
+  if (answer.status === 404) throw new EngineError("operation_lost", "The Agent lost the download");
   if (answer.status !== 200) throw unexpected(`progress status ${answer.status}`);
   let body: unknown;
   try {

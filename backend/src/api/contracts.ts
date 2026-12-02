@@ -1208,7 +1208,14 @@ export type InstallForm = {
  * removes the partial client, then ends in "handoff" (ADR 0022): the
  * player opens Battle.net and installs World of Warcraft there. Battle.net
  * and its shortcut stay; `appId` is that shortcut, so a surface offers a
- * button that starts it. Never retried.
+ * button that starts it. Never retried, with one exception: when the Agent
+ * helper or the Agent is lost while "preparing", "downloading" or
+ * "resuming" (killed, or ended with Steam or a suspend), or the Agent lost
+ * the download's operation, the engine starts it again and asks it to
+ * carry on, as install.resume does: the download goes "resuming" with no
+ * `error`, then on. A few recoveries in a row that fail end in the handoff
+ * with "agent_lost"; one the Agent can't be started for on WoWDeck's side
+ * (e.g. `agent_dat_missing`) leaves it "paused".
  * The player can pause it while "preparing" or "downloading"
  * (install.pause): "paused" while the Agent is stopped and nothing
  * downloads; install.resume moves it to "resuming" while the engine starts
@@ -1270,7 +1277,9 @@ export type InstallDownload = {
  * player to Battle.net's own window (ADR 0022): the Agent's undocumented
  * API answered with something unexpected or stopped answering, or the
  * downloaded client stayed unplayable after Blizzard's repair
- * ("not_playable"). Never retried.
+ * ("not_playable"). Never retried. "agent_lost": the Agent kept being lost
+ * under the download, and the engine's recoveries (InstallDownloadPhase)
+ * didn't keep it running.
  */
 export const AGENT_HANDOFF_CODES = [
   "agent_unexpected",
@@ -1280,6 +1289,7 @@ export const AGENT_HANDOFF_CODES = [
   "agent_no_answer",
   "helper_exited",
   "not_playable",
+  "agent_lost",
 ] as const;
 export type AgentHandoffCode = (typeof AGENT_HANDOFF_CODES)[number];
 
