@@ -13,6 +13,7 @@ import { AddonRecords, type AddonCommitEvidence, type AddonRecordsState, normali
 import { realStageFs, type FsStage, type StageFs } from "../fs/StageFs";
 import { UNREADABLE_STATE_MARKER } from "../addons/TransactionMarker";
 import { readSavedDownload, type SavedDownload } from "../install/ClientDownload";
+import { isShortcutAppId } from "../install/Shapes";
 
 /** One settings write: the settings before and after it. */
 export interface SettingsChange {
@@ -369,7 +370,7 @@ function transactionsFrom(stored: unknown): Pick<EngineState, "addonTransactions
 /** Stored Install WoW prefixes, anything but a shortcut appid dropped; nothing when there are none. */
 function prefixesFrom(stored: unknown): Pick<EngineState, "installWowPrefixes"> {
   const appIds = (Array.isArray(stored) ? stored : []).filter(
-    (appId): appId is number => Number.isInteger(appId) && appId > 0 && appId < 2 ** 32,
+    (appId): appId is number => isShortcutAppId(appId),
   );
   return appIds.length ? { installWowPrefixes: appIds } : {};
 }
@@ -380,9 +381,7 @@ function foldersFrom(stored: unknown): Pick<EngineState, "installWowFolders"> {
     (entry): entry is InstallWowFolder =>
       typeof entry === "object" &&
       entry !== null &&
-      Number.isInteger(entry.appId) &&
-      entry.appId > 0 &&
-      entry.appId < 2 ** 32 &&
+      isShortcutAppId(entry.appId) &&
       typeof entry.folder === "string" &&
       entry.folder.startsWith("/"),
   ).map(({ appId, folder }) => ({ appId, folder }));

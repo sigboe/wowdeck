@@ -23,6 +23,7 @@
 import type { InstallableClient, InstallForm } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import type { AgentAnswer } from "./AgentHelper";
+import { isRecord, unexpected as unexpectedAnswer } from "./Shapes";
 
 /** The patch service Install WoW reads clients from (PatchVersions reads us.version.battle.net). */
 const PATCH_URL = "http://us.patch.battle.net:1119";
@@ -38,14 +39,7 @@ export function installRequest(client: Pick<InstallableClient, "versionUid" | "p
   });
 }
 
-function unexpected(detail: string): EngineError {
-  console.error(JSON.stringify({ component: "install", form: "unexpected", detail }));
-  return new EngineError("agent_unexpected", "The Agent answered with something unexpected");
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const unexpected = (detail: string) => unexpectedAnswer("form", detail);
 
 /** `required_space_info.state` codes seen on kaptan (E-23). */
 const SPACE_ESTIMATING = 1005;

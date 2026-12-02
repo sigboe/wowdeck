@@ -132,6 +132,7 @@ import { EngineError } from "../../bridge/jsonl";
 import { installableWowClients } from "../clients";
 import type { AgentAnswer } from "./AgentHelper";
 import { SHARED_ROOT_ENTRIES } from "./PartialClient";
+import { isRecord, isShortcutAppId, unexpected as unexpectedAnswer } from "./Shapes";
 
 /** One progress answer from the Agent, the fields WoWDeck uses. */
 export interface AgentProgress {
@@ -320,7 +321,7 @@ export function restoreDownload(saved: SavedDownload, gone: EngineError | null):
 export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (!isRecord(stored)) return null;
   const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy } = stored;
-  if (!Number.isInteger(appId) || (appId as number) <= 0 || (appId as number) >= 2 ** 32) return null;
+  if (!isShortcutAppId(appId)) return null;
   if (!installableWowClients().some((client) => client.versionUid === versionUid)) return null;
   if (typeof folder !== "string" || !isAbsolute(folder) || /\p{Cc}/u.test(folder)) return null;
   if (typeof existed !== "boolean" || typeof playable !== "boolean") return null;
@@ -425,14 +426,7 @@ function progressed(download: InstallDownload, progress: AgentProgress): Install
   };
 }
 
-function unexpected(detail: string): EngineError {
-  console.error(JSON.stringify({ component: "install", download: "unexpected", detail }));
-  return new EngineError("agent_unexpected", "The Agent answered with something unexpected");
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const unexpected = (detail: string) => unexpectedAnswer("download", detail);
 
 const count = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 

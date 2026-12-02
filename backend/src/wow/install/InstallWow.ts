@@ -46,6 +46,7 @@ import { finalizeInstall, readInstallForm } from "./InstallForm";
 import { assertWowFolder, existingSharedEntries, NotAFolder, removePartialClient } from "./PartialClient";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
+import { isShortcutAppId } from "./Shapes";
 
 export interface InstallWowDeps {
   runner: PrefixRunner;
@@ -81,11 +82,6 @@ export interface InstallWowDeps {
    * every phase change (null once it ended), `load` once at start.
    */
   saved: { load(): SavedDownload | null; save(saved: SavedDownload | null): void };
-}
-
-/** A Steam shortcut's appid: a positive 32-bit integer. */
-function isShortcutAppId(appId: unknown): appId is number {
-  return Number.isInteger(appId) && (appId as number) > 0 && (appId as number) < 2 ** 32;
 }
 
 /** Blizzard's locale form: `enUS`, `deDE`, `zhTW`. */
