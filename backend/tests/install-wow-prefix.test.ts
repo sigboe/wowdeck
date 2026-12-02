@@ -62,7 +62,7 @@ function engine({ outcome = { status: "exited", code: 0 }, writes = true, compat
   const installWow = new InstallWow({
     runner,
     compatRoot: async () => compatRoot,
-    prefixes: { add: (appId) => void registered.push(appId) },
+    prefixes: { add: (appId) => void registered.push(appId), has: () => false },
     progress: (event) => progress.push(event),
     ...SETUP_ONLY,
     playOwner: owner,
@@ -188,7 +188,7 @@ describe("creating a shortcut's prefix (install.createPrefix)", () => {
         stop: async () => {},
       },
       compatRoot: async () => COMPAT,
-      prefixes: { add: () => {} },
+      prefixes: { add: () => {}, has: () => false },
       progress: () => {},
       ...SETUP_ONLY,
       playOwner: "wowdeck",

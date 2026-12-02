@@ -1,0 +1,250 @@
+/**
+ * The Agent helper, engine side (GLOSSARY: Agent helper; ADR 0022). The
+ * helper is a script inside a Battle.net prefix (`agent-helper.jscript`,
+ * shipped inside the engine as data) that starts Blizzard's Agent, takes
+ * its token and keeps it alive. This module starts it through the prefix
+ * runner, talks to it through a mailbox folder, and stops it.
+ *
+ * Why a mailbox folder and not the helper's stdin and stdout: the helper
+ * runs under gamescope, the runtime, Proton's launcher and Wine, and only
+ * files were proven to cross all of them (spike #366's driver.js). The
+ * folder is also independent of the engine's process, so a later engine can
+ * find a helper that outlived it. The protocol is described at the top of
+ * the script.
+ */
+
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { AgentStatus } from "../../api/contracts";
+import { EngineError } from "../../bridge/jsonl";
+import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
+import helperScript from "./agent-helper.jscript" with { type: "text" };
+
+export interface AgentHelperDeps {
+  runner: PrefixRunner;
+  wait: (ms: number) => Promise<void>;
+}
+
+/** One Agent call's answer, the token redacted by the helper. */
+export interface AgentAnswer {
+  status: number;
+  body: string;
+}
+
+/** Beside the prefix, as Battle.net's setup keeps its installer (InstallWow). */
+const MAILBOX = "wowdeck-agent";
+const SCRIPT = "agent-helper.js";
+/** Wine's own cscript; `//E:JScript` so the engine never depends on the file's extension. */
+const CSCRIPT = ["C:\\windows\\system32\\cscript.exe", "//nologo", "//E:JScript"];
+
+const POLL_MS = 250;
+/**
+ * How long a start waits for the helper to report the Agent ready: under
+ * the bridge's 120 s request timeout. The helper gives the Agent 90 s
+ * (spike #366: it answered after 6–7 s); Proton starts in about 6 s.
+ */
+const READY_POLLS = 400;
+/** An Agent call: the helper's own HTTP timeouts total 80 s at most. */
+const CALL_POLLS = 400;
+/** How long a stopped helper gets to end by itself before the runner ends the prefix. */
+const STOP_POLLS = 20;
+
+const MESSAGES: Record<string, string> = {
+  agent_missing: "Battle.net's Agent isn't in this prefix",
+  agent_dat_missing: "Battle.net's Agent.dat is missing, so the Agent's port is unknown",
+  unauthorized: "The Agent refused the helper",
+  agent_unexpected: "The Agent answered with something unexpected",
+  agent_no_answer: "The Agent didn't answer",
+  agent_gone: "The Agent stopped answering",
+  helper_exited: "The Agent helper ended by itself",
+  agent_unreachable: "The Agent couldn't be reached",
+  stop_failed: "The Agent kept running after it was stopped",
+};
+
+function engineError(code: string): EngineError {
+  return new EngineError(code, MESSAGES[code] ?? `The Agent helper failed (${code})`);
+}
+
+/** Structured, with no token and no path (AGENTS.md rule 8). */
+function log(fields: Record<string, unknown>): void {
+  console.error(JSON.stringify({ component: "install", ...fields }));
+}
+
+/** A host path as the prefix sees it: Wine maps `/` to drive Z:. */
+function windowsPath(path: string): string {
+  return `Z:${path.replaceAll("/", "\\")}`;
+}
+
+/** The mailbox's files are UTF-16LE with a byte-order mark, as Windows Script Host writes them. */
+function encode(text: string): Buffer {
+  return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, "utf16le")]);
+}
+
+function decode(bytes: Buffer): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString("utf16le");
+  return bytes.toString("utf8");
+}
+
+type HelperState =
+  | { state: "starting" }
+  | { state: "ready"; polls: number; agent: string }
+  | { state: "failed"; error: string }
+  | { state: "stopped" };
+
+export class AgentHelper {
+  #requests = 0;
+  #ended: RunOutcome | null = null;
+
+  private constructor(
+    private deps: AgentHelperDeps,
+    readonly compatData: string,
+    private mailbox: string,
+    run: Promise<RunOutcome>,
+  ) {
+    void run.then((outcome) => (this.#ended = outcome));
+  }
+
+  /** The helper's run has ended: by itself, or stopped. */
+  get ended(): boolean {
+    return this.#ended !== null;
+  }
+
+  /**
+   * Start the helper in `compatData`'s prefix and wait until the Agent
+   * answers it. A failure (an error the helper reports is never retried)
+   * leaves nothing running.
+   */
+  static async start(deps: AgentHelperDeps, compatData: string): Promise<AgentHelper> {
+    if ((await deps.runner.processes(compatData)).length > 0) {
+      throw new EngineError("prefix_busy", "Something is already running in this Battle.net's prefix");
+    }
+    const mailbox = join(compatData, MAILBOX);
+    await rm(mailbox, { recursive: true, force: true });
+    await mkdir(mailbox, { recursive: true });
+    await writeFile(join(mailbox, SCRIPT), helperScript);
+    const run = deps.runner
+      .run({ compatData, verb: "run", headless: true, command: [...CSCRIPT, windowsPath(join(mailbox, SCRIPT)), windowsPath(mailbox)] })
+      .catch((): RunOutcome => ({ status: "exited", code: -1 }));
+    const helper = new AgentHelper(deps, compatData, mailbox, run);
+    try {
+      await helper.#ready();
+    } catch (err) {
+      log({ agent: "failed", code: err instanceof EngineError ? err.code : "unknown" });
+      await helper.shutDown().catch(() => {});
+      throw err;
+    }
+    log({ agent: "ready" });
+    return helper;
+  }
+
+  async #state(): Promise<HelperState | null> {
+    const bytes = await readFile(join(this.mailbox, "state")).catch(() => null);
+    if (!bytes) return null;
+    try {
+      return JSON.parse(decode(bytes)) as HelperState;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Throws when the helper has ended or failed. */
+  async #alive(): Promise<HelperState | null> {
+    const state = await this.#state();
+    if (state?.state === "failed") throw engineError(state.error);
+    const ended = this.#ended;
+    if (ended) {
+      if (ended.status === "runtime_missing") throw new EngineError("runtime_missing", "Steam Linux Runtime 4 is not installed or cannot run here");
+      if (ended.status === "proton_missing") throw new EngineError("proton_missing", "Proton Experimental is not installed");
+      if (ended.status === "gamescope_missing") throw new EngineError("gamescope_missing", "gamescope was not found");
+      throw engineError(state?.state === "stopped" ? "agent_gone" : "helper_exited");
+    }
+    return state;
+  }
+
+  async #ready(): Promise<void> {
+    for (let poll = 0; poll < READY_POLLS; poll++) {
+      if ((await this.#alive())?.state === "ready") return;
+      await this.deps.wait(POLL_MS);
+    }
+    throw engineError("agent_no_answer");
+  }
+
+  /** Send one request and wait for its answer. */
+  async #request(lines: string[]): Promise<string> {
+    const id = ++this.#requests;
+    const path = join(this.mailbox, `req-${id}`);
+    await writeFile(`${path}.tmp`, encode(lines.join("\n")));
+    await rename(`${path}.tmp`, path);
+    const answer = join(this.mailbox, `res-${id}`);
+    for (let poll = 0; poll < CALL_POLLS; poll++) {
+      await this.deps.wait(POLL_MS);
+      const bytes = await readFile(answer).catch(() => null);
+      if (bytes) {
+        await rm(answer, { force: true });
+        return decode(bytes);
+      }
+      await this.#alive();
+    }
+    throw engineError("agent_no_answer");
+  }
+
+  /**
+   * One call to the Agent's local API with the helper's token: what later
+   * Install WoW steps build on. Throws "agent_unreachable" when the Agent
+   * didn't take the call.
+   */
+  async call(method: string, path: string, body = ""): Promise<AgentAnswer> {
+    const text = await this.#request(["call", method, path, body]);
+    const newline = text.indexOf("\n");
+    const head = newline < 0 ? text : text.slice(0, newline);
+    const rest = newline < 0 ? "" : text.slice(newline + 1);
+    if (/^\d+$/.test(head)) return { status: Number(head), body: rest };
+    const failed = /^error (\w+)$/.exec(head);
+    throw engineError(failed ? failed[1]! : "agent_unexpected");
+  }
+
+  /** The Agent's own answer to GET /agent, and how often the helper has polled it. */
+  async status(appId: number): Promise<AgentStatus> {
+    const answer = await this.call("GET", "/agent");
+    if (answer.status === 401) throw engineError("unauthorized");
+    let agent: { version?: unknown; region?: unknown; state?: unknown };
+    try {
+      agent = JSON.parse(answer.body) as typeof agent;
+    } catch {
+      throw engineError("agent_unexpected");
+    }
+    if (answer.status !== 200 || typeof agent.version !== "string" || typeof agent.state !== "number") {
+      throw engineError("agent_unexpected");
+    }
+    const state = await this.#state();
+    return {
+      appId,
+      version: agent.version,
+      region: typeof agent.region === "string" ? agent.region : "",
+      state: agent.state,
+      polls: state?.state === "ready" ? state.polls : 0,
+    };
+  }
+
+  /** Stop the helper and the Agent: asked first, then everything in the prefix ended. */
+  async stop(): Promise<void> {
+    if (!this.#ended) {
+      const id = ++this.#requests;
+      const path = join(this.mailbox, `req-${id}`);
+      await writeFile(`${path}.tmp`, encode("stop"));
+      await rename(`${path}.tmp`, path);
+      for (let poll = 0; poll < STOP_POLLS && !this.#ended; poll++) await this.deps.wait(POLL_MS);
+    }
+    await this.shutDown();
+    log({ agent: "stopped" });
+  }
+
+  /** End everything in the prefix without asking the helper, wait for the run, and take the mailbox away. */
+  async shutDown(): Promise<void> {
+    await this.deps.runner.stop(this.compatData);
+    for (let poll = 0; poll < STOP_POLLS && !this.#ended; poll++) await this.deps.wait(POLL_MS);
+    const left = await this.deps.runner.processes(this.compatData);
+    await rm(this.mailbox, { recursive: true, force: true });
+    if (!this.#ended || left.length > 0) throw engineError("stop_failed");
+  }
+}

@@ -91,7 +91,7 @@ function engine({
       },
     },
     compatRoot: async () => COMPAT,
-    prefixes: { add: (appId) => void registered.push(appId) },
+    prefixes: { add: (appId) => void registered.push(appId), has: () => false },
     progress: (event) => {
       progress.push(event);
       steps.push(`${event.step} ${event.status}`);

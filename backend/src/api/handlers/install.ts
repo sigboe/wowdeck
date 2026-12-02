@@ -13,5 +13,8 @@ export function installHandlers({ installWow, shortcutReadBack }: Pick<HandlerDe
     "install.setupBattleNet": ({ appId, lang }) => settle(() => installWow.setupBattleNet(appId, lang)),
     "install.clients": () => settle(() => installWow.clients()),
     "install.setupJob": async () => ({ job: installWow.setupJob() }),
+    "install.agentStart": ({ appId }) => settle(() => installWow.agentStart(appId)),
+    "install.agentStatus": () => settle(() => installWow.agentStatus()),
+    "install.agentStop": () => settle(() => installWow.agentStop()),
   } satisfies Partial<HandlerTable>;
 }

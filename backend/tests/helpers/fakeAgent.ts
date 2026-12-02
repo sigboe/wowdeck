@@ -1,0 +1,186 @@
+/**
+ * A prefix runner that runs the real Agent helper script (agent-helper.jscript)
+ * in-process against a recorded Blizzard Agent (fixtures/install/agent).
+ * Windows Script Host's objects are replaced by `io` below: Windows paths
+ * map to the test's folders (C: to the prefix's drive_c, Z: to /), and
+ * HTTP calls reach the fake Agent. Time is a counter the engine's `wait`
+ * advances, so the helper ticks every 250 ms as its own loop does (no wall
+ * clock, AGENTS.md rule 7).
+ */
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { PrefixRunner, ProtonRun, RunOutcome } from "../../src/wow/install/PrefixRunner";
+
+const recording = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/install/agent/agent.json"), "utf8")) as {
+  port: number;
+  getAgent: { status: number; body: string };
+  fromHost: { status: number; body: string };
+};
+
+/** The fake Agent's token: never in a log or a host file. */
+export const TOKEN = "Tk9UQVJFQUxUT0tFTjE";
+/** What the Agent's command line looks like in the prefix's process list. */
+export const AGENT_PROCESS = "C:\\ProgramData\\Battle.net\\Agent\\Agent.9886\\Agent.exe --internalclienttools";
+
+/** One step of the helper's own loop (WScript.Sleep(250)). */
+const TICK_MS = 250;
+/** DEVICE (spike #366): the Agent answered 6–7 s after it started. */
+const ANSWERS_AFTER_MS = 6500;
+/** DEVICE (spike #366): the Agent quits 10 s after its last client idles. */
+const IDLE_EXIT_MS = 10_000;
+
+interface Helper {
+  tick(): boolean;
+}
+
+/** The helper script, loaded the way cscript would run it but without WScript, so its main loop stays off. */
+function helperFactory(): (io: unknown, mailbox: string) => Helper {
+  const source = readFileSync(join(import.meta.dir, "../../src/wow/install/agent-helper.jscript"), "utf8");
+  return new Function(`${source}\nreturn AgentHelper;`)() as (io: unknown, mailbox: string) => Helper;
+}
+
+export interface AgentRequest {
+  method: string;
+  path: string;
+  body: string;
+  authorization: string;
+  at: number;
+}
+
+export interface FakeAgentOptions {
+  /** How GET /agent answers inside the prefix; "host" answers as the host gets it (401). */
+  answers?: "recorded" | "host";
+  /** Battle.net's setup wrote Agent.dat. */
+  agentDat?: boolean;
+}
+
+export class FakeAgent {
+  now = 0;
+  readonly runs: ProtonRun[] = [];
+  readonly requests: AgentRequest[] = [];
+  readonly started: string[] = [];
+  stops = 0;
+  #agentStartedAt: number | null = null;
+  #lastRequest = 0;
+  #helper: Helper | null = null;
+  #end: ((outcome: RunOutcome) => void) | null = null;
+
+  constructor(
+    readonly compatData: string,
+    private options: FakeAgentOptions = {},
+  ) {
+    const agent = join(compatData, "pfx/drive_c/ProgramData/Battle.net/Agent");
+    mkdirSync(join(agent, "Agent.9886"), { recursive: true });
+    writeFileSync(join(agent, "Agent.9886/Agent.exe"), "MZ");
+    // An older Agent beside it, as Battle.net's updates leave them.
+    mkdirSync(join(agent, "Agent.9801"), { recursive: true });
+    writeFileSync(join(agent, "Agent.9801/Agent.exe"), "MZ");
+    if (options.agentDat !== false) writeFileSync(join(agent, "Agent.dat"), `${recording.port}`);
+  }
+
+  /** The Agent runs: it was started, and it hasn't idled out or been stopped. */
+  get agentRunning(): boolean {
+    if (this.#agentStartedAt === null) return false;
+    const idleSince = Math.max(this.#lastRequest, this.#agentStartedAt + ANSWERS_AFTER_MS);
+    if (this.now - idleSince > IDLE_EXIT_MS) this.#agentStartedAt = null;
+    return this.#agentStartedAt !== null;
+  }
+
+  /** The longest time the Agent went without a request while it answered. */
+  longestIdle(): number {
+    let longest = 0;
+    for (let i = 1; i < this.requests.length; i++) {
+      longest = Math.max(longest, this.requests[i]!.at - this.requests[i - 1]!.at);
+    }
+    return longest;
+  }
+
+  /** Let `ms` pass: the helper ticks as its loop would. */
+  async advance(ms: number): Promise<void> {
+    for (let passed = 0; passed < ms; passed += TICK_MS) {
+      this.now += TICK_MS;
+      if (this.#helper && this.#helper.tick()) this.#finish({ status: "exited", code: 0 });
+    }
+  }
+
+  #finish(outcome: RunOutcome): void {
+    this.#helper = null;
+    this.#end?.(outcome);
+    this.#end = null;
+  }
+
+  #host(windowsPath: string): string {
+    const parts = windowsPath.slice(3).split("\\").filter(Boolean);
+    if (/^c:/i.test(windowsPath)) return join(this.compatData, "pfx/drive_c", ...parts);
+    if (/^z:/i.test(windowsPath)) return join("/", ...parts);
+    throw new Error(`not a drive path: ${windowsPath}`);
+  }
+
+  #http(port: number, method: string, path: string, body: string, authorization: string): { status: number; text: string } {
+    if (port !== recording.port || !this.agentRunning || this.now < this.#agentStartedAt! + ANSWERS_AFTER_MS) {
+      throw new Error("connection refused");
+    }
+    this.requests.push({ method, path, body, authorization, at: this.now });
+    this.#lastRequest = this.now;
+    if (method === "GET" && path === "/agent") {
+      if (this.options.answers === "host") return { status: recording.fromHost.status, text: recording.fromHost.body };
+      return { status: recording.getAgent.status, text: recording.getAgent.body.replace("<token>", TOKEN) };
+    }
+    if (authorization !== TOKEN) return { status: 401, text: "" };
+    return { status: 404, text: "{}" };
+  }
+
+  /** Windows Script Host as the helper uses it. */
+  #io() {
+    const read = (path: string): string => {
+      const bytes = readFileSync(this.#host(path));
+      return bytes[0] === 0xff && bytes[1] === 0xfe ? bytes.subarray(2).toString("utf16le") : bytes.toString("latin1");
+    };
+    return {
+      now: () => this.now,
+      exists: (path: string) => existsSync(this.#host(path)),
+      list: (path: string) => readdirSync(this.#host(path)),
+      read,
+      write: (path: string, text: string) => {
+        const host = this.#host(path);
+        writeFileSync(`${host}.tmp`, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, "utf16le")]));
+        renameSync(`${host}.tmp`, host);
+      },
+      remove: (path: string) => rmSync(this.#host(path), { force: true }),
+      http: (port: number, method: string, path: string, body: string, authorization: string) =>
+        this.#http(port, method, path, body, authorization),
+      start: (commandLine: string) => {
+        this.started.push(commandLine);
+        this.#agentStartedAt = this.now;
+        this.#lastRequest = this.now;
+        return {
+          terminate: () => {
+            this.#agentStartedAt = null;
+          },
+        };
+      },
+    };
+  }
+
+  readonly runner: PrefixRunner = {
+    run: async (run) => {
+      this.runs.push(run);
+      const mailbox = run.command[run.command.length - 1]!;
+      mkdirSync(dirname(this.#host(mailbox)), { recursive: true });
+      this.#helper = helperFactory()(this.#io(), mailbox);
+      return new Promise((resolve) => (this.#end = resolve));
+    },
+    processes: async () => {
+      const running: string[] = [];
+      if (this.#helper) running.push("C:\\windows\\system32\\cscript.exe //nologo agent-helper.js");
+      if (this.agentRunning) running.push(AGENT_PROCESS);
+      return running;
+    },
+    stop: async () => {
+      this.stops++;
+      this.#agentStartedAt = null;
+      if (this.#helper) this.#finish({ status: "exited", code: 143 });
+    },
+  };
+}

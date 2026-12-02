@@ -7,6 +7,7 @@
 import { lstat, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type {
+  AgentStatus,
   ExistingBattleNet,
   InstallableClient,
   InstallProgress,
@@ -18,6 +19,7 @@ import type {
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClients } from "../clients";
+import { AgentHelper } from "./AgentHelper";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
 
@@ -26,7 +28,7 @@ export interface InstallWowDeps {
   /** Steam's `steamapps/compatdata` folder, where Steam looks for a shortcut's prefix; null when no Steam is found. */
   compatRoot: () => Promise<string | null>;
   /** The prefixes Install WoW made (ADR 0020: the engine runs Blizzard's programs only in those or the player's chosen one). */
-  prefixes: { add(appId: number): void };
+  prefixes: { add(appId: number): void; has(appId: number): boolean };
   progress: (event: InstallProgress) => void;
   /** A Battle.net setup ended (`install.setupCompleted`). */
   completed: (event: InstallSetupCompletion) => void;
@@ -92,6 +94,8 @@ export class InstallWow {
   /** A step is running: Install WoW makes one prefix at a time. */
   #busy = false;
   #job: InstallSetupJob | null = null;
+  /** The one Agent helper: starting (helper null) or running. */
+  #agent: { appId: number; helper: AgentHelper | null } | null = null;
 
   constructor(private deps: InstallWowDeps) {}
 
@@ -198,6 +202,55 @@ export class InstallWow {
       this.deps.completed(completion);
     });
     return { appId };
+  }
+
+  /** install.agentStart (contracts.ts). */
+  async agentStart(appId: number): Promise<{ appId: number }> {
+    if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
+    if (this.deps.playOwner === "droiddeck") {
+      throw new EngineError("not_on_droiddeck", "DroidDeck runs Battle.net's Agent itself");
+    }
+    // ADR 0020: Blizzard's programs run only in a prefix Install WoW made.
+    if (!this.deps.prefixes.has(appId)) throw new EngineError("unknown_prefix", "Install WoW didn't make this prefix");
+    if (this.#agent) throw new EngineError("busy", "The Agent helper already runs");
+    if (this.#busy) throw new EngineError("busy", "A Battle.net setup is running");
+    const agent: { appId: number; helper: AgentHelper | null } = { appId, helper: null };
+    this.#agent = agent;
+    try {
+      agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId));
+    } catch (err) {
+      this.#agent = null;
+      throw err;
+    }
+    return { appId };
+  }
+
+  /** install.agentStatus (contracts.ts). */
+  async agentStatus(): Promise<{ agent: AgentStatus | null }> {
+    const agent = this.#agent;
+    if (!agent?.helper) return { agent: null };
+    try {
+      return { agent: await agent.helper.status(agent.appId) };
+    } catch (err) {
+      // A helper that ended is gone for good: clear it, so a new start can run.
+      if (agent.helper.ended && this.#agent === agent) {
+        this.#agent = null;
+        await agent.helper.shutDown().catch(() => {});
+      }
+      throw err;
+    }
+  }
+
+  /** install.agentStop (contracts.ts). */
+  async agentStop(): Promise<{ appId: number | null }> {
+    const agent = this.#agent;
+    if (!agent?.helper) return { appId: null };
+    try {
+      await agent.helper.stop();
+    } finally {
+      this.#agent = null;
+    }
+    return { appId: agent.appId };
   }
 
   #refuseToStart(appId: number): void {

@@ -420,7 +420,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       const client = await steamClientFolder(steam);
       return client && join(client, "steamapps", "compatdata");
     },
-    prefixes: { add: (appId) => store.addInstallWowPrefix(appId) },
+    prefixes: { add: (appId) => store.addInstallWowPrefix(appId), has: (appId) => store.installWowPrefixes().includes(appId) },
     progress: (event) => server.emit("install.progress", event),
     completed: (event) => server.emit("install.setupCompleted", event),
     shortcuts: shortcutReadBack,

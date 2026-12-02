@@ -1145,6 +1145,22 @@ export type InstallableClient = {
   name: string;
 };
 
+/**
+ * Blizzard's Agent as the Agent helper reads it (install.agentStatus):
+ * from the Agent's own `GET /agent`, its `version`, `region` (`us`, `eu`,
+ * …) and `state` code (1004 when idle, spike #366), plus `polls`, how
+ * many times the helper has kept the Agent alive since it connected (about
+ * once a second, so it grows while nothing else calls the Agent). `appId`
+ * is the shortcut whose prefix the Agent runs in.
+ */
+export type AgentStatus = {
+  appId: number;
+  version: string;
+  region: string;
+  state: number;
+  polls: number;
+};
+
 export interface MethodMap {
   // ── Install WoW (GLOSSARY) ──────────────────────────────────────────────
   /**
@@ -1249,6 +1265,50 @@ export interface MethodMap {
   "install.clients": {
     params: Record<string, never>;
     result: Settled<{ clients: InstallableClient[] }>;
+  };
+
+  /**
+   * Install WoW: start the Agent helper in the prefix of the shortcut
+   * `appId` (GLOSSARY: Agent helper; ADR 0022). Through the prefix runner,
+   * in a headless gamescope, the helper starts Blizzard's Agent, takes the
+   * Agent's token from `GET /agent` inside the prefix and keeps the Agent
+   * alive until install.agentStop. Answers once the Agent answers the
+   * helper (about 15 s). One helper runs at a time. A failure leaves nothing
+   * running and is never retried.
+   * `error.code`: "invalid_request", "not_on_droiddeck", "unknown_prefix"
+   * (Install WoW didn't make this prefix), "busy" (a helper or a Battle.net
+   * setup runs), "steam_missing", "prefix_busy" (something already runs in
+   * the prefix), "runtime_missing", "proton_missing", "gamescope_missing",
+   * "agent_missing" (no `Agent.exe` in the prefix), "agent_dat_missing"
+   * (no `Agent.dat`, so no port), "unauthorized" (`GET /agent` answered
+   * 401, as it does for a caller outside the prefix), "agent_unexpected",
+   * "agent_no_answer", "helper_exited" or "stop_failed".
+   */
+  "install.agentStart": {
+    params: { appId: number };
+    result: Settled<{ appId: number }>;
+  };
+
+  /**
+   * Install WoW: the Agent's status, read through the running Agent helper
+   * with a live `GET /agent`. `agent` is null when no helper runs.
+   * `error.code`: "agent_gone" (the Agent stopped answering the helper),
+   * "helper_exited", "unauthorized", "agent_unexpected", "agent_unreachable"
+   * or "agent_no_answer".
+   */
+  "install.agentStatus": {
+    params: Record<string, never>;
+    result: Settled<{ agent: AgentStatus | null }>;
+  };
+
+  /**
+   * Install WoW: stop the Agent helper and the Agent with it; everything
+   * left in the prefix is ended too. `appId` is the stopped helper's
+   * shortcut, null when none ran. `error.code`: "stop_failed".
+   */
+  "install.agentStop": {
+    params: Record<string, never>;
+    result: Settled<{ appId: number | null }>;
   };
 
   /** The Battle.net setup running now, so a reopened view re-attaches; null when none runs. */
