@@ -469,6 +469,13 @@ space is a generous estimate (11.5 GB for Classic Era, which took 4.6 GB),
 so WoWDeck says the client needs up to that much.
 _Avoid_: install dialog, download size
 
+**Client download**:
+WoWDeck downloading one WoW client into a WoW folder through Blizzard's
+Agent, from its start to its end. No account is needed. WoWDeck runs one at a
+time, and the engine keeps its state: where it is, how far it has got, and why
+it stopped. Every view reads that state, so none keeps a copy of its own.
+_Avoid_: install job, download task
+
 **Patch product**:
 The name Blizzard's patch servers give a WoW client's files, for example
 `wowf` for Forever or `wow_classic_era` for Classic Era. Install WoW downloads
