@@ -1161,6 +1161,42 @@ export type AgentStatus = {
   polls: number;
 };
 
+/**
+ * What a WoW client needs before its download starts (install.form), from
+ * its install form on Blizzard's Agent. `needsUpTo` is the space in bytes
+ * the client needs up to: the Agent's estimate runs high (11.5 GB for
+ * Classic Era, which downloaded 4.4 GB and took 4.6 GB on disk; spike
+ * #366), so show it as "needs up to", never as the download's size.
+ * `languages` are Blizzard's locales the client offers (`enUS`, `deDE`, …)
+ * in the Agent's order. `minSpec` is Blizzard's minimum: Windows version,
+ * RAM in MB, CPU speed in MHz, and whether it needs a 64-bit system.
+ * `folder` is the WoW folder the form was read for: the client downloads
+ * into that folder itself, with no extra level.
+ */
+export type InstallForm = {
+  versionUid: string;
+  folder: string;
+  needsUpTo: number;
+  languages: string[];
+  minSpec: { os: string; ramMb: number; cpuMhz: number; requires64bit: boolean };
+};
+
+/**
+ * The `install.*` error codes after which Install WoW stops and hands the
+ * player to Battle.net's own window (ADR 0022): the Agent's undocumented
+ * API answered with something unexpected or stopped answering. Never
+ * retried.
+ */
+export const AGENT_HANDOFF_CODES = [
+  "agent_unexpected",
+  "unauthorized",
+  "agent_gone",
+  "agent_unreachable",
+  "agent_no_answer",
+  "helper_exited",
+] as const;
+export type AgentHandoffCode = (typeof AGENT_HANDOFF_CODES)[number];
+
 export interface MethodMap {
   // ── Install WoW (GLOSSARY) ──────────────────────────────────────────────
   /**
@@ -1309,6 +1345,25 @@ export interface MethodMap {
   "install.agentStop": {
     params: Record<string, never>;
     result: Settled<{ appId: number | null }>;
+  };
+
+  /**
+   * Install WoW: the install form of the installable client `versionUid`
+   * (install.clients) for the WoW folder `folder`, an absolute host path,
+   * read through the running Agent helper (`POST /install`, which starts
+   * nothing on disk). The client needs up to `needsUpTo` bytes (see
+   * InstallForm). Battle.net's `DefaultInstallPath` plays no part: the
+   * folder given is where the client goes. One read, never retried.
+   * `error.code`: "invalid_request" (not an absolute folder),
+   * "not_installable" (not an installable client's version UID),
+   * "not_on_droiddeck", "agent_not_running" (install.agentStart first), or
+   * one of AGENT_HANDOFF_CODES ("agent_unexpected" when the Agent's answer
+   * isn't a form as recorded in spike #366), which ends in the ADR 0022
+   * handoff.
+   */
+  "install.form": {
+    params: { versionUid: string; folder: string };
+    result: Settled<{ form: InstallForm }>;
   };
 
   /** The Battle.net setup running now, so a reopened view re-attaches; null when none runs. */

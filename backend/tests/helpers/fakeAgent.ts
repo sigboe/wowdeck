@@ -18,6 +18,11 @@ const recording = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/ins
   fromHost: { status: number; body: string };
 };
 
+/** Each installable client's answer to POST /install, by version UID (spike #366). */
+const forms = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/install/agent/forms.json"), "utf8")) as {
+  forms: Record<string, { status: number; body: string }>;
+};
+
 /** The fake Agent's token: never in a log or a host file. */
 export const TOKEN = "Tk9UQVJFQUxUT0tFTjE";
 /** What the Agent's command line looks like in the prefix's process list. */
@@ -53,6 +58,8 @@ export interface FakeAgentOptions {
   answers?: "recorded" | "host";
   /** Battle.net's setup wrote Agent.dat. */
   agentDat?: boolean;
+  /** An answer of the test's own, ahead of the recorded ones; undefined falls through to them. */
+  answer?: (request: AgentRequest) => { status: number; text: string } | undefined;
 }
 
 export class FakeAgent {
@@ -128,6 +135,14 @@ export class FakeAgent {
       return { status: recording.getAgent.status, text: recording.getAgent.body.replace("<token>", TOKEN) };
     }
     if (authorization !== TOKEN) return { status: 401, text: "" };
+    const own = this.options.answer?.(this.requests.at(-1)!);
+    if (own) return own;
+    if (method === "POST" && path === "/install") {
+      const uid = (JSON.parse(body) as { uid?: string }).uid ?? "";
+      const form = forms.forms[uid];
+      // DEVICE (spike #366): an unknown uid was never recorded; the Agent's answer to it is a guess.
+      return form ? { status: form.status, text: form.body } : { status: 404, text: "{}" };
+    }
     return { status: 404, text: "{}" };
   }
 

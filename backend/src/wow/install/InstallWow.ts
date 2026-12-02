@@ -5,11 +5,12 @@
  */
 
 import { lstat, mkdir, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import type {
   AgentStatus,
   ExistingBattleNet,
   InstallableClient,
+  InstallForm,
   InstallProgress,
   InstallSetupCompletion,
   InstallSetupJob,
@@ -20,6 +21,7 @@ import type {
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClients } from "../clients";
 import { AgentHelper } from "./AgentHelper";
+import { readInstallForm } from "./InstallForm";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
 
@@ -229,11 +231,34 @@ export class InstallWow {
   async agentStatus(): Promise<{ agent: AgentStatus | null }> {
     const agent = this.#agent;
     if (!agent?.helper) return { agent: null };
+    const helper = agent.helper;
+    return { agent: await this.#throughAgent(agent, () => helper.status(agent.appId)) };
+  }
+
+  /** install.form (contracts.ts): one read, never retried (ADR 0022). */
+  async form(versionUid: string, folder: string): Promise<{ form: InstallForm }> {
+    if (this.deps.playOwner === "droiddeck") {
+      throw new EngineError("not_on_droiddeck", "DroidDeck sets up its WoW clients itself");
+    }
+    if (typeof folder !== "string" || !isAbsolute(folder) || /\p{Cc}/u.test(folder)) {
+      throw new EngineError("invalid_request", "Not an absolute folder");
+    }
+    const client = installableWowClients().find((candidate) => candidate.versionUid === versionUid);
+    if (!client) throw new EngineError("not_installable", "Not a WoW client Install WoW can download");
+    const agent = this.#agent;
+    if (!agent?.helper) throw new EngineError("agent_not_running", "The Agent helper isn't running");
+    const helper = agent.helper;
+    const form = await this.#throughAgent(agent, () => readInstallForm((...args) => helper.call(...args), client, folder));
+    log({ form: versionUid, needsUpTo: form.needsUpTo });
+    return { form };
+  }
+
+  /** One call through the running helper; a helper that ended is gone for good, so it is cleared and a new start can run. */
+  async #throughAgent<T>(agent: { appId: number; helper: AgentHelper | null }, work: () => Promise<T>): Promise<T> {
     try {
-      return { agent: await agent.helper.status(agent.appId) };
+      return await work();
     } catch (err) {
-      // A helper that ended is gone for good: clear it, so a new start can run.
-      if (agent.helper.ended && this.#agent === agent) {
+      if (agent.helper?.ended && this.#agent === agent) {
         this.#agent = null;
         await agent.helper.shutDown().catch(() => {});
       }
