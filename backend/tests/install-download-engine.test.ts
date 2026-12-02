@@ -433,7 +433,7 @@ describe("a client download (install.download)", () => {
       expect(e.events.slice(firstPlayable, firstFinished).some((event) => event.phase === "checking")).toBe(true);
     });
 
-    test("a client that stays unplayable after the repair ends in the handoff with not_playable: Agent stopped, partial client removed", async () => {
+    test("a client that stays unplayable after the repair ends in the handoff with not_playable: Agent stopped, its files kept for Battle.net's Scan and Repair", async () => {
       const e = await readyFor("wow_classic_era", { writesClient: true, game: { wow_classic_era: { answers: [classicEra.unplayable] } } });
       const startedAt = e.agent.now;
 
@@ -450,7 +450,12 @@ describe("a client download (install.download)", () => {
       expect(reads.at(-1)!.at - reads[1]!.at).toBeGreaterThanOrEqual(149 * 2000);
       expect(e.agent.now - startedAt).toBeLessThan(10 * 60_000);
       expect(e.agent.agentRunning).toBe(false);
-      expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(false);
+      expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+      // Fully downloaded: Battle.net's Scan and Repair reuses the files rather than downloading it all again.
+      expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(true);
+      expect(last.error!.message).toContain("Battle.net");
+      expect(last.error!.message).toContain("Scan and Repair");
+      expect(logged.join("\n")).toContain('"cleanup":"kept","reason":"not_playable"');
       expect(existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"))).toBe(true);
     });
 
@@ -1592,6 +1597,21 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
     expect(r.registered).toEqual([{ appId: APPID, folder: FOLDER, clientFolder: "_classic_era_" }]);
     expect(e.agent.started).toHaveLength(1);
     expect(r.saved.record).toBeNull();
+  });
+
+  test("a not_playable handoff the engine ended in the middle of keeps the client's files: only the Agent is stopped", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    e.exit();
+    e.saved.record = { ...e.saved.record!, phase: "stopping", error: { code: "not_playable", message: "unplayable" } };
+
+    const r = await restarted(e);
+    const last = await r.until(ended);
+
+    expect(last).toMatchObject({ phase: "handoff", error: { code: "not_playable" } });
+    expect(wowFolder()).toContain("_classic_era_");
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
   });
 
   test("a cancel the engine ended in the middle of finishes: the partial client goes, and it ends cancelled", async () => {

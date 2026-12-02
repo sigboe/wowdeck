@@ -487,7 +487,7 @@ The last step of a client download, after Blizzard's Agent says it is done.
 WoWDeck asks the Agent whether the client is playable. If it isn't, WoWDeck
 asks Blizzard's update to repair it once and asks again for up to five
 minutes. Only a playable client is ready. One that stays unplayable ends in
-the handoff. The Agent's own progress can say playable long before the end,
+the handoff, which keeps its files so Battle.net's Scan and Repair can fix it. The Agent's own progress can say playable long before the end,
 so WoWDeck never takes that as ready.
 _Avoid_: verify, validation
 
@@ -546,7 +546,8 @@ How a client download ends when Blizzard's Agent answers something WoWDeck
 doesn't expect. WoWDeck stops the Agent, removes the partial client from the
 WoW folder and keeps Battle.net and its shortcut. It then tells the player to
 open Battle.net and install World of Warcraft there, with a button that
-starts the shortcut. WoWDeck never retries the download, and it doesn't drive
+starts the shortcut. A client that is fully downloaded but stays unplayable
+keeps its files, and the player repairs it in Battle.net with Scan and Repair. WoWDeck never retries the download, and it doesn't drive
 Battle.net's window instead. An Agent that stops while it downloads gets an
 Agent recovery first, and only a recovery that keeps failing ends in the
 handoff. A saved download whose WoW folder or Battle.net is gone when the

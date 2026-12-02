@@ -1201,11 +1201,13 @@ export type InstallForm = {
  * WoW folder, linked to shortcut `appId`; "finished" after that, so ready.
  * A failed registration never fails the download: it still ends
  * "finished", with no `installationId`. A
- * client that stays unplayable ends in the handoff with "not_playable".
+ * client that stays unplayable ends in the handoff with "not_playable",
+ * its files kept (#388): it is fully downloaded, so Battle.net's Scan and
+ * Repair reuses them.
  * When the Agent answers
  * something WoWDeck doesn't expect (`error`, one of AGENT_HANDOFF_CODES),
  * the download goes "stopping" while the engine stops the Agent and
- * removes the partial client, then ends in "handoff" (ADR 0022): the
+ * removes the partial client (except after "not_playable"), then ends in "handoff" (ADR 0022): the
  * player opens Battle.net and installs World of Warcraft there. Battle.net
  * and its shortcut stay; `appId` is that shortcut, so a surface offers a
  * button that starts it. Never retried, with one exception: when the Agent
@@ -1320,7 +1322,7 @@ export interface GameplayReport {
  * player to Battle.net's own window (ADR 0022): the Agent's undocumented
  * API answered with something unexpected or stopped answering, or the
  * downloaded client stayed unplayable after Blizzard's repair
- * ("not_playable"). Never retried. "agent_lost": the Agent kept being lost
+ * ("not_playable": its files stay, for Battle.net's Scan and Repair). Never retried. "agent_lost": the Agent kept being lost
  * under the download, and the engine's recoveries (InstallDownloadPhase)
  * didn't keep it running. "wow_folder_gone", "battle_net_gone": at an
  * engine start, the saved download's WoW folder or Battle.net was gone.

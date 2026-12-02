@@ -41,7 +41,9 @@
  * or threw still ends "finished", with no installation.
  *
  * "stopping" is the one cleanup step (ClientDownloadRunner's #stopAndRemove): stop
- * the Agent, then remove the partial client. A failure ends in the ADR 0022
+ * the Agent, then remove the partial client; after "not_playable" the
+ * client is fully downloaded and stays, for Battle.net's Scan and Repair
+ * (#388). A failure ends in the ADR 0022
  * handoff once it is done; the player's cancel enters "stopping" with no
  * error and ends in "cancelled". "stopping" takes no failure, so a read
  * that fails while a cancel stops the Agent can't turn it into a handoff.

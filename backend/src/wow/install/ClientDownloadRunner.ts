@@ -743,13 +743,14 @@ export class ClientDownloadRunner {
       this.#apply(await read());
       if (this.#download?.phase !== "repairing") return;
     }
-    throw new EngineError("not_playable", "The downloaded client stayed unplayable after Blizzard's repair");
+    throw new EngineError("not_playable", "The downloaded client isn't playable. Open Battle.net and use Scan and Repair on it.");
   }
 
   /**
    * ADR 0022: the Agent answered something unexpected. Stop, clean up and
    * end in the handoff, which names Battle.net's shortcut (the download's
-   * appId) for the player to install from. Battle.net and its shortcut stay.
+   * appId) for the player to install from, or to repair the client in
+   * after "not_playable". Battle.net and its shortcut stay.
    */
   async #handOff(agent: RunningAgent | null, error: EngineError): Promise<void> {
     this.#apply({ type: "failed", error });
@@ -764,12 +765,20 @@ export class ClientDownloadRunner {
    * job (spike #366: error 2410) and would keep writing the files. The
    * files stay when the Agent can't be shown stopped (nothing may be left
    * in the prefix), or when the client folder was there before the download.
-   * PartialClient holds the rule for Battle.net's shared root files. Never
-   * throws: the download ends either way. With no helper (a resume whose
-   * helper didn't start), everything in the download's prefix is ended.
+   * A "not_playable" handoff keeps them too (#388): the client is fully
+   * downloaded, so Battle.net's Scan and Repair reuses the files rather
+   * than downloading it all again. PartialClient holds the rule for
+   * Battle.net's shared root files. Never throws: the download ends either
+   * way. With no helper (a resume whose helper didn't start), everything in
+   * the download's prefix is ended.
    */
   async #stopAndRemove(agent: RunningAgent | null): Promise<void> {
-    await this.#removeIfStopped(await this.#stopAgent(this.#download!.appId, agent, "cleanup"));
+    const compatData = await this.#stopAgent(this.#download!.appId, agent, "cleanup");
+    if (this.#download!.error?.code === "not_playable") {
+      log({ cleanup: "kept", reason: "not_playable" });
+      return;
+    }
+    await this.#removeIfStopped(compatData);
   }
 
   /** The cleanup step for a cancel while paused: the pause stopped the Agent already, so it only checks that nothing runs there. */

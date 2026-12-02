@@ -29,3 +29,9 @@ change it. When a call fails, Install WoW stops cleanly: it keeps
 Battle.net, removes the partial download, and tells the player to open
 Battle.net and install World of Warcraft there, with a button that starts
 it. We don't fall back to driving Battle.net's window.
+
+One handoff keeps the files (#388, 2026-12-03). When the client is fully
+downloaded but stays unplayable after Blizzard's repair (`not_playable`),
+Install WoW still stops the Agent and hands off, but it leaves the client
+in the WoW folder. The player opens Battle.net and runs Scan and Repair,
+which reuses those files instead of downloading the whole client again.
