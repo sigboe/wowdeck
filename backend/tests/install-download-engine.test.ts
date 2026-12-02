@@ -33,10 +33,11 @@ let logged: string[] = [];
 
 type Answer<T> = { result: T | null; error: { code: string; message: string } | null };
 
-function engine(options: FakeAgentOptions & { playOwner?: "wowdeck" | "droiddeck" } = {}) {
+function engine(options: FakeAgentOptions & { playOwner?: "wowdeck" | "droiddeck"; registerFails?: boolean } = {}) {
   const agent = new FakeAgent(PREFIX, options);
   const events: InstallDownload[] = [];
   const listeners: ((event: InstallDownload) => void)[] = [];
+  const registered: { appId: number; folder: string; clientFolder: string }[] = [];
   const installWow = new InstallWow({
     runner: agent.runner,
     compatRoot: async () => COMPAT,
@@ -46,6 +47,11 @@ function engine(options: FakeAgentOptions & { playOwner?: "wowdeck" | "droiddeck
     download: (event) => {
       events.push(event);
       for (const listener of listeners) listener(event);
+    },
+    register: async (download) => {
+      registered.push(download);
+      if (options.registerFails) throw new Error("state file refused the write");
+      return "ea10c2ff0f95";
     },
     shortcuts: { find: async () => null },
     steamShortcuts: async () => [],
@@ -66,6 +72,7 @@ function engine(options: FakeAgentOptions & { playOwner?: "wowdeck" | "droiddeck
   return {
     agent,
     events,
+    registered,
     call,
     start: () => call<Answer<{ appId: number }>>("install.agentStart", { appId: APPID }),
     form: (versionUid: string, folder = FOLDER) => call<Answer<unknown>>("install.form", { versionUid, folder }),
@@ -90,7 +97,7 @@ function downloadCalls(agent: FakeAgent) {
 }
 
 /** A ready engine: the helper runs and Classic Era's form was read. */
-async function readyFor(versionUid: string, options: FakeAgentOptions = {}) {
+async function readyFor(versionUid: string, options: Parameters<typeof engine>[0] = {}) {
   const e = engine(options);
   await e.start();
   await e.form(versionUid);
@@ -160,9 +167,12 @@ describe("a client download (install.download)", () => {
       secondsLeft: null,
       playable: true,
       error: null,
+      installationId: "ea10c2ff0f95",
     });
     const phases = e.events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]);
-    expect(phases).toEqual(["starting", "preparing", "downloading", "checking", "finished"]);
+    expect(phases).toEqual(["starting", "preparing", "downloading", "checking", "registering", "finished"]);
+    // Registered once, from the WoW folder, for the shortcut the download ran in.
+    expect(e.registered).toEqual([{ appId: APPID, folder: FOLDER, clientFolder: "_classic_era_" }]);
     // One poll per recorded answer up to the first "done": 43 working, then 1004.
     expect(downloadCalls(e.agent).filter((call) => call.method === "GET")).toHaveLength(44);
     expect(await e.state()).toEqual(last);
@@ -247,6 +257,18 @@ describe("a client download (install.download)", () => {
     await e.until((event) => event.versionUid === "wow" && ended(event));
   });
 
+  test("a registration that throws still finishes the playable client, with no installation, and keeps its files", async () => {
+    const e = await readyFor("wow_classic_era", { registerFails: true, writesClient: true });
+
+    await e.download("wow_classic_era");
+    const last = await e.until(ended);
+
+    expect(last).toMatchObject({ phase: "finished", playable: true, error: null, installationId: null });
+    expect(e.registered).toHaveLength(1);
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(true);
+    expect(logged.map((line) => JSON.parse(line))).toContainEqual({ component: "install", register: "failed", client: "_classic_era_", code: "unknown" });
+  });
+
   describe("the playable check: ready only once the Agent says the downloaded client is playable", () => {
     const classicEra = gameRecording.game.wow_classic_era!;
     const gameCalls = (agent: FakeAgent) => agent.requests.filter((request) => request.path === "/game/wow_classic_era");
@@ -286,7 +308,7 @@ describe("a client download (install.download)", () => {
 
       expect(repairing).toMatchObject({ playable: false, percent: 100, error: null });
       expect(refused.error?.code).toBe("download_running");
-      expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "checking", "repairing", "finished"]);
+      expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "checking", "repairing", "registering", "finished"]);
       expect(last).toMatchObject({ phase: "finished", playable: true, error: null });
       expect(updateCalls(e.agent)).toHaveLength(1);
       expect(updateCalls(e.agent)[0]).toMatchObject({ method: "POST", authorization: TOKEN });

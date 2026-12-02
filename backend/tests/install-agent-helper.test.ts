@@ -35,6 +35,7 @@ function engine(options: FakeAgentOptions & { madeByInstallWow?: number[] } = {}
     progress: () => {},
     completed: () => {},
     download: () => {},
+    register: async () => null,
     shortcuts: { find: async () => null },
     steamShortcuts: async () => [],
     fetchInstaller: async () => {},

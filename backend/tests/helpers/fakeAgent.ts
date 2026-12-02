@@ -253,7 +253,7 @@ export class FakeAgent {
     const folder = installableWowClients().find((client) => client.versionUid === uid)!.folder;
     const wow = this.#host((JSON.parse(body) as { game_dir: string }).game_dir.replaceAll("/", "\\"));
     mkdirSync(join(wow, folder), { recursive: true });
-    writeFileSync(join(wow, folder, ".flavor.info"), uid);
+    writeFileSync(join(wow, folder, ".flavor.info"), `Product Flavor!STRING:0\n${uid}\n`);
     mkdirSync(join(wow, "Data", "data"), { recursive: true });
     writeFileSync(join(wow, "Data", "data", "data.000"), "casc");
     writeFileSync(join(wow, ".product.db"), "db");

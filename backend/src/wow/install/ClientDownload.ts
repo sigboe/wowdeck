@@ -3,17 +3,18 @@
  * download). The state is the contract's InstallDownload; every change is
  * one event through `nextDownload`, which is pure: no clock, no Agent, no
  * I/O. InstallWow drives it (the install call, the progress polls, then
- * the playable check) and publishes each new state. Later steps
- * (registration, pause and resume, cancel, kill recovery, persistence)
- * add their phases and events here.
+ * the playable check, the registration) and publishes each new state.
+ * Later steps (pause and resume, cancel, kill recovery, persistence) add
+ * their phases and events here.
  *
  * Transitions, by phase:
  *
  *   starting    --accepted-->  preparing
  *   preparing   --progress-->  preparing | downloading | checking
  *   downloading --progress-->  preparing | downloading | checking
- *   checking    --checked--->  finished (playable) | repairing (not)
- *   repairing   --checked--->  finished (playable) | repairing (not)
+ *   checking    --checked--->  registering (playable) | repairing (not)
+ *   repairing   --checked--->  registering (playable) | repairing (not)
+ *   registering --registered-> finished
  *   starting … repairing --failed--> stopping
  *   stopping    --cleaned--->  handoff      (stopping with an error)
  *
@@ -23,6 +24,13 @@
  * reports the download done. "repairing" is the engine's `POST /update`
  * and its re-reads; how long it may take is the engine's bound, which
  * ends it with a "failed" ("not_playable").
+ *
+ * "registering" is Find WoW's detection run on the WoW folder (InstallWow's
+ * #register). It is part of reaching "finished", so a view told "finished"
+ * already finds the installation in installations.list. It takes no
+ * "failed": the client is downloaded and playable, so nothing about
+ * registering it may stop or remove it. A registration that found nothing
+ * or threw still ends "finished", with no installation.
  *
  * "stopping" is the one cleanup step (InstallWow's #stopAndRemove): stop
  * the Agent, then remove the partial client. A failure ends in the ADR 0022
@@ -61,6 +69,8 @@ export type DownloadEvent =
   | { type: "progress"; progress: AgentProgress }
   /** The playable check's read of `GET /game/<uid>`. */
   | { type: "checked"; playable: boolean }
+  /** Find WoW's detection ran on the WoW folder: the installation it registered, or null when it registered none. */
+  | { type: "registered"; installationId: string | null }
   | { type: "failed"; error: EngineError }
   /** The cleanup step ended: the Agent is stopped and the partial client removed (or kept, when that wasn't safe). */
   | { type: "cleaned" };
@@ -73,7 +83,7 @@ const DOWNLOADING = 500;
 
 /** The Agent works on the download: a failure from these stops it. */
 const ACTIVE: readonly InstallDownloadPhase[] = ["starting", "preparing", "downloading", "checking", "repairing"];
-const RUNNING: readonly InstallDownloadPhase[] = [...ACTIVE, "stopping"];
+const RUNNING: readonly InstallDownloadPhase[] = [...ACTIVE, "registering", "stopping"];
 
 /** An event the phase doesn't take: a bug in the caller, never an Agent answer. */
 export class IllegalTransition extends Error {
@@ -103,6 +113,7 @@ export function startDownload(start: { appId: number; versionUid: string; folder
     secondsLeft: null,
     playable: false,
     error: null,
+    installationId: null,
   };
 }
 
@@ -120,7 +131,10 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
   if (event.type === "accepted" && phase === "starting") return { ...download, phase: "preparing" };
   if (event.type === "progress" && (phase === "preparing" || phase === "downloading")) return progressed(download, event.progress);
   if (event.type === "checked" && (phase === "checking" || phase === "repairing")) {
-    return { ...download, phase: event.playable ? "finished" : "repairing", playable: event.playable };
+    return { ...download, phase: event.playable ? "registering" : "repairing", playable: event.playable };
+  }
+  if (event.type === "registered" && phase === "registering") {
+    return { ...download, phase: "finished", installationId: event.installationId };
   }
   throw new IllegalTransition(phase, event.type);
 }

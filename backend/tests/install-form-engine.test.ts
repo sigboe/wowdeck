@@ -34,6 +34,7 @@ function engine(options: FakeAgentOptions & { playOwner?: "wowdeck" | "droiddeck
     progress: () => {},
     completed: () => {},
     download: () => {},
+    register: async () => null,
     shortcuts: { find: async () => null },
     steamShortcuts: async () => [],
     fetchInstaller: async () => {},

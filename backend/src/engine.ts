@@ -111,6 +111,8 @@ export interface EngineConfig {
   launchWorld?: LaunchWorld;
   /** Every process Install WoW starts; this machine's Steam Linux Runtime and Proton when unset. */
   prefixRunner?: PrefixRunner;
+  /** How Install WoW waits between its polls; real timers unless tests advance a fake clock. */
+  installWait?: (ms: number) => Promise<void>;
   /** Bounded launch artwork file reads; real filesystem unless overridden in tests. */
   launchIconRead?: LaunchIconRead;
   /** Atomic launch artwork publication; overridable for filesystem failure tests. */
@@ -424,10 +426,16 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     progress: (event) => server.emit("install.progress", event),
     completed: (event) => server.emit("install.setupCompleted", event),
     download: (event) => server.emit("install.download", event),
+    // Find WoW's own detection (foundListeners: linked games, update checks), then the list for My Addons.
+    register: async (download) => {
+      const installation = await installationService.register(homeDir, download);
+      server.emit("installations.changed", { installations: await installationService.listed() });
+      return installation?.id ?? null;
+    },
     shortcuts: shortcutReadBack,
     steamShortcuts: () => steam.steamShortcuts(),
     fetchInstaller: (destination) => fetchBattleNetSetup(destination),
-    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    wait: config.installWait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     playOwner,
     patchStatus: (product) => patchStatus(network, product),
   });

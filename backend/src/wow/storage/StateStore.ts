@@ -41,6 +41,19 @@ export interface EngineState {
    * Battle.net). Absent in older files and until the first one.
    */
   installWowPrefixes?: number[];
+  /**
+   * The WoW folders Install WoW downloaded a client into, each with the
+   * Battle.net shortcut it ran in: detection searches each and links what it
+   * finds to that shortcut, on every scan (InstallationDetector
+   * `shortcutFolders`). Absent in older files and until the first one.
+   */
+  installWowFolders?: InstallWowFolder[];
+}
+
+/** A WoW folder Install WoW downloaded into, and its Battle.net shortcut (EngineState.installWowFolders). */
+export interface InstallWowFolder {
+  appId: number;
+  folder: string;
 }
 
 export class StateStore {
@@ -91,6 +104,7 @@ export class StateStore {
         ...transactionsFrom(parsed.addonTransactions),
         ...(typeof parsed.deviceId === "string" && parsed.deviceId ? { deviceId: parsed.deviceId } : {}),
         ...prefixesFrom(parsed.installWowPrefixes),
+        ...foldersFrom(parsed.installWowFolders),
       };
       // The migration runs once: its result is written now, so the next
       // load finds no old keys to migrate again.
@@ -154,6 +168,20 @@ export class StateStore {
     const state = this.load();
     if (state.installWowPrefixes?.includes(appId)) return;
     state.installWowPrefixes = [...(state.installWowPrefixes ?? []), appId];
+    void this.persist();
+  }
+
+  /** The WoW folders Install WoW downloaded into (EngineState.installWowFolders). */
+  installWowFolders(): InstallWowFolder[] {
+    return (this.load().installWowFolders ?? []).map((entry) => ({ ...entry }));
+  }
+
+  /** Record a WoW folder Install WoW downloaded into, once per shortcut and folder; written at once, like the prefixes. */
+  addInstallWowFolder(entry: InstallWowFolder): void {
+    const state = this.load();
+    const known = state.installWowFolders ?? [];
+    if (known.some(({ appId, folder }) => appId === entry.appId && folder === entry.folder)) return;
+    state.installWowFolders = [...known, { appId: entry.appId, folder: entry.folder }];
     void this.persist();
   }
 
@@ -319,6 +347,21 @@ function prefixesFrom(stored: unknown): Pick<EngineState, "installWowPrefixes"> 
     (appId): appId is number => Number.isInteger(appId) && appId > 0 && appId < 2 ** 32,
   );
   return appIds.length ? { installWowPrefixes: appIds } : {};
+}
+
+/** Stored Install WoW folders, anything but an absolute folder with a shortcut appid dropped; nothing when there are none. */
+function foldersFrom(stored: unknown): Pick<EngineState, "installWowFolders"> {
+  const folders = (Array.isArray(stored) ? stored : []).filter(
+    (entry): entry is InstallWowFolder =>
+      typeof entry === "object" &&
+      entry !== null &&
+      Number.isInteger(entry.appId) &&
+      entry.appId > 0 &&
+      entry.appId < 2 ** 32 &&
+      typeof entry.folder === "string" &&
+      entry.folder.startsWith("/"),
+  ).map(({ appId, folder }) => ({ appId, folder }));
+  return folders.length ? { installWowFolders: folders } : {};
 }
 
 /** Stored removed installations, malformed entries dropped; nothing when there are none. */

@@ -43,7 +43,7 @@ function run(...events: Parameters<typeof nextDownload>[1][]): InstallDownload {
 }
 
 describe("the client download's transitions", () => {
-  test("starting → preparing → downloading → finished, running until the end", () => {
+  test("starting → preparing → downloading → checking → registering → finished, running until the end", () => {
     const starting = startDownload(start);
     const preparing = run({ type: "accepted" });
     const downloading = run({ type: "accepted" }, { type: "progress", progress: working(0.5, 2_000_000_000) });
@@ -52,15 +52,20 @@ describe("the client download's transitions", () => {
       { type: "progress", progress: working(0.5, 2_000_000_000) },
       { type: "progress", progress: done },
     );
-    const finished = nextDownload(checking, { type: "checked", playable: true });
+    const registering = nextDownload(checking, { type: "checked", playable: true });
+    const finished = nextDownload(registering, { type: "registered", installationId: "ea10c2ff0f95" });
 
-    expect([starting, preparing, downloading, checking, finished].map((d) => [d.phase, downloadRunning(d)])).toEqual([
+    expect([starting, preparing, downloading, checking, registering, finished].map((d) => [d.phase, downloadRunning(d)])).toEqual([
       ["starting", true],
       ["preparing", true],
       ["downloading", true],
       ["checking", true],
+      ["registering", true],
       ["finished", false],
     ]);
+    expect(starting.installationId).toBeNull();
+    expect(registering.installationId).toBeNull();
+    expect(finished.installationId).toBe("ea10c2ff0f95");
     expect(downloading).toMatchObject({ percent: 50, bytes: { done: 2_000_000_000, total: 4_401_709_011 }, secondsLeft: 300 });
     // The Agent's done stage reads 0 of 0: the known total stays.
     expect(finished).toMatchObject({ percent: 100, bytes: { done: 4_401_709_011, total: 4_401_709_011 }, playable: true });
@@ -101,7 +106,7 @@ describe("the client download's transitions", () => {
   });
 
   test("an ended download takes no event, and progress needs the Agent to have taken the call", () => {
-    const finished = run({ type: "accepted" }, { type: "progress", progress: done }, { type: "checked", playable: true });
+    const finished = run({ type: "accepted" }, { type: "progress", progress: done }, { type: "checked", playable: true }, { type: "registered", installationId: "a" });
     const stopping = run({ type: "failed", error: failure });
     const handoff = run({ type: "failed", error: failure }, { type: "cleaned" });
 
@@ -117,6 +122,8 @@ describe("the client download's transitions", () => {
     expect(() => nextDownload(finished, { type: "checked", playable: true })).toThrow(IllegalTransition);
     expect(() => run({ type: "accepted" }, { type: "checked", playable: true })).toThrow(IllegalTransition);
     expect(() => run({ type: "accepted" }, { type: "progress", progress: done }, { type: "progress", progress: done })).toThrow(IllegalTransition);
+    expect(() => nextDownload(finished, { type: "registered", installationId: "a" })).toThrow(IllegalTransition);
+    expect(() => run({ type: "accepted" }, { type: "progress", progress: done }, { type: "registered", installationId: "a" })).toThrow(IllegalTransition);
   });
 
   describe("the playable check, once the Agent reports the download done", () => {
@@ -129,20 +136,24 @@ describe("the client download's transitions", () => {
       expect(downloadProgressing(state)).toBe(false);
     });
 
-    test("a playable client is finished: the client is ready", () => {
-      expect(nextDownload(checking(), { type: "checked", playable: true })).toMatchObject({ phase: "finished", playable: true, percent: 100, error: null });
+    test("a playable client is registered as an installation next, still running", () => {
+      const registering = nextDownload(checking(), { type: "checked", playable: true });
+
+      expect(registering).toMatchObject({ phase: "registering", playable: true, percent: 100, error: null, installationId: null });
+      expect(downloadRunning(registering)).toBe(true);
+      expect(downloadProgressing(registering)).toBe(false);
     });
 
     test("an unplayable client is repaired, stays repairing while it reads unplayable, and is finished once playable", () => {
       const repairing = nextDownload(checking(), { type: "checked", playable: false });
       const still = nextDownload(repairing, { type: "checked", playable: false });
-      const finished = nextDownload(still, { type: "checked", playable: true });
+      const registering = nextDownload(still, { type: "checked", playable: true });
 
       expect(repairing).toMatchObject({ phase: "repairing", playable: false, percent: 100 });
       expect(downloadRunning(repairing)).toBe(true);
       expect(downloadProgressing(repairing)).toBe(false);
       expect(still).toEqual(repairing);
-      expect(finished).toMatchObject({ phase: "finished", playable: true });
+      expect(registering).toMatchObject({ phase: "registering", playable: true });
     });
 
     test("a client that stays unplayable ends in the handoff", () => {
@@ -151,6 +162,32 @@ describe("the client download's transitions", () => {
 
       expect(stopping).toMatchObject({ phase: "stopping", error: { code: "not_playable" } });
       expect(nextDownload(stopping, { type: "cleaned" })).toMatchObject({ phase: "handoff", playable: false, error: { code: "not_playable" } });
+    });
+  });
+
+  describe("registration, once the client is playable", () => {
+    const registering = () =>
+      run({ type: "accepted" }, { type: "progress", progress: done }, { type: "checked", playable: true });
+
+    test("a registered client is finished, naming its installation: the client is ready", () => {
+      expect(nextDownload(registering(), { type: "registered", installationId: "ea10c2ff0f95" })).toMatchObject({
+        phase: "finished",
+        playable: true,
+        percent: 100,
+        error: null,
+        installationId: "ea10c2ff0f95",
+      });
+    });
+
+    test("a client Find WoW couldn't register is still finished, with no installation, never handed off", () => {
+      expect(nextDownload(registering(), { type: "registered", installationId: null })).toMatchObject({
+        phase: "finished",
+        playable: true,
+        error: null,
+        installationId: null,
+      });
+      // The client is downloaded and playable: nothing about registering may remove it.
+      expect(() => nextDownload(registering(), { type: "failed", error: failure })).toThrow(IllegalTransition);
     });
   });
 

@@ -98,6 +98,7 @@ function engine({
     },
     completed: (event) => completed(event),
     download: () => {},
+    register: async () => null,
     shortcuts: { find: async (appId) => (shortcut?.appId === appId ? shortcut : null) },
     steamShortcuts: async () => [],
     fetchInstaller: async (destination) => {

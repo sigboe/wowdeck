@@ -1196,7 +1196,11 @@ export type InstallForm = {
  * reports the client downloaded, while the engine reads whether it is
  * playable (`GET /game/<uid>`); "repairing" when it wasn't, while Blizzard's
  * update repairs it (`POST /update`, spike #366: a flipped `playable` fixed
- * in under 40 s); "finished" once the client is playable, so ready. A
+ * in under 40 s); "registering" once it is playable, while Find WoW's
+ * detection registers the new installation (GLOSSARY: Installation) from the
+ * WoW folder, linked to shortcut `appId`; "finished" after that, so ready.
+ * A failed registration never fails the download: it still ends
+ * "finished", with no `installationId`. A
  * client that stays unplayable ends in the handoff with "not_playable".
  * When the Agent answers
  * something WoWDeck doesn't expect (`error`, one of AGENT_HANDOFF_CODES),
@@ -1212,6 +1216,7 @@ export type InstallDownloadPhase =
   | "downloading"
   | "checking"
   | "repairing"
+  | "registering"
   | "finished"
   | "stopping"
   | "handoff";
@@ -1229,6 +1234,9 @@ export type InstallDownloadPhase =
  * `phase` is "finished", which is always playable. `error` is set in "stopping" and "handoff" only:
  * one of AGENT_HANDOFF_CODES, why the download ended in the ADR 0022
  * handoff. In "handoff", `appId` is the Battle.net shortcut to start.
+ * `installationId` is set in "finished" only: the installation the client
+ * became (installations.list), linked to shortcut `appId`; null when
+ * detection didn't find it, so the player runs Find WoW installations.
  */
 export type InstallDownload = {
   appId: number;
@@ -1241,6 +1249,7 @@ export type InstallDownload = {
   secondsLeft: number | null;
   playable: boolean;
   error: { code: string; message: string } | null;
+  installationId: string | null;
 };
 
 /**
@@ -2786,8 +2795,9 @@ export interface EventMap {
   /**
    * An installation's availability flipped: a drive was mounted or
    * unmounted under the removable media folder (/run/media), or a read
-   * found a folder come or go. The whole list, as installations.list
-   * answers it. Not sent when nothing flipped.
+   * found a folder come or go. Also sent once Install WoW's download
+   * registered its installation (InstallDownload "registering"). The whole
+   * list, as installations.list answers it. Not sent when nothing flipped.
    */
   "installations.changed": { installations: Installation[] };
   /**

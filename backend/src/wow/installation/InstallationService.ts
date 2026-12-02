@@ -10,6 +10,7 @@ import type { FoundInstallation, Installation, InstallationAvailability, Install
 import type { RemovedInstallation, WowInstallation } from "../models";
 import type { StateStore } from "../storage/StateStore";
 import { InstallationUnavailableError, NotFoundError, ValidationError } from "../errors";
+import { join } from "node:path";
 import { isDirectory } from "../fs/safe-fs";
 import {
   getClientFullName,
@@ -183,7 +184,7 @@ export class InstallationService {
    * the list, leaving out removed ones; the whole list after.
    */
   async scan(homeDir: string): Promise<Installation[]> {
-    await this.#scan(homeDir, false);
+    await this.#scan(homeDir);
     return await this.listed();
   }
 
@@ -193,20 +194,40 @@ export class InstallationService {
    * deleted folder) stays removed. `restored` counts those brought back.
    */
   async find(homeDir: string): Promise<{ installations: Installation[]; restored: number }> {
-    const restored = await this.#scan(homeDir, true);
+    const restored = await this.#scan(homeDir, () => true);
     return { installations: await this.listed(), restored };
   }
 
-  async #scan(homeDir: string, restore: boolean): Promise<number> {
+  /**
+   * Install WoW downloaded a client into `folder` through Battle.net
+   * shortcut `appId`: remember the folder for that shortcut, so every scan
+   * from now on searches it and links what it holds to the shortcut, then
+   * run the automatic scan. A removed installation in `clientFolder` comes
+   * back: the player just installed it there, as adding its folder by hand
+   * would. Answers the installation in `clientFolder`, or null when
+   * detection doesn't recognise it. Detects into the same list as every
+   * scan, so a known installation is updated, never added twice.
+   */
+  async register(homeDir: string, download: { appId: number; folder: string; clientFolder: string }): Promise<Installation | null> {
+    const id = installationIdFor(normalizePath(join(download.folder, download.clientFolder)));
+    this.store.addInstallWowFolder({ appId: download.appId, folder: normalizePath(download.folder) });
+    await this.#scan(homeDir, (found) => found === id);
+    const installation = this.store.installations.find((i) => i.id === id);
+    return installation ? this.#wire(installation) : null;
+  }
+
+  /** Detect into the list; `restore` says which removed installations found come back. */
+  async #scan(homeDir: string, restore: (id: string) => boolean = () => false): Promise<number> {
     const detector = new InstallationDetector({
       homeDir,
       customPaths: this.store.settings.customWowPaths,
+      shortcutFolders: this.store.installWowFolders(),
       removableMediaRoot: this.probe.removableMedia,
     });
     const found = await detector.detect();
     const removed = this.store.removedInstallations;
     const removedIds = new Set(removed.map((r) => r.id));
-    const restored = new Set(restore ? found.filter((f) => removedIds.has(f.id)).map((f) => f.id) : []);
+    const restored = new Set(found.filter((f) => removedIds.has(f.id) && restore(f.id)).map((f) => f.id));
     const kept = restorePreferences(found.filter((f) => !removedIds.has(f.id) || restored.has(f.id)), removed);
     // Keep installations through an unmounted drive, but never keep stale shortcut links.
     this.store.setInstallations(

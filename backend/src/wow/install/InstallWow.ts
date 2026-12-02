@@ -49,6 +49,13 @@ export interface InstallWowDeps {
   completed: (event: InstallSetupCompletion) => void;
   /** WoWDeck's client download changed (`install.download`). */
   download: (event: InstallDownload) => void;
+  /**
+   * Find WoW's detection, run for a client downloaded into `folder`
+   * (its own folder `clientFolder` there) through shortcut `appId`
+   * (InstallationService.register, then `installations.changed`). Answers
+   * the installation's id, or null when detection found none.
+   */
+  register: (download: { appId: number; folder: string; clientFolder: string }) => Promise<string | null>;
   /** The shortcut read-back (ShortcutReadBack). */
   shortcuts: { find(appId: number): Promise<SavedShortcut | null> };
   /** Every Steam user's shortcuts, as Find WoW reads them (InstallationDetector.steamShortcuts). */
@@ -375,7 +382,29 @@ export class InstallWow {
       if (this.#download?.phase === "checking") await this.#checkPlayable(agent, helper, versionUid);
     } catch (err) {
       await this.#handOff(agent, helper, asEngineError(err));
+      return;
     }
+    if (this.#download?.phase === "registering") await this.#register();
+  }
+
+  /**
+   * The registration (ClientDownload "registering"): Find WoW's detection
+   * on the WoW folder, linked to the download's shortcut, then "finished".
+   * Never throws and never hands off: the client is downloaded and
+   * playable, so a registration that fails only leaves it unregistered,
+   * for Find WoW installations to pick up.
+   */
+  async #register(): Promise<void> {
+    const { appId } = this.#download!;
+    const { wowFolder, clientFolder } = this.#target!;
+    let installationId: string | null = null;
+    try {
+      installationId = await this.deps.register({ appId, folder: wowFolder, clientFolder });
+      log({ register: installationId ? "registered" : "not_found", client: clientFolder });
+    } catch (err) {
+      log({ register: "failed", client: clientFolder, code: (err as { code?: unknown }).code ?? "unknown" });
+    }
+    this.#apply({ type: "registered", installationId });
   }
 
   /**
