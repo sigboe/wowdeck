@@ -206,6 +206,8 @@ export class InstallWow {
   #job: InstallSetupJob | null = null;
   /** The one Agent helper: starting (helper null) or running. */
   #agent: RunningAgent | null = null;
+  /** An install.download between its checks and its first state: no second start may pass meanwhile. */
+  #claimed = false;
   /** WoWDeck's one client download: running, or the last one to end (ClientDownload). */
   #download: InstallDownload | null = null;
   /** Where #download puts its client. */
@@ -473,24 +475,23 @@ export class InstallWow {
     if (typeof language !== "string" || !LOCALE.test(language)) throw new EngineError("invalid_request", "Not a Blizzard locale");
     const client = installableWowClients().find((candidate) => candidate.versionUid === versionUid);
     if (!client) throw new EngineError("not_installable", "Not a WoW client Install WoW can download");
-    if (downloadRunning(this.#download)) throw new EngineError("download_running", "WoWDeck is already downloading a WoW client");
+    if (this.#claimed || downloadRunning(this.#download)) {
+      throw new EngineError("download_running", "WoWDeck is already downloading a WoW client");
+    }
     const agent = this.#agent;
     if (!agent?.helper) throw new EngineError("agent_not_running", "The Agent helper isn't running");
     if (agent.forms.get(versionUid) !== folder) {
       throw new EngineError("form_not_read", "Read this client's install form for this folder first");
     }
     const helper = agent.helper;
-    // The cleanup refuses a WoW folder that is a link (PartialClient), so a download never starts in one.
-    await assertWowFolder(folder).catch((err) => {
-      throw err instanceof NotAFolder ? new EngineError(err.code, err.message) : err;
-    });
+    // Before the first await: the JSONL server runs requests at once, so a second start must find the slot taken.
+    this.#claimed = true;
+    try {
+      this.#target = await this.#targetFor(folder, client.folder);
+    } finally {
+      this.#claimed = false;
+    }
     agent.forms.delete(versionUid);
-    const existed = await lstat(join(folder, client.folder)).then(
-      () => true,
-      () => false,
-    );
-    const sharedExisted = await existingSharedEntries(folder);
-    this.#target = { wowFolder: folder, clientFolder: client.folder, existed, sharedExisted };
     this.#recoveries = 0;
     this.#publish(startDownload({ appId: agent.appId, versionUid, folder }));
     try {
@@ -502,6 +503,19 @@ export class InstallWow {
     this.#apply({ type: "accepted" });
     void this.#follow(agent, helper, versionUid, `/install/${versionUid}`);
     return { download: { ...this.#download! } };
+  }
+
+  /** Where a download into `wowFolder` puts its client, and what was there before it. Throws "not_a_folder" for a link or a file. */
+  async #targetFor(wowFolder: string, clientFolder: string): Promise<DownloadTarget> {
+    // The cleanup refuses a WoW folder that is a link (PartialClient), so a download never starts in one.
+    await assertWowFolder(wowFolder).catch((err) => {
+      throw err instanceof NotAFolder ? new EngineError(err.code, err.message) : err;
+    });
+    const existed = await lstat(join(wowFolder, clientFolder)).then(
+      () => true,
+      () => false,
+    );
+    return { wowFolder, clientFolder, existed, sharedExisted: await existingSharedEntries(wowFolder) };
   }
 
   /**

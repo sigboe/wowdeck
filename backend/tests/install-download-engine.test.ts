@@ -317,6 +317,33 @@ describe("a client download (install.download)", () => {
     expect(downloadCalls(e.agent).filter((call) => call.method === "POST")).toHaveLength(1);
   });
 
+  test("two starts sent together (the RPC server runs them at once): one downloads, the other is refused, and the Agent gets one install call", async () => {
+    const e = await readyFor("wow_classic_era");
+    await e.form("wow_anniversary");
+
+    const answers = await Promise.all([e.download("wow_classic_era"), e.download("wow_anniversary")]);
+    const last = await e.until(ended);
+
+    expect(answers.map((answer) => answer.error?.code ?? "ok")).toEqual(["ok", "download_running"]);
+    expect(last).toMatchObject({ versionUid: "wow_classic_era", phase: "finished" });
+    expect(downloadCalls(e.agent).filter((call) => call.method === "POST")).toHaveLength(1);
+    expect(e.events.every((event) => event.versionUid === "wow_classic_era")).toBe(true);
+  });
+
+  test("a start refused after its checks began frees the slot: the next start goes on", async () => {
+    const real = join(ROOT, "home/deck/sd/World of Warcraft");
+    mkdirSync(real, { recursive: true });
+    mkdirSync(join(FOLDER, ".."), { recursive: true });
+    const linked = join(ROOT, "home/deck/Games/Linked");
+    symlinkSync(real, linked);
+    const e = await readyFor("wow_classic_era");
+    await e.form("wow_anniversary", linked);
+
+    expect((await e.download("wow_anniversary", linked)).error?.code).toBe("not_a_folder");
+    expect((await e.download("wow_classic_era")).error).toBeNull();
+    expect(await e.until(ended)).toMatchObject({ versionUid: "wow_classic_era", phase: "finished" });
+  });
+
   test("after one finishes, the next needs its own form, and then starts", async () => {
     const e = await readyFor("wow_classic_era");
     await e.download("wow_classic_era");
