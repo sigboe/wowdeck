@@ -176,6 +176,13 @@ interface RunningAgent {
   forms: Map<string, string>;
 }
 
+/** What #restartAgentAndFollow came to: following, superseded by a cancel, or failed in its start or its `POST /update`. */
+type Restart =
+  | { outcome: "following" }
+  | { outcome: "superseded" }
+  | { outcome: "start_failed"; error: unknown }
+  | { outcome: "update_failed"; agent: RunningAgent; error: unknown };
+
 /**
  * Where the download puts its client, for the cleanup step: the WoW folder,
  * the client's folder in it (`_classic_era_`), and whether that client
@@ -198,16 +205,18 @@ export class InstallWow {
   #agent: RunningAgent | null = null;
   /** An install.download between its checks and its first state: no second start may pass meanwhile. */
   #claimed = false;
-  /** WoWDeck's one client download: running, or the last one to end (ClientDownload). */
-  #download: InstallDownload | null = null;
-  /** Where #download puts its client. */
-  #target: DownloadTarget | null = null;
-  /** Bumped by a pause: a #follow started before it reads no more and drops what it was reading. */
-  #follows = 0;
+  /** WoWDeck's one client download (running, or the last one to end: ClientDownload) and where it puts its client. */
+  #current: { download: InstallDownload; target: DownloadTarget } | null = null;
+  /**
+   * Bumped by a pause and by a cancel: Agent work started before (a
+   * #follow, a resume, a recovery) sees itself superseded (#superseded),
+   * reads no more and drops what it was doing.
+   */
+  #generation = 0;
   /** A pause stopping the Agent; a resume and a cancel wait for it. */
   #pausing: Promise<void> | null = null;
   /** A resume or a recovery starting the Agent and asking it to carry on; a cancel waits for it, then stops what it started. */
-  #resuming: Promise<unknown> | null = null;
+  #restarting: Promise<unknown> | null = null;
   /** Recoveries in a row since the Agent last answered a progress read (RECOVERIES). */
   #recoveries = 0;
   /** The frontend's last report of Steam's "Allow downloads during gameplay" (install.gameplay); nothing known before the first. */
@@ -219,6 +228,10 @@ export class InstallWow {
   #reportWaiters: (() => void)[] = [];
 
   constructor(private deps: InstallWowDeps) {}
+
+  get #download(): InstallDownload | null {
+    return this.#current?.download ?? null;
+  }
 
   /** install.available (contracts.ts): not on DroidDeck, whose store sets up Battle.net. */
   available(): { available: boolean } {
@@ -380,9 +393,9 @@ export class InstallWow {
       log({ restore: "cleared", phase: saved.phase });
       return;
     }
-    this.#target = { wowFolder: saved.folder, clientFolder: client!.folder, existed: saved.existed, sharedExisted: saved.sharedExisted };
+    const target = { wowFolder: saved.folder, clientFolder: client!.folder, existed: saved.existed, sharedExisted: saved.sharedExisted };
     this.#recoveries = 0;
-    this.#publish(download);
+    this.#publish(download, target);
     log({ restore: download.phase, client: download.versionUid, code: download.error?.code });
     void this.#carryOn(download);
   }
@@ -404,10 +417,10 @@ export class InstallWow {
     switch (download.phase) {
       case "resuming": {
         // Steam's gameplay rule is known only once the frontend reports it: a game may run now.
-        const follow = this.#follows;
+        const superseded = this.#superseded();
         await this.#firstReport();
         // A cancel meanwhile owns the download.
-        if (follow !== this.#follows) return;
+        if (superseded()) return;
         if (gameplayHolds(this.#gameplay) && !this.#downloadsThroughGame) {
           this.#apply({ type: "paused", by: "gameplay" });
           log({ gameplay: "paused", client: versionUid });
@@ -481,14 +494,15 @@ export class InstallWow {
     const helper = agent.helper;
     // Before the first await: the JSONL server runs requests at once, so a second start must find the slot taken.
     this.#claimed = true;
+    let target: DownloadTarget;
     try {
-      this.#target = await this.#targetFor(folder, client.folder);
+      target = await this.#targetFor(folder, client.folder);
     } finally {
       this.#claimed = false;
     }
     agent.forms.delete(versionUid);
     this.#recoveries = 0;
-    this.#publish(startDownload({ appId: agent.appId, versionUid, folder }));
+    this.#publish(startDownload({ appId: agent.appId, versionUid, folder }), target);
     try {
       await this.#throughAgent(agent, () => finalizeInstall((...args) => helper.call(...args), client, folder, language));
     } catch (err) {
@@ -546,7 +560,7 @@ export class InstallWow {
   async #pause(by: "player" | "gameplay"): Promise<void> {
     const { appId } = this.#download!;
     // First, so the progress read under way can't hand off when the Agent goes.
-    this.#follows++;
+    this.#generation++;
     this.#apply({ type: "paused", by });
     const pausing = this.#stopForPause(appId);
     this.#pausing = pausing;
@@ -655,50 +669,71 @@ export class InstallWow {
     this.#apply({ type: "resumed" });
     this.#recoveries = 0;
     const resuming = this.#resume(appId, versionUid, by);
-    this.#resuming = resuming;
+    this.#restarting = resuming;
     try {
       await resuming;
     } finally {
-      if (this.#resuming === resuming) this.#resuming = null;
+      if (this.#restarting === resuming) this.#restarting = null;
     }
   }
 
   /**
    * The resume's Agent work: start the helper, `POST /update`, then follow.
-   * A cancel that comes meanwhile (#follows bumped) owns the cleanup: the
+   * A cancel that comes meanwhile (superseded) owns the cleanup: the
    * resume then neither hands off nor waits paused again, and answers
    * "cancelled".
    */
   async #resume(appId: number, versionUid: string, by: "player" | "gameplay"): Promise<void> {
-    const follow = this.#follows;
-    const cancelled = () => follow !== this.#follows;
-    const cancelledError = () => new EngineError("cancelled", "The download was cancelled");
+    const superseded = this.#superseded();
     await this.#pausing;
+    const restart = await this.#restartAgentAndFollow(appId, versionUid, superseded, () => {
+      log({ resume: "resumed", client: versionUid });
+    });
+    switch (restart.outcome) {
+      case "following":
+        return;
+      case "superseded":
+        throw new EngineError("cancelled", "The download was cancelled");
+      case "start_failed": {
+        const error = asEngineError(restart.error);
+        if (isHandoffCode(error)) {
+          await this.#handOff(null, error);
+        } else {
+          this.#apply({ type: "paused", by });
+          log({ resume: "failed", code: error.code });
+        }
+        throw restart.error;
+      }
+      case "update_failed":
+        await this.#handOff(restart.agent, asEngineError(restart.error));
+        throw restart.error;
+    }
+  }
+
+  /**
+   * What a resume and a recovery both do: start the download's Agent
+   * helper (or use the one running in its prefix), ask Blizzard's update
+   * to carry the client on, then `resumed()` and follow `/update/<uid>`.
+   * "superseded" once a cancel came meanwhile, which owns the cleanup; a
+   * failed start or `POST /update` is the caller's to handle. Never throws.
+   */
+  async #restartAgentAndFollow(appId: number, versionUid: string, superseded: () => boolean, resumed: () => void): Promise<Restart> {
     let agent: RunningAgent;
     try {
       agent = await this.#startAgentFor(appId);
-    } catch (err) {
-      if (cancelled()) throw cancelledError();
-      const error = asEngineError(err);
-      if (isHandoffCode(error)) {
-        await this.#handOff(null, error);
-      } else {
-        this.#apply({ type: "paused", by });
-        log({ resume: "failed", code: error.code });
-      }
-      throw err;
+    } catch (error) {
+      return superseded() ? { outcome: "superseded" } : { outcome: "start_failed", error };
     }
-    if (cancelled()) throw cancelledError();
+    if (superseded()) return { outcome: "superseded" };
     try {
       await this.#askUpdate(agent, versionUid);
-    } catch (err) {
-      if (cancelled()) throw cancelledError();
-      await this.#handOff(agent, asEngineError(err));
-      throw err;
+    } catch (error) {
+      return superseded() ? { outcome: "superseded" } : { outcome: "update_failed", agent, error };
     }
-    if (cancelled()) throw cancelledError();
-    log({ resume: "resumed", client: versionUid });
+    if (superseded()) return { outcome: "superseded" };
+    resumed();
     void this.#follow(agent, versionUid, `/update/${versionUid}`);
+    return { outcome: "following" };
   }
 
   /** The download's Agent helper: a fresh one, or the one running in its prefix. Another prefix's is "busy". */
@@ -739,20 +774,19 @@ export class InstallWow {
    * the way tries again, up to RECOVERIES in a row, then hands off with
    * "agent_lost". Any other Agent answer hands off; a helper that can't
    * start for a reason of WoWDeck's side leaves it paused. A cancel that
-   * comes meanwhile (#follows bumped) owns the cleanup. Never throws.
+   * comes meanwhile (superseded) owns the cleanup. Never throws.
    */
   async #recover(agent: RunningAgent | null, versionUid: string, lost: EngineError): Promise<void> {
     const recovering = this.#recovering(agent, versionUid, lost).catch((err) => {
       log({ recover: "failed", code: asEngineError(err).code });
     });
-    this.#resuming = recovering;
+    this.#restarting = recovering;
     await recovering;
-    if (this.#resuming === recovering) this.#resuming = null;
+    if (this.#restarting === recovering) this.#restarting = null;
   }
 
   async #recovering(agent: RunningAgent | null, versionUid: string, lost: EngineError): Promise<void> {
-    const follow = this.#follows;
-    const cancelled = () => follow !== this.#follows;
+    const superseded = this.#superseded();
     const { appId } = this.#download!;
     this.#apply({ type: "lost" });
     let error = lost;
@@ -765,43 +799,25 @@ export class InstallWow {
       }
       log({ recover: "lost", client: versionUid, code: error.code, attempt: this.#recoveries });
       await this.#stopAgent(appId, current, "recover");
-      if (cancelled()) return;
+      if (superseded()) return;
       await this.deps.wait(RECOVERY_WAIT_MS);
-      if (cancelled()) return;
-      let started: RunningAgent;
-      try {
-        started = await this.#startAgentFor(appId);
-      } catch (err) {
-        if (cancelled()) return;
-        const failure = asEngineError(err);
-        if (downloadRecoverable(this.#download, failure)) {
-          [error, current] = [failure, null];
-          continue;
-        }
-        if (isHandoffCode(failure)) {
-          await this.#handOff(null, failure);
-        } else {
-          this.#apply({ type: "paused", by: "agent", error: failure });
-          log({ recover: "paused", client: versionUid, code: failure.code });
-        }
-        return;
+      if (superseded()) return;
+      const restart = await this.#restartAgentAndFollow(appId, versionUid, superseded, () => {
+        log({ recover: "resumed", client: versionUid, attempt: this.#recoveries });
+      });
+      if (restart.outcome === "following" || restart.outcome === "superseded") return;
+      const failure = asEngineError(restart.error);
+      const failed = restart.outcome === "update_failed" ? restart.agent : null;
+      if (downloadRecoverable(this.#download, failure)) {
+        [error, current] = [failure, failed];
+        continue;
       }
-      if (cancelled()) return;
-      try {
-        await this.#askUpdate(started, versionUid);
-      } catch (err) {
-        if (cancelled()) return;
-        const failure = asEngineError(err);
-        if (downloadRecoverable(this.#download, failure)) {
-          [error, current] = [failure, started];
-          continue;
-        }
-        await this.#handOff(started, failure);
-        return;
+      if (failed || isHandoffCode(failure)) {
+        await this.#handOff(failed, failure);
+      } else {
+        this.#apply({ type: "paused", by: "agent", error: failure });
+        log({ recover: "paused", client: versionUid, code: failure.code });
       }
-      if (cancelled()) return;
-      log({ recover: "resumed", client: versionUid, attempt: this.#recoveries });
-      void this.#follow(started, versionUid, `/update/${versionUid}`);
       return;
     }
   }
@@ -823,10 +839,10 @@ export class InstallWow {
     }
     const { appId, versionUid } = download!;
     // First, so the progress read or the resume under way stops reading and never hands off when the Agent goes.
-    this.#follows++;
+    this.#generation++;
     this.#apply({ type: "cancelled" });
     await this.#pausing;
-    await this.#resuming?.catch(() => {});
+    await this.#restarting?.catch(() => {});
     const agent = this.#agent?.appId === appId ? this.#agent : null;
     if (download!.phase === "paused" && !agent?.helper) await this.#removeAfterPause();
     else await this.#stopAndRemove(agent);
@@ -845,8 +861,7 @@ export class InstallWow {
    */
   async #follow(agent: RunningAgent, versionUid: string, operation: string): Promise<void> {
     const helper = agent.helper!;
-    const follow = this.#follows;
-    const paused = () => follow !== this.#follows;
+    const superseded = this.#superseded();
     try {
       while (downloadProgressing(this.#download)) {
         if (this.#gameplayPauses()) {
@@ -856,15 +871,15 @@ export class InstallWow {
           return;
         }
         await this.deps.wait(PROGRESS_POLL_MS);
-        if (paused()) return;
+        if (superseded()) return;
         const answer = await this.#throughAgent(agent, () => helper.call("GET", operation));
-        if (paused()) return;
+        if (superseded()) return;
         this.#apply({ type: "progress", progress: readAgentProgress(answer) });
         this.#recoveries = 0;
       }
       if (this.#download?.phase === "checking") await this.#checkPlayable(agent, versionUid);
     } catch (err) {
-      if (paused()) return;
+      if (superseded()) return;
       const error = asEngineError(err);
       if (downloadRecoverable(this.#download, error)) await this.#recover(agent, versionUid, error);
       else await this.#handOff(agent, error);
@@ -882,7 +897,7 @@ export class InstallWow {
    */
   async #register(): Promise<void> {
     const { appId } = this.#download!;
-    const { wowFolder, clientFolder } = this.#target!;
+    const { wowFolder, clientFolder } = this.#current!.target;
     let installationId: string | null = null;
     try {
       installationId = await this.deps.register({ appId, folder: wowFolder, clientFolder });
@@ -957,7 +972,7 @@ export class InstallWow {
 
   /** Remove the partial client once nothing runs in its prefix (`compatData`, null when unknown); never one that was there before. */
   async #removeIfStopped(compatData: string | null): Promise<void> {
-    const target = this.#target!;
+    const { target } = this.#current!;
     const left = compatData === null ? null : await this.deps.runner.processes(compatData).catch(() => null);
     if (left === null || left.length > 0) {
       log({ cleanup: "kept", reason: "agent_running" });
@@ -980,6 +995,12 @@ export class InstallWow {
     }
   }
 
+  /** A check that turns true once a pause or a cancel bumps the generation after this call. */
+  #superseded(): () => boolean {
+    const generation = this.#generation;
+    return () => generation !== this.#generation;
+  }
+
   #apply(event: DownloadEvent): void {
     const download = this.#download!;
     const next = nextDownload(download, event);
@@ -990,13 +1011,14 @@ export class InstallWow {
   /**
    * The one place the download state changes: every view hears of it, and
    * a new phase, or a pause that changed hands, is saved for an engine
-   * restart (never a progress read).
+   * restart (never a progress read). A new download comes with its
+   * `target`; a change to the current one keeps the current target.
    */
-  #publish(download: InstallDownload): void {
+  #publish(download: InstallDownload, target: DownloadTarget = this.#current!.target): void {
     const before = this.#download;
-    this.#download = download;
+    this.#current = { download, target };
     if (before?.phase !== download.phase || before?.pausedBy !== download.pausedBy) {
-      this.deps.saved.save(savedDownload(download, this.#target!.existed, this.#target!.sharedExisted));
+      this.deps.saved.save(savedDownload(download, target.existed, target.sharedExisted));
     }
     this.deps.download({ ...download });
   }
