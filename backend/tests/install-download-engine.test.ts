@@ -10,7 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_HANDOFF_CODES, type InstallDownload } from "../src/api/contracts";
 import { installHandlers } from "../src/api/handlers/install";
@@ -493,7 +493,28 @@ describe("a client download (install.download)", () => {
       expect(await e.state()).toBeNull();
     });
 
-    test("a client Install WoW can't download, a relative folder, a language that isn't a locale, no helper, DroidDeck", async () => {
+    test("a WoW folder that is a symlink or a file is refused (not_a_folder), since its cleanup couldn't run; nothing reaches the Agent", async () => {
+    const real = join(ROOT, "home/deck/sd/World of Warcraft");
+    mkdirSync(real, { recursive: true });
+    mkdirSync(join(FOLDER, ".."), { recursive: true });
+    symlinkSync(real, FOLDER);
+    const e = await readyFor("wow_classic_era");
+
+    const answer = await e.download("wow_classic_era");
+
+    expect(answer.error?.code).toBe("not_a_folder");
+    expect(downloadCalls(e.agent)).toEqual([]);
+    expect(await e.state()).toBeNull();
+    expect(e.saved.writes).toEqual([]);
+
+    rmSync(FOLDER);
+    writeFileSync(FOLDER, "a file");
+    await e.form("wow_classic_era");
+    expect((await e.download("wow_classic_era")).error?.code).toBe("not_a_folder");
+    expect(downloadCalls(e.agent)).toEqual([]);
+  });
+
+  test("a client Install WoW can't download, a relative folder, a language that isn't a locale, no helper, DroidDeck", async () => {
       const e = engine();
       expect((await e.download("wow_classic_era")).error?.code).toBe("agent_not_running");
       await e.start();
@@ -705,6 +726,25 @@ describe("a client download (install.download)", () => {
       expect(wowFolder()).toEqual(["Data"]);
       expect(readdirSync(join(FOLDER, "Data")).sort()).toEqual(["data", "save.dat"]);
       expect(e.saved.writes[0]!.sharedExisted).toEqual(["Data"]);
+    });
+
+    test("a WoW folder swapped for a symlink during the download: the cleanup refuses it and keeps everything, in the folder it points to too", async () => {
+      const real = join(ROOT, "home/deck/sd/World of Warcraft");
+      const e = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+      e.holdAt((event) => event.phase === "downloading");
+
+      await e.download("wow_classic_era");
+      await e.until((event) => event.phase === "downloading");
+      mkdirSync(join(real, ".."), { recursive: true });
+      renameSync(FOLDER, real);
+      symlinkSync(real, FOLDER);
+      e.release();
+      const last = await e.until(ended);
+
+      expect(last.phase).toBe("handoff");
+      expect(readdirSync(real).sort()).toEqual([".build.info", ".product.db", "Data", "Launcher.db", "_classic_era_"]);
+      expect(lstatSync(FOLDER).isSymbolicLink()).toBe(true);
+      expect(logged.join("\n")).toContain('"cleanup":"kept","reason":"not_a_folder"');
     });
 
     test("while it stops, a new download and install.agentStop are refused; after the handoff the next download needs a new Agent helper", async () => {

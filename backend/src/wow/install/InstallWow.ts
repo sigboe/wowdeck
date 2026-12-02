@@ -44,7 +44,7 @@ import {
   updateRequest,
 } from "./ClientDownload";
 import { finalizeInstall, readInstallForm } from "./InstallForm";
-import { existingSharedEntries, removePartialClient } from "./PartialClient";
+import { assertWowFolder, existingSharedEntries, NotAFolder, removePartialClient } from "./PartialClient";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
 
@@ -480,6 +480,10 @@ export class InstallWow {
       throw new EngineError("form_not_read", "Read this client's install form for this folder first");
     }
     const helper = agent.helper;
+    // The cleanup refuses a WoW folder that is a link (PartialClient), so a download never starts in one.
+    await assertWowFolder(folder).catch((err) => {
+      throw err instanceof NotAFolder ? new EngineError(err.code, err.message) : err;
+    });
     agent.forms.delete(versionUid);
     const existed = await lstat(join(folder, client.folder)).then(
       () => true,
@@ -944,6 +948,11 @@ export class InstallWow {
       const { removed } = await removePartialClient(target.wowFolder, target.clientFolder, target.sharedExisted);
       log({ cleanup: "removed", entries: removed });
     } catch (err) {
+      if (err instanceof NotAFolder) {
+        // Swapped for a link since install.download checked it: everything under it is the link's target.
+        log({ cleanup: "kept", reason: err.code });
+        return;
+      }
       log({ cleanup: "failed", code: (err as NodeJS.ErrnoException).code ?? "unknown" });
     }
   }

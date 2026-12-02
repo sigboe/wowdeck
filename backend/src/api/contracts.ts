@@ -1520,8 +1520,10 @@ export interface MethodMap {
    * `error.code`: "invalid_request" (not an absolute folder or not a
    * locale), "not_installable", "not_on_droiddeck", "agent_not_running",
    * "form_not_read" (no install.form for this client and folder on this
-   * helper), "download_running" (WoWDeck's download already runs), or one
-   * of AGENT_HANDOFF_CODES.
+   * helper), "not_a_folder" (the WoW folder is a symlink or a file: the
+   * cleanup could never remove a partial client from it safely),
+   * "download_running" (WoWDeck's download already runs), or one of
+   * AGENT_HANDOFF_CODES.
    */
   "install.download": {
     params: { versionUid: string; folder: string; language?: string };

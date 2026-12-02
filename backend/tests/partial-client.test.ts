@@ -142,6 +142,27 @@ describe("removing a partial client", () => {
     expect(entries(WOW)).toEqual([".build.info", ".product.db", "Data", "Launcher.db"]);
   });
 
+  test("a WoW folder that is itself a symlink is refused: nothing is removed, in the folder it points to or anywhere", async () => {
+    const real = join(ROOT, "real WoW");
+    mkdirSync(join(real, "_classic_era_"), { recursive: true });
+    mkdirSync(join(real, "Data"));
+    symlinkSync(real, WOW);
+
+    await expect(removePartialClient(WOW, "_classic_era_", [])).rejects.toMatchObject({ code: "not_a_folder" });
+
+
+    expect(entries(real)).toEqual(["Data", "_classic_era_"]);
+    expect(lstatSync(WOW).isSymbolicLink()).toBe(true);
+  });
+
+  test("a WoW folder that is a file is refused too", async () => {
+    mkdirSync(ROOT, { recursive: true });
+    writeFileSync(WOW, "not a folder");
+
+    await expect(removePartialClient(WOW, "_classic_era_", [])).rejects.toMatchObject({ code: "not_a_folder" });
+    expect(lstatSync(WOW).isFile()).toBe(true);
+  });
+
   test("a client folder name that isn't one plain Blizzard name is refused before anything is touched", async () => {
     partialClassicEra();
 

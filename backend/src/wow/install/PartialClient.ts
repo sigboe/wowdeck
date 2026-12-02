@@ -31,7 +31,12 @@
  *   player's own files stay.
  *
  * Symlinks are never followed: a link (at the root or anywhere inside the
- * client folder) is removed as a link, and what it points to stays.
+ * client folder) is removed as a link, and what it points to stays. A WoW
+ * folder that is itself a link (or a file) is refused whole, since
+ * everything under it would be the link's target (`NotAFolder`);
+ * install.download refuses such a folder from the start
+ * (`assertWowFolder`), so only a folder swapped for a link meanwhile gets
+ * here.
  */
 
 import { lstat, readdir, rmdir, unlink } from "node:fs/promises";
@@ -48,6 +53,20 @@ async function lstatOrNull(path: string) {
     if (err.code === "ENOENT") return null;
     throw err;
   });
+}
+
+/** The WoW folder exists but isn't a real directory: a symlink or a file. Code "not_a_folder". */
+export class NotAFolder extends Error {
+  readonly code = "not_a_folder";
+  constructor() {
+    super("The WoW folder is a link or a file, not a folder");
+  }
+}
+
+/** Throws NotAFolder when `wowFolder` exists and isn't a real directory; a missing one passes (the Agent makes it). */
+export async function assertWowFolder(wowFolder: string): Promise<void> {
+  const stats = await lstatOrNull(wowFolder);
+  if (stats && !stats.isDirectory()) throw new NotAFolder();
 }
 
 /** Remove `path` and everything under it without following a symlink anywhere. Returns false when nothing was there. */
@@ -76,7 +95,8 @@ export async function existingSharedEntries(wowFolder: string): Promise<string[]
  * `wowFolder`, then Battle.net's shared root files when no other client is
  * left, except those in `existedBefore` (existingSharedEntries before the
  * download). Returns the root entries it removed. Throws on a name that isn't
- * one plain client folder name, before touching anything.
+ * one plain client folder name, and NotAFolder for a WoW folder that is a
+ * link or a file, before touching anything.
  */
 export async function removePartialClient(
   wowFolder: string,
@@ -86,6 +106,7 @@ export async function removePartialClient(
   if (!CLIENT_FOLDER.test(clientFolder)) throw new Error("Not a WoW client folder name");
   const root = await lstatOrNull(wowFolder);
   if (!root) return { removed: [] };
+  if (!root.isDirectory()) throw new NotAFolder();
   const removed: string[] = [];
   if (await removeTree(join(wowFolder, clientFolder))) removed.push(clientFolder);
   const left = await readdir(wowFolder);
