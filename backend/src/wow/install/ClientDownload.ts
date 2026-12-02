@@ -2,7 +2,7 @@
  * WoWDeck's one client download as a state machine (GLOSSARY: Client
  * download). The state is the contract's InstallDownload; every change is
  * one event through `nextDownload`, which is pure: no clock, no Agent, no
- * I/O. InstallWow drives it (the install call, the progress polls, then
+ * I/O. ClientDownloadRunner drives it (the install call, the progress polls, then
  * the playable check, the registration) and publishes each new state.
  * Later steps add their phases and events here.
  *
@@ -33,14 +33,14 @@
  * and its re-reads; how long it may take is the engine's bound, which
  * ends it with a "failed" ("not_playable").
  *
- * "registering" is Find WoW's detection run on the WoW folder (InstallWow's
+ * "registering" is Find WoW's detection run on the WoW folder (ClientDownloadRunner's
  * #register). It is part of reaching "finished", so a view told "finished"
  * already finds the installation in installations.list. It takes no
  * "failed": the client is downloaded and playable, so nothing about
  * registering it may stop or remove it. A registration that found nothing
  * or threw still ends "finished", with no installation.
  *
- * "stopping" is the one cleanup step (InstallWow's #stopAndRemove): stop
+ * "stopping" is the one cleanup step (ClientDownloadRunner's #stopAndRemove): stop
  * the Agent, then remove the partial client. A failure ends in the ADR 0022
  * handoff once it is done; the player's cancel enters "stopping" with no
  * error and ends in "cancelled". "stopping" takes no failure, so a read
@@ -69,7 +69,7 @@
  * Pause and resume, by the player (install.pause, install.resume).
  * DEVICE (spike #366, kaptan): no pause call of the Agent's was recorded:
  * every answer carried `paused: false`, and none of the spike's calls set
- * it. So "paused" is the engine's own state, not the Agent's: InstallWow
+ * it. So "paused" is the engine's own state, not the Agent's: ClientDownloadRunner
  * stops the Agent helper, which ends the Agent and with it the download,
  * and keeps the files. Resuming starts a fresh helper and sends `POST
  * /update`, which on kaptan carried a killed Retail download on from what
@@ -99,22 +99,22 @@
  * under the download, or the Agent lost the download's operation (its 404
  * to a progress read, spike #366, after a kill). While the Agent
  * downloads (`downloadRecoverable`), that is no handoff: the download goes
- * "resuming" and InstallWow resumes it as install.resume does, with a
+ * "resuming" and ClientDownloadRunner resumes it as install.resume does, with a
  * fresh helper and `POST /update`, never the install call again (the
  * Agent refused a second finalize after a kill: 405). The engine bounds
- * it (InstallWow's RECOVERIES). Everything else the Agent answers still
+ * it (ClientDownloadRunner's RECOVERIES). Everything else the Agent answers still
  * hands off, and a paused, stopping or ended download is left alone. A
  * Steam restart or a suspend that the Agent survives needs nothing: the
  * next progress read answers (spike #366, kaptan: same Agent pid after
  * both). One the Agent doesn't survive shows up as a lost Agent.
  *
- * Saved across an engine restart or a reboot (#393): InstallWow saves the
+ * Saved across an engine restart or a reboot (#393): ClientDownloadRunner saves the
  * download (`savedDownload`) in the engine's state file on every phase
  * change and every change of who paused it, never on a progress read, and reads it back at the next start
  * (`restoreDownload`). What the Agent worked on comes back "resuming" and
  * is recovered as a lost Agent is; "paused" stays paused, by whoever
  * paused it (a gameplay pause resumes at the first report with no game
- * running, InstallWow.gameplay); "registering"
+ * running, ClientDownloadRunner.gameplay); "registering"
  * and "stopping" carry on. A download whose WoW folder or Battle.net is
  * gone comes back "stopping" with that error, so it ends in the handoff
  * instead of starting an Agent that has nothing to carry on. An ended
