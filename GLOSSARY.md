@@ -477,6 +477,9 @@ WoWDeck downloading one WoW client into a WoW folder through Blizzard's
 Agent, from its start to its end. No account is needed. WoWDeck runs one at a
 time, and the engine keeps its state: where it is, how far it has got, and why
 it stopped. Every view reads that state, so none keeps a copy of its own.
+The download also survives an engine restart or a reboot: the engine saves it
+in the plugin's data at every step and picks it up at its next start. A
+running download gets an Agent recovery, and a paused one stays paused.
 _Avoid_: install job, download task
 
 **Playable check**:
@@ -536,7 +539,8 @@ open Battle.net and install World of Warcraft there, with a button that
 starts the shortcut. WoWDeck never retries the download, and it doesn't drive
 Battle.net's window instead. An Agent that stops while it downloads gets an
 Agent recovery first, and only a recovery that keeps failing ends in the
-handoff.
+handoff. A saved download whose WoW folder or Battle.net is gone when the
+engine starts also ends in the handoff.
 _Avoid_: fallback, failed download
 
 **Patch product**:
