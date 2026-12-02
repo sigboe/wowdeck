@@ -10,6 +10,7 @@ import type {
 } from "../api/contracts";
 import {
   InstallError,
+  InstallationUnavailableError,
   NotFoundError,
   PlayLeftToDroidDeckError,
   ProviderError,
@@ -36,6 +37,9 @@ export function errorCodeFor(err: unknown): string {
   }
   if (err instanceof RecoveryRequiredError) {
     return "recovery_required";
+  }
+  if (err instanceof InstallationUnavailableError) {
+    return "installation_unavailable";
   }
   if (err instanceof NotFoundError) {
     return "not_found";

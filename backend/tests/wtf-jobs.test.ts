@@ -278,20 +278,31 @@ function installation(id: string): WowInstallation {
 
 describe("wtf handlers: keepCurrentConfig omitted", () => {
   /** The real wtf.* handlers over a JSONL server; "ptr" is a second installation to copy from. */
-  function serve() {
+  function serve(out: string[] = []) {
     const { service, runner, done } = setup();
     const ptr: WtfJobTarget = { installationId: "ptr", wtfPath: join(tmp, "game", "_ptr_", "WTF"), flavor: "_ptr_" };
     mkdirSync(ptr.wtfPath, { recursive: true });
     writeFileSync(join(ptr.wtfPath, "Config.wtf"), "ptr");
-    const server = new JsonlServer(() => {});
     const deps = {
       wtfService: service,
       wtfJobs: runner,
       wtfJobTarget: (id?: string) => (id === "ptr" ? ptr : target),
-      installationService: { list: () => [installation("inst1"), installation("ptr")] },
+      installationService: {
+        list: () => [installation("inst1"), installation("ptr")],
+        require: (id?: string) => installation(id ?? "inst1"),
+        requireAvailable: async () => {},
+        availabilityOf: async (i: WowInstallation) => (out.includes(i.id) ? ("notInserted" as const) : ("available" as const)),
+        reachable: async (list: WowInstallation[]) => list.filter((i) => !out.includes(i.id)),
+      },
+      wtfRecovery: { ready: async () => {} },
     };
+    let answer: unknown;
+    const server = new JsonlServer((line) => (answer = JSON.parse(line)));
     server.handle(wtfHandlers(subset(deps)));
-    const call = (method: string, params: Record<string, unknown>) => server.handleLine(JSON.stringify({ id: 1, method, params }));
+    const call = async (method: string, params: Record<string, unknown>) => {
+      await server.handleLine(JSON.stringify({ id: 1, method, params }));
+      return answer as { result?: Record<string, unknown>; error?: unknown };
+    };
     return { service, ptr, call, done };
   }
   const config = () => readFileSync(join(wtf, "Config.wtf"), "utf8");
@@ -313,6 +324,24 @@ describe("wtf handlers: keepCurrentConfig omitted", () => {
     await call("wtf.copy", { sourceFlavor: "_ptr_", fileName: b.fileName });
     expect((await done()).error).toBeNull();
     expect(config()).toBe("retail");
+  });
+
+  test("wtf.list doesn't read the WTF folder of an installation that's out", async () => {
+    write("Config.wtf", "retail");
+    const { service, call } = serve(["inst1"]);
+    service.measure = async () => {
+      throw new Error("read a folder that's out");
+    };
+    const { result } = await call("wtf.list", { installationId: "inst1" });
+    expect(result).toMatchObject({ wtfExists: false });
+  });
+
+  test("wtf.copySources offers no current settings from an installation that's out", async () => {
+    write("Config.wtf", "retail");
+    const { call } = serve(["ptr"]);
+    const { result } = await call("wtf.copySources", { installationId: "inst1" });
+    const sources = (result as { sources: { flavor: string; current: unknown }[] }).sources;
+    expect(sources.filter((s) => s.current !== null)).toEqual([]);
   });
 
   test("wtf.copy of current settings keeps this device's Config.wtf", async () => {

@@ -40,7 +40,7 @@ export interface AddonsDeps {
     | "updateAddon"
   >;
   catalogue: Pick<Catalogue, "discover" | "findSources" | "getCategories" | "getChangelog" | "getDescription" | "resolveUrlImport" | "search">;
-  installationService: Pick<InstallationService, "require">;
+  installationService: Pick<InstallationService, "require" | "requireAvailable">;
   addonUpdates: Pick<AddonUpdates, "refresh" | "updateSummary" | "updateAll" | "updateAllInstallations">;
   tsmData: Pick<TradeSkillMasterData, "cleanupFollows">;
 }
@@ -152,6 +152,8 @@ export function addonsHandlers({ service, catalogue, installationService, addonU
 
     "tradeskillmaster.removeAddons": async (params) => {
       const installation = installationService.require(params.installationId);
+      // Before any account cleanup: refused as a whole while its folder can't be reached.
+      await installationService.requireAvailable(installation);
       const cleanup = params.cleanupFollows ? await tsmData.cleanupFollows(installation.id, params.cleanupPreview) : undefined;
       return { operations: await removeTradeSkillMasterAddons(service, installation), cleanup };
     },

@@ -27,6 +27,7 @@ export type {
   ImportState,
   ImportSummary,
   Installation,
+  InstallationAvailability,
   InstallationPreferences,
   InstallationRecoveryDetails,
   RecoveryRetryResult,

@@ -22,6 +22,9 @@ import { writeCompanionData } from "./CompanionWriter";
 import { COMPANION_DATA_VERSION, WOWUP_ADDON_FOLDER_NAME } from "./constants";
 
 export class CompanionSyncCoordinator {
+  /** Installations a sync skipped because their folders couldn't be reached, until one reaches them. */
+  readonly #skipped = new Set<string>();
+
   constructor(
     private service: Pick<AddonService, "installations" | "recovery" | "addonsPathFor">,
     private updates: Pick<AddonUpdates, "eligibleFor">,
@@ -60,7 +63,23 @@ export class CompanionSyncCoordinator {
     }
   }
 
+  /**
+   * An installation's folder is back: the sync it skipped while out, from
+   * what is stored now. Nothing when it skipped none.
+   */
+  async resume(installationId: string): Promise<void> {
+    if (this.#skipped.has(installationId)) {
+      await this.regenerate([installationId]);
+    }
+  }
+
   private async regenerateOne(installation: WowInstallation): Promise<void> {
+    if ((await this.service.installations.availabilityOf(installation)) !== "available") {
+      // Unavailable (its folder can't be reached): nothing to read or write until it's back (resume).
+      this.#skipped.add(installation.id);
+      return;
+    }
+    this.#skipped.delete(installation.id);
     if (this.service.recovery.required(installation.id)) {
       // Recovery required (ADR 0006): its AddOns folder stays as the
       // stopped change left it until recovery.

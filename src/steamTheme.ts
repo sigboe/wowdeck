@@ -53,6 +53,26 @@ export const descriptionStyle = {
   lineHeight: "16px",
 } as const;
 
+/**
+ * The `.wowdeck-status-tag` look as an inline style, for text Steam draws
+ * outside our panel: a dropdown's menu opens in the Big Picture window,
+ * which never loads our stylesheet (device run 2026-12-01, #377).
+ */
+export const statusTagStyle = {
+  display: "inline-block",
+  marginLeft: "6px",
+  padding: "0 6px",
+  borderRadius: "2px",
+  background: "rgba(255,255,255,.1)",
+  // The row's own colour: light on a menu row, dark on the focused white one.
+  color: "inherit",
+  fontSize: STEAM_FONT.small,
+  lineHeight: "16px",
+  fontWeight: "bold",
+  letterSpacing: ".5px",
+  textTransform: "uppercase",
+} as const;
+
 /** Our Details card gradient, shared with text contrast measurement. */
 export const DETAILS_CARD_COLOURS = ["rgb(37, 40, 46)", "rgb(66, 69, 76)"] as const;
 export const DETAILS_CARD_GRADIENT = `radial-gradient(at left top in srgb, ${DETAILS_CARD_COLOURS[1]}, ${DETAILS_CARD_COLOURS[0]})`;

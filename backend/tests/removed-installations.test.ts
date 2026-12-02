@@ -74,14 +74,14 @@ describe("removed installations", () => {
       await addWowFolder(deps);
       expect(modals).toEqual([{ path: picked, displayName: "My saved name", gameType: "retail" }]);
       // Inspecting prepares the modal without restoring anything.
-      expect(restarted.listed()).toEqual([]);
+      expect(await restarted.listed()).toEqual([]);
       const [modal] = modals;
       const name = rename ? "My new name" : modal!.displayName;
       // The real modal submits its current name even when it was never edited.
       expect(await addInstallation(deps, {
         path: modal!.path, displayName: name, clientType: modal!.gameType!,
       })).toBe(true);
-      expect(start().listed()).toMatchObject([{
+      expect(await start().listed()).toMatchObject([{
         id: original!.id, displayName: name, autoUpdateEnabled: false, hidden: true,
       }]);
     });

@@ -152,7 +152,7 @@ test("all Classic account follows deliver isolated faction and region data to in
     registry,
     tsmAuth: auth,
     tsmData: data,
-    installationService: { require: (id?: string) => installations.find((i) => i.id === id)! },
+    installationService: { requireAvailable: async () => {}, require: (id?: string) => installations.find((i) => i.id === id)! },
   })));
   const call = async (id = installations[0]!.id) => {
     await rpc.handleLine(
@@ -165,11 +165,11 @@ test("all Classic account follows deliver isolated faction and region data to in
     expect(response.error).toBeUndefined();
     return response.result;
   };
-  const flush = () => {
+  const flush = async () => {
     for (const [id, cb] of timers)
       if (cb.ms === 1500) {
         timers.delete(id);
-        cb.fn();
+        await cb.fn();
       }
   };
   const publish = async (name: string, payload: object) => {
@@ -182,7 +182,7 @@ test("all Classic account follows deliver isolated faction and region data to in
     socket.send("2");
     await done;
     await call();
-    flush();
+    await flush();
   };
   try {
     writeFileSync(join(dir, "tsm-refresh-token"), "fixture");
@@ -233,7 +233,7 @@ test("all Classic account follows deliver isolated faction and region data to in
     follows = follows.filter((f: any) => f.auctionHouseType !== "HORDE");
     await auth.restore();
     await data.ready;
-    flush();
+    await flush();
     expect(readFileSync(paths[0]!, "utf8")).not.toContain("Éra-Horde");
     expect(readFileSync(paths[0]!, "utf8")).toContain("Éra-Alliance");
     expect(readFileSync(paths[0]!, "utf8")).toContain("-- future unknown line\n");

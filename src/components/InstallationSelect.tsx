@@ -3,7 +3,9 @@ import { toastError } from "../toast";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { DropdownItem, type DropdownItemProps } from "@decky/ui";
 import { installationSwitchBlocked, type AddonSession } from "../addonSession";
-import { descriptionStyle } from "../steamTheme";
+import { STEAM, descriptionStyle, statusTagStyle } from "../steamTheme";
+import { availabilityTag } from "../installationAvailability";
+import type { Installation } from "../types";
 
 type Props = Omit<DropdownItemProps, "rgOptions" | "selectedOption" | "onChange" | "disabled"> & {
   showHidden?: boolean;
@@ -53,13 +55,7 @@ export function InstallationSelect({
           .filter((i) => showHidden || !i.hidden || i.id === state.selectedId)
           .map((i) => ({
             data: i.id,
-            label: i.hidden ? (
-              <>
-                {i.displayName} <FaEyeSlash title="Hidden installation" />
-              </>
-            ) : (
-              i.displayName
-            ),
+            label: <LiveOptionLabel installation={i} session={session} />,
           })),
         ...(offerUnhide ? [{ data: UNHIDE, label: `Unhide ${selected.displayName}` }] : []),
       ]}
@@ -79,5 +75,49 @@ export function InstallationSelect({
         )
       }
     />
+  );
+}
+
+/**
+ * An installation's label that follows the session. Steam builds an open
+ * menu from the options it was given, and the panel that gave them is gone
+ * while it's open (G4), so a card taken out or put back with the menu open
+ * changes only a label that reads the session itself.
+ */
+export function LiveOptionLabel({
+  installation,
+  session,
+}: {
+  installation: Installation;
+  session: Pick<AddonSession, "get" | "subscribe">;
+}) {
+  const live = useSyncExternalStore(
+    session.subscribe,
+    () => session.get().installations.find((i) => i.id === installation.id) ?? installation,
+    () => installation,
+  );
+  return <>{installationOptionLabel(live)}</>;
+}
+
+/**
+ * An installation's name in the menu and on the button. An unavailable one
+ * (its folder out of reach) is greyed with a status tag, the way Steam shows
+ * a row that's off (S23), and stays choosable: it can still be removed.
+ * Every installation picker labels its options with it. The tag is styled
+ * inline and spaced by margin: the open menu lives in the Big Picture
+ * window, without our stylesheet, and its flex row drops a bare " ".
+ */
+export function installationOptionLabel(i: Installation) {
+  const tag = availabilityTag(i);
+  const hidden = i.hidden && <FaEyeSlash title="Hidden installation" />;
+  if (!tag && !hidden) {
+    return i.displayName;
+  }
+  return (
+    <>
+      {tag ? <span style={{ color: STEAM.textDisabled }}>{i.displayName}</span> : i.displayName}
+      {hidden && <> {hidden}</>}
+      {tag && <span style={statusTagStyle}>{tag}</span>}
+    </>
   );
 }

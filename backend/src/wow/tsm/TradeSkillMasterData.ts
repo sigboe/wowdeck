@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { gunzipSync } from "fflate";
 import type { TradeSkillMasterAccount, TradeSkillMasterDestination } from "../../api/contracts";
 import type { InstallationService } from "../installation/InstallationService";
+import type { WowInstallation } from "../models";
 import type { TradeSkillMasterAuth } from "./TradeSkillMasterAuth";
 import type { TradeSkillMasterProvider } from "./TradeSkillMasterProvider";
 import { tradeSkillMasterFolders } from "./TradeSkillMasterFolders";
@@ -81,7 +82,7 @@ export class TradeSkillMasterData {
     private auth: TradeSkillMasterAuth,
     private provider: TradeSkillMasterProvider,
     /** The installation module: the only reader of the stored installations. */
-    private installations: Pick<InstallationService, "list">,
+    private installations: Pick<InstallationService, "list" | "reachable">,
     private dir: string,
     /** State moved; `account` is the new account when follows or the tier changed. */
     public changed: (change: { account?: TradeSkillMasterAccount }) => void,
@@ -136,13 +137,13 @@ export class TradeSkillMasterData {
       tier: this.auth.status().tier ?? null, connected: this.provider.connected,
       lastPush: this.#lastPush, followedCount: this.#cache.follows.length };
   }
-  refresh(installationId: string): void {
+  async refresh(installationId: string): Promise<void> {
     if (!this.provider.enabled || !this.#token) return;
     this.#transferEpoch++;
     this.#abort.abort();
     this.#abort = new AbortController();
     const installation = this.installations.list().find((i) => i.id === installationId);
-    for (const path of this.paths().filter((p) => installation && p.startsWith(installation.location + "/"))) {
+    for (const path of (await this.paths()).filter((p) => installation && p.startsWith(installation.location + "/"))) {
       this.#pending.delete(path);
       this.#forced.set(path, new Set());
     }
@@ -150,7 +151,7 @@ export class TradeSkillMasterData {
   }
   /** A committed change to an installation's addon folders: one of ours moves or replaces a data file. */
   foldersChanged(installationId: string, folders: string[]): void {
-    if (folders.some((folder) => tradeSkillMasterFolders.includes(folder))) this.refresh(installationId);
+    if (folders.some((folder) => tradeSkillMasterFolders.includes(folder))) void this.refresh(installationId);
   }
   wake(): void { if (this.provider.enabled && this.#token) this.provider.reconnect(); }
   private choiceKey(f: TsmCandidate): string {
@@ -189,13 +190,18 @@ export class TradeSkillMasterData {
   async cleanupPreview(installationId: string) {
     // Eligibility authorizes deletions: always read the account from the server.
     const account = await this.account(0);
-    const local = new Set(this.discovered(installationId).map((f) => this.choiceKey(f)));
-    const others = new Set(this.installations.list().filter((i) => i.id !== installationId)
-      .flatMap((i) => this.discovered(i.id)).map((f) => this.choiceKey(f)));
+    const all = this.installations.list();
+    const reachable = await this.installations.reachable(all);
+    const local = new Set(this.discoveredIn(reachable.filter((i) => i.id === installationId)).map((f) => this.choiceKey(f)));
+    const others = new Set(this.discoveredIn(reachable.filter((i) => i.id !== installationId)).map((f) => this.choiceKey(f)));
+    // An unavailable installation's characters can't be read while its folder
+    // is out: every realm of its WoW version is kept, in case it plays there.
+    const away = all.filter((i) => i.id !== installationId && !reachable.includes(i));
     return account.follows.filter((f) => {
       const key = this.choiceKey(f);
       const provenance = this.#choices[key];
-      return provenance?.owned && provenance.account === this.accountId() && local.has(key) && !others.has(key);
+      return provenance?.owned && provenance.account === this.accountId() && local.has(key) && !others.has(key) &&
+        !away.some((i) => matchesFlavor(i, f.gameVersion));
     });
   }
   async cleanupFollows(installationId: string, preview?: import("../../api/contracts").TradeSkillMasterAccount["follows"]) {
@@ -276,10 +282,23 @@ export class TradeSkillMasterData {
     }
     this.provider.reconnect();
   }
-  private discovered(installationId?: string): TsmCandidate[] {
-    return discoverCharacters(this.installations.list()).flatMap((c) => {
-      if (installationId && c.installationId !== installationId) return [];
-      const installation = this.installations.list().find((i) => i.id === c.installationId)!;
+  /**
+   * The installations whose folders can be reached now (GLOSSARY:
+   * Unavailable installation): the only ones whose files are read or
+   * written. The availability check is bounded by a timeout, so a dead
+   * mount never blocks a read here; an unavailable one is logged once.
+   */
+  private reachable(): Promise<WowInstallation[]> {
+    return this.installations.reachable(this.installations.list());
+  }
+  /** The realms the characters of the reachable installations (or of one) play on. */
+  private async discovered(installationId?: string): Promise<TsmCandidate[]> {
+    const reachable = await this.reachable();
+    return this.discoveredIn(installationId ? reachable.filter((i) => i.id === installationId) : reachable);
+  }
+  private discoveredIn(installations: WowInstallation[]): TsmCandidate[] {
+    return discoverCharacters(installations).flatMap((c) => {
+      const installation = installations.find((i) => i.id === c.installationId)!;
       return this.#cache.realms.filter((r) => matchesFlavor(installation, r.region.gameVersion) &&
         r.region.regionPrefix.toLowerCase() === c.region && r.localizedName === c.name &&
         r.auctionHouses.some((a) => a.type.toUpperCase() === c.faction))
@@ -289,7 +308,7 @@ export class TradeSkillMasterData {
   private async autoFollow(generation: number): Promise<void> {
     try {
       if (generation !== this.#generation || !this.#token || !this.provider.enabled) return;
-      const discovered = this.discovered();
+      const discovered = await this.discovered();
       const fresh = discovered.filter((c) => !this.#seen.has(this.choiceKey(c)));
       for (const c of discovered) this.#seen.add(this.choiceKey(c));
       for (const candidate of fresh.length ? discovered : []) {
@@ -315,8 +334,9 @@ export class TradeSkillMasterData {
       }
     }
   }
-  private paths(): string[] {
-    return this.installations.list()
+  /** The AppData.lua of each reachable installation that has TradeSkillMaster. */
+  private async paths(): Promise<string[]> {
+    return (await this.reachable())
       .filter((i) => Object.keys(realmFolders).some((v) => matchesFlavor(i, v)))
       .flatMap((i) => {
         const root = join(i.location, "Interface/AddOns");
@@ -413,8 +433,8 @@ export class TradeSkillMasterData {
       writeFileSync(path + ".tmp", JSON.stringify(this.#cache), { mode: 0o600 });
       renameSync(path + ".tmp", path);
       this.#loadedAt = this.now();
-      for (const path of this.paths()) if (!this.#pending.has(path)) this.#pending.set(path, []);
-      this.appInfo(this.#appInfo);
+      for (const path of await this.paths()) if (!this.#pending.has(path)) this.#pending.set(path, []);
+      await this.appInfo(this.#appInfo);
       this.schedule();
       if (notify) this.changed({ account: this.accountSnapshot() });
     } catch {
@@ -429,7 +449,7 @@ export class TradeSkillMasterData {
   private periodic(generation: number): void {
     this.#periodic = this.auth.sessionClock.setTimeout(() => {
       if (generation !== this.#generation || !this.#token) return;
-      this.appInfo(this.#appInfo);
+      void this.appInfo(this.#appInfo);
       this.periodic(generation);
     }, 900000);
   }
@@ -443,13 +463,13 @@ export class TradeSkillMasterData {
     if (this.#timer !== undefined) return;
     this.#timer = this.auth.sessionClock.setTimeout(() => {
       this.#timer = undefined;
-      this.flush();
+      return this.flush();
     }, 1500);
   }
-  private flush(): void {
+  private async flush(): Promise<void> {
     // A path that is no longer a target (AppHelper removed, installation
     // gone) is dropped rather than retried; a refresh fills the new one.
-    const targets = new Set(this.paths());
+    const targets = new Set(await this.paths());
     for (const path of [...this.#pending.keys()]) if (!targets.has(path)) this.#pending.delete(path);
     for (const path of [...this.#forced.keys()]) if (!targets.has(path)) this.#forced.delete(path);
     const allowed = new Set(this.#cache.follows.flatMap((f) => {
@@ -462,9 +482,9 @@ export class TradeSkillMasterData {
     }
     this.changed({});
   }
-  private appInfo(payload: Record<string, any>): void {
+  private async appInfo(payload: Record<string, any>): Promise<void> {
     const entry = appInfoEntry(payload, Math.floor((this.auth.sessionClock.now?.() ?? Date.now()) / 1000));
-    for (const path of this.paths())
+    for (const path of await this.paths())
       this.#pending.set(path, [
         ...(this.#pending.get(path) ?? []),
         entry,
@@ -474,9 +494,13 @@ export class TradeSkillMasterData {
   private async event(name: string, value: unknown): Promise<void> {
     if (!value || typeof value !== "object") return;
     const p = value as Record<string, any>;
+    // Taken before the first await: a Refresh or a sign-out while the
+    // folders are read makes this push stale, and it writes nothing.
+    const generation = this.#generation;
+    const epoch = this.#transferEpoch;
     if (name === "app_info") {
       this.#appInfo = p;
-      this.appInfo(p);
+      await this.appInfo(p);
       return;
     }
     if (!["realm_auctiondb", "realm_shopping", "region_auctiondb"].includes(name)) return;
@@ -516,20 +540,19 @@ export class TradeSkillMasterData {
     const identity = JSON.stringify([name, p.stringType, keys]);
     const forced = (path: string) => this.#forced.has(path) && !this.#forced.get(path)!.has(identity);
     const version = (realm?.region ?? region)!.gameVersion;
-    const targets = this.paths().filter((path) => this.installations.list().some((i) => path.startsWith(i.location + "/") && matchesFlavor(i, version))).filter((path) => forced(path) ||
+    const targets = (await this.paths()).filter((path) => this.installations.list().some((i) => path.startsWith(i.location + "/") && matchesFlavor(i, version))).filter((path) => forced(path) ||
       keys.some(
         (key) =>
           !this.files.read(path).covers(p.stringType, key, p.lastModified) &&
           !covers(this.#pending.get(path) ?? [], p.stringType, key, p.lastModified),
       ),
     );
+    if (epoch !== this.#transferEpoch || generation !== this.#generation) return;
     if (!targets.length) {
       skip("no installation needs it");
       this.changed({});
       return;
     }
-    const generation = this.#generation;
-    const epoch = this.#transferEpoch;
     let raw: Uint8Array | undefined;
     for (let attempt = 0; attempt < 3 && epoch === this.#transferEpoch && generation === this.#generation && this.provider.enabled; attempt++) {
       try {
@@ -573,13 +596,13 @@ export class TradeSkillMasterData {
     while (this.#jobs.size) await Promise.all(this.#jobs);
     const installation = this.installations.list().find((i) => i.id === installationId);
     const path =
-      installation && this.paths().find((p) => p.startsWith(installation.location + "/"));
+      installation && (await this.paths()).find((p) => p.startsWith(installation.location + "/"));
     const snapshot = path ? this.files.read(path) : undefined;
     // The scan time, as the official client's "last updated": historical
     // and sale data have their own, older schedules.
     const updated = (key: string, tag: string) => snapshot?.latest(key, tag) ?? null;
     const tier = this.auth.status().tier ?? this.#cache.tier ?? "free";
-    const local = [...this.candidates(installationId), ...this.discovered(installationId)];
+    const local = [...this.candidates(installationId), ...await this.discovered(installationId)];
     const localRegions = new Set(local.map((c) => this.#cache.realms.find((r) => r.realmId === c.realmId)!.regionId));
     return {
       tier,

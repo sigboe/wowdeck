@@ -216,6 +216,16 @@ export async function planRestore(fs: StageFs, installation: WowInstallation, st
   return { ok: true, marker, addonsPath, undo };
 }
 
+/** Why recovery can't act while the game folder is out of reach: it is never recreated. */
+export function gameFolderAway(installation: Pick<WowInstallation, "displayName">): RecoveryRefusal {
+  return {
+    reason: `${installation.displayName}'s game folder isn't available`,
+    nextStep:
+      "Insert the SD card or connect the drive it's on, then try again. WoWDeck Addon Manager never recreates a missing game folder",
+    conflicts: [{ location: "Game folder", reason: "Isn't available. Is the SD card inserted?" }],
+  };
+}
+
 /**
  * The installation the marker began in, as it is now: its own, with the
  * same game folder and AddOns folder (never recreated), or why not.
@@ -235,11 +245,7 @@ function checkRoot(
   }
   // The game folder must be the one the transaction began in; it is never recreated.
   if (!isDir(installation.location)) {
-    return refuse(
-      `${installation.displayName}'s game folder isn't available`,
-      "Insert the SD card or connect the drive it's on, then try again. WoWDeck Addon Manager never recreates a missing game folder",
-      [{ location: "Game folder", reason: "Isn't available. Is the SD card inserted?" }],
-    );
+    return { ok: false, ...gameFolderAway(installation) };
   }
   const addonsPath = getAddonsPath(installation);
   if (

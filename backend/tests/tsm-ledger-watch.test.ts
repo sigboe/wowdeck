@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { GameRunning, RpcEvent } from "../src/api/contracts";
@@ -61,9 +62,11 @@ function manualTimers() {
 
 function fixture(
   watchDirectory?: LedgerWatchOptions["watchDirectory"],
-  { missingStorage = false, firstProcessCheck }: {
+  { missingStorage = false, firstProcessCheck, reachable = () => true }: {
     missingStorage?: boolean;
     firstProcessCheck?: Promise<GameRunning>;
+    /** Whether a folder can be reached, as the engine's availability check reads it. */
+    reachable?: (path: string) => boolean;
   } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "ledger-watch-"));
@@ -74,7 +77,12 @@ function fixture(
   const engine = assembleEngine({
     ...configFromEnv({ HOME: root, WOWDECK_DATA_DIR: join(root, "plugin") }, "0.0.0"),
     now: () => 1_800_000_020_000,
-    out: (line) => events.push(JSON.parse(line) as RpcEvent),
+    availability: { isDirectory: async (path) => reachable(path) && (await stat(path).catch(() => null))?.isDirectory() === true },
+    // The Ledger's events only: its availability checks may announce the installations too.
+    out: (line) => {
+      const message = JSON.parse(line) as RpcEvent;
+      if ("event" in message && message.event === "tradeskillmaster.ledgerChanged") events.push(message);
+    },
     ledgerWatch: {
       clock: timers.clock, watchDirectory,
       gameRunning: async () => {
@@ -106,7 +114,12 @@ function fixture(
   engine.deps.store.setInstallations([first, second]);
 
   const read = (installationId: string) => engine.call("tradeskillmaster.ledger", { installationId });
-  const select = (installationId: string) => engine.call("installations.select", { installationId });
+  // Answers once the new watch has taken its first look, which waits on the availability check.
+  const select = async (installationId: string) => {
+    const answer = await engine.call("installations.select", { installationId });
+    for (let i = 0; i < 200 && events.length === 0; i++) await new Promise((r) => setImmediate(r));
+    return answer;
+  };
   const expectEvent = (installationId: string) =>
     expect(events.splice(0)).toEqual([{ event: "tradeskillmaster.ledgerChanged", params: { installationId } }]);
   const expectSave = async (installationId: string, recordedAt: number) => {
@@ -290,6 +303,34 @@ test("Ledger watches retry a failed subscription and recover after an error", as
     f.write(file, 1_800_000_007);
     savedVariablesWatch!.change(basename(file));
     await f.expectSave(f.first.id, 1_800_000_007);
+  } finally {
+    await f.close();
+  }
+});
+
+test("an unavailable installation's tree is left alone until its folder is back", async () => {
+  // The folder is there, as on a dead mount: only the availability check says it's out.
+  let out = true;
+  const subscriptions = new Map<string, (name: string) => void>();
+  const f = fixture((path, onChange) => {
+    subscriptions.set(path, onChange);
+    return { close: () => subscriptions.delete(path) };
+  }, { reachable: (path) => !(out && basename(path) === "first") });
+  try {
+    await f.ready;
+    f.events.length = 0;
+    expect([...subscriptions.keys()]).toEqual([]);
+
+    out = false;
+    await f.timers.fire(5_000);
+    f.expectEvent(f.first.id);
+    expect(subscriptions.has(dirname(f.savedFile(f.first)))).toBe(true);
+
+    // Out again: its watches close, and the Ledger is told.
+    out = true;
+    await f.timers.fire(5_000);
+    f.expectEvent(f.first.id);
+    expect([...subscriptions.keys()]).toEqual([]);
   } finally {
     await f.close();
   }

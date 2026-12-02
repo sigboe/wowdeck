@@ -36,8 +36,18 @@ let installations = addonSession.get().installations;
 addonSession.subscribe(() => {
   const next = addonSession.get().installations;
   if (next !== installations) {
+    // A card out or back: what was read while it flipped (no WTF folder, no
+    // current settings to copy) is read again, not left until the next poll.
+    const before = new Map(installations.map((i) => [i.id, i.availability]));
+    const flipped = new Set(
+      next.filter((i) => before.has(i.id) && before.get(i.id) !== i.availability).map((i) => i.id),
+    );
     installations = next;
     wtfLifecycle.retainInstallations(next.map((i) => i.id));
+    if (flipped.size > 0) {
+      wtfLifecycle.backupList.invalidate((id) => flipped.has(id));
+      wtfLifecycle.copySources.invalidate();
+    }
   }
 });
 

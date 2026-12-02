@@ -11,21 +11,21 @@ export interface InstallationsDeps {
     InstallationService,
     "update" | "listed" | "find" | "select" | "addManual" | "inspect" | "remove" | "list" | "require"
   >;
-  service: Pick<AddonService, "recovery" | "retryRecovery" | "verifyRecovery">;
+  service: Pick<AddonService, "recovery" | "recoveryStatuses" | "retryRecovery" | "verifyRecovery">;
   /** The home installation detection scans. */
   homeDir: string;
 }
 
 export function installationsHandlers({ installationService, service, homeDir }: InstallationsDeps) {
   return {
-    "installations.update": async (params) => ({ installation: installationService.update(params.installationId, params) }),
+    "installations.update": async (params) => ({ installation: await installationService.update(params.installationId, params) }),
 
-    "installations.list": async () => ({ installations: installationService.listed() }),
+    "installations.list": async () => ({ installations: await installationService.listed() }),
 
     // Find WoW installations: unlike the startup scan, it brings back removed installations it finds.
     "installations.detect": async () => installationService.find(homeDir),
 
-    "installations.select": async (params) => ({ installation: installationService.select(params.installationId) }),
+    "installations.select": async (params) => ({ installation: await installationService.select(params.installationId) }),
 
     "installations.add": async (params) => ({
       installations: await installationService.addManual(params.path, {
@@ -42,7 +42,7 @@ export function installationsHandlers({ installationService, service, homeDir }:
     },
 
     "installations.recoveryStatus": async () => ({
-      installations: installationService.list().map((i) => service.recovery.status(i.id)),
+      installations: await service.recoveryStatuses(),
       stateFile: service.recovery.stateFile(),
     }),
 

@@ -56,6 +56,7 @@ async function fixture(
         const installation: Installation = {
           id: path,
           path,
+          availability: "available",
           gameType,
           clientName: gameType,
           displayName: gameType,

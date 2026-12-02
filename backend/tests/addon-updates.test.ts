@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addonService } from "./helpers/addon-service";
@@ -15,7 +15,11 @@ import { WowClientType, type AddonProviderType } from "../src/wow/types";
 
 // RF-11: what each "check every installation" entry point does, in order.
 
-function installation(id: string, location = `/nowhere/${id}`): WowInstallation {
+/** Where the installations' folders are: there, so each one is available (GLOSSARY: Unavailable installation). */
+const PRESENT = mkdtempSync(join(tmpdir(), "addon-updates-wow-"));
+
+function installation(id: string, location = join(PRESENT, id)): WowInstallation {
+  mkdirSync(location, { recursive: true });
   return {
     id,
     clientType: WowClientType.Retail,
@@ -228,17 +232,17 @@ test("automatic checks skip quiet installations but manual refresh and Update al
   expect(calls).toContain("updates of C");
 });
 
-test("installation preferences default on legacy state and survive hiding and reload", () => {
+test("installation preferences default on legacy state and survive hiding and reload", async () => {
   const { dir, service } = recordingStack();
-  expect(service.installations.listed()[0]).toMatchObject({ autoUpdateEnabled: true, hidden: false });
-  service.installations.update("A", { hidden: true });
+  expect((await service.installations.listed())[0]).toMatchObject({ autoUpdateEnabled: true, hidden: false });
+  await service.installations.update("A", { hidden: true });
   expect(service.installations.automatic().map(i => i.id)).toEqual(["B"]);
   const reloaded = createStateStore(dir);
   expect(reloaded.installations.find(i => i.id === "A")).toMatchObject({ hidden: true, autoUpdateEnabled: true });
-  expect(service.installations.update("A", { hidden: false })).toMatchObject({ autoUpdateEnabled: true, hidden: false });
-  service.installations.update("A", { autoUpdateEnabled: false });
-  service.installations.update("A", { hidden: true });
-  expect(service.installations.update("A", { hidden: false }).autoUpdateEnabled).toBe(false);
+  expect(await service.installations.update("A", { hidden: false })).toMatchObject({ autoUpdateEnabled: true, hidden: false });
+  await service.installations.update("A", { autoUpdateEnabled: false });
+  await service.installations.update("A", { hidden: true });
+  expect((await service.installations.update("A", { hidden: false })).autoUpdateEnabled).toBe(false);
 });
 
 
@@ -250,4 +254,35 @@ test("Steam background checks skip quiet installations; explicit Check again sca
   calls.length = 0;
   await updates.updateSummary(true, true);
   expect(calls).toEqual(FULL_CHECK);
+});
+
+describe("a card back during another installation's check", () => {
+  test("the check it missed runs once that pass ends", async () => {
+    const { store, service, updates, calls } = recordingStack();
+    const a = store.installations.find((i) => i.id === "A")!;
+    rmSync(a.location, { recursive: true });
+    // B's check waits until A's folder is back and A has asked to resume.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const atB = new Promise<void>((resolve) => (reached = resolve));
+    const scan = service.scanInstallation;
+    service.scanInstallation = async (i) => {
+      if (i.id === "B") {
+        reached();
+        await held;
+      }
+      return scan(i);
+    };
+
+    const pass = updates.checkAll({ autoUpdate: false });
+    await atB;
+    mkdirSync(a.location, { recursive: true });
+    const resumed = updates.resume("A");
+    release();
+    await Promise.all([pass, resumed]);
+
+    expect(calls.filter((c) => c === "scan A")).toHaveLength(1);
+    expect(calls.indexOf("scan A")).toBeGreaterThan(calls.indexOf("regenerate B"));
+  });
 });

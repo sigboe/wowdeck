@@ -16,6 +16,8 @@ import { FileSelectionType, openFilePicker } from "@decky/api";
 
 import { wowupModalStyleCss } from "../sharedStyles";
 import { requestFocus } from "../focusMemory";
+import { isUnavailable, unavailableReason } from "../installationAvailability";
+import { useLiveInstallation } from "../liveInstallation";
 import { STEAM, descriptionStyle, outcomeColor } from "../steamTheme";
 import type { Installation, WtfBackupInfo } from "../types";
 import { useBackupList, useCopySources, useWtfOperation, wtfLifecycle } from "../wtfSession";
@@ -45,7 +47,10 @@ interface ModalProps {
  * teardown every modal causes (G4) can't lose anything — the job state
  * itself lives in module scope (wtfLifecycle.ts).
  */
-function WtfBackupModal({ installation, closeModal }: ModalProps) {
+function WtfBackupModal({ installation: openedFor, closeModal }: ModalProps) {
+  // A card out or back while this is open shows at once.
+  const installation = useLiveInstallation(openedFor);
+  const unreachable = isUnavailable(installation) ? unavailableReason(installation) : null;
   const op = useWtfOperation();
   const { data: list, error, loading, refresh: reload } = useBackupList(installation.id);
   const sources = useCopySources(installation.id).data?.sources ?? null;
@@ -61,6 +66,23 @@ function WtfBackupModal({ installation, closeModal }: ModalProps) {
   const gameRunning = list?.gameRunning ?? "unknown";
   const now = Date.now();
   const focusChosen = useRef(false);
+  // The card going out turns Back up off and hides Copy settings; focus on
+  // either would be left on nothing (PC-16), so it moves to Import, which stays.
+  const anchor = useRef<HTMLDivElement>(null);
+  const out = unreachable !== null;
+  useEffect(() => {
+    const doc = anchor.current?.ownerDocument;
+    const win = doc?.defaultView;
+    if (!out || !doc || !win) {
+      return;
+    }
+    const frame = win.requestAnimationFrame(() => {
+      if (!doc.activeElement || doc.activeElement === doc.body) {
+        requestFocus(VIEW, "import");
+      }
+    });
+    return () => win.cancelAnimationFrame(frame);
+  }, [out]);
 
   // Once, when the list first arrives (loadedBackupFocus says why); later
   // polls and job changes leave focus alone, hence `list` as the only dep.
@@ -125,13 +147,17 @@ function WtfBackupModal({ installation, closeModal }: ModalProps) {
 
   const cancelJob = () => void wtfLifecycle.cancel();
 
-  const { canBackUp, canImport } = backupActions(list, anyJob);
+  const actions = backupActions(list, anyJob);
+  // Its WTF folder is on the card: nothing to back up or copy into while it's out.
+  const canBackUp = actions.canBackUp && unreachable === null;
+  const { canImport } = actions;
 
   return (
     <ModalRoot onCancel={closeModal} closeModal={closeModal} bAllowFullSize>
       <DialogHeader>Settings backups: {installation.displayName}</DialogHeader>
       <DialogBody>
         <style>{wowupModalStyleCss()}</style>
+        <div ref={anchor} />
         <ScrollBuffer>
           <DialogBodyText>
             WTF is the folder where WoW keeps your addon settings, keybinds, macros and UI layout.
@@ -170,9 +196,10 @@ function WtfBackupModal({ installation, closeModal }: ModalProps) {
             <Field
               label="Back up now"
               description={
-                list && !list.wtfExists
+                unreachable ??
+                (list && !list.wtfExists
                   ? "There's no WTF folder yet. Start WoW and log in once first."
-                  : "Save a copy of your settings"
+                  : "Save a copy of your settings")
               }
               disabled={!canBackUp}
               focusable={canBackUp}
@@ -191,7 +218,7 @@ function WtfBackupModal({ installation, closeModal }: ModalProps) {
               {...actionFocus("import")}
             />
             {/* Hidden, never disabled, when no other version has anything to copy (#12's focus trap). */}
-            {list?.dirAvailable && sources && sources.length > 0 && (
+            {list?.dirAvailable && unreachable === null && sources && sources.length > 0 && (
               <Field
                 label="Copy settings from another version…"
                 description="Bring over another WoW version's addon settings, keybinds and layout"
@@ -235,7 +262,8 @@ function WtfBackupModal({ installation, closeModal }: ModalProps) {
 
             {list?.dirAvailable &&
               list.backups.map((backup) => {
-                const blockedReason = restoreBlockedReason(backup, anyJob, gameRunning);
+                const blockedReason =
+                  unreachable ?? restoreBlockedReason(backup, anyJob, gameRunning);
                 // A delete holds the slot too, so a row being deleted is off with the rest.
                 const deleteOff = anyJob;
                 // One focus stop per backup (guide S14): A (or a tap) opens the

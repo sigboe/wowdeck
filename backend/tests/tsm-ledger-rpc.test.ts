@@ -57,7 +57,7 @@ function fixture(now?: () => number) {
     response = JSON.parse(line);
     lineBytes = Buffer.byteLength(line) + 1; // stdout newline
   });
-  rpc.handle(providersHandlers(subset({ tsmLedger: ledger, gameTextures: new GameTextures(), installationService: { require: () => installation } })));
+  rpc.handle(providersHandlers(subset({ tsmLedger: ledger, gameTextures: new GameTextures(), installationService: { requireAvailable: async () => {}, require: () => installation } })));
   const call = async (params: object = {}, method = "tradeskillmaster.ledger") => {
     await rpc.handleLine(JSON.stringify({ id: 1, method, params: { installationId: "era", ...params } }));
     return response;
@@ -402,7 +402,7 @@ function figuresFixture(main: Record<string, string> = mainDb(), clientType = Wo
   });
   let response: any;
   const rpc = new JsonlServer((line) => { response = JSON.parse(line); });
-  rpc.handle(providersHandlers(subset({ tsmLedger: ledger, installationService: { require: () => installation } })));
+  rpc.handle(providersHandlers(subset({ tsmLedger: ledger, installationService: { requireAvailable: async () => {}, require: () => installation } })));
   return async (params: object = {}, method = "tradeskillmaster.ledger") => {
     await rpc.handleLine(JSON.stringify({ id: 1, method, params: { installationId: "era", ...params } }));
     if (response.error) throw new Error(JSON.stringify(response.error));
@@ -980,7 +980,7 @@ function exportFixture(options: { remembered?: string | null; writeZip?: typeof 
   let response: any;
   const rpc = new JsonlServer((line) => { response = JSON.parse(line); });
   rpc.handle(providersHandlers(subset({
-    tsmLedger: ledger, installationService: { require: () => installation }, homeDir: home, store: store as never,
+    tsmLedger: ledger, installationService: { requireAvailable: async () => {}, require: () => installation }, homeDir: home, store: store as never,
   })));
   const call = async (method: string, params: object = {}) => {
     await rpc.handleLine(JSON.stringify({ id: 1, method, params }));

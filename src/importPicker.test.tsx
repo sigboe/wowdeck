@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { deckyUiStub } from "./deckyUiStub";
 import { connectEngine } from "./engineLink";
 import { createFakeEngine } from "./testSupport/fakeEngine";
+import type { Installation } from "./types";
 
 let opened: ReactElement | null = null;
 let loadFile: (() => Promise<void>) | undefined;
@@ -284,6 +285,62 @@ test("partial import keeps failure details and cleanup warnings after the list r
     await act(async () => loadFile!());
     expect(dom.window.document.body.textContent).not.toContain("Alpha: failed");
     expect(dom.window.document.body.textContent).not.toContain("fixture leftovers");
+  } finally {
+    pickedPath = null;
+    fake.answers = {};
+    fake.bridgeAnswers = {};
+    await act(async () => root.unmount());
+    dom.window.close();
+    if (oldDocument) Object.defineProperty(globalThis, "document", oldDocument);
+    else Reflect.deleteProperty(globalThis, "document");
+    if (oldAct) Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", oldAct);
+    else Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+    if (original) Object.defineProperty(globalThis, "window", original);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("an unavailable installation is greyed in the picker and nothing installs into it (#376)", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const oldDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const oldAct = Object.getOwnPropertyDescriptor(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  const dom = new JSDOM('<div id="root"></div>');
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    writable: true,
+    value: dom.window,
+  });
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    writable: true,
+    value: dom.window.document,
+  });
+  Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
+    configurable: true,
+    value: true,
+  });
+  const root = createRoot(dom.window.document.getElementById("root")!);
+  pickedPath = "/fixture/list.txt";
+  fake.bridgeAnswers.read_text_file = { ok: true, content: "fixture payload", message: "" };
+  fake.answers["addons.previewImport"] = {
+    summary: { addedCt: 2, noChangeCt: 0, conflictCt: 0, unresolvedCt: 0, comparisons: [] },
+    error: null,
+  };
+  const installations = [
+    { id: "i1", displayName: "Retail", availability: "available" },
+    { id: "i2", displayName: "Classic", availability: "notInserted" },
+  ] as Installation[];
+  try {
+    openAddonPortabilityModal({ mode: "import", installations, selectedInstallationId: "i2" });
+    await act(async () => root.render(opened!));
+    await act(async () => loadFile!());
+
+    const body = dom.window.document.body;
+    expect(body.innerHTML).toContain(">Not inserted</span>");
+    expect(body.textContent).toContain("Not available until the card is back");
+    const install = body.querySelector("button")!;
+    expect(install.textContent).toBe("Install 2 new");
+    expect(install.disabled).toBe(true);
   } finally {
     pickedPath = null;
     fake.answers = {};

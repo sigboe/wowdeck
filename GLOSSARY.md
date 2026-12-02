@@ -361,6 +361,12 @@ stays removed. Restoring keeps its Auto updates, Hide and display name. A name
 supplied when adding its folder replaces the saved name. No files are deleted.
 _Avoid_: blacklist, ignored installation, deleted installation
 
+**Unavailable installation**:
+An installation whose folder can't be reached right now, such as one on an SD
+card that's out. WoWDeck keeps it and pauses its addon work until the folder
+returns. It is never removed for being unavailable.
+_Avoid_: missing, broken, offline installation
+
 **Linked game**:
 A Steam library game WoWDeck adds addon updates and Play to: the section on
 its game page, the badge on its tile and the WoW version choice on Play.

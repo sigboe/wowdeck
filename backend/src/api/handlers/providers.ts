@@ -2,6 +2,7 @@
 
 import type { HandlerTable } from "../../bridge/jsonl";
 import type { InstallationService } from "../../wow/installation/InstallationService";
+import type { WowInstallation } from "../../wow/models";
 import type { CurseForgeAuthService } from "../../wow/providers/curseforge/CurseForgeKeyAuth";
 import type { CurseForgeProvider } from "../../wow/providers/curseforge/CurseForgeProvider";
 import type { ProviderRegistry } from "../../wow/providers/provider-registry";
@@ -25,27 +26,39 @@ export interface ProvidersDeps {
   tsmLedger: Pick<TradeSkillMasterLedgerReader, "itemTextures" | "ledger" | "ledgerExport" | "ledgerItems">;
   /** Icons read from the game's files. */
   gameTextures: Pick<GameTextures, "icons">;
-  installationService: Pick<InstallationService, "require">;
+  installationService: Pick<InstallationService, "require" | "requireAvailable">;
   /** Where Export's folder picker looks for Documents. */
   homeDir: string;
 }
 
 export function providersHandlers({ store, registry, curseForgeAuth, curseForgeProvider, tsmAuth, tsmData, tsmLedger, gameTextures, installationService, homeDir }: ProvidersDeps) {
+  /**
+   * An installation whose folder TradeSkillMaster reads or writes: refused
+   * with InstallationUnavailableError while it can't be reached (GLOSSARY:
+   * Unavailable installation). Nothing stored answers for its Ledger or
+   * its auction data, so there is no read-only fallback.
+   */
+  const reachable = async (installationId: string): Promise<WowInstallation> => {
+    const installation = installationService.require(installationId);
+    await installationService.requireAvailable(installation);
+    return installation;
+  };
   return {
     "tradeskillmaster.cleanupPreview": async (params) => tsmData.cleanupPreview(installationService.require(params.installationId).id),
     "tradeskillmaster.account": async () => tsmData.account(),
     "tradeskillmaster.unfollow": async (params) => tsmData.unfollow(params.realmId, params.auctionHouseType),
-    "tradeskillmaster.refresh": async (params) => tsmData.refresh(installationService.require(params.installationId).id),
+    "tradeskillmaster.refresh": async (params) => tsmData.refresh((await reachable(params.installationId)).id),
     "tradeskillmaster.wake": async () => tsmData.wake(),
-    "tradeskillmaster.setFollow": async (params) => tsmData.setFollow(installationService.require(params.installationId).id, params.realmId, params.auctionHouseType, params.followed),
-    "tradeskillmaster.destination": async (params) => tsmData.destination(installationService.require(params.installationId).id),
-    "tradeskillmaster.ledger": async (params) => tsmLedger.ledger(installationService.require(params.installationId), params.account, {
+    "tradeskillmaster.setFollow": async (params) =>
+      tsmData.setFollow((await reachable(params.installationId)).id, params.realmId, params.auctionHouseType, params.followed),
+    "tradeskillmaster.destination": async (params) => tsmData.destination((await reachable(params.installationId)).id),
+    "tradeskillmaster.ledger": async (params) => tsmLedger.ledger(await reachable(params.installationId), params.account, {
       realm: params.realm,
       character: params.character,
       period: params.period,
       plotWidth: params.plotWidth,
     }),
-    "tradeskillmaster.ledgerItems": async (params) => tsmLedger.ledgerItems(installationService.require(params.installationId), params),
+    "tradeskillmaster.ledgerItems": async (params) => tsmLedger.ledgerItems(await reachable(params.installationId), params),
     "tradeskillmaster.itemIcons": async ({ installationId, account, textures, size }) => {
       if (!Array.isArray(textures) || textures.length > MAX_ICONS || !textures.every((t) => Number.isSafeInteger(t) && t > 0)) {
         throw new ValidationError(`textures must be at most ${MAX_ICONS} positive integers`);
@@ -53,12 +66,12 @@ export function providersHandlers({ store, registry, curseForgeAuth, curseForgeP
       if (!Number.isInteger(size) || size < 1 || size > MAX_ICON_SIZE) {
         throw new ValidationError(`size must be 1 to ${MAX_ICON_SIZE}`);
       }
-      const installation = installationService.require(installationId);
+      const installation = await reachable(installationId);
       const icons = await gameTextures.icons(installation, textures, size, () => tsmLedger.itemTextures(installation, account));
       return { icons };
     },
     "tradeskillmaster.ledgerExport": async ({ installationId, ...params }) => {
-      const path = await tsmLedger.ledgerExport(installationService.require(installationId), params);
+      const path = await tsmLedger.ledgerExport(await reachable(installationId), params);
       store.updateSettings({ tsmLedgerExportFolder: params.folder });
       return { path };
     },

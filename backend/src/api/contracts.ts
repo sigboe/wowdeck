@@ -139,6 +139,25 @@ export type FoundGames = LinkedGames & {
 
 export type InstallationPreferences = Partial<Pick<Installation, "autoUpdateEnabled" | "hidden">>;
 
+/**
+ * Whether an installation's folder (`path`) can be reached right now,
+ * worked out on every answer and never stored (GLOSSARY: Unavailable
+ * installation). "notInserted" is an unreachable folder under `/run/media`,
+ * where removable drives mount; "unavailable" is any other. A folder that
+ * doesn't answer within a short time counts as unreachable.
+ *
+ * An unreachable installation's addon work is paused: a call that would
+ * change its addons, scan its folders, update or back it up is refused with
+ * error code "installation_unavailable" (the message names the card or the
+ * folder), and background checks, automatic updates and the like skip it.
+ * Read-only answers come from what is stored (`addons.list` answers its
+ * stored records, `unverified`). TradeSkillMaster's Ledger and auction
+ * data have nothing stored, so their reads are refused too. Removing it from the list still works and
+ * touches only WoWDeck's own records. Unavailable takes precedence over
+ * recovery required (ADR 0006): its recovery waits until the folder is back.
+ */
+export type InstallationAvailability = "available" | "notInserted" | "unavailable";
+
 /** A World of Warcraft installation (one per game flavor). */
 export interface Installation {
   autoUpdateEnabled: boolean;
@@ -147,6 +166,8 @@ export interface Installation {
   gameType: GameType;
   /** Absolute path of the flavor root, e.g. .../World of Warcraft/_retail_ */
   path: string;
+  /** Whether `path` can be reached now. An unavailable installation stays on the list as it was. */
+  availability: InstallationAvailability;
   /** Absolute path of the Interface/AddOns directory. */
   addonsPath: string;
   displayName: string;
@@ -1451,6 +1472,11 @@ export interface MethodMap {
     params: { path: string };
     result: { found: FoundInstallation[] };
   };
+  /**
+   * Remove an installation from the list (never touches WoW files). A
+   * recovery-required one is refused ("recovery_required"); an unavailable
+   * one is removed, its recovery information kept as it is.
+   */
   "installations.remove": {
     params: { installationId: string };
     result: { installationId: string };
@@ -1458,7 +1484,10 @@ export interface MethodMap {
   /**
    * Every installation's recovery status (read-only; allowed in a recovery
    * required installation). Refused calls answer error code
-   * "recovery_required" or an operation with `recoveryRequired`.
+   * "recovery_required" or an operation with `recoveryRequired`. An
+   * unavailable installation reads "ready" while its folder is out: its
+   * recovery waits until the folder is back (ADR 0006), and its
+   * `availability` says why its addons can't change meanwhile.
    */
   "installations.recoveryStatus": {
     params: Record<string, never>;
@@ -2349,6 +2378,13 @@ export interface EventMap {
   /** Saved Ledger records or the WoW running state changed for the active installation. */
   "tradeskillmaster.ledgerChanged": { installationId: string };
   "addons.changed": { addonIds: string[] };
+  /**
+   * An installation's availability flipped: a drive was mounted or
+   * unmounted under the removable media folder (/run/media), or a read
+   * found a folder come or go. The whole list, as installations.list
+   * answers it. Not sent when nothing flipped.
+   */
+  "installations.changed": { installations: Installation[] };
   /**
    * Update all (addons.updateAll) progress, in order: one when the total is
    * known (done 0, the first candidate), then one as each candidate's turn
