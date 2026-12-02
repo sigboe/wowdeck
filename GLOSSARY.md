@@ -507,8 +507,18 @@ WoWDeck stops the Agent and keeps the files. Resuming starts the Agent again
 and asks Blizzard's update to carry the client on. A client download can
 pause only while the Agent downloads, never during the playable check, the
 registration or a handoff. A paused download still holds its place, so no
-other starts.
+other starts. A player's pause never resumes by itself.
 _Avoid_: suspend, hold
+
+**Gameplay pause**:
+A pause of a client download that WoWDeck makes itself, following Steam's
+"Allow downloads during gameplay". While a game runs and that setting is off,
+or WoWDeck can't read it, the download pauses. It resumes once no game runs.
+A game is anything Steam lists as running, so the Battle.net shortcut and WoW
+started from it count. If the player pauses during a gameplay pause, it
+becomes the player's pause and waits for the player. If the player resumes
+during a game, the download goes on until that game stops.
+_Avoid_: auto-pause, throttle
 
 **Cancel**:
 The player giving up a client download. WoWDeck stops Blizzard's Agent, then
