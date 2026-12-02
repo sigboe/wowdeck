@@ -31,9 +31,11 @@ interface Options {
   /** What fetching the installer does. */
   installer?: "ok" | EngineError;
   /** How the headless setup run behaves. */
-  setup?: "installs" | "never-starts-battle-net" | "exits-early" | RunOutcome;
+  setup?: "installs" | "never-starts-battle-net" | "exits-early" | "installs-then-errors" | RunOutcome;
   /** A process that survives stop. */
   stuck?: boolean;
+  /** Stop finds nothing to end, so the setup run never returns. */
+  unstoppable?: boolean;
   owner?: "wowdeck" | "droiddeck";
 }
 
@@ -48,6 +50,7 @@ function engine({
   installer = "ok",
   setup = "installs",
   stuck = false,
+  unstoppable = false,
   owner = "wowdeck",
 }: Options = {}) {
   const runs: ProtonRun[] = [];
@@ -71,6 +74,7 @@ function engine({
         if (setup === "exits-early") return { status: "exited", code: 0 };
         file(join(BATTLE_NET, "Battle.net Launcher.exe"));
         file(join(BATTLE_NET, "Battle.net.exe"));
+        if (setup === "installs-then-errors") return { status: "exited", code: 1 };
         running = ["gamescope --backend headless", "C:\\windows\\system32\\services.exe"];
         if (setup === "installs") running.push(RUNNING_BATTLE_NET);
         return new Promise((resolve) => (endSetup = resolve));
@@ -196,6 +200,7 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
     ["an installer from the wrong host", { installer: new EngineError("installer_refused", "no") }, "installer", "installer_refused"],
     ["no gamescope", { setup: { status: "gamescope_missing" } }, "setup", "gamescope_missing"],
     ["a setup that ends without installing Battle.net", { setup: "exits-early" }, "setup", "setup_failed"],
+    ["a setup that exits with an error after writing Battle.net's launcher", { setup: "installs-then-errors" }, "setup", "setup_failed"],
     ["a setup that never starts Battle.net", { setup: "never-starts-battle-net" }, "setup", "setup_timeout"],
     ["a Battle.net that won't stop", { stuck: true }, "stop", "stop_failed"],
   ];

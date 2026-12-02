@@ -268,6 +268,14 @@ export class InstallWow {
       const finished: RunOutcome | null = ended;
       if (finished) {
         this.#throwIfNotStarted(finished);
+        // Spike #366 (kaptan): setup never ended by itself; its run returned
+        // only once the Battle.net it started was killed. So a run that ends
+        // here, before the engine stopped anything, must end cleanly: a
+        // non-zero exit is a failed setup even when the launcher is on disk.
+        // The stop step's exit code is never judged: that run was killed.
+        if (finished.status === "exited" && finished.code !== 0) {
+          throw new EngineError("setup_failed", `Battle.net setup exited with code ${finished.code}`);
+        }
         break;
       }
       const processes = await this.deps.runner.processes(compatData);
