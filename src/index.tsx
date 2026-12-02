@@ -54,7 +54,7 @@ import { createPanelShoulderNavigation } from "./shoulderNav";
 import { name as PLUGIN_NAME } from "../plugin.json";
 import type { StatusInfo } from "./types";
 import { rememberEngineHome } from "./pickerStart";
-import { readGameplay, startGameplayReport } from "./gameplayReport";
+import { readGameplay, type SteamGameplayReach, startGameplayReport } from "./gameplayReport";
 import { systemClock } from "./clock";
 
 type Tab = QamTab;
@@ -391,7 +391,7 @@ export default definePlugin(() => {
   // gameplay" (#394); only Steam's UI holds the setting and its running apps.
   const stopGameplayReport = startGameplayReport({
     clock: systemClock,
-    read: () => readGameplay(window as never),
+    read: () => readGameplay(window as unknown as SteamGameplayReach),
     send: (report) => engine.rpc("install.gameplay", report),
   });
   void settingsStore.load();
