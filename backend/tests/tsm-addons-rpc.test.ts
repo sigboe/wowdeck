@@ -156,7 +156,7 @@ test.each(
   rpc.handle(addonsHandlers(subset({
     service,
     addonUpdates,
-    installationService: { require: (id?: string) => id === second.id ? second : active },
+    installationService: { requireAvailable: async () => {}, require: (id?: string) => id === second.id ? second : active },
   })));
   const call = async (method: string, params = {}) => {
     await rpc.handleLine(JSON.stringify({ id: 1, method, params }));

@@ -38,6 +38,9 @@ import { TradeSkillMasterAuth, TradeSkillMasterProvider } from "./wow/tsm/TradeS
 import { DownloadService } from "./wow/downloads/DownloadService";
 import { AddonService, type ServiceEvents } from "./wow/addons/AddonService";
 import { InstallationService } from "./wow/installation/InstallationService";
+import { availabilityProbe, type AvailabilityProbeOptions } from "./wow/installation/availability";
+import { AvailabilityFollowUp } from "./wow/installation/AvailabilityFollowUp";
+import { watchMounts, type MountWatchOptions } from "./wow/installation/MountWatch";
 import { Catalogue } from "./wow/catalogue/Catalogue";
 import { getGameTypeForClientType } from "./wow/utils/gametype";
 import { RecentErrorsBuffer } from "./diagnostics/RecentErrors";
@@ -49,6 +52,7 @@ import { PrBuildList } from "./wow/plugin/PrBuildList";
 import { PrBuildFollow } from "./wow/plugin/PrBuildFollow";
 import { WtfBackupService } from "./wow/wtf/WtfBackupService";
 import { WtfJobRunner, type WtfJobTarget } from "./wow/wtf/WtfJobRunner";
+import { WtfStartupRecovery } from "./wow/wtf/WtfStartupRecovery";
 import { flavorKeyFor, wtfPathFor } from "./wow/wtf/WtfPaths";
 import { About } from "./about/About";
 import type { HandlerDeps } from "./api/handlers/deps";
@@ -106,6 +110,15 @@ export interface EngineConfig {
   launchIconRename?: (from: string, to: string) => Promise<void>;
   /** Ledger watcher timers and process observation, overridable in fixture tests. */
   ledgerWatch?: LedgerWatchOptions;
+  /** How an installation's folder is checked for availability and how long it gets; overridable in fixture tests. */
+  availability?: Omit<AvailabilityProbeOptions, "removableMedia">;
+  /**
+   * The removable media folder (/run/media when unset), its directory watch
+   * and timers, overridable in fixture tests. Find WoW looks for cards in
+   * it, and a mount or unmount there reads every installation's
+   * availability again (installations.changed).
+   */
+  removableMedia?: MountWatchOptions;
   /** The filesystem state writes go through; the real one except in fault-injection tests. */
   fs?: StageFs;
   /**
@@ -212,6 +225,8 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     store,
     (installationId, removeEntry): Promise<void> => service.removeInstallation(installationId, removeEntry),
     () => addonEvents.addonsChanged([]),
+    // The one place the removable media folder reaches: Find WoW reads it back from the probe.
+    availabilityProbe({ ...config.availability, removableMedia: config.removableMedia?.root }),
   );
   const service: AddonService = new AddonService(
     store,
@@ -318,7 +333,11 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     wtfService,
     {
       progress: (payload) => server.emit("wtf.progress", payload),
-      completed: (payload) => server.emit("wtf.completed", payload),
+      completed: (payload) => {
+        server.emit("wtf.completed", payload);
+        // A recovery this job held off runs now (WtfStartupRecovery).
+        void wtfRecovery.jobEnded().catch((err) => console.error(`[wtf] recovery after a job failed: ${String(err)}`));
+      },
       failed: (code, message) => recentErrors.record("wtf", `${code}: ${message}`),
     },
     now,
@@ -331,6 +350,37 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       wtfPath: wtfPathFor(installation.location),
     };
   }
+  // Heal what an interrupted backup or restore left behind (engine killed
+  // mid-job, power loss, sleep): at startup, or when a folder that was out then is back.
+  const wtfRecovery = new WtfStartupRecovery({
+    recover: async (installation) => {
+      if (wtfService.busy) return false;
+      const { restoredPreviousWtf } = await wtfService.recover(wtfJobTarget(installation.id));
+      if (restoredPreviousWtf) {
+        console.error(`[wtf] restored the previous WTF folder of ${installation.displayName} after an interrupted restore`);
+        recentErrors.record("wtf", "recovered: an interrupted restore was rolled back");
+      }
+      return true;
+    },
+    reachable: (installations) => installationService.reachable(installations),
+    busy: () => wtfService.busy,
+  });
+
+  // A card out or back (GLOSSARY: Unavailable installation): the list
+  // announced, and the work a returning folder makes up for, each only when
+  // it was skipped while the folder was out. The WTF recovery goes first: it
+  // starts in the same step as the flip, so a WTF job waits for it.
+  const availabilityFollowUp = new AvailabilityFollowUp({
+    listed: () => installationService.listed(),
+    announce: (installations) => server.emit("installations.changed", { installations }),
+    catchUp: async (installation) => {
+      await wtfRecovery.resume(installation);
+      await addonUpdates.resume(installation.id);
+      await companionCoordinator.resume(installation.id);
+    },
+  });
+  installationService.availabilityListeners.add((installation, availability) =>
+    availabilityFollowUp.flipped(installation, availability));
 
   const steam = new InstallationDetector({ homeDir });
   // Checked once: DroidDeck doesn't come or go within an engine's session.
@@ -348,7 +398,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     // Only a linked game's page launches through WoWDeck (Show in Steam on).
     async (appId, preferredId) => linkedGames.isLinked(appId)
       ? resolveLaunchEntry(
-        appId, installationService.listed(), steam, launchIcons, preferredId ?? store.settings.steamLaunchTargets[appId],
+        appId, await installationService.listed(), steam, launchIcons, preferredId ?? store.settings.steamLaunchTargets[appId],
       )
       : null,
     config.launchWorld ?? localLaunchWorld(homeDir, () => steam.steamHomes()),
@@ -380,6 +430,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     wtfService,
     wtfJobs,
     wtfJobTarget,
+    wtfRecovery,
     recentErrors,
     about,
   };
@@ -414,17 +465,12 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     // The frontend reads the linked games once the engine serves; later
     // scans tell it what changed.
     installationService.foundListeners.add(() => linkedGames.scanned());
-    // Heal what an interrupted backup or restore left behind (engine
-    // killed mid-job, power loss, sleep), in every installation just found.
+    // Heal what an interrupted backup or restore left behind, in every
+    // installation just found whose folder can be reached: an unavailable
+    // one's waits until its folder is back (wtfRecovery).
     try {
       const swept = await wtfService.sweepPartials();
-      for (const installation of installationService.list()) {
-        const { restoredPreviousWtf } = await wtfService.recover(wtfJobTarget(installation.id));
-        if (restoredPreviousWtf) {
-          console.error(`[wtf] restored the previous WTF folder of ${installation.displayName} after an interrupted restore`);
-          recentErrors.record("wtf", "recovered: an interrupted restore was rolled back");
-        }
-      }
+      await wtfRecovery.atStartup(installationService.list());
       if (swept > 0) {
         console.error(`[wtf] removed ${swept} unfinished backup file(s)`);
       }
@@ -444,7 +490,11 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
         location: active.location,
         close: watchLedger(active, () => server.emit("tradeskillmaster.ledgerChanged", {
           installationId: active.id,
-        }), config.ledgerWatch),
+        }), {
+          ...config.ledgerWatch,
+          // The availability check, bounded by a timeout: a dead mount never blocks the poll.
+          reachable: async () => (await installationService.availabilityOf(active)) === "available",
+        }),
       } : undefined;
     }
     const afterSettings = ({ before, after }: SettingsChange) => {
@@ -452,6 +502,13 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     };
     store.settingsListeners.add(afterSettings);
     installationService.foundListeners.add(watchSelection);
+    // A drive mounted or unmounted: read every installation's availability
+    // again, and wait for what a flip starts: the announcement and the work
+    // a returning folder makes up for.
+    const closeMounts = watchMounts(async () => {
+      await installationService.recheck().catch(() => {});
+      await availabilityFollowUp.settled();
+    }, config.removableMedia);
     try {
       watchSelection();
       await server.run(input);
@@ -459,6 +516,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       store.settingsListeners.delete(afterSettings);
       installationService.foundListeners.delete(watchSelection);
       watched?.close();
+      closeMounts();
     }
   }
 

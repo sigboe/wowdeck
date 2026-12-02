@@ -296,6 +296,7 @@ describe("the guard in a recovery-required installation", () => {
     updateIfStill: "a refusal is a failed result (Update all test)",
     retryRecovery: "the way out of recovery required",
     verifyRecovery: "the way out of recovery required",
+    recoveryStatuses: "reads the recovery status",
     addonsFor: "reads records",
     addonFolders: "reads folders",
     addonsPathFor: "a path",

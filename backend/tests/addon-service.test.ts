@@ -473,14 +473,9 @@ describe("newly updated window (PC-07)", () => {
         new DownloadService(makeNetwork(f.provider.catalog, f.versions), join(dirname(f.installation.location), "restart-dl")),
         { addonsChanged: () => {}, operationResult: () => {} });
       expect((await restart().listAddons(f.installation))[0]!.newlyUpdated).toBe(false);
-      renameSync(f.installation.location, `${f.installation.location}.away`);
-      try {
-        const failed = await f.service.updateAddon(addon.id);
-        expect(failed.operation.status).toBe("failed");
-        expect(failed.addon.newlyUpdated).toBe(false);
-      } finally {
-        renameSync(`${f.installation.location}.away`, f.installation.location);
-      }
+      const failed = await f.withFailingDownloads(() => f.service.updateAddon(addon.id));
+      expect(failed.operation.status).toBe("failed");
+      expect(failed.addon.newlyUpdated).toBe(false);
       release("2.0", "r2");
       await f.updates.refresh(f.installation);
       expect((await f.service.updateAddon(addon.id)).addon.newlyUpdated).toBe(false);
@@ -805,9 +800,22 @@ function localFixture(name: string, catalog: CatalogEntry[], fs?: StageFs) {
   const downloads: string[] = [];
   const network = makeNetwork(localProvider.catalog, localVersions);
   const downloadToFile = network.downloadToFile.bind(network);
+  let downloadsFail = false;
   network.downloadToFile = (url, ...rest) => {
     downloads.push(url);
+    if (downloadsFail) {
+      return Promise.reject(new Error("download failed"));
+    }
     return downloadToFile(url, ...rest);
+  };
+  /** Run with every download failing: an install or update then fails as an ordinary failure. */
+  const withFailingDownloads = async <T>(run: () => Promise<T>): Promise<T> => {
+    downloadsFail = true;
+    try {
+      return await run();
+    } finally {
+      downloadsFail = false;
+    }
   };
   const localService = addonService(
     store,
@@ -830,6 +838,7 @@ function localFixture(name: string, catalog: CatalogEntry[], fs?: StageFs) {
     changed,
     progress,
     downloads,
+    withFailingDownloads,
   };
 }
 
@@ -1192,15 +1201,37 @@ describe("update all installations (WF-13)", () => {
       expect(readFileSync(join(inst.location, "Interface", "AddOns", "Every", "Every.toc"), "utf-8")).toContain("1.1.0");
     }
 
-    // The first installation's folder is gone (an SD card removed): the
-    // second still updates.
+    // The first update fails: the second is still tried.
     f.provider.catalog[0]!.version = "1.2.0";
     f.provider.catalog[0]!.releaseId = "e3";
     f.versions["760"] = "1.2.0";
-    rmSync(f.installation.location, { recursive: true, force: true });
     await f.updates.checkAll({ autoUpdate: false });
-    const second = await f.updates.updateAllInstallations();
-    expect(second.map((o) => o.status)).toEqual(["failed", "updated"]);
+    const tried = f.downloads.length;
+    const second = await f.withFailingDownloads(() => f.updates.updateAllInstallations());
+    expect(second.map((o) => o.status)).toEqual(["failed", "failed"]);
+    expect(f.downloads.length - tried).toBe(2);
+  });
+
+  test("an unavailable installation is skipped, not failed", async () => {
+    const f = localFixture("update-all-unavailable", [
+      { id: "760", name: "Every", version: "1.0.0", releaseId: "e1", folders: ["Every"] },
+    ]);
+    const classicRoot = join(dirname(f.installation.location), "_classic_");
+    mkdirSync(join(classicRoot, "Interface", "AddOns"), { recursive: true });
+    const classic: WowInstallation = { ...f.installation, id: "inst-unavailable-classic", clientType: WowClientType.Classic, location: classicRoot, label: "_classic_", displayName: "Classic" };
+    f.store.setInstallations([f.installation, classic]);
+    await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "760", installation: f.installation });
+    await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "760", installation: classic });
+    f.provider.catalog[0]!.version = "1.1.0";
+    f.provider.catalog[0]!.releaseId = "e2";
+    f.versions["760"] = "1.1.0";
+    await f.updates.checkAll({ autoUpdate: false });
+
+    // The first installation's folder is gone (an SD card removed).
+    rmSync(f.installation.location, { recursive: true, force: true });
+    const operations = await f.updates.updateAllInstallations();
+    expect(operations).toEqual([expect.objectContaining({ status: "updated", addonName: "Every" })]);
+    expect(readFileSync(join(classicRoot, "Interface", "AddOns", "Every", "Every.toc"), "utf-8")).toContain("1.1.0");
   });
 });
 
@@ -1797,21 +1828,12 @@ describe("records are written only through AddonRecords", () => {
   /** The record as a restarted engine reads it from the state file. */
   const onDisk = (f: ReturnType<typeof localFixture>, id: string) =>
     createStateStore(dirname(f.installation.location)).addons.get(id);
-  /** Installs fail while the game folder is gone (an SD card taken out). */
-  const withoutGameFolder = async <T>(f: ReturnType<typeof localFixture>, run: () => Promise<T>): Promise<T> => {
-    renameSync(f.installation.location, `${f.installation.location}.away`);
-    try {
-      return await run();
-    } finally {
-      renameSync(`${f.installation.location}.away`, f.installation.location);
-    }
-  };
 
   test("a failed channel switch leaves the stored record as it was", async () => {
     const f = localFixture("records-channel-fail", catalog());
     const { addon } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "960", installation: f.installation });
     const before = structuredClone(f.store.addons.require(addon.id));
-    const { operation } = await withoutGameFolder(f, () => f.service.setChannel(addon.id, AddonChannelType.Beta));
+    const { operation } = await f.withFailingDownloads(() => f.service.setChannel(addon.id, AddonChannelType.Beta));
     expect(operation.status).toBe("failed");
     expect(f.store.addons.require(addon.id)).toEqual(before);
     expect(onDisk(f, addon.id)).toEqual(before);
@@ -1823,7 +1845,7 @@ describe("records are written only through AddonRecords", () => {
     const before = structuredClone(f.store.addons.require(addon.id));
     // A new stable that needs a library and leaves no newer pre-release.
     Object.assign(f.provider.catalog[0]!, { version: "2.0.0", releaseId: "s2", requiredDependencyIds: ["961"], prereleases: [] });
-    const { operation } = await withoutGameFolder(f, () => f.service.updateAddon(addon.id));
+    const { operation } = await f.withFailingDownloads(() => f.service.updateAddon(addon.id));
     expect(operation.status).toBe("failed");
     f.store.updateSettings({ newlyUpdatedHours: 1 });
     expect(onDisk(f, addon.id)).toEqual(before);

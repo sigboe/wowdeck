@@ -25,7 +25,7 @@ import { NetworkClient } from "../src/wow/net/network";
 import { DownloadService } from "../src/wow/downloads/DownloadService";
 import type { AddonSearchResult, WowInstallation } from "../src/wow/models";
 import { WowClientType, type AddonProviderType } from "../src/wow/types";
-import { RecoveryRequiredError } from "../src/wow/errors";
+import { InstallationUnavailableError, RecoveryRequiredError } from "../src/wow/errors";
 import { subset } from "./helpers/subset";
 import { installationsHandlers } from "../src/api/handlers/installations";
 import { JsonlServer } from "../src/bridge/jsonl";
@@ -421,16 +421,18 @@ describe("an unfinished operation after a restart (scenario 4)", () => {
     expect((await engine.service.updateAddon(engine.store.addons.forInstallation(f.b.id)[0]!.id)).operation.status).toBe("updated");
   });
 
-  test("with its drive unavailable stays pending, and no installation root is recreated", async () => {
+  test("with its drive unavailable stays pending behind Unavailable, and no installation root is recreated", async () => {
     const f = fixture("unfinished-drive");
     await unfinishedInA(f);
     const away = `${f.a.location}-away`;
     renameSync(f.a.location, away); // the SD card is out
 
     const engine = f.restart();
+    // The marker still counts, but while the drive is out, unavailable is what shows and refuses.
     expect(status(engine.service, f.a)).toBe("recoveryRequired");
-    await expect(engine.updates.refresh(f.a)).rejects.toThrow(RecoveryRequiredError);
-    await expect(f.install(engine.service, f.a)).rejects.toThrow(RecoveryRequiredError);
+    expect(await engine.service.recoveryStatuses()).toContainEqual({ installationId: f.a.id, status: "ready" });
+    await expect(engine.updates.refresh(f.a)).rejects.toThrow(InstallationUnavailableError);
+    await expect(f.install(engine.service, f.a)).rejects.toThrow(InstallationUnavailableError);
     expect(existsSync(f.a.location)).toBe(false);
 
     renameSync(away, f.a.location); // back in: still pending

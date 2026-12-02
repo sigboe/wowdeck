@@ -19,6 +19,7 @@ import type { CurseForgeProvider } from "../../wow/providers/curseforge/CurseFor
 import type { StateStore } from "../../wow/storage/StateStore";
 import type { WtfBackupService } from "../../wow/wtf/WtfBackupService";
 import type { WtfJobRunner, WtfJobTarget } from "../../wow/wtf/WtfJobRunner";
+import type { WtfStartupRecovery } from "../../wow/wtf/WtfStartupRecovery";
 import type { RecentErrorsBuffer } from "../../diagnostics/RecentErrors";
 import type { About } from "../../about/About";
 
@@ -55,6 +56,8 @@ export interface HandlerDeps {
   wtfJobs: WtfJobRunner;
   /** The WTF job target for an installation. */
   wtfJobTarget: (installationId: string) => WtfJobTarget;
+  /** Each installation's WTF startup recovery, which a WTF job waits for. */
+  wtfRecovery: WtfStartupRecovery;
   recentErrors: RecentErrorsBuffer;
   /** Options › About (about.get). */
   about: About;

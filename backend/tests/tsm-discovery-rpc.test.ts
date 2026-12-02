@@ -74,12 +74,12 @@ test("discovery follows across flavors in recent order, stops at refusal and pre
   rmSync(join(installations[6]!.location, "WTF/Account/TEST/SavedVariables/TradeSkillMaster_AppHelper.lua"));
   const data = new TradeSkillMasterData(auth, provider, new InstallationService(store, async () => {}), dir, () => {});
   let response: any; const rpc = new JsonlServer((line) => { response = JSON.parse(line); });
-  rpc.handle(providersHandlers(subset({ store, registry, tsmAuth: auth, tsmData: data, installationService: { require: (id = "0") => installations[Number(id)] } })));
+  rpc.handle(providersHandlers(subset({ store, registry, tsmAuth: auth, tsmData: data, installationService: { requireAvailable: async () => {}, require: (id = "0") => installations[Number(id)] } })));
   const service = addonService(store, registry,
     new DownloadService(new NetworkClient(), join(dir, "downloads")),
     { addonsChanged() {}, operationResult() {} });
   rpc.handle(addonsHandlers(subset({ service, tsmData: data,
-    installationService: { require: (id = "0") => installations[Number(id)] }
+    installationService: { requireAvailable: async () => {}, require: (id = "0") => installations[Number(id)] }
   })));
   const call = async (method: string, params: object = {}) => { await rpc.handleLine(JSON.stringify({ id: 1, method: "tradeskillmaster." + method, params })); expect(response.error).toBeUndefined(); return response.result; };
   const scan = async () => { for (const [id, cb] of [...callbacks]) if (cb.ms === 30000) { callbacks.delete(id); await cb.fn(); } };
@@ -117,6 +117,10 @@ test("discovery follows across flavors in recent order, stops at refusal and pre
     expect(preview).toMatchObject([{ realmId: 1, region: "EU", gameVersion: "Retail" }]);
     const shared = { ...installations[0]!, id: "shared" };
     store.setInstallations([...installations, shared]);
+    expect(await call("cleanupPreview", { installationId: "0" })).toEqual([]);
+    // An unavailable Retail installation (its card out) may play on the same realm: kept.
+    const away = { ...installations[0]!, id: "away", location: join(dir, "away", "_retail_") };
+    store.setInstallations([...installations, away]);
     expect(await call("cleanupPreview", { installationId: "0" })).toEqual([]);
     store.setInstallations(installations);
     const addonPath = join(installations[0]!.location, "Interface/AddOns/TradeSkillMaster");

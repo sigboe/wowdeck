@@ -122,7 +122,7 @@ describe("manual installation", () => {
     await service.installations.addManual(short.path);
     await service.installations.addManual(full.path);
 
-    const listed = service.installations.listed();
+    const listed = await service.installations.listed();
     for (const { id } of [short, full]) {
       const installation = listed.find((i) => i.id === id)!;
       expect(installation.displayName).toBe("Forever Beta");
@@ -138,7 +138,7 @@ describe("manual installation", () => {
     await service.installations.addManual(typed.path);
     await service.installations.addManual(retail.path);
 
-    const listed = service.installations.listed();
+    const listed = await service.installations.listed();
     expect(listed.find((i) => i.id === typed.id)!.displayName).toBe("My Beta");
     expect(listed.find((i) => i.id === retail.id)!.displayName).toBe("Forever");
     await service.installations.remove(typed.id);

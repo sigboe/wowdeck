@@ -117,6 +117,37 @@ export class RecoveryRequiredError extends Error {
 }
 
 /**
+ * The refusal per kind of unavailable, naming the card (a folder under
+ * /run/media) or the folder. A toast's body: one sentence, no final period
+ * (docs/ui/feedback.md C03).
+ */
+const UNAVAILABLE_WORDING = {
+  notInserted: ({ displayName }: { displayName: string }) => `Insert the card that holds ${displayName} first`,
+  unavailable: ({ displayName, location }: { displayName: string; location: string }) =>
+    `Can't reach the folder of ${displayName} at ${location}`,
+};
+
+/**
+ * Refused because the installation is unavailable (GLOSSARY: Unavailable
+ * installation): its folder can't be reached right now, such as on an SD
+ * card that's out, so its addon work waits until the folder is back. Takes
+ * precedence over recovery required (ADR 0006). Wire code
+ * `installation_unavailable`; the message is the player's text.
+ */
+export class InstallationUnavailableError extends Error {
+  readonly installationId: string;
+
+  constructor(
+    installation: { id: string; displayName: string; location: string },
+    availability: keyof typeof UNAVAILABLE_WORDING,
+  ) {
+    super(UNAVAILABLE_WORDING[availability](installation));
+    this.installationId = installation.id;
+    this.name = "InstallationUnavailableError";
+  }
+}
+
+/**
  * Refused because DroidDeck starts this machine's Battle.net games, so
  * WoWDeck has no launch target to save (PlayOwner "droiddeck"). Wire code
  * `play_left_to_droiddeck`. The player's wording lives in the frontend.

@@ -21,6 +21,7 @@ import { DownloadService } from "../src/wow/downloads/DownloadService";
 import type { AddonSearchResult, WowInstallation } from "../src/wow/models";
 import { WowClientType, type AddonProviderType } from "../src/wow/types";
 import type { OperationResult } from "../src/api/contracts";
+import { InstallationUnavailableError } from "../src/wow/errors";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -614,8 +615,8 @@ describe("moves stay inside the installation", () => {
   test("a missing game folder is never recreated", async () => {
     const f = fixture("no-root");
     rmSync(f.installation.location, { recursive: true });
-    const { operation } = await f.install();
-    expect(operation.status).toBe("failed");
+    // Refused before any transaction starts: the installation is unavailable.
+    await expect(f.install()).rejects.toThrow(InstallationUnavailableError);
     expect(existsSync(f.installation.location)).toBe(false);
   });
 });

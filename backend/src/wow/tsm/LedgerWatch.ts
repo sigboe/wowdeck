@@ -4,18 +4,11 @@ import type { WowInstallation } from "../models";
 import { detectGameRunning, type GameRunning } from "../wtf/GameProcessGuard";
 import { LEDGER_SAVED_FILE } from "./Ledger";
 import { safePath } from "./SavedVariables";
+import { systemClock, type Clock } from "../utils/clock";
 
 const SAVE_QUIET_MS = 300;
 const GAME_POLL_MS = 5_000;
 
-interface Clock {
-  setTimeout(callback: () => void | Promise<void>, ms: number): unknown;
-  clearTimeout(handle: unknown): void;
-}
-const systemClock: Clock = {
-  setTimeout: (callback, ms) => setTimeout(callback, ms).unref(),
-  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
 
 type WatchDirectory = (
   path: string,
@@ -33,6 +26,13 @@ export interface LedgerWatchOptions {
   clock?: Clock;
   watchDirectory?: WatchDirectory;
   gameRunning?: () => Promise<GameRunning>;
+  /**
+   * Whether the installation's folder can be reached now (GLOSSARY:
+   * Unavailable installation), asked before each look at its tree: an
+   * unreachable one, such as a dead mount, is never read. Always, unless
+   * the engine says otherwise.
+   */
+  reachable?: () => Promise<boolean>;
 }
 
 function isDirectory(path: string): boolean {
@@ -54,7 +54,12 @@ function watchFailed(reason: string): void {
 export function watchLedger(
   { location }: WowInstallation,
   changed: () => void,
-  { clock = systemClock, watchDirectory: subscribe = watchDirectory, gameRunning = detectGameRunning }: LedgerWatchOptions = {},
+  {
+    clock = systemClock,
+    watchDirectory: subscribe = watchDirectory,
+    gameRunning = detectGameRunning,
+    reachable = async () => true,
+  }: LedgerWatchOptions = {},
 ): () => void {
   const watchers = new Map<string, { identity: string; subscription: ReturnType<WatchDirectory> }>();
   let retryTree = false;
@@ -155,7 +160,19 @@ export function watchLedger(
       [...watchers].some(([path, { identity }]) => previous.get(path) !== identity);
   }
 
-  async function pollGame(): Promise<void> {
+  /**
+   * While the folder can't be reached, its watches close and its tree
+   * waits, unread; the first look after it's back binds it again.
+   */
+  function leaveTree(): boolean {
+    retryTree = true;
+    if (watchers.size === 0) return false;
+    closeWatchers();
+    return true;
+  }
+
+  /** `first`: the first look binds the tree, then checks it as every later look does. */
+  async function pollGame(first = false): Promise<void> {
     let running: boolean;
     try {
       running = (await gameRunning()) === "running";
@@ -163,18 +180,20 @@ export function watchLedger(
       running = false;
       watchFailed("process-check-failed");
     }
+    const reached = await reachable().catch(() => false);
     if (closed) return;
-    const recovered = recoverTree();
+    if (first && reached) bindTree();
+    const recovered = reached ? recoverTree() : leaveTree();
     // The RPC can read a different state while this first check is pending.
     const moved = wasRunning !== running;
     wasRunning = running;
-    processPoll = clock.setTimeout(pollGame, GAME_POLL_MS);
+    processPoll = clock.setTimeout(() => pollGame(), GAME_POLL_MS);
     // A save already queued will read the game state along with the records.
     if ((moved || recovered) && debounce === undefined) changed();
   }
 
-  bindTree();
-  void pollGame();
+  // The game check starts at once: a Ledger read may wait on its first answer.
+  void pollGame(true);
   return () => {
     closed = true;
     closeWatchers();

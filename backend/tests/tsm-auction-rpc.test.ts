@@ -190,14 +190,14 @@ test("socket auction data reaches all Retail files and destination through RPC",
     registry,
     tsmAuth: auth,
     tsmData: data,
-    installationService: { require: (id?: string) => id === "classic" ? { ...installations[0], id: "classic", clientType: 2, location: join(dir, "_classic_era_") } : installations[0] },
+    installationService: { requireAvailable: async () => {}, require: (id?: string) => id === "classic" ? { ...installations[0], id: "classic", clientType: 2, location: join(dir, "_classic_era_") } : installations[0] },
   })));
   rpc.handle(systemHandlers(subset({ store, registry, tsmData: data, backendVersion: "test", installationService: { summaries: () => [], require: () => installations[0]! },
     recentErrors: { list: () => [] }, curseForgeAuth: new CurseForgeAuthService(undefined, () => undefined) })));
   registry.register(new FileProvider());
   const service = addonService(store, registry, new DownloadService(new NetworkClient(), join(dir, "downloads")), { addonsChanged() {}, operationResult() {} });
   service.onFoldersChanged = (id, folders) => data.foldersChanged(id, folders);
-  rpc.handle(addonsHandlers(subset({ service, installationService: { require: () => installations[0] } })));
+  rpc.handle(addonsHandlers(subset({ service, installationService: { requireAvailable: async () => {}, require: () => installations[0] } })));
   const call = async () => {
     await rpc.handleLine(
       JSON.stringify({ id: 1, method: "tradeskillmaster.destination", params: {} }),
@@ -701,7 +701,7 @@ test("every committed AppHelper folder change refreshes auction data through RPC
   const data = new TradeSkillMasterData(auth, provider, new InstallationService(store, async () => {}), dir, () => {});
   let response: any;
   const rpc = new JsonlServer((line) => { response = JSON.parse(line); });
-  const deps = { store, registry, tsmAuth: auth, tsmData: data, companionCoordinator: { regenerate: async () => {} }, installationService: { require: () => installation } };
+  const deps = { store, registry, tsmAuth: auth, tsmData: data, companionCoordinator: { regenerate: async () => {} }, installationService: { requireAvailable: async () => {}, require: () => installation } };
   rpc.handle(providersHandlers(subset(deps)));
   const service = addonService(store, registry, new DownloadService(new NetworkClient(), join(dir, "downloads")), { addonsChanged() {}, operationResult() {} });
   service.onFoldersChanged = (id, folders) => data.foldersChanged(id, folders);

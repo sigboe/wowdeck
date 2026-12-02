@@ -33,7 +33,9 @@ export interface DetectionOptions {
   customPaths?: string[];
   scanSteam?: boolean;
   scanRemovableMedia?: boolean;
-  /** The user's removable media dir (default: /run/media/<user>). */
+  /** Where removable drives mount (default: /run/media). */
+  removableMediaRoot?: string;
+  /** The user's removable media dir (default: <removableMediaRoot>/<user>). */
   removableMediaBase?: string;
 }
 
@@ -298,7 +300,8 @@ export class InstallationDetector {
   }
 
   /**
-   * Registry and shortcut candidates, then known locations when needed, deduplicated
+   * Registry and shortcut candidates, known locations when needed and removable media
+   * always, deduplicated
    * by path with the most specific detection source kept. Includes
    * addon-data candidates so the UI can offer them for manual confirmation.
    */
@@ -311,11 +314,15 @@ export class InstallationDetector {
     const primary = roots.filter(r => ["prefix-registry", "steam-shortcut", "custom"].includes(r.source));
     const fallback = roots.filter(r => !primary.includes(r));
     primary.sort((a, b) => ["prefix-registry", "steam-shortcut", "custom"].indexOf(a.source) - ["prefix-registry", "steam-shortcut", "custom"].indexOf(b.source));
-    for (const phase of [primary, fallback]) {
-      if (phase === fallback) {
-        if ([...byLocation.values()].some(c => AUTO_REGISTER_TIERS.includes(c.validity))) break;
-        for (const path of await this.removableRoots()) phase.push({ path, source: "removable", sources: new Set(["removable"]) });
-      }
+    // Removable media is always searched: an install found elsewhere must not hide a card's
+    // WoW folder. Its priority keeps it below every other source in dedup.
+    const removable: typeof roots = (await this.removableRoots()).map(path => ({
+      path,
+      source: "removable",
+      sources: new Set<DetectionSource>(["removable"]),
+    }));
+    for (const phase of [primary, fallback, removable]) {
+      if (phase === fallback && [...byLocation.values()].some(c => AUTO_REGISTER_TIERS.includes(c.validity))) continue;
       for (const { path: root, source, sources, games = [] } of phase) {
         for (const flavor of await findFlavorDirs(root)) {
           const clientType = getClientTypeForFolderName(
@@ -471,13 +478,23 @@ export class InstallationDetector {
     return roots;
   }
 
+  /**
+   * Each drive mounted in the user's media folder (SteamOS:
+   * /run/media/<user>/<label>) or straight in the media folder (older
+   * SteamOS: /run/media/mmcblk0p1), and each folder at its top.
+   */
   private async removableRoots(): Promise<string[]> {
     const roots: string[] = [];
     if (this.options.scanRemovableMedia !== false) {
+      const mediaRoot = this.options.removableMediaRoot ?? "/run/media";
       const userMedia =
         this.options.removableMediaBase ??
-        join("/run/media", this.options.homeDir.replace(/\/+$/, "").split("/").pop() ?? "");
-      for (const mount of await listDirectory(userMedia)) {
+        join(mediaRoot, this.options.homeDir.replace(/\/+$/, "").split("/").pop() ?? "");
+      const mounts = [
+        ...(await listDirectory(userMedia)),
+        ...(await listDirectory(mediaRoot)).filter((entry) => entry.path !== userMedia),
+      ];
+      for (const mount of mounts) {
         if (!mount.isDirectory) {
           continue;
         }

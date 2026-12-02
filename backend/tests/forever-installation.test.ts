@@ -37,8 +37,8 @@ function makeFlavor(path: string, binary = "Wow.exe"): string {
 }
 
 /** The listed Forever and Forever Beta installations. */
-function foreverInstallations(s: AddonService) {
-  return s.installations.listed().filter((i) => i.gameType === "forever" || i.gameType === "classic_beta");
+async function foreverInstallations(s: AddonService) {
+  return (await s.installations.listed()).filter((i) => i.gameType === "forever" || i.gameType === "classic_beta");
 }
 
 let service: AddonService;
@@ -87,10 +87,10 @@ describe("Forever installations", () => {
   test("Forever and Forever Beta installations survive a restart unchanged", async () => {
     makeFlavor(join(WOW, "_classic_beta_"), "WowB.exe");
     await service.installations.scan(join(ROOT, "home"));
-    const before = foreverInstallations(service);
+    const before = await foreverInstallations(service);
     expect(before.map((i) => i.displayName)).toEqual(expect.arrayContaining(["Forever", "Forever Beta"]));
 
-    expect(foreverInstallations(makeService(DATA).service)).toEqual(before);
+    expect(await foreverInstallations(makeService(DATA).service)).toEqual(before);
   });
 
   test("a Retail installation the player named World of Warcraft: Forever keeps that name", async () => {
@@ -98,6 +98,6 @@ describe("Forever installations", () => {
     const retail = service.installations.list().find((i) => i.location.endsWith("/_retail_"))!;
     store.setInstallations(store.installations.map((i) => (i.id === retail.id ? { ...i, displayName: "World of Warcraft: Forever" } : i)));
     await service.installations.scan(join(ROOT, "home"));
-    expect(service.installations.listed().find((i) => i.id === retail.id)!.displayName).toBe("World of Warcraft: Forever");
+    expect((await service.installations.listed()).find((i) => i.id === retail.id)!.displayName).toBe("World of Warcraft: Forever");
   });
 });
