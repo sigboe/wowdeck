@@ -154,7 +154,7 @@ export class InstallWow {
       this.#busy = false;
       throw err;
     }
-    this.#job = { appId, step: "shortcut" };
+    this.#job = { appId, step: "shortcut", lang };
     void this.#setup(appId, compatData, lang).then((completion) => {
       // Free first, so a view told of the end finds no job running.
       this.#job = null;
@@ -273,7 +273,8 @@ export class InstallWow {
     void run.then((outcome) => (ended = outcome));
     for (let poll = 0; poll < SETUP_POLLS; poll++) {
       if (poll > 0) await this.deps.wait(SETUP_POLL_MS);
-      const finished: RunOutcome | null = ended;
+      // Set by the run's callback; TypeScript can't see that.
+      const finished = ended as RunOutcome | null;
       if (finished) {
         this.#throwIfNotStarted(finished);
         // Spike #366 (kaptan): setup never ended by itself; its run returned
