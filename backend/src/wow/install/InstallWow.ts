@@ -8,6 +8,7 @@ import { lstat, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type {
   ExistingBattleNet,
+  InstallableClient,
   InstallProgress,
   InstallSetupCompletion,
   InstallSetupJob,
@@ -16,6 +17,8 @@ import type {
   SavedShortcut,
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
+import { installableWowClients } from "../clients";
+import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
 
 export interface InstallWowDeps {
@@ -35,6 +38,8 @@ export interface InstallWowDeps {
   fetchInstaller: (destination: string) => Promise<void>;
   wait: (ms: number) => Promise<void>;
   playOwner: PlayOwner;
+  /** A patch product live or retired on Blizzard's patch service (PatchVersions.patchStatus). */
+  patchStatus: (patchProduct: string) => Promise<PatchStatus>;
 }
 
 /** A Steam shortcut's appid: a positive 32-bit integer. */
@@ -114,6 +119,37 @@ export class InstallWow {
       }
     }
     return { battleNets: [...found.values()] };
+  }
+
+  /**
+   * install.clients (contracts.ts): the installable clients whose patch
+   * product is live, all checked at once. One unreachable check fails the
+   * whole list, so a retired client is never offered unchecked.
+   */
+  async clients(): Promise<{ clients: InstallableClient[] }> {
+    if (this.deps.playOwner === "droiddeck") {
+      throw new EngineError("not_on_droiddeck", "DroidDeck sets up its WoW clients itself");
+    }
+    const candidates = installableWowClients();
+    let statuses: PatchStatus[];
+    try {
+      statuses = await Promise.all(candidates.map((client) => this.deps.patchStatus(client.patchProduct)));
+    } catch (err) {
+      if (!(err instanceof PatchServiceUnreachable)) throw err;
+      log({ check: "clients", product: err.product, outcome: "versions_unreachable" });
+      throw new EngineError("versions_unreachable", "Couldn't reach Blizzard to check which WoW versions can be installed");
+    }
+    const live = candidates.filter((_, i) => statuses[i] === "live");
+    const retired = candidates.filter((_, i) => statuses[i] === "retired").map((client) => client.patchProduct);
+    if (retired.length > 0) log({ check: "clients", retired });
+    return {
+      clients: live.map((client) => ({
+        versionUid: client.versionUid,
+        patchProduct: client.patchProduct,
+        folder: client.folder,
+        name: client.shortName,
+      })),
+    };
   }
 
   /** install.createPrefix (contracts.ts). Throws an EngineError naming the failure. */

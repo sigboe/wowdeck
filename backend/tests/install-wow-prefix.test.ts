@@ -26,6 +26,7 @@ const SETUP_ONLY = {
   steamShortcuts: async () => [],
   fetchInstaller: async () => {},
   wait: async () => {},
+  patchStatus: async () => "live" as const,
 };
 
 interface Options {

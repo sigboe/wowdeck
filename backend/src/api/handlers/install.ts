@@ -11,6 +11,7 @@ export function installHandlers({ installWow, shortcutReadBack }: Pick<HandlerDe
     "install.createPrefix": ({ appId }) => settle(() => installWow.createPrefix(appId)),
     "install.launcher": ({ appId }) => settle(() => installWow.launcher(appId)),
     "install.setupBattleNet": ({ appId, lang }) => settle(() => installWow.setupBattleNet(appId, lang)),
+    "install.clients": () => settle(() => installWow.clients()),
     "install.setupJob": async () => ({ job: installWow.setupJob() }),
   } satisfies Partial<HandlerTable>;
 }

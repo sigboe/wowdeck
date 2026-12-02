@@ -23,6 +23,7 @@ import { JsonlServer } from "./bridge/jsonl";
 import { createStateStore, type SettingsChange } from "./wow/storage/StateStore";
 import type { StageFs } from "./wow/fs/StageFs";
 import { NetworkClient } from "./wow/net/network";
+import { patchStatus } from "./wow/install/PatchVersions";
 import { ProviderRegistry } from "./wow/providers/provider-registry";
 import { WowUpHubProvider } from "./wow/providers/wowup-hub/WowUpHubProvider";
 import { TukUiAddonProvider } from "./wow/providers/tukui/TukUiAddonProvider";
@@ -427,6 +428,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     fetchInstaller: (destination) => fetchBattleNetSetup(destination),
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     playOwner,
+    patchStatus: (product) => patchStatus(network, product),
   });
   const deps: HandlerDeps = {
     installWow,

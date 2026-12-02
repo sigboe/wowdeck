@@ -1131,6 +1131,20 @@ export type ExistingBattleNet = {
   name: string;
 };
 
+/**
+ * A WoW client Install WoW can download (GLOSSARY: WoW client), from the
+ * client table. `versionUid` is what the Agent installs it by (GLOSSARY:
+ * Version UID); `patchProduct` names its files on Blizzard's patch service
+ * (GLOSSARY: Patch product). `folder` is the flavor folder it lands in
+ * inside the WoW folder; `name` is its short, player-facing name.
+ */
+export type InstallableClient = {
+  versionUid: string;
+  patchProduct: string;
+  folder: string;
+  name: string;
+};
+
 export interface MethodMap {
   // ── Install WoW (GLOSSARY) ──────────────────────────────────────────────
   /**
@@ -1221,6 +1235,20 @@ export interface MethodMap {
   "install.setupBattleNet": {
     params: { appId: number; lang?: string };
     result: Settled<{ appId: number }>;
+  };
+
+  /**
+   * Install WoW: the WoW clients it can download, in client table order.
+   * Each installable client's patch product is checked live on Blizzard's
+   * patch service (`us.version.battle.net`), and a retired one is left out.
+   * There is no unchecked fallback: when the patch service can't be
+   * reached or answers with something that isn't a versions table, the
+   * whole call fails. `error.code`: "not_on_droiddeck" or
+   * "versions_unreachable".
+   */
+  "install.clients": {
+    params: Record<string, never>;
+    result: Settled<{ clients: InstallableClient[] }>;
   };
 
   /** The Battle.net setup running now, so a reopened view re-attaches; null when none runs. */

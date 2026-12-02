@@ -106,6 +106,7 @@ function engine({
     },
     wait: async () => {},
     playOwner: owner,
+    patchStatus: async () => "live",
   });
   const call = async (method: string, params: unknown) => {
     let response: { result?: unknown; error?: unknown } = {};
