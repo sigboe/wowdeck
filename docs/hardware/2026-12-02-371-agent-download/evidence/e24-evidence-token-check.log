@@ -1,0 +1,14 @@
+Agent-20261202T163450.log: 2 GET /agent response(s) with an authorization value, lengths [19], all equal within this start
+distinct token values across the 1 start(s): 1 (the Agent issues one per start token)
+--- engine logs (Decky keeps one per plugin load) ---
+2026-12-02 14.43.26.log: 2090 bytes; "token" or "authorization" (any case): 0; this run's token values: 0; runs of 32+ base64/hex characters: 3 -> ['<masked:34>', '<masked:37>', '<masked:56>']
+2026-12-02 15.01.32.log: 2771 bytes; "token" or "authorization" (any case): 0; this run's token values: 0; runs of 32+ base64/hex characters: 3 -> ['<masked:34>', '<masked:37>', '<masked:56>']
+2026-12-02 16.09.28.log: 1327 bytes; "token" or "authorization" (any case): 0; this run's token values: 0; runs of 32+ base64/hex characters: 3 -> ['<masked:34>', '<masked:37>', '<masked:56>']
+2026-12-02 17.09.26.log: 2459 bytes; "token" or "authorization" (any case): 0; this run's token values: 0; runs of 32+ base64/hex characters: 3 -> ['<masked:34>', '<masked:37>', '<masked:56>']
+2026-12-02 17.30.54.log: 1535 bytes; "token" or "authorization" (any case): 0; this run's token values: 0; runs of 32+ base64/hex characters: 3 -> ['<masked:34>', '<masked:37>', '<masked:56>']
+--- Decky journal (plugin_loader), same words, counts only ---
+journal lines since 17:30: 0; token or authorization matches: 0; this run's token values: 0
+--- evidence copy at /tmp/wowdeck-e24-check ---
+files checked: 114; token values found in any: 0
+mailbox /home/sigurdb/.local/share/Steam/steamapps/compatdata/3988958903/wowdeck-agent: gone
+device scratch copy removed

@@ -4,7 +4,9 @@ E-21's live client list passed. Its blocked-service half was skipped. E-22 faile
 
 The rerun at the end of this report, "E-22 rerun with the prototype fix", passes the whole sequence twice through the same chain with one change, `//E:JScript` dropped ([helper-wine.diff](helper-wine.diff)).
 
-The last section, "E-22 and E-23 on the built engine (00e7a69)", is the pass after that fix was committed: both rows run through the engine's own RPC on the installed build and pass, with one finding about `needsUpTo`. That build is what kaptan runs now.
+The section "E-22 and E-23 on the built engine (00e7a69)" is the pass after that fix was committed: both rows run through the engine's own RPC on the installed build and pass, with one finding about `needsUpTo`.
+
+The last section, "E-24 Classic Era download (f0cab2c)", is the client download through the engine on the build kaptan runs now. It finished in 6 min 53 s with no sign-in and no token in the logs. Two rows were observed late or seldom, because the download saturates kaptan's line and SSH to kaptan stops answering while it runs.
 
 ## Build, fixture and method
 
@@ -254,3 +256,94 @@ The Steam Deck and DroidDeck. The other four clients' forms on the device (only 
 Checked 17:19:46: no process in the fixture prefix, and no WoW, Battle.net, Agent, cscript, wineserver or headless gamescope process anywhere. The mailbox and the test folder are gone; `~/Games` holds only the existing `World of Warcraft`, untouched since 2026-12-01. The build stays installed: engine `43543cc0…`, PID 34846. `deck down` closed the owned tunnel with nothing to restore. [Final state](evidence/built-final-device.log).
 
 Steam and Decky were untouched. No sudo, sign-in, Steam restart, commit or push. The one gamescope screenshot this run triggered was removed after it was saved; the others in `/tmp` are from earlier runs today. The Agent's own log folder in the prefix grew by four starts.
+
+## E-24 Classic Era download (f0cab2c)
+
+DEVICE, 2026-12-02, 17:30 to 17:42 CET, kaptan. **The download passed. It reached `finished` at 100 % in 6 min 53 s, 4,401,709,011 bytes, no sign-in, the USA/US fields accepted, no token in the engine log.** Two rows were not observed as E-24 asks. The second `install.download` was refused 5 minutes late, not at once, and `install.downloadState` was read twice through RPC, not every minute. The cause is the test harness, not the build. While the client came down at about 11 MB/s, SSH to kaptan stopped answering, and the runner's CEF path runs through an SSH tunnel. Blizzard's Agent log and the engine's own `install.download` events hold the whole timeline instead.
+
+Verdicts: step 1 PASS, 2 PASS, 3 PASS, 4a PARTIAL (refused, late), 4b PASS, 5 PASS with the state reads PARTIAL, 6 PASS, 7 PASS. Nothing failed, nothing was left unrun.
+
+### Build, fixture and method
+
+- Source `feat/370-battlenet-setup` at `f0cab2c392cfb49e28ad3c8c82c952d5e3721187`, no tracked change. `deck up --engine` built and deployed the engine only: PID 34846 replaced by PID 50954, SHA-256 `44fa8180ba5bf57e4b7b1c7ddb17723756094d79689562756fa2e4a30bf5a5b3`, equal to the local build. Frontend `28f72a9c…` and main.py `883f94cc…` stayed. The built engine serves `install.download` and `install.downloadState`. [Deployment](evidence/e24-up.log), [hashes, pre-flight and the engine log at the start](evidence/e24-hashes-and-preflight.log).
+- WoW was not running: no WoW, Battle.net, Agent, cscript, wineserver or headless gamescope process, prefix processes `[]`, mailbox absent, in the same file and again at [17:34:43](evidence/e24-before.log).
+- The WoW folder `/home/sigurdb/Games/World of Warcraft Classic Era`, made empty at 17:34:41 after the free-space read: 138 GB free (147,724,652,544 bytes) on `/home`, `/dev/mapper/crypted`, 237 GB, 39 % used. [Before](evidence/e24-before.log).
+- Fixture appid 3988958903 as above. Every engine call is **RPC** through the kaptan runner: [the steps](evidence/e24-steps.txt), [the orchestration](evidence/e24-orchestration.sh) in three parts (below), [the SSH probes](evidence/e24-kaptan-probes.sh). Transcripts: [part 1](evidence/e24-part1-output.log), [part 3](evidence/e24-part3-output.log).
+- Events: a listener on `DeckyBackend.ws` in Steam's SharedJSContext ([start](evidence/e24-events-start.js), [read](evidence/e24-events-read.js), [stop](evidence/e24-events-stop.js)), added at 17:34:56 and removed at 17:42:07. It kept 183 `install.download` frames ([listener log](evidence/e24-events.log), [raw read](evidence/e24-events.raw)). The runner's `eval` returns 64 KiB, so the first 121 are saved ([JSONL](evidence/e24-events.jsonl), [their timeline](evidence/e24-events-timeline.md)); the Agent's log covers the rest. The Agent's logs were read on the device by [e24-agent-progress.py](evidence/e24-agent-progress.py) and searched for the token by [e24-token-check.py](evidence/e24-token-check.py), through [e24-post.sh](evidence/e24-post.sh) and [e24-evidence-check.sh](evidence/e24-evidence-check.sh).
+
+### The three parts, and why
+
+1. Part 1 ([e24.sh](evidence/e24-orchestration.sh)) ran the start, the form and the first `install.download`. The Agent took the call at 17:34:58.06 and the engine published `preparing` at 17:34:58.624, but the runner's tunnel died within the next ten seconds. Its post-step probe failed with `no CEF`, the run stopped before the second `install.download`, and the RPC's answer body was never printed. The download itself ran on: at 17:35:14 the folder held 322,882,526 bytes in 1,512 files. [Run C](evidence/e24-c-rpc.log), [what part 1 saw when it stopped](evidence/e24-cleanup.log), [the two samples before the sampler died](evidence/e24-samples-part1.log).
+2. Part 2 reopened the tunnel (`deck up --no-build`, which deployed nothing and reloaded nothing) at 17:35:52. It was dead again by 17:36:39, and part 2's own `deck up` hung in its connection attempts. A sampler's SSH logged the cause: `Connection timed out during banner exchange`. Part 2 was stopped at 17:38. [Tunnel log](evidence/e24-tunnel.log), [sampler](evidence/e24-samples.log).
+3. Part 3 used a tunnel with tolerant keepalives (30 s × 10, [e24-tunnel2.sh](evidence/e24-tunnel2.sh)), opened at 17:38:38. At that moment ping to kaptan lost 3 of 3 and `kaptan.local` no longer resolved. CEF still stalled for up to 40 s at a time, so three RPC attempts in part 3 never reached the engine and were repeated; each repeat is in the tunnel log.
+
+### E-24 / #386: results
+
+| Step | Verdict | Evidence (DEVICE, RPC unless named) |
+| --- | --- | --- |
+| 1. `install.agentStart {"appId":3988958903}` | PASS | `{"appId":3988958903}` 7 s after the call, 17:34:51; before it `agent: null`. Status: 2.42.1.9886, `us`, 1004, `polls` 0. [Run A](evidence/e24-a-rpc.log) |
+| 2. `install.form` for `wow_classic_era` and the folder | PASS | `error: null`, `needsUpTo` 11500000000, the ten languages, the same `minSpec`, the folder echoed, 17:34:55. The Agent answered 201 in 287 ms. [Run B](evidence/e24-b-rpc.log) |
+| 3. `install.download` answers within seconds, `preparing`, no sign-in | PASS, the answer read from the event and the engine log | The Agent took the finalize at 17:34:58.06, 200 in 19 ms, about 0.2 s after the run began. The engine published `starting` at 17:34:58.372 and `preparing` at 17:34:58.624, and logged `{"component":"install","download":"preparing","client":"wow_classic_era"}` at 17:34:58.623. The form's `authentication.error` is 0 and the Agent asked for no account. The RPC's own answer body was lost with the tunnel. [Run C](evidence/e24-c-rpc.log), [events](evidence/e24-events.jsonl), [engine log](evidence/e24-engine-log.log) |
+| 4a. `install.download` again at once is refused with `download_running` | PARTIAL: refused, but 298 s late | The first run stopped before the second call. At 17:39:56, while the download ran, the same call answered `{"result":null,"error":{"code":"download_running","message":"WoWDeck is already downloading a WoW client"}}`. The engine refuses from the `starting` state on, which it publishes before the finalize, so the timing should not change the answer; that was not observed on the device. [Run C2](evidence/e24-c2-rpc.log) |
+| 4b. `install.agentStop` is refused with `download_running` while the download runs | PASS | 17:41:02, at about 85 %: `{"result":null,"error":{"code":"download_running","message":"WoWDeck's download runs through the Agent"}}`. Two attempts before it, 17:40:13 and 17:40:44, never reached the engine. [Run D](evidence/e24-d-rpc.log) |
+| 5. Phases, sizes, `playable`, `finished`; state reads every 30–60 s | PASS; the reads PARTIAL | Timeline below, and [the folder and counters after the end](evidence/e24-after.log). Two reads got through: 17:41:04 `downloading` 88.04 %, 3,875,185,653 / 4,401,709,011 bytes, 10,538,105 B/s, 51 s left, `playable`; 17:42:09 `finished`, 100 %, 4,401,709,011 / 4,401,709,011, `playable`, `error: null`. Every other read of the run was lost to the tunnel. [Poll](evidence/e24-poll.log) |
+| 6. The WoW folder holds `_classic_era_`, `Data` and `.product.db` with no extra level; the engine log has no token | PASS | [Layout](evidence/e24-folder-layout.log). Engine logs: 0 matches for `token` or `authorization` in any case, 0 for this start's token value (19 characters, one for the start). The same value occurs in 0 of 114 evidence files, checked on the device. [Token check](evidence/e24-token-check.log), [evidence check](evidence/e24-evidence-token-check.log) |
+| 7. `install.agentStop` is allowed afterwards; nothing is left in the prefix | PASS, with a note | A stop meant for later in the download reached the engine at 17:42:03, after the end, and was accepted: `{"appId":3988958903}`. The planned stop at 17:42:09 answered `{"appId":null}`: nothing ran to stop. At 17:42:11: prefix processes `[]`, mailbox gone, no Agent, cscript, wineserver or headless gamescope anywhere. `install.downloadState` still answers the `finished` download. [Run D2](evidence/e24-d2-rpc.log), [run E](evidence/e24-e-rpc.log) |
+
+### Timeline
+
+The Agent's own log for this start (`Agent-20261202T163450.log`, 16,725 lines) holds every answer the engine read: 181 answers to `GET /install/wow_classic_era`, all 200, one every 2.3 s. They are saved, parsed and with the token keys redacted, in [e24-agent-install-calls-20261202T163450.jsonl](evidence/e24-agent-install-calls-20261202T163450.jsonl); the whole log set, redacted on the device, is [here](evidence/e24-agent-logs-redacted-20261202T163450.log); the table below is [e24-timeline.md](evidence/e24-timeline.md), made by [e24-timeline.py](evidence/e24-timeline.py). The engine's events agree with it to the second: `downloading` at 17:35:21.655 against the Agent's 17:35:21, `playable` at 17:35:57.941 against 17:35:57.
+
+| Agent time (CET) | +s | Stage | Progress | Bytes done / total | B/s | `playable`, `installed` | Engine |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 17:34:58.06 | | finalize | | | | | `starting` 17:34:58.372, `preparing` 17:34:58.624 |
+| 17:35:00 | 0 | 3 | 0 | 19,782,608 / 189,569,105 | 0 | false | `preparing`, 10 events to 17:35:19 |
+| 17:35:19 | 19 | 3 | 0 | 187,668,605 / 189,569,105 | 0 | false | |
+| 17:35:21 | 21 | 500 | 0.42 % | 18,461,688 / 4,401,709,011 | 790,164 | false | `downloading` 17:35:21.654 |
+| 17:35:53 | 53 | 500 | 11.00 % | 484,356,928 | 11,046,926 | false | |
+| 17:35:57 | 57 | 500 | 11.31 % | 497,628,731 | 7,367,751 | **true, true** | `playable` true from event 28 |
+| 17:36:29 | 89 | 500 | 19.63 % | 863,840,034 | 10,442,083 | true | |
+| 17:37:01 | 121 | 500 | 27.69 % | 1,218,933,892 | 11,760,852 | true | |
+| 17:37:33 | 153 | 500 | 36.17 % | 1,592,094,302 | 11,852,734 | true | |
+| 17:38:05 | 185 | 500 | 44.48 % | 1,957,828,266 | 11,904,873 | true | last saved event 17:39:29.685, 66.28 % |
+| 17:38:37 | 217 | 500 | 52.88 % | 2,327,638,760 | 11,550,536 | true | |
+| 17:39:08 | 248 | 500 | 61.08 % | 2,688,633,484 | 11,652,898 | true | |
+| 17:39:41 | 281 | 500 | 68.88 % | 3,031,829,424 | 10,743,920 | true | |
+| 17:40:12 | 312 | 500 | 75.57 % | 3,326,410,023 | 11,165,747 | true | |
+| 17:40:45 | 345 | 500 | 84.06 % | 3,700,067,277 | 11,908,663 | true | |
+| 17:41:17 | 377 | 500 | 91.49 % | 4,027,276,117 | 11,381,923 | true | RPC read 17:41:04: 88.04 % |
+| 17:41:49 | 409 | 500 | 99.70 % | 4,388,609,953 | 11,474,200 | true, state 1003 | |
+| 17:41:51.05 | 411 | 1000 | 100 % | 0 / 0, `download_complete` true, state 1004 | 0 | true | `finished` 17:41:51.605 |
+
+Wall time: finalize 17:34:58.06 to the Agent's done answer 17:41:51.05 is 6 min 53 s (413 s); the engine's `preparing` to `finished` is 413.0 s, of which preparing took 23 s; from the first call (17:34:57.8) 6 min 54 s. The rate held between 10.4 and 12.3 MB/s (top 12,262,115 B/s), so the line, not the Agent, set the time. `needsUpTo` had said 11.5 GB; the download was 4.40 GB and 4.81 GB landed on disk.
+
+### The Agent accepted `USA` / `US`
+
+The engine's finalize body, as the Agent logged it: `{"account_country":"USA","finalized":true,"game_dir":"Z:/home/sigurdb/Games/World of Warcraft Classic Era","geo_ip_country":"US","language":["enus"],"selected_asset_locale":"enus","selected_locale":"enus","shortcut":"none","tome_torrent":""}`. The Agent answered 200 in 19 ms with `{"response_uri":"/install/wow_classic_era","result_uri":"/game/wow_classic_era"}`, the spike's shape.
+
+Nothing shows the Agent disagreeing. It built its tags from the two fields, as it would for a US account: its NGDP log says `Start Update of wow_classic_era w/ tags (Windows x86_64 US?… acct-USA?… geoip-US?… enus speech?…)` at 16:34:58.06 UTC, the `Tags` column of the installed `.build.info` carries the same, the branch is `us` with `us.cdn.blizzard.com` as CDN, and every one of the 181 answers says `"region": "us"` with `us` selected among cn, eu, kr, tw and us. No line names Norway, NOR or NO. Nothing was redirected or warned about the country.
+
+Warnings in the log set, none blocking the download:
+
+- At the finalize, `Failed to get volume information for Z:…` nine times, for the folder, `_classic_era_` and `Data`. The Agent's own free-space check is blind under Wine, so WoWDeck's check is the only one before a download.
+- `Failed to read db info from ….product.db`, `.product.db.new` and `.product.db.old`: a folder with no client yet.
+- `[tact] Failed to get filesystem flags for path z:…/_classic_era_. Error: 144` when the download began.
+- `[E] Win32 SetSecurityInfo(5) - 'MACHINE\SOFTWARE\…\Uninstall\World of Warcraft Classic Era'` at 17:35:56, the second the client turned `installed`: the uninstall key under Wine.
+- The known ones from every start: `.build.info` unreadable in the prefix, `Build marked non-playable for agent: Failed Install Handler - 2110`.
+
+### Fixtures for the next tickets
+
+[e24-agent-install-calls-20261202T163450.jsonl](evidence/e24-agent-install-calls-20261202T163450.jsonl) has one line per HTTP call: the form read (`POST /install`), the finalize, and the 181 progress answers with the Agent's UTC time, status and milliseconds. It is the same shapes as spike #366's `progress.json`, with a complete Classic Era run from a fresh folder: stage 3 for 21 s (189,569,105 bytes of file lists; `download_current` is an integer there and `estimated_time_in_sec` means nothing, 16,979 falling to 866), stage 500 with the same total 4,401,709,011 and the same three parts [362,338,509, 2,694,671,571, 1,222,680,512], and the last answer in stage 1000 with 0 / 0, state 1004 and `download_complete` true. `active_config_key` is all zeros until stage 500, then `5604ce35a8644bdcf0e26c1daf979c15`, the `Build Key` of the installed `.build.info`. The two `GET /agent` lines carry state, version and region only.
+
+### What the next tickets should know
+
+- Playable check and handoff: `playable` and `installed` turn true together at 11.31 %, 57 s in, with 3.9 GB still to come. Only `finished` means the client is complete. `needsUpTo` was 11.5 GB on this form read too, against 4.8 GB on disk.
+- Registration: the folder holds `_classic_era_` (36 files, `WowClassic.exe` 64.9 MB), `Data` (1,774 files, 4.51 GB: `config`, `data`, `ecache`, `indices`, `wow_classic_era`), `.product.db` (475 bytes), `.build.info` (`Version` 1.15.9.70576, `Product` `wow_classic_era`), `.patch.result` (`0`), `Launcher.db`, `World of Warcraft Launcher.exe` and `.battle.net` (84 files, the agent's own folder merge target). 1,899 files, 4,809,400,247 bytes. No level in between.
+- Stop: `install.agentStop` is accepted the moment the state is `finished`; a second call answers `{appId: null}` and `install.downloadState` keeps answering the finished download after the helper is gone. Nothing of the Agent stayed in the prefix.
+- Pause, resume, cancel and kill recovery were not run. The Agent's `Operations` log shows one operation, `OP_UPDATE for 'wow_classic_era'`, reserved at 16:34:58.06 UTC and completed at 16:41:50.06 UTC.
+- The harness: while a download runs, SSH to kaptan stops answering (banner timeouts on new connections, pings lost, `kaptan.local` not resolving) although established connections carry on. The runner's tunnels (`ServerAliveInterval` 5 s, `CountMax` 2) die in 10 to 50 s, and `deck up` then hangs in its connection attempts. Open a tunnel with tolerant keepalives first ([e24-tunnel2.sh](evidence/e24-tunnel2.sh), [e24-kssh2.sh](evidence/e24-kssh2.sh)), expect CEF timeouts and repeat the calls, and read the timeline from the Agent's log and the engine's events afterwards. `deck run`'s `eval` returns at most 64 KiB, so an events read has to be paged.
+- One slip of this run: an early version of the extractor wrote the raw text of an answer it could not parse, with this start's token, into one evidence file and into the agent's tool output. The file was deleted at once, the extractor now reports an unparsed answer by line count only, and the Agent was already stopped, so the token is dead. The value is in no file of the checkout or the scratch folder, and in none on the device.
+
+### State left on kaptan
+
+The client stays at `/home/sigurdb/Games/World of Warcraft Classic Era`, unregistered, next to the earlier `World of Warcraft`. The build stays installed: engine `44fa8180…`, PID 50954. No process in the prefix, mailbox gone; the Agent's log folder grew by one set of 8 files (66 files now). Both tunnels of this run are closed and `deck down` had nothing to restore ([down](evidence/e24-down.log)). Steam and Decky were untouched; no sudo, sign-in, Steam restart, commit or push. The session paused on a usage limit between 17:45 and 23:50; the final check ran at 23:54 and found the same state.

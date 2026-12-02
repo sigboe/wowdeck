@@ -1,0 +1,2 @@
+== run C2: install.download again, late (the tunnel had dropped), while the download runs (should be refused) ==
+[17:39:56] {"result":null,"error":{"code":"download_running","message":"WoWDeck is already downloading a WoW client"}} 

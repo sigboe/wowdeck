@@ -1,0 +1,8 @@
+[17:36:39] CEF tunnel down: reopening with deck up --no-build
+[17:36:40] target: kaptan
+[17:40:13] attempt 1 did not reach the engine: FAIL Error: CEF connection timed out     at Timeout.<anonymous> (file:///home/sigurdb/project/wowdeck-370/tools/deck-ui/cdp.mjs:53:41)     at listOnTimeout (nod
+[17:40:21] tunnel2 not answering; waiting up to 30 s
+[17:40:44] attempt 2 did not reach the engine: FAIL Error: no CEF at http://localhost:18081/json: start the tunnel (README "Connect")     at targets (file:///home/sigurdb/project/wowdeck-370/tools/deck-ui/cd
+[17:40:52] tunnel2 not answering; waiting up to 30 s
+[17:41:14] attempt 1 did not reach the engine: FAIL Error: CEF connection timed out     at Timeout.<anonymous> (file:///home/sigurdb/project/wowdeck-370/tools/deck-ui/cdp.mjs:53:41)     at listOnTimeout (nod
+[17:41:23] tunnel2 not answering; waiting up to 30 s

@@ -1,0 +1,44 @@
+tunnel2 (pid 2623784): closed
+tunnel: no owned tunnel (missing or stale pidfile); 18081 free,9223 free
+down: nothing to restore
+ports: 0 listeners left on 18081/9223
+owned ssh processes to kaptan left: 3
+--- final device state ---
+device time: 2026-12-02 23:54:27 CET  host: kaptan
+uptime: 
+--- WoW / Battle.net / Agent / helper processes (any prefix) ---
+   1731   56661 /nix/store/p0pzgw4gldcg1d9a9h9vl66h57j7bid8-sddm-unwrapped-0.21.0/libexec/sddm-helper --socket /tmp/sddm-auth-9448deca-be25-44a0-a8a0-942240f82971 --id 1 --start start-gamescope-session --user sigurdb --autologin
+   1855   56661 /nix/store/kwyi4bq5s2qgwbhz6cs4gjy57c2zdxws-bash-interactive-5.3p20/bin/bash /run/current-system/sw/bin/start-gamescope-session
+   1885   56660 /nix/store/avshcbcrykiffn4vlhmz848ab69wbp9n-systemd-262/bin/systemctl --user --wait start gamescope-session.target
+   1887   56660 /nix/store/8p5hc6ncbiwvh19dcqkrzc1i44lzw7x5-gamescope-3.17.0/bin/gamescope --generate-drm-mode fixed --xwayland-count 2 -w 1280 -h 800 --default-touch-mode 4 --hide-cursor-delay 3000 --max-scale 2 --fade-out-duration 200 -e -R /run/user/1000/gamescope.I16jGEq/startup.socket -T /run/user/1000/gamescope.I16jGEq/stats.pipe -O *,eDP-1
+--- processes in the fixture prefix (STEAM_COMPAT_DATA_PATH or WINEPREFIX names it) ---
+[]
+--- fixture prefix ---
+Battle.net folder: present
+/home/sigurdb/.local/share/Steam/steamapps/compatdata/3988958903/pfx/drive_c/ProgramData/Battle.net/Agent/Agent.9886/Agent.exe
+Agent.dat: 43093
+mailbox wowdeck-agent: absent
+config_info pfx pfx.lock tracked_files version 
+--- installed build ---
+44fa8180ba5bf57e4b7b1c7ddb17723756094d79689562756fa2e4a30bf5a5b3  /var/lib/decky-loader/plugins/wowdeck/bin/wowdeck-x86_64
+28f72a9caa905b26a7002a990f5c12670461744106fcbf774b1e4f6d320628a1  /var/lib/decky-loader/plugins/wowdeck/dist/index.js
+883f94cc4b5919fa5bc3b97688e76012913bbc0b71845c49f0a53afdb962001b  /var/lib/decky-loader/plugins/wowdeck/main.py
+engine process:   50954   23012 /var/lib/decky-loader/plugins/wowdeck/bin/wowdeck-x86_64
+--- ~/Games ---
+exists
+total 0
+drwxr-xr-x 1 sigurdb users    92 des.   2 17:34 .
+drwx------ 1 sigurdb users 22888 des.   2 15:03 ..
+drwxrwxr-x 1 sigurdb users   208 des.   1 16:57 World of Warcraft
+drwxrwxr-x 1 sigurdb users   208 des.   2 17:41 World of Warcraft Classic Era
+--- engine logs ---
+-rw-r--r-- 1 sigurdb users 2090 2026-12-02 15:01 2026-12-02 14.43.26.log
+-rw-r--r-- 1 sigurdb users 2771 2026-12-02 16:09 2026-12-02 15.01.32.log
+-rw-r--r-- 1 sigurdb users 1327 2026-12-02 17:09 2026-12-02 16.09.28.log
+-rw-r--r-- 1 sigurdb users 2459 2026-12-02 17:30 2026-12-02 17.09.26.log
+-rw-r--r-- 1 sigurdb users 1535 2026-12-02 17:42 2026-12-02 17.30.54.log
+--- network counters (rx/tx bytes, all interfaces) ---
+wlp7s0 1562764
+eno1 6610358280
+docker0 0
+lo 64681326
