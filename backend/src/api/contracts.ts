@@ -1094,10 +1094,15 @@ export interface SavedShortcut {
  */
 export type InstallStep = "shortcut" | "prefix" | "installer" | "setup" | "stop";
 
-/** The Battle.net setup that is running (install.setupJob): its shortcut and the step it is on. */
+/**
+ * The Battle.net setup that is running (install.setupJob): its shortcut,
+ * the step it is on, and the installer language it was started with, so a
+ * re-attached view can try the same setup again.
+ */
 export type InstallSetupJob = {
   appId: number;
   step: InstallStep;
+  lang: string;
 };
 
 /** How a Battle.net setup ended (`install.setupCompleted`); `error` is null when Battle.net is ready. */

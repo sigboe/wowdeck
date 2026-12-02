@@ -8,7 +8,7 @@
  * survives the panel unmounting under a modal (G4, P6); a view reads it.
  */
 
-import type { InstallStep } from "../backend/src/api/contracts";
+import type { InstallSetupCompletion, InstallStep } from "../backend/src/api/contracts";
 import { battleNetShortcut, type ShortcutRequest, type ShortcutResult } from "./battleNetShortcut";
 import { engine, type EventRouter } from "./engineLink";
 import { backendErrorMessage } from "./errors";
@@ -19,6 +19,13 @@ export type BattleNetSetupView =
   | { phase: "running"; step: InstallStep }
   | { phase: "failed"; reason: string }
   | { phase: "ready"; appId: number };
+
+/**
+ * The new shortcut's name until the player picks a branding (#372). A
+ * re-attached setup's Try again uses it too; #372 must carry the branding's
+ * name through the engine's job (InstallSetupJob) when it adds branding.
+ */
+export const NEW_SHORTCUT_NAME = "Battle.net";
 
 export interface BattleNetSetupRequest extends ShortcutRequest {
   /** Blizzard's locale for the installer (`enUS`); the engine's default when absent. */
@@ -62,6 +69,12 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
   /** The shortcut the running setup works in. */
   let appId: number | null = null;
   let last: BattleNetSetupRequest | null = null;
+  /**
+   * The newest completion of a setup this view wasn't following: one that
+   * ended while `attach` waited for the engine's job, whose snapshot then
+   * still shows it running.
+   */
+  let unfollowed: InstallSetupCompletion | null = null;
   const listeners = new Set<() => void>();
 
   function set(next: BattleNetSetupView): void {
@@ -80,14 +93,21 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
     if (event.status !== "failed") set({ phase: "running", step: event.step });
   });
 
-  events.on("install.setupCompleted", (event) => {
-    if (event.appId !== appId) return;
+  function finish(event: InstallSetupCompletion): void {
     if (event.error) {
       fail(reasonFor(event.error));
       return;
     }
     appId = null;
     set({ phase: "ready", appId: event.appId });
+  }
+
+  events.on("install.setupCompleted", (event) => {
+    if (event.appId !== appId) {
+      unfollowed = event;
+      return;
+    }
+    finish(event);
   });
 
   return {
@@ -130,9 +150,13 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
       if (view.phase === "running") return;
       try {
         const { job } = await rpc("install.setupJob", {});
-        if (job) {
+        // A start while the call was out owns the view now.
+        if (job && (view as BattleNetSetupView).phase !== "running") {
           appId = job.appId;
+          last = { name: NEW_SHORTCUT_NAME, lang: job.lang };
           set({ phase: "running", step: job.step });
+          // The job may have ended while its snapshot was on the way.
+          if (unfollowed?.appId === job.appId) finish(unfollowed);
         }
       } catch {
         // Nothing to re-attach to; the view stays as it was.

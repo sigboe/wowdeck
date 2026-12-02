@@ -10,7 +10,7 @@
  */
 
 import type { ExistingBattleNet } from "../backend/src/api/contracts";
-import { battleNetSetup, type BattleNetSetup } from "./battleNetSetup";
+import { battleNetSetup, NEW_SHORTCUT_NAME, type BattleNetSetup } from "./battleNetSetup";
 import { systemClock, type Clock } from "./clock";
 import { engine } from "./engineLink";
 import { createKeyedResource, type KeyedResource } from "./keyedResource";
@@ -24,9 +24,6 @@ export type BattleNetListing = ExistingBattleNet[] | "unavailable";
 
 /** The one key of the listing: there is one machine. */
 export const LISTING_KEY = "all";
-
-/** The new shortcut's name until the player picks a branding (#372). */
-const NEW_SHORTCUT_NAME = "Battle.net";
 
 export interface BattleNetChoiceDeps {
   rpc: Rpc;
@@ -80,7 +77,12 @@ export function createBattleNetChoice({ rpc, clock, setup }: BattleNetChoiceDeps
       return { kind: "existing", appId: chosen.appId };
     },
 
-    /** Use this existing Battle.net. */
+    /**
+     * Use this existing Battle.net. Only the pick is kept here: nothing
+     * registers its prefix yet. The #372 wizard must register the confirmed
+     * choice's prefix before its first Agent run (ADR 0020: the engine runs
+     * Blizzard's programs only in a prefix it made or the player chose).
+     */
     choose(appId: number): void {
       pick(appId);
     },

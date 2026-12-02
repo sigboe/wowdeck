@@ -234,8 +234,8 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
     const e = engine();
 
     expect((await e.job()).result).toEqual({ job: null });
-    await e.setup({ appId: APPID });
-    expect((await e.job()).result).toMatchObject({ job: { appId: APPID } });
+    await e.setup({ appId: APPID, lang: "frFR" });
+    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, lang: "frFR" } });
     await e.done;
     expect((await e.job()).result).toEqual({ job: null });
   });
