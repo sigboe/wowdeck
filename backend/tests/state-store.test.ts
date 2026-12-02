@@ -288,3 +288,23 @@ describe("StateStore normalizes stored settings (RF-07)", () => {
     }
   });
 });
+
+describe("StateStore keeps the prefixes Install WoW made", () => {
+  test("a registered prefix survives a restart, once per appid", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    const store = new StateStore(path);
+    store.addInstallWowPrefix(3434826859);
+    store.addInstallWowPrefix(3434826859);
+
+    expect(new StateStore(path).installWowPrefixes()).toEqual([3434826859]);
+  });
+
+  test("a file from an older build has none, and a damaged list keeps only appids", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {} }));
+    expect(new StateStore(path).installWowPrefixes()).toEqual([]);
+
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowPrefixes: [7, "x", -1, 8] }));
+    expect(new StateStore(path).installWowPrefixes()).toEqual([7, 8]);
+  });
+});

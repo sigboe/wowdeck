@@ -35,6 +35,12 @@ export interface EngineState {
   addonTransactions?: unknown[];
   /** Random id of this plugin install, generated on first use. Not derived from hardware or hostname. */
   deviceId?: string;
+  /**
+   * The Steam shortcuts whose Proton prefix Install WoW made (ADR 0020: the
+   * engine runs Blizzard's programs only in those, or in the player's chosen
+   * Battle.net). Absent in older files and until the first one.
+   */
+  installWowPrefixes?: number[];
 }
 
 export class StateStore {
@@ -84,6 +90,7 @@ export class StateStore {
         ...commitsFrom(parsed.addonCommits),
         ...transactionsFrom(parsed.addonTransactions),
         ...(typeof parsed.deviceId === "string" && parsed.deviceId ? { deviceId: parsed.deviceId } : {}),
+        ...prefixesFrom(parsed.installWowPrefixes),
       };
       // The migration runs once: its result is written now, so the next
       // load finds no old keys to migrate again.
@@ -135,6 +142,19 @@ export class StateStore {
       void this.persist();
     }
     return state.deviceId;
+  }
+
+  /** The shortcuts whose prefix Install WoW made (EngineState.installWowPrefixes). */
+  installWowPrefixes(): number[] {
+    return [...(this.load().installWowPrefixes ?? [])];
+  }
+
+  /** Register a prefix Install WoW made; written at once, like the device id. */
+  addInstallWowPrefix(appId: number): void {
+    const state = this.load();
+    if (state.installWowPrefixes?.includes(appId)) return;
+    state.installWowPrefixes = [...(state.installWowPrefixes ?? []), appId];
+    void this.persist();
   }
 
   get settings(): PluginSettings {
@@ -291,6 +311,14 @@ function transactionsFrom(stored: unknown): Pick<EngineState, "addonTransactions
   }
   const markers = Array.isArray(stored) ? (stored as unknown[]) : [stored];
   return markers.length ? { addonTransactions: markers } : {};
+}
+
+/** Stored Install WoW prefixes, anything but a shortcut appid dropped; nothing when there are none. */
+function prefixesFrom(stored: unknown): Pick<EngineState, "installWowPrefixes"> {
+  const appIds = (Array.isArray(stored) ? stored : []).filter(
+    (appId): appId is number => Number.isInteger(appId) && appId > 0 && appId < 2 ** 32,
+  );
+  return appIds.length ? { installWowPrefixes: appIds } : {};
 }
 
 /** Stored removed installations, malformed entries dropped; nothing when there are none. */

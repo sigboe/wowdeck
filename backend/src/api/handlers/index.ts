@@ -9,6 +9,7 @@ import type { HandlerTable } from "../../bridge/jsonl";
 import type { HandlerDeps } from "./deps";
 import { aboutHandlers } from "./about";
 import { addonsHandlers } from "./addons";
+import { installHandlers } from "./install";
 import { installationsHandlers } from "./installations";
 import { launchHandlers } from "./launch";
 import { linkedGamesHandlers } from "./linkedGames";
@@ -23,6 +24,7 @@ export function handlerTable(deps: HandlerDeps): HandlerTable {
     ...systemHandlers(deps),
     ...installationsHandlers(deps),
     ...launchHandlers(deps),
+    ...installHandlers(deps),
     ...linkedGamesHandlers(deps),
     ...addonsHandlers(deps),
     ...providersHandlers(deps),

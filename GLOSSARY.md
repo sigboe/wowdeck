@@ -446,6 +446,13 @@ ready and downloads the WoW client the player picks. The player signs in to
 Battle.net in Battle.net's own window; WoWDeck never handles the account.
 _Avoid_: WoW installer, setup wizard
 
+**Prefix runner**:
+The one part of the engine that starts a program for Install WoW. It runs
+the program through Steam Linux Runtime and Proton, in the Proton prefix of
+a Battle.net's Steam shortcut. On SteamOS it calls the runtime directly. On
+NixOS it goes through `steam-run`.
+_Avoid_: Wine runner, process launcher
+
 **Patch product**:
 The name Blizzard's patch servers give a WoW client's files, for example
 `wowf` for Forever or `wow_classic_era` for Classic Era. Install WoW downloads

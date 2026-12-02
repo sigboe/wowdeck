@@ -24,6 +24,8 @@ import type { RecentErrorsBuffer } from "../../diagnostics/RecentErrors";
 import type { About } from "../../about/About";
 
 export interface HandlerDeps {
+  /** Install WoW: every `install.*` method. */
+  installWow: import("../../wow/install/InstallWow").InstallWow;
   launch: import("../../wow/launch/LaunchService").LaunchService;
   /** The linked games and Show in Steam (GLOSSARY: Linked game). */
   linkedGames: import("../../wow/installation/LinkedGames").LinkedGameList;

@@ -1073,6 +1073,23 @@ export type LaunchCompletion = {
   outcome: "confirmed" | "steam-refused" | "never-ready" | "ask-failed" | "not-started" | "unconfirmed";
 };
 
+/**
+ * A step of Install WoW (GLOSSARY: Install WoW), as `install.progress`
+ * reports it. "prefix": the shortcut's Proton prefix is being made
+ * (install.createPrefix).
+ */
+export type InstallStep = "prefix";
+
+/**
+ * One step of Install WoW starting, finishing or failing, for the shortcut
+ * `appId`. A failed step's reason is the error its method answers with.
+ */
+export type InstallProgress = {
+  appId: number;
+  step: InstallStep;
+  status: "running" | "done" | "failed";
+};
+
 export interface MethodMap {
   /** Local removal and optional account cleanup have independent outcomes. */
   "tradeskillmaster.cleanupPreview": { params: { installationId: string }; result: TradeSkillMasterAccount["follows"] };
@@ -1390,6 +1407,25 @@ export interface MethodMap {
   "launch.icon": {
     params: { appId: number; targetId: string };
     result: { icon: string | null };
+  };
+
+  /**
+   * Install WoW: make the Proton prefix of the Steam shortcut `appId`
+   * (`compatdata/<appId>`) through Steam Linux Runtime and Proton
+   * Experimental, before Steam ever launches the shortcut; Steam's own
+   * launch reuses it. Takes about 6 s. Reports `install.progress` for the
+   * "prefix" step. A failure leaves no prefix behind and registers none.
+   * `error.code`: "invalid_request" (not a shortcut appid),
+   * "not_on_droiddeck" (DroidDeck owns Battle.net there), "busy" (a prefix
+   * is being made), "steam_missing" (no Steam folder), "prefix_exists" (the
+   * shortcut already has compat data; it is left as it is),
+   * "runtime_missing" (Steam Linux Runtime 4 isn't installed or can't run on
+   * this system), "proton_missing" (Proton Experimental isn't installed) or
+   * "prefix_failed" (Proton failed or left no prefix).
+   */
+  "install.createPrefix": {
+    params: { appId: number };
+    result: Settled<{ appId: number }>;
   };
 
   /** The linked games and Show in Steam. */
@@ -2362,6 +2398,8 @@ export type UpdateAllProgress = {
 };
 
 export interface EventMap {
+  /** An Install WoW step started, finished or failed (InstallProgress). */
+  "install.progress": InstallProgress;
   "launch.completed": LaunchCompletion;
   /** Preferred artwork became available for this target. No image payload. */
   "launch.iconChanged": { appId: number; targetId: string };

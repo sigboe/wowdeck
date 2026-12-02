@@ -2,6 +2,8 @@ import { LaunchIcons, type LaunchIconRead } from "./wow/launch/LaunchIcons";
 import { InstallationDetector } from "./wow/installation/InstallationDetector";
 import { LaunchService, type LaunchWorld } from "./wow/launch/LaunchService";
 import { localLaunchWorld } from "./wow/launch/LaunchProcesses";
+import { InstallWow } from "./wow/install/InstallWow";
+import { localPrefixRunner, localRunnerHost, steamClientFolder, type PrefixRunner } from "./wow/install/PrefixRunner";
 import { resolveLaunchEntry } from "./wow/launch/LaunchEntries";
 import { LinkedGameList } from "./wow/installation/LinkedGames";
 import { detectPlayOwner } from "./wow/launch/PlayOwner";
@@ -104,6 +106,8 @@ export interface EngineConfig {
   out?: (line: string) => void;
   /** Process observation and launch asks; this machine's when unset (tests pass fake processes). */
   launchWorld?: LaunchWorld;
+  /** Every process Install WoW starts; this machine's Steam Linux Runtime and Proton when unset. */
+  prefixRunner?: PrefixRunner;
   /** Bounded launch artwork file reads; real filesystem unless overridden in tests. */
   launchIconRead?: LaunchIconRead;
   /** Atomic launch artwork publication; overridable for filesystem failure tests. */
@@ -405,7 +409,19 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     (completion) => server.emit("launch.completed", completion),
     playOwner,
   );
+  const installWow = new InstallWow({
+    runner: config.prefixRunner ?? localPrefixRunner(localRunnerHost(homeDir, steam)),
+    // Steam keeps a shortcut's prefix in its own folder's library.
+    compatRoot: async () => {
+      const client = await steamClientFolder(steam);
+      return client && join(client, "steamapps", "compatdata");
+    },
+    prefixes: { add: (appId) => store.addInstallWowPrefix(appId) },
+    progress: (event) => server.emit("install.progress", event),
+    playOwner,
+  });
   const deps: HandlerDeps = {
+    installWow,
     launch,
     linkedGames,
     tsmAuth,
