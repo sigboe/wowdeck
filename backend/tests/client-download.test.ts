@@ -17,6 +17,9 @@ import {
   IllegalTransition,
   nextDownload,
   readAgentProgress,
+  readSavedDownload,
+  restoreDownload,
+  savedDownload,
   startDownload,
 } from "../src/wow/install/ClientDownload";
 
@@ -369,5 +372,94 @@ describe("the client download's transitions", () => {
 
   test("no download is not running", () => {
     expect(downloadRunning(null)).toBe(false);
+  });
+});
+
+describe("the saved download: what an engine restart reads back (#393)", () => {
+  const downloading: InstallDownload = {
+    ...startDownload(start),
+    phase: "downloading",
+    percent: 42.5,
+    bytes: { done: 1_870_000_000, total: 4_401_709_011 },
+    bytesPerSecond: 11_000_000,
+    secondsLeft: 230,
+    playable: true,
+  };
+
+  test("keeps the client, folder, shortcut, phase and the progress shown, not the rate; an ended download saves nothing", () => {
+    expect(savedDownload(downloading, false)).toEqual({
+      appId: 1,
+      versionUid: "wow_classic_era",
+      folder: "/games/wow",
+      existed: false,
+      phase: "downloading",
+      percent: 42.5,
+      bytes: { done: 1_870_000_000, total: 4_401_709_011 },
+      playable: true,
+      error: null,
+    });
+    for (const phase of ["finished", "handoff", "cancelled"] as const) {
+      expect(savedDownload({ ...downloading, phase }, false)).toBeNull();
+    }
+  });
+
+  test("a download the Agent worked on comes back resuming, at the progress saved, with no rate", () => {
+    for (const phase of ["starting", "preparing", "downloading", "resuming", "checking", "repairing"] as const) {
+      expect(restoreDownload({ ...savedDownload(downloading, false)!, phase }, null)).toEqual({
+        ...downloading,
+        phase: "resuming",
+        bytesPerSecond: 0,
+        secondsLeft: null,
+        installationId: null,
+      });
+    }
+  });
+
+  test("paused stays paused, registering and stopping carry on where they were", () => {
+    const saved = savedDownload(downloading, false)!;
+    expect(restoreDownload({ ...saved, phase: "paused" }, null)).toMatchObject({ phase: "paused", percent: 42.5, bytesPerSecond: 0 });
+    expect(restoreDownload({ ...saved, phase: "registering" }, null)).toMatchObject({ phase: "registering" });
+    const failing = { ...saved, phase: "stopping" as const, error: { code: "agent_unexpected", message: "x" } };
+    expect(restoreDownload(failing, null)).toMatchObject({ phase: "stopping", error: { code: "agent_unexpected" } });
+  });
+
+  test("a download whose WoW folder or Battle.net is gone comes back stopping with that error; a cancel and a registration stay theirs", () => {
+    const gone = new EngineError("wow_folder_gone", "The WoW folder is gone");
+    const saved = savedDownload(downloading, false)!;
+    for (const phase of ["preparing", "downloading", "paused", "resuming", "checking"] as const) {
+      expect(restoreDownload({ ...saved, phase }, gone)).toMatchObject({
+        phase: "stopping",
+        bytesPerSecond: 0,
+        error: { code: "wow_folder_gone", message: "The WoW folder is gone" },
+      });
+    }
+    expect(restoreDownload({ ...saved, phase: "stopping" }, gone)).toMatchObject({ phase: "stopping", error: null });
+    expect(restoreDownload({ ...saved, phase: "registering" }, gone)).toMatchObject({ phase: "registering", error: null });
+  });
+
+  test("an ended phase restores nothing", () => {
+    for (const phase of ["finished", "handoff", "cancelled"] as const) {
+      expect(restoreDownload({ ...savedDownload(downloading, false)!, phase }, null)).toBeNull();
+    }
+  });
+
+  test("reading a stored record keeps only a well-formed one of an installable client", () => {
+    const saved = savedDownload(downloading, true)!;
+    expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    for (const broken of [
+      null,
+      "x",
+      { ...saved, appId: -1 },
+      { ...saved, versionUid: "wow_unknown" },
+      { ...saved, folder: "relative/wow" },
+      { ...saved, existed: "no" },
+      { ...saved, phase: "exploded" },
+      { ...saved, percent: "42" },
+      { ...saved, bytes: { done: 1 } },
+      { ...saved, playable: 1 },
+      { ...saved, error: { code: 7 } },
+    ]) {
+      expect(readSavedDownload(broken)).toBeNull();
+    }
   });
 });

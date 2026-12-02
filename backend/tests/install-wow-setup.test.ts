@@ -109,6 +109,7 @@ function engine({
     wait: async () => {},
     playOwner: owner,
     patchStatus: async () => "live",
+    saved: { load: () => null, save: () => {} },
   });
   const call = async (method: string, params: unknown) => {
     let response: { result?: unknown; error?: unknown } = {};

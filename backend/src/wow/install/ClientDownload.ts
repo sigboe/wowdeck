@@ -4,7 +4,7 @@
  * one event through `nextDownload`, which is pure: no clock, no Agent, no
  * I/O. InstallWow drives it (the install call, the progress polls, then
  * the playable check, the registration) and publishes each new state.
- * Later steps (persistence) add their phases and events here.
+ * Later steps add their phases and events here.
  *
  * Transitions, by phase:
  *
@@ -93,14 +93,26 @@
  * next progress read answers (spike #366, kaptan: same Agent pid after
  * both). One the Agent doesn't survive shows up as a lost Agent.
  *
+ * Saved across an engine restart or a reboot (#393): InstallWow saves the
+ * download (`savedDownload`) in the engine's state file on every phase
+ * change, never on a progress read, and reads it back at the next start
+ * (`restoreDownload`). What the Agent worked on comes back "resuming" and
+ * is recovered as a lost Agent is; "paused" stays paused; "registering"
+ * and "stopping" carry on. A download whose WoW folder or Battle.net is
+ * gone comes back "stopping" with that error, so it ends in the handoff
+ * instead of starting an Agent that has nothing to carry on. An ended
+ * download saves nothing.
+ *
  * The progress answers are the Agent's `GET /install/<uid>`, undocumented
  * (ADR 0022), so `readAgentProgress` checks them against the shape
  * recorded on kaptan (spike #366, fixtures/install/agent/progress.json) and
  * anything else is "agent_unexpected".
  */
 
+import { isAbsolute } from "node:path";
 import type { InstallDownload, InstallDownloadPhase } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
+import { installableWowClients } from "../clients";
 import type { AgentAnswer } from "./AgentHelper";
 
 /** One progress answer from the Agent, the fields WoWDeck uses. */
@@ -205,6 +217,88 @@ export function startDownload(start: { appId: number; versionUid: string; folder
     playable: false,
     error: null,
     installationId: null,
+  };
+}
+
+/**
+ * What an engine restart needs of a download (state file
+ * `installWowDownload`): the client, the WoW folder, Battle.net's shortcut,
+ * whether the client folder was there before the download (the cleanup
+ * keeps it then), the phase, and the progress last shown. Not the rate:
+ * nothing downloads across a restart.
+ */
+export interface SavedDownload {
+  appId: number;
+  versionUid: string;
+  folder: string;
+  existed: boolean;
+  phase: InstallDownloadPhase;
+  percent: number;
+  bytes: { done: number; total: number } | null;
+  playable: boolean;
+  error: { code: string; message: string } | null;
+}
+
+const PHASES: readonly InstallDownloadPhase[] = [...RUNNING, "finished", "handoff", "cancelled"];
+
+/** The record to save for `download`; null once it ended, since nothing is left to carry on. */
+export function savedDownload(download: InstallDownload, existed: boolean): SavedDownload | null {
+  if (!RUNNING.includes(download.phase)) return null;
+  const { appId, versionUid, folder, phase, percent, bytes, playable, error } = download;
+  return { appId, versionUid, folder, existed, phase, percent, bytes: bytes && { ...bytes }, playable, error: error && { ...error } };
+}
+
+/**
+ * The download a saved record comes back as at engine start; null for an
+ * ended one. `gone` (the WoW folder or Battle.net is missing) turns it to
+ * "stopping" with that error, so it ends in the handoff. A cancel that was
+ * stopping stays a cancel, and a registration stays one: its client is
+ * downloaded and playable, so nothing may remove it.
+ */
+export function restoreDownload(saved: SavedDownload, gone: EngineError | null): InstallDownload | null {
+  if (!RUNNING.includes(saved.phase)) return null;
+  const download: InstallDownload = {
+    appId: saved.appId,
+    versionUid: saved.versionUid,
+    folder: saved.folder,
+    phase: saved.phase,
+    percent: saved.percent,
+    bytes: saved.bytes && { ...saved.bytes },
+    bytesPerSecond: 0,
+    secondsLeft: null,
+    playable: saved.playable,
+    error: saved.error && { ...saved.error },
+    installationId: null,
+  };
+  if (saved.phase === "registering" || saved.phase === "stopping") return download;
+  if (gone) return { ...download, phase: "stopping", error: { code: gone.code, message: gone.message } };
+  if (saved.phase === "paused") return download;
+  // The Agent worked on it: recovered as a lost Agent is, through POST /update.
+  return { ...download, phase: "resuming", error: null };
+}
+
+/** A stored record as saved, or null when anything in it is off: it names no installable client, or isn't one. */
+export function readSavedDownload(stored: unknown): SavedDownload | null {
+  if (!isRecord(stored)) return null;
+  const { appId, versionUid, folder, existed, phase, percent, bytes, playable, error } = stored;
+  if (!Number.isInteger(appId) || (appId as number) <= 0 || (appId as number) >= 2 ** 32) return null;
+  if (!installableWowClients().some((client) => client.versionUid === versionUid)) return null;
+  if (typeof folder !== "string" || !isAbsolute(folder) || /\p{Cc}/u.test(folder)) return null;
+  if (typeof existed !== "boolean" || typeof playable !== "boolean") return null;
+  if (!PHASES.includes(phase as InstallDownloadPhase)) return null;
+  if (!count(percent) || percent > 100) return null;
+  if (bytes !== null && !(isRecord(bytes) && count(bytes.done) && count(bytes.total))) return null;
+  if (error !== null && !(isRecord(error) && typeof error.code === "string" && typeof error.message === "string")) return null;
+  return {
+    appId: appId as number,
+    versionUid: versionUid as string,
+    folder,
+    existed,
+    phase: phase as InstallDownloadPhase,
+    percent,
+    bytes: bytes === null ? null : { done: bytes.done as number, total: bytes.total as number },
+    playable,
+    error: error === null ? null : { code: error.code as string, message: error.message as string },
   };
 }
 

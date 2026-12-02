@@ -42,6 +42,7 @@ function engine(options: FakeAgentOptions & { madeByInstallWow?: number[] } = {}
     wait: (ms) => agent.advance(ms),
     playOwner: "wowdeck",
     patchStatus: async () => "live",
+    saved: { load: () => null, save: () => {} },
   });
   const call = async (method: string, params: unknown = {}) => {
     let response: { result?: unknown; error?: unknown } = {};

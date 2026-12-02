@@ -34,6 +34,9 @@ import {
   readAgentProgress,
   readGamePlayable,
   readUpdateStarted,
+  restoreDownload,
+  type SavedDownload,
+  savedDownload,
   startDownload,
   updateRequest,
 } from "./ClientDownload";
@@ -70,6 +73,12 @@ export interface InstallWowDeps {
   playOwner: PlayOwner;
   /** A patch product live or retired on Blizzard's patch service (PatchVersions.patchStatus). */
   patchStatus: (patchProduct: string) => Promise<PatchStatus>;
+  /**
+   * The client download saved in the engine's state file (StateStore
+   * `installWowDownload`), so an engine restart carries it on: `save` on
+   * every phase change (null once it ended), `load` once at start.
+   */
+  saved: { load(): SavedDownload | null; save(saved: SavedDownload | null): void };
 }
 
 /** A Steam shortcut's appid: a positive 32-bit integer. */
@@ -84,6 +93,8 @@ const LOCALE = /^[a-z]{2}[A-Z]{2}$/;
 const BATTLE_NET_WINDOWS = "C:\\Program Files (x86)\\Battle.net";
 const BATTLE_NET_DIR = ["pfx", "drive_c", "Program Files (x86)", "Battle.net"];
 const LAUNCHER = "Battle.net Launcher.exe";
+/** The Agent helper's command line names its script (AgentHelper): one an earlier engine left running in a prefix. */
+const LEFT_HELPER = /\bagent-helper\.js\b/i;
 /** Setup's last act starts this (spike #366); its command line is how the engine sees setup finish. */
 const RUNNING_BATTLE_NET = /\\Battle\.net\\Battle\.net\.exe\b/i;
 /** Where the installer waits beside the prefix while it runs; removed after. */
@@ -356,6 +367,86 @@ export class InstallWow {
     return { form };
   }
 
+  /**
+   * Engine start (#393): read back the download an earlier engine saved,
+   * and carry it on (ClientDownload restoreDownload). Answers once the
+   * download is in place, so install.downloadState already holds it; the
+   * Agent work goes on in the background. One the Agent worked on is
+   * recovered as a lost Agent is (#recover: the helper left from before
+   * stopped, a fresh one, `POST /update`, the same RECOVERIES bound). A
+   * paused one stays paused, with only a helper left from before stopped.
+   * A WoW folder or a Battle.net gone by now ends it in the handoff through
+   * the one cleanup step (#stopAndRemove), so it removes no more than a
+   * handoff ever does.
+   */
+  async restore(): Promise<void> {
+    const saved = this.deps.saved.load();
+    if (!saved) return;
+    const client = installableWowClients().find((candidate) => candidate.versionUid === saved.versionUid);
+    const gone = saved.phase === "registering" || saved.phase === "stopping" ? null : await this.#gone(saved);
+    const download = client ? restoreDownload(saved, gone) : null;
+    if (!download) {
+      this.deps.saved.save(null);
+      log({ restore: "cleared", phase: saved.phase });
+      return;
+    }
+    this.#target = { wowFolder: saved.folder, clientFolder: client!.folder, existed: saved.existed };
+    this.#recoveries = 0;
+    this.#publish(download);
+    log({ restore: download.phase, client: download.versionUid, code: download.error?.code });
+    void this.#carryOn(download);
+  }
+
+  /** Why a saved download can't go on: its WoW folder or Battle.net is gone; null when both are there. */
+  async #gone(saved: SavedDownload): Promise<EngineError | null> {
+    const isDir = (path: string) => stat(path).then((s) => s.isDirectory(), () => false);
+    const compatRoot = await this.deps.compatRoot();
+    if (!compatRoot || !(await isDir(join(compatRoot, String(saved.appId), ...BATTLE_NET_DIR)))) {
+      return new EngineError("battle_net_gone", "Battle.net, which the download ran in, is gone");
+    }
+    if (!(await isDir(saved.folder))) return new EngineError("wow_folder_gone", "The WoW folder the download went into is gone");
+    return null;
+  }
+
+  /** The restored download's own next step. Never throws. */
+  async #carryOn(download: InstallDownload): Promise<void> {
+    const { appId, versionUid } = download;
+    switch (download.phase) {
+      case "resuming":
+        await this.#recover(null, null, versionUid, new EngineError("engine_restarted", "The engine started again"));
+        return;
+      case "stopping":
+        await this.#stopAndRemove(null, null);
+        this.#apply({ type: "cleaned" });
+        return;
+      case "paused":
+        await this.#stopLeftHelper(appId);
+        return;
+      case "registering":
+        await this.#stopLeftHelper(appId);
+        await this.#register();
+        return;
+    }
+  }
+
+  /**
+   * Stop an Agent helper an earlier engine left running in the download's
+   * prefix (it outlives the engine, AgentHelper), and the Agent with it, so
+   * a later start doesn't find the prefix busy. Anything else running
+   * there (Battle.net the player opened) stays. Never throws.
+   */
+  async #stopLeftHelper(appId: number): Promise<void> {
+    try {
+      const compatData = await this.#compatData(appId);
+      const running = await this.deps.runner.processes(compatData);
+      if (!running.some((command) => LEFT_HELPER.test(command))) return;
+      await this.deps.runner.stop(compatData);
+      log({ restore: "stopped_left_helper" });
+    } catch (err) {
+      log({ restore: "stop", code: err instanceof EngineError ? err.code : "unknown" });
+    }
+  }
+
   /** install.downloadState (contracts.ts). */
   downloadState(): { download: InstallDownload | null } {
     return { download: this.#download && { ...this.#download } };
@@ -541,7 +632,7 @@ export class InstallWow {
    * start for a reason of WoWDeck's side leaves it paused. A cancel that
    * comes meanwhile (#follows bumped) owns the cleanup. Never throws.
    */
-  async #recover(agent: RunningAgent, helper: AgentHelper, versionUid: string, lost: EngineError): Promise<void> {
+  async #recover(agent: RunningAgent | null, helper: AgentHelper | null, versionUid: string, lost: EngineError): Promise<void> {
     const recovering = this.#recovering(agent, helper, versionUid, lost).catch((err) => {
       log({ recover: "failed", code: asEngineError(err).code });
     });
@@ -550,7 +641,7 @@ export class InstallWow {
     if (this.#resuming === recovering) this.#resuming = null;
   }
 
-  async #recovering(agent: RunningAgent, helper: AgentHelper, versionUid: string, lost: EngineError): Promise<void> {
+  async #recovering(agent: RunningAgent | null, helper: AgentHelper | null, versionUid: string, lost: EngineError): Promise<void> {
     const follow = this.#follows;
     const cancelled = () => follow !== this.#follows;
     const { appId } = this.#download!;
@@ -786,9 +877,14 @@ export class InstallWow {
     this.#publish(next);
   }
 
-  /** The one place the download state changes: every view hears of it. */
+  /**
+   * The one place the download state changes: every view hears of it, and
+   * a new phase is saved for an engine restart (never a progress read).
+   */
   #publish(download: InstallDownload): void {
+    const before = this.#download;
     this.#download = download;
+    if (before?.phase !== download.phase) this.deps.saved.save(savedDownload(download, this.#target!.existed));
     this.deps.download({ ...download });
   }
 

@@ -1226,6 +1226,13 @@ export type InstallForm = {
  * stops the Agent (already stopped when paused) and removes the partial
  * client, then "cancelled". Battle.net and its shortcut stay, and a new
  * download can start.
+ * The download outlives an engine restart and a reboot: the engine saves
+ * it on every phase change and reads it back at its next start. One the
+ * Agent worked on comes back "resuming" and is carried on as after a lost
+ * Agent (the same bound); "paused" stays paused; "registering" and
+ * "stopping" carry on. One whose WoW folder or Battle.net is gone by then
+ * comes back "stopping" and ends in the handoff ("wow_folder_gone",
+ * "battle_net_gone").
  */
 export type InstallDownloadPhase =
   | "starting"
@@ -1279,7 +1286,8 @@ export type InstallDownload = {
  * downloaded client stayed unplayable after Blizzard's repair
  * ("not_playable"). Never retried. "agent_lost": the Agent kept being lost
  * under the download, and the engine's recoveries (InstallDownloadPhase)
- * didn't keep it running.
+ * didn't keep it running. "wow_folder_gone", "battle_net_gone": at an
+ * engine start, the saved download's WoW folder or Battle.net was gone.
  */
 export const AGENT_HANDOFF_CODES = [
   "agent_unexpected",
@@ -1290,6 +1298,8 @@ export const AGENT_HANDOFF_CODES = [
   "helper_exited",
   "not_playable",
   "agent_lost",
+  "wow_folder_gone",
+  "battle_net_gone",
 ] as const;
 export type AgentHandoffCode = (typeof AGENT_HANDOFF_CODES)[number];
 
@@ -1490,7 +1500,8 @@ export interface MethodMap {
   };
 
   /**
-   * WoWDeck's client download as the engine holds it now: the running one,
+   * WoWDeck's client download as the engine holds it now: the running one
+   * (also one saved by the engine before a restart, InstallDownloadPhase),
    * or the last one to finish or end in the handoff; null when none ran since the engine
    * started. Every view reads this rather than keeping its own copy.
    */

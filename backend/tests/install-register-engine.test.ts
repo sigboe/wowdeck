@@ -9,7 +9,7 @@
  */
 
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EngineEvent, InstallDownload, Installation, LinkedGames } from "../src/api/contracts";
@@ -86,6 +86,7 @@ async function fixture(options: FakeAgentOptions & { inGames?: boolean } = { wri
   const f = {
     engine: (await start()) as Engine,
     agent,
+    data,
     folder,
     clientFolder: join(folder, "_classic_era_"),
     events,
@@ -218,4 +219,24 @@ test("a client detection doesn't recognise is still finished and playable, with 
     register: "not_found",
     client: "_classic_era_",
   });
+});
+
+test("the engine saves the running download in its state file and reads it back at its next start (#393)", async () => {
+  const f = await fixture();
+  await f.ready();
+  const stateFile = () => JSON.parse(readFileSync(join(f.data, "state.json"), "utf8")) as { installWowDownload?: unknown };
+
+  await f.download();
+  await f.until((d) => d.phase === "downloading");
+  expect(stateFile().installWowDownload).toMatchObject({ appId: APPID, versionUid: "wow_classic_era", folder: f.folder, phase: "downloading" });
+  await f.engine.call("install.pause", {});
+  const paused = await f.until((d) => d.phase === "paused");
+  expect(stateFile().installWowDownload).toMatchObject({ phase: "paused", percent: paused.percent });
+
+  await f.restart();
+  expect((await f.engine.call("install.downloadState", {})).download).toEqual(paused);
+
+  await f.engine.call("install.cancel", {});
+  await f.until((d) => d.phase === "cancelled");
+  expect(stateFile()).not.toHaveProperty("installWowDownload");
 });

@@ -41,6 +41,7 @@ function engine(options: FakeAgentOptions & { playOwner?: "wowdeck" | "droiddeck
     wait: (ms) => agent.advance(ms),
     playOwner: options.playOwner ?? "wowdeck",
     patchStatus: async () => "live",
+    saved: { load: () => null, save: () => {} },
   });
   const call = async (method: string, params: unknown = {}) => {
     let response: { result?: unknown; error?: unknown } = {};

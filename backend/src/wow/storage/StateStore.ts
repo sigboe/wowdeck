@@ -12,6 +12,7 @@ import { detectedSteamGames } from "../installation/LinkedGames";
 import { AddonRecords, type AddonCommitEvidence, type AddonRecordsState, normalizeCommitEvidence } from "../addons/AddonRecords";
 import { realStageFs, type FsStage, type StageFs } from "../fs/StageFs";
 import { UNREADABLE_STATE_MARKER } from "../addons/TransactionMarker";
+import { readSavedDownload, type SavedDownload } from "../install/ClientDownload";
 
 /** One settings write: the settings before and after it. */
 export interface SettingsChange {
@@ -48,6 +49,12 @@ export interface EngineState {
    * `shortcutFolders`). Absent in older files and until the first one.
    */
   installWowFolders?: InstallWowFolder[];
+  /**
+   * Install WoW's client download while it runs or waits paused, saved on
+   * every phase change so an engine restart or a reboot carries it on
+   * (ClientDownload: SavedDownload). Absent when none runs.
+   */
+  installWowDownload?: SavedDownload;
 }
 
 /** A WoW folder Install WoW downloaded into, and its Battle.net shortcut (EngineState.installWowFolders). */
@@ -105,6 +112,7 @@ export class StateStore {
         ...(typeof parsed.deviceId === "string" && parsed.deviceId ? { deviceId: parsed.deviceId } : {}),
         ...prefixesFrom(parsed.installWowPrefixes),
         ...foldersFrom(parsed.installWowFolders),
+        ...downloadFrom(parsed.installWowDownload),
       };
       // The migration runs once: its result is written now, so the next
       // load finds no old keys to migrate again.
@@ -182,6 +190,23 @@ export class StateStore {
     const known = state.installWowFolders ?? [];
     if (known.some(({ appId, folder }) => appId === entry.appId && folder === entry.folder)) return;
     state.installWowFolders = [...known, { appId: entry.appId, folder: entry.folder }];
+    void this.persist();
+  }
+
+  /** Install WoW's saved client download (EngineState.installWowDownload), or null. */
+  installWowDownload(): SavedDownload | null {
+    const saved = this.load().installWowDownload;
+    return saved ? structuredClone(saved) : null;
+  }
+
+  /**
+   * Save the client download, or clear it with null; written at once
+   * (write-to-temp + rename, so a crash mid-write leaves the one before).
+   */
+  setInstallWowDownload(saved: SavedDownload | null): void {
+    const state = this.load();
+    if (saved) state.installWowDownload = structuredClone(saved);
+    else delete state.installWowDownload;
     void this.persist();
   }
 
@@ -362,6 +387,12 @@ function foldersFrom(stored: unknown): Pick<EngineState, "installWowFolders"> {
       entry.folder.startsWith("/"),
   ).map(({ appId, folder }) => ({ appId, folder }));
   return folders.length ? { installWowFolders: folders } : {};
+}
+
+/** A stored client download, dropped when damaged; nothing when there is none. */
+function downloadFrom(stored: unknown): Pick<EngineState, "installWowDownload"> {
+  const saved = stored === undefined ? null : readSavedDownload(stored);
+  return saved ? { installWowDownload: saved } : {};
 }
 
 /** Stored removed installations, malformed entries dropped; nothing when there are none. */

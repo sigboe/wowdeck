@@ -438,6 +438,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     wait: config.installWait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     playOwner,
     patchStatus: (product) => patchStatus(network, product),
+    saved: { load: () => store.installWowDownload(), save: (saved) => store.setInstallWowDownload(saved) },
   });
   const deps: HandlerDeps = {
     installWow,
@@ -480,6 +481,11 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
    */
   async function start(): Promise<void> {
     void tsmAuth.restore();
+    // Install WoW's download an earlier engine saved: in place before the
+    // first request, its Agent work carried on in the background. Never throws.
+    await installWow.restore().catch(() => {
+      console.error(JSON.stringify({ component: "install", restore: "failed" }));
+    });
     // One health check at startup, not on every screen open; fire and
     // forget so a slow CurseForge never delays the first answer. The
     // bundled key reads "unvalidated" (a real, reportable state) until

@@ -29,6 +29,7 @@ const SETUP_ONLY = {
   fetchInstaller: async () => {},
   wait: async () => {},
   patchStatus: async () => "live" as const,
+  saved: { load: () => null, save: () => {} },
 };
 
 interface Options {

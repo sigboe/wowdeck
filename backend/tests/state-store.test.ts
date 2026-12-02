@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { FaultInjectingFs } from "../src/wow/fs/StageFs";
+import type { SavedDownload } from "../src/wow/install/ClientDownload";
 import { StateStore } from "../src/wow/storage/StateStore";
 import { defaultSettings } from "../src/wow/storage/settings";
 
@@ -306,5 +308,55 @@ describe("StateStore keeps the prefixes Install WoW made", () => {
 
     writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowPrefixes: [7, "x", -1, 8] }));
     expect(new StateStore(path).installWowPrefixes()).toEqual([7, 8]);
+  });
+});
+
+describe("StateStore keeps Install WoW's running download (#393)", () => {
+  const saved: SavedDownload = {
+    appId: 3434826859,
+    versionUid: "wow_classic_era",
+    folder: "/home/deck/Games/World of Warcraft",
+    existed: false,
+    phase: "downloading",
+    percent: 42.5,
+    bytes: { done: 1_870_000_000, total: 4_401_709_011 },
+    playable: true,
+    error: null,
+  };
+
+  test("a saved download survives a restart; clearing it leaves none", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    const store = new StateStore(path);
+    expect(store.installWowDownload()).toBeNull();
+
+    store.setInstallWowDownload(saved);
+    expect(new StateStore(path).installWowDownload()).toEqual(saved);
+
+    store.setInstallWowDownload(null);
+    expect(new StateStore(path).installWowDownload()).toBeNull();
+    expect(JSON.parse(readFileSync(path, "utf-8"))).not.toHaveProperty("installWowDownload");
+  });
+
+  test("written atomically: a write that fails before its rename leaves the download saved before", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    const fs = new FaultInjectingFs();
+    const store = new StateStore(path, fs);
+    store.setInstallWowDownload(saved);
+
+    fs.failAt("state.replace");
+    store.setInstallWowDownload({ ...saved, phase: "paused" });
+    fs.failAt("state.write");
+    store.setInstallWowDownload(null);
+
+    expect(new StateStore(path).installWowDownload()).toEqual(saved);
+    expect(readdirSync(dirname(path))).toEqual(["state.json"]);
+  });
+
+  test("a damaged record is dropped, the rest of the file read as ever", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowPrefixes: [7], installWowDownload: { ...saved, folder: "wow" } }));
+    const store = new StateStore(path);
+    expect(store.installWowDownload()).toBeNull();
+    expect(store.installWowPrefixes()).toEqual([7]);
   });
 });
