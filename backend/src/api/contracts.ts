@@ -1192,8 +1192,13 @@ export type InstallForm = {
  * Where WoWDeck's one client download is (GLOSSARY: Client download):
  * "starting" while the Agent takes the install call; "preparing" while the
  * Agent reads the client's file lists (about 190 MB for Classic Era, before
- * the download's size is known); "downloading"; "finished" once the Agent
- * reports the client downloaded and installed. When the Agent answers
+ * the download's size is known); "downloading"; "checking" once the Agent
+ * reports the client downloaded, while the engine reads whether it is
+ * playable (`GET /game/<uid>`); "repairing" when it wasn't, while Blizzard's
+ * update repairs it (`POST /update`, spike #366: a flipped `playable` fixed
+ * in under 40 s); "finished" once the client is playable, so ready. A
+ * client that stays unplayable ends in the handoff with "not_playable".
+ * When the Agent answers
  * something WoWDeck doesn't expect (`error`, one of AGENT_HANDOFF_CODES),
  * the download goes "stopping" while the engine stops the Agent and
  * removes the partial client, then ends in "handoff" (ADR 0022): the
@@ -1201,7 +1206,15 @@ export type InstallForm = {
  * and its shortcut stay; `appId` is that shortcut, so a surface offers a
  * button that starts it. Never retried.
  */
-export type InstallDownloadPhase = "starting" | "preparing" | "downloading" | "finished" | "stopping" | "handoff";
+export type InstallDownloadPhase =
+  | "starting"
+  | "preparing"
+  | "downloading"
+  | "checking"
+  | "repairing"
+  | "finished"
+  | "stopping"
+  | "handoff";
 
 /**
  * WoWDeck's one client download (install.download, install.downloadState,
@@ -1212,8 +1225,8 @@ export type InstallDownloadPhase = "starting" | "preparing" | "downloading" | "f
  * total (Classic Era: 4.4 GB, while its form said up to 11.5 GB).
  * `bytesPerSecond` is the download rate; `secondsLeft` is the Agent's
  * estimate, null when it has none. `playable` turns true before the end
- * (Classic Era: at 18 %, spike #366), but the client is ready only once
- * `phase` is "finished". `error` is set in "stopping" and "handoff" only:
+ * (Classic Era: at 13 %, spike #366), but the client is ready only once
+ * `phase` is "finished", which is always playable. `error` is set in "stopping" and "handoff" only:
  * one of AGENT_HANDOFF_CODES, why the download ended in the ADR 0022
  * handoff. In "handoff", `appId` is the Battle.net shortcut to start.
  */
@@ -1233,8 +1246,9 @@ export type InstallDownload = {
 /**
  * The `install.*` error codes after which Install WoW stops and hands the
  * player to Battle.net's own window (ADR 0022): the Agent's undocumented
- * API answered with something unexpected or stopped answering. Never
- * retried.
+ * API answered with something unexpected or stopped answering, or the
+ * downloaded client stayed unplayable after Blizzard's repair
+ * ("not_playable"). Never retried.
  */
 export const AGENT_HANDOFF_CODES = [
   "agent_unexpected",
@@ -1243,6 +1257,7 @@ export const AGENT_HANDOFF_CODES = [
   "agent_unreachable",
   "agent_no_answer",
   "helper_exited",
+  "not_playable",
 ] as const;
 export type AgentHandoffCode = (typeof AGENT_HANDOFF_CODES)[number];
 

@@ -2,18 +2,27 @@
  * WoWDeck's one client download as a state machine (GLOSSARY: Client
  * download). The state is the contract's InstallDownload; every change is
  * one event through `nextDownload`, which is pure: no clock, no Agent, no
- * I/O. InstallWow drives it (the install call, then the progress polls)
- * and publishes each new state. Later steps (playable check,
- * registration, pause and resume, cancel, kill recovery, persistence)
+ * I/O. InstallWow drives it (the install call, the progress polls, then
+ * the playable check) and publishes each new state. Later steps
+ * (registration, pause and resume, cancel, kill recovery, persistence)
  * add their phases and events here.
  *
  * Transitions, by phase:
  *
  *   starting    --accepted-->  preparing
- *   preparing   --progress-->  preparing | downloading | finished
- *   downloading --progress-->  preparing | downloading | finished
- *   starting, preparing, downloading --failed--> stopping
+ *   preparing   --progress-->  preparing | downloading | checking
+ *   downloading --progress-->  preparing | downloading | checking
+ *   checking    --checked--->  finished (playable) | repairing (not)
+ *   repairing   --checked--->  finished (playable) | repairing (not)
+ *   starting … repairing --failed--> stopping
  *   stopping    --cleaned--->  handoff      (stopping with an error)
+ *
+ * The playable check (spike #366): the Agent's `playable` turns true early
+ * in a download (13 % for Classic Era) and once flipped back to false
+ * after the download, so it is read from `GET /game/<uid>` once the Agent
+ * reports the download done. "repairing" is the engine's `POST /update`
+ * and its re-reads; how long it may take is the engine's bound, which
+ * ends it with a "failed" ("not_playable").
  *
  * "stopping" is the one cleanup step (InstallWow's #stopAndRemove): stop
  * the Agent, then remove the partial client. A failure ends in the ADR 0022
@@ -50,6 +59,8 @@ export interface AgentProgress {
 export type DownloadEvent =
   | { type: "accepted" }
   | { type: "progress"; progress: AgentProgress }
+  /** The playable check's read of `GET /game/<uid>`. */
+  | { type: "checked"; playable: boolean }
   | { type: "failed"; error: EngineError }
   /** The cleanup step ended: the Agent is stopped and the partial client removed (or kept, when that wasn't safe). */
   | { type: "cleaned" };
@@ -61,7 +72,7 @@ const DONE = 1004;
 const DOWNLOADING = 500;
 
 /** The Agent works on the download: a failure from these stops it. */
-const ACTIVE: readonly InstallDownloadPhase[] = ["starting", "preparing", "downloading"];
+const ACTIVE: readonly InstallDownloadPhase[] = ["starting", "preparing", "downloading", "checking", "repairing"];
 const RUNNING: readonly InstallDownloadPhase[] = [...ACTIVE, "stopping"];
 
 /** An event the phase doesn't take: a bug in the caller, never an Agent answer. */
@@ -108,6 +119,9 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
   if (event.type === "cleaned" && phase === "stopping" && download.error) return { ...download, phase: "handoff" };
   if (event.type === "accepted" && phase === "starting") return { ...download, phase: "preparing" };
   if (event.type === "progress" && (phase === "preparing" || phase === "downloading")) return progressed(download, event.progress);
+  if (event.type === "checked" && (phase === "checking" || phase === "repairing")) {
+    return { ...download, phase: event.playable ? "finished" : "repairing", playable: event.playable };
+  }
   throw new IllegalTransition(phase, event.type);
 }
 
@@ -118,7 +132,7 @@ function progressed(download: InstallDownload, progress: AgentProgress): Install
     const total = download.bytes?.total ?? 0;
     return {
       ...download,
-      phase: "finished",
+      phase: "checking",
       percent: 100,
       bytes: download.bytes && { done: total, total },
       bytesPerSecond: 0,
@@ -190,4 +204,43 @@ export function readAgentProgress(answer: AgentAnswer): AgentProgress {
     secondsLeft: body.estimated_time_in_sec,
     stage: { state: stage.state, current: stage.current, total: stage.total },
   };
+}
+
+function parseObject(answer: AgentAnswer, what: string): Record<string, unknown> {
+  if (answer.status === 401) throw new EngineError("unauthorized", "The Agent refused the helper");
+  if (answer.status !== 200) throw unexpected(`${what} status ${answer.status}`);
+  let body: unknown;
+  try {
+    body = JSON.parse(answer.body);
+  } catch {
+    throw unexpected(`${what} not JSON`);
+  }
+  if (!isRecord(body)) throw unexpected(`${what} not an object`);
+  return body;
+}
+
+/**
+ * The Agent's answer to `GET /game/<uid>` (spike #366,
+ * fixtures/install/agent/game.json): whether the client is playable.
+ * Throws "agent_unexpected" or "unauthorized".
+ */
+export function readGamePlayable(answer: AgentAnswer, versionUid: string): boolean {
+  const body = parseObject(answer, "game");
+  if (body.product !== versionUid) throw unexpected("game product");
+  if (typeof body.playable !== "boolean") throw unexpected("game fields");
+  return body.playable;
+}
+
+/** The body of `POST /update` for a client, as the spike sent it on kaptan. */
+export function updateRequest(versionUid: string): string {
+  return JSON.stringify({ uid: versionUid, priority: { insert_at_head: true, value: 900 } });
+}
+
+/**
+ * The Agent's answer to `POST /update` (spike #366): 200 with the update
+ * operation `/update/<uid>`. Throws "agent_unexpected" or "unauthorized".
+ */
+export function readUpdateStarted(answer: AgentAnswer, versionUid: string): void {
+  const body = parseObject(answer, "update");
+  if (body.response_uri !== `/update/${versionUid}`) throw unexpected("update operation");
 }

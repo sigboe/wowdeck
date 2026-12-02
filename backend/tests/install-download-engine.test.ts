@@ -16,7 +16,7 @@ import { AGENT_HANDOFF_CODES, type InstallDownload } from "../src/api/contracts"
 import { installHandlers } from "../src/api/handlers/install";
 import { JsonlServer } from "../src/bridge/jsonl";
 import { InstallWow } from "../src/wow/install/InstallWow";
-import { FakeAgent, type FakeAgentOptions, progressRecording, TOKEN } from "./helpers/fakeAgent";
+import { FakeAgent, type FakeAgentOptions, gameRecording, progressRecording, TOKEN } from "./helpers/fakeAgent";
 import { subset } from "./helpers/subset";
 
 const ROOT = "/tmp/opencode/wowdeck-tests/install-download";
@@ -162,7 +162,7 @@ describe("a client download (install.download)", () => {
       error: null,
     });
     const phases = e.events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]);
-    expect(phases).toEqual(["starting", "preparing", "downloading", "finished"]);
+    expect(phases).toEqual(["starting", "preparing", "downloading", "checking", "finished"]);
     // One poll per recorded answer up to the first "done": 43 working, then 1004.
     expect(downloadCalls(e.agent).filter((call) => call.method === "GET")).toHaveLength(44);
     expect(await e.state()).toEqual(last);
@@ -245,6 +245,143 @@ describe("a client download (install.download)", () => {
     expect(next.error).toBeNull();
     expect(await e.state()).toMatchObject({ versionUid: "wow" });
     await e.until((event) => event.versionUid === "wow" && ended(event));
+  });
+
+  describe("the playable check: ready only once the Agent says the downloaded client is playable", () => {
+    const classicEra = gameRecording.game.wow_classic_era!;
+    const gameCalls = (agent: FakeAgent) => agent.requests.filter((request) => request.path === "/game/wow_classic_era");
+    const updateCalls = (agent: FakeAgent) => agent.requests.filter((request) => request.path === "/update");
+    const phasesOf = (events: InstallDownload[]) => events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]);
+
+    test("after the Agent's done, it reads GET /game once; the recorded playable client is finished without a repair", async () => {
+      const e = await readyFor("wow_classic_era");
+
+      await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "finished", playable: true, percent: 100 });
+      const installCalls = downloadCalls(e.agent);
+      // Read after the Agent's last progress answer, never before.
+      expect(gameCalls(e.agent)).toHaveLength(1);
+      expect(gameCalls(e.agent)[0]!.at).toBeGreaterThan(installCalls.at(-1)!.at);
+      expect(gameCalls(e.agent)[0]).toMatchObject({ method: "GET", authorization: TOKEN });
+      expect(updateCalls(e.agent)).toEqual([]);
+    });
+
+    test("the recorded unplayable client: the engine sends POST /update, reads again until the recorded repair, then it is finished", async () => {
+      const e = await readyFor("wow_classic_era", {
+        game: {
+          wow_classic_era: {
+            answers: [classicEra.unplayable],
+            // The Agent still reads unplayable twice while it repairs, then playable.
+            afterUpdate: [classicEra.unplayable, classicEra.unplayable, classicEra.repaired],
+          },
+        },
+      });
+
+      await e.download("wow_classic_era");
+      const repairing = await e.until((event) => event.phase === "repairing");
+      const refused = await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(repairing).toMatchObject({ playable: false, percent: 100, error: null });
+      expect(refused.error?.code).toBe("download_running");
+      expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "checking", "repairing", "finished"]);
+      expect(last).toMatchObject({ phase: "finished", playable: true, error: null });
+      expect(updateCalls(e.agent)).toHaveLength(1);
+      expect(updateCalls(e.agent)[0]).toMatchObject({ method: "POST", authorization: TOKEN });
+      // As the spike's /update on kaptan.
+      expect(JSON.parse(updateCalls(e.agent)[0]!.body)).toEqual({ uid: "wow_classic_era", priority: { insert_at_head: true, value: 900 } });
+      // The first read, then three after /update.
+      expect(gameCalls(e.agent)).toHaveLength(4);
+      expect(await e.state()).toEqual(last);
+    });
+
+    test("the Agent's playable at 13 % is not ready: the client is finished only after the download's done and the check", async () => {
+      const e = await readyFor("wow_classic_era");
+
+      await e.download("wow_classic_era");
+      await e.until(ended);
+
+      const firstPlayable = e.events.findIndex((event) => event.playable);
+      const firstFinished = e.events.findIndex((event) => event.phase === "finished");
+      expect(e.events[firstPlayable]!.phase).toBe("downloading");
+      expect(e.events.slice(firstPlayable, firstFinished).some((event) => event.phase === "checking")).toBe(true);
+    });
+
+    test("a client that stays unplayable after the repair ends in the handoff with not_playable: Agent stopped, partial client removed", async () => {
+      const e = await readyFor("wow_classic_era", { writesClient: true, game: { wow_classic_era: { answers: [classicEra.unplayable] } } });
+      const startedAt = e.agent.now;
+
+      await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "checking", "repairing", "stopping", "handoff"]);
+      expect(last).toMatchObject({ phase: "handoff", appId: APPID, playable: false, error: { code: "not_playable" } });
+      expect(AGENT_HANDOFF_CODES).toContain(last.error!.code as (typeof AGENT_HANDOFF_CODES)[number]);
+      // /update asked once, never retried; the re-reads are bounded: the first read and 150 after /update, a poll apart.
+      expect(updateCalls(e.agent)).toHaveLength(1);
+      expect(gameCalls(e.agent)).toHaveLength(151);
+      const reads = gameCalls(e.agent);
+      expect(reads.at(-1)!.at - reads[1]!.at).toBeGreaterThanOrEqual(149 * 2000);
+      expect(e.agent.now - startedAt).toBeLessThan(10 * 60_000);
+      expect(e.agent.agentRunning).toBe(false);
+      expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(false);
+      expect(existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"))).toBe(true);
+    });
+
+    const ready = JSON.parse(classicEra.ready.body) as Record<string, unknown>;
+    const gameWith = (change: (body: Record<string, unknown>) => void) => {
+      const body = structuredClone(ready);
+      change(body);
+      return JSON.stringify(body);
+    };
+    test.each([
+      ["a 404 (the Agent doesn't know the client)", 404, "{}"],
+      ["a body that isn't JSON", 200, "<html>Service Unavailable</html>"],
+      ["another client's answer", 200, gameWith((b) => (b.product = "wow_classic"))],
+      ["no playable", 200, gameWith((b) => delete b.playable)],
+    ])("an unexpected GET /game answer, %s, ends in the handoff, never retried", async (_, status, body) => {
+      const e = await readyFor("wow_classic_era", { game: { wow_classic_era: { answers: [{ status, body }] } } });
+
+      await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+      expect(gameCalls(e.agent)).toHaveLength(1);
+      expect(updateCalls(e.agent)).toEqual([]);
+    });
+
+    test.each([
+      ["refused", { status: 404, body: "{}" }],
+      ["for another client", gameRecording.update],
+      ["with no operation", { status: 200, body: "{}" }],
+    ])("an unexpected answer to POST /update, %s, ends in the handoff without a re-read", async (_, answer) => {
+      const e = await readyFor("wow_classic_era", {
+        game: { wow_classic_era: { answers: [classicEra.unplayable] } },
+        answer: (request) => (request.method === "POST" && request.path === "/update" ? { status: answer.status, text: answer.body } : undefined),
+      });
+
+      await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+      expect(updateCalls(e.agent)).toHaveLength(1);
+      expect(gameCalls(e.agent)).toHaveLength(1);
+    });
+
+    test("an Agent helper that ends during the repair ends it in the handoff with the helper's error", async () => {
+      const e = await readyFor("wow_classic_era", { game: { wow_classic_era: { answers: [classicEra.unplayable] } } });
+
+      await e.download("wow_classic_era");
+      await e.until((event) => event.phase === "repairing");
+      await e.agent.runner.stop("");
+      const last = await e.until(ended);
+
+      expect(last.phase).toBe("handoff");
+      expect(last.error!.code).not.toBe("not_playable");
+      expect(AGENT_HANDOFF_CODES).toContain(last.error!.code as (typeof AGENT_HANDOFF_CODES)[number]);
+    });
   });
 
   describe("refused before the Agent is called", () => {

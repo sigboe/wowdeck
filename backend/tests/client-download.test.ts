@@ -47,16 +47,18 @@ describe("the client download's transitions", () => {
     const starting = startDownload(start);
     const preparing = run({ type: "accepted" });
     const downloading = run({ type: "accepted" }, { type: "progress", progress: working(0.5, 2_000_000_000) });
-    const finished = run(
+    const checking = run(
       { type: "accepted" },
       { type: "progress", progress: working(0.5, 2_000_000_000) },
       { type: "progress", progress: done },
     );
+    const finished = nextDownload(checking, { type: "checked", playable: true });
 
-    expect([starting, preparing, downloading, finished].map((d) => [d.phase, downloadRunning(d)])).toEqual([
+    expect([starting, preparing, downloading, checking, finished].map((d) => [d.phase, downloadRunning(d)])).toEqual([
       ["starting", true],
       ["preparing", true],
       ["downloading", true],
+      ["checking", true],
       ["finished", false],
     ]);
     expect(downloading).toMatchObject({ percent: 50, bytes: { done: 2_000_000_000, total: 4_401_709_011 }, secondsLeft: 300 });
@@ -70,10 +72,16 @@ describe("the client download's transitions", () => {
     expect(preparing).toMatchObject({ phase: "preparing", bytes: null, secondsLeft: null });
   });
 
-  test.each([["starting"], ["preparing"], ["downloading"]] as const)(
+  test.each([["starting"], ["preparing"], ["downloading"], ["checking"], ["repairing"]] as const)(
     "a failure from %s stops: the error and the progress so far stay, and it still runs until cleaned up",
     (phase) => {
-      const events = { starting: [], preparing: [{ type: "accepted" }], downloading: [{ type: "accepted" }, { type: "progress", progress: working(0.25, 1) }] }[phase] as Parameters<typeof nextDownload>[1][];
+      const events = {
+        starting: [],
+        preparing: [{ type: "accepted" }],
+        downloading: [{ type: "accepted" }, { type: "progress", progress: working(0.25, 1) }],
+        checking: [{ type: "accepted" }, { type: "progress", progress: done }],
+        repairing: [{ type: "accepted" }, { type: "progress", progress: done }, { type: "checked", playable: false }],
+      }[phase] as Parameters<typeof nextDownload>[1][];
       const before = run(...events);
 
       const stopping = nextDownload(before, { type: "failed", error: failure });
@@ -93,7 +101,7 @@ describe("the client download's transitions", () => {
   });
 
   test("an ended download takes no event, and progress needs the Agent to have taken the call", () => {
-    const finished = run({ type: "accepted" }, { type: "progress", progress: done });
+    const finished = run({ type: "accepted" }, { type: "progress", progress: done }, { type: "checked", playable: true });
     const stopping = run({ type: "failed", error: failure });
     const handoff = run({ type: "failed", error: failure }, { type: "cleaned" });
 
@@ -106,6 +114,44 @@ describe("the client download's transitions", () => {
     expect(() => nextDownload(finished, { type: "cleaned" })).toThrow(IllegalTransition);
     expect(() => run({ type: "progress", progress: working(0.1, 1) })).toThrow(IllegalTransition);
     expect(() => run({ type: "accepted" }, { type: "accepted" })).toThrow(IllegalTransition);
+    expect(() => nextDownload(finished, { type: "checked", playable: true })).toThrow(IllegalTransition);
+    expect(() => run({ type: "accepted" }, { type: "checked", playable: true })).toThrow(IllegalTransition);
+    expect(() => run({ type: "accepted" }, { type: "progress", progress: done }, { type: "progress", progress: done })).toThrow(IllegalTransition);
+  });
+
+  describe("the playable check, once the Agent reports the download done", () => {
+    const checking = () => run({ type: "accepted" }, { type: "progress", progress: working(0.5, 2_000_000_000) }, { type: "progress", progress: done });
+
+    test("a done download is checked, not yet finished, even when the Agent's progress already said playable", () => {
+      const state = checking();
+
+      expect(state).toMatchObject({ phase: "checking", percent: 100, bytes: { done: 4_401_709_011, total: 4_401_709_011 }, bytesPerSecond: 0, secondsLeft: null, error: null });
+      expect(downloadProgressing(state)).toBe(false);
+    });
+
+    test("a playable client is finished: the client is ready", () => {
+      expect(nextDownload(checking(), { type: "checked", playable: true })).toMatchObject({ phase: "finished", playable: true, percent: 100, error: null });
+    });
+
+    test("an unplayable client is repaired, stays repairing while it reads unplayable, and is finished once playable", () => {
+      const repairing = nextDownload(checking(), { type: "checked", playable: false });
+      const still = nextDownload(repairing, { type: "checked", playable: false });
+      const finished = nextDownload(still, { type: "checked", playable: true });
+
+      expect(repairing).toMatchObject({ phase: "repairing", playable: false, percent: 100 });
+      expect(downloadRunning(repairing)).toBe(true);
+      expect(downloadProgressing(repairing)).toBe(false);
+      expect(still).toEqual(repairing);
+      expect(finished).toMatchObject({ phase: "finished", playable: true });
+    });
+
+    test("a client that stays unplayable ends in the handoff", () => {
+      const repairing = nextDownload(checking(), { type: "checked", playable: false });
+      const stopping = nextDownload(repairing, { type: "failed", error: new EngineError("not_playable", "still unplayable") });
+
+      expect(stopping).toMatchObject({ phase: "stopping", error: { code: "not_playable" } });
+      expect(nextDownload(stopping, { type: "cleaned" })).toMatchObject({ phase: "handoff", playable: false, error: { code: "not_playable" } });
+    });
   });
 
   test("no download is not running", () => {

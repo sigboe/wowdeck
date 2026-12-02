@@ -22,7 +22,17 @@ import type {
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClients } from "../clients";
 import { AgentHelper } from "./AgentHelper";
-import { type DownloadEvent, downloadProgressing, downloadRunning, nextDownload, readAgentProgress, startDownload } from "./ClientDownload";
+import {
+  type DownloadEvent,
+  downloadProgressing,
+  downloadRunning,
+  nextDownload,
+  readAgentProgress,
+  readGamePlayable,
+  readUpdateStarted,
+  startDownload,
+  updateRequest,
+} from "./ClientDownload";
 import { finalizeInstall, readInstallForm } from "./InstallForm";
 import { removePartialClient } from "./PartialClient";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
@@ -88,6 +98,14 @@ const STOP_POLLS = 20;
  * on its own, so this is only for the view.
  */
 const PROGRESS_POLL_MS = 2000;
+
+/**
+ * How many times the playable check re-reads `GET /game/<uid>` after
+ * `POST /update`, PROGRESS_POLL_MS apart: 5 minutes. DEVICE (spike #366,
+ * kaptan): the one flipped client was playable again in under 40 s (a
+ * 23 MB update).
+ */
+const REPAIR_POLLS = 150;
 
 /** Structured and path-free (AGENTS.md rule 8). */
 function log(fields: Record<string, unknown>): void {
@@ -342,20 +360,46 @@ export class InstallWow {
     return { download: { ...this.#download! } };
   }
 
-  /** Read the Agent's progress until the download ends; any failure ends it in the handoff (ADR 0022: never retried). */
+  /**
+   * Read the Agent's progress until it reports the download done, then
+   * check the client is playable. Any failure ends it in the handoff
+   * (ADR 0022: never retried).
+   */
   async #follow(agent: RunningAgent, helper: AgentHelper, versionUid: string): Promise<void> {
-    while (downloadProgressing(this.#download)) {
-      await this.deps.wait(PROGRESS_POLL_MS);
-      let event: DownloadEvent;
-      try {
+    try {
+      while (downloadProgressing(this.#download)) {
+        await this.deps.wait(PROGRESS_POLL_MS);
         const answer = await this.#throughAgent(agent, () => helper.call("GET", `/install/${versionUid}`));
-        event = { type: "progress", progress: readAgentProgress(answer) };
-      } catch (err) {
-        await this.#handOff(agent, helper, asEngineError(err));
-        return;
+        this.#apply({ type: "progress", progress: readAgentProgress(answer) });
       }
-      this.#apply(event);
+      if (this.#download?.phase === "checking") await this.#checkPlayable(agent, helper, versionUid);
+    } catch (err) {
+      await this.#handOff(agent, helper, asEngineError(err));
     }
+  }
+
+  /**
+   * The playable check (ClientDownload "checking", "repairing"): read
+   * `GET /game/<uid>`; when unplayable, ask Blizzard's update once
+   * (`POST /update`) and re-read up to REPAIR_POLLS times. Throws when the
+   * client stays unplayable ("not_playable") or the Agent answers anything
+   * unexpected.
+   */
+  async #checkPlayable(agent: RunningAgent, helper: AgentHelper, versionUid: string): Promise<void> {
+    const read = async (): Promise<DownloadEvent> => {
+      const answer = await this.#throughAgent(agent, () => helper.call("GET", `/game/${versionUid}`));
+      return { type: "checked", playable: readGamePlayable(answer, versionUid) };
+    };
+    this.#apply(await read());
+    if (this.#download?.phase !== "repairing") return;
+    const update = await this.#throughAgent(agent, () => helper.call("POST", "/update", updateRequest(versionUid)));
+    readUpdateStarted(update, versionUid);
+    for (let poll = 0; poll < REPAIR_POLLS; poll++) {
+      await this.deps.wait(PROGRESS_POLL_MS);
+      this.#apply(await read());
+      if (this.#download?.phase !== "repairing") return;
+    }
+    throw new EngineError("not_playable", "The downloaded client stayed unplayable after Blizzard's repair");
   }
 
   /**

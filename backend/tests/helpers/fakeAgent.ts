@@ -40,6 +40,12 @@ export const uninstallRecording = JSON.parse(
   readFileSync(join(import.meta.dir, "../fixtures/install/agent/uninstall.json"), "utf8"),
 ) as { refusedMidJob: RecordedAnswer; notInstalled: RecordedAnswer };
 
+/** The Agent's answers to GET /game/<uid> and POST /update (spike #366): ready, flipped unplayable, repaired. */
+export const gameRecording = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/install/agent/game.json"), "utf8")) as {
+  game: Record<string, { ready: RecordedAnswer; unplayable: RecordedAnswer; repaired: RecordedAnswer }>;
+  update: RecordedAnswer;
+};
+
 /** The fake Agent's token: never in a log or a host file. */
 export const TOKEN = "Tk9UQVJFQUxUT0tFTjE";
 /** What the Agent's command line looks like in the prefix's process list. */
@@ -88,6 +94,13 @@ export interface FakeAgentOptions {
   writesClient?: boolean;
   /** Called as the runner's stop begins, before anything in the prefix ends. */
   onStop?: () => void;
+  /**
+   * The answers to GET /game/<uid> once the client was finalized, by version
+   * UID, one per call, the last one repeating: `answers` until a POST
+   * /update for it, then `afterUpdate` (default: `answers` goes on).
+   * Default: the recorded ready answer, playable.
+   */
+  game?: Record<string, { answers: RecordedAnswer[]; afterUpdate?: RecordedAnswer[] }>;
 }
 
 export class FakeAgent {
@@ -103,6 +116,8 @@ export class FakeAgent {
   #forms = new Set<string>();
   /** Finalized clients and how many progress answers each has had. */
   #downloads = new Map<string, number>();
+  /** Finalized clients' GET /game answers so far, before and after their POST /update. */
+  #games = new Map<string, { reads: number; updated: boolean; readsAfterUpdate: number }>();
   #end: ((outcome: RunOutcome) => void) | null = null;
 
   constructor(
@@ -187,6 +202,15 @@ export class FakeAgent {
       const answer = sequence[Math.min(polls, sequence.length - 1)];
       return answer ? { status: answer.status, text: answer.body } : { status: 404, text: "{}" };
     }
+    const game = /^\/game\/(\w+)$/.exec(path)?.[1];
+    if (method === "GET" && game) return this.#game(game);
+    if (method === "POST" && path === "/update") {
+      const uid = (JSON.parse(body) as { uid?: string }).uid ?? "";
+      // DEVICE (spike #366): /update for a client this Agent never installed was never recorded; the 404 is a guess.
+      if (!this.#downloads.has(uid)) return { status: 404, text: "{}" };
+      this.#gameReads(uid).updated = true;
+      return { status: gameRecording.update.status, text: gameRecording.update.body.replaceAll("/wow\"", `/${uid}"`) };
+    }
     if (method === "POST" && path === "/uninstall") {
       const uid = (JSON.parse(body) as { uid?: string }).uid ?? "";
       if (!this.#downloads.has(uid)) return { status: 200, text: uninstallRecording.notInstalled.body };
@@ -200,6 +224,28 @@ export class FakeAgent {
       return form ? { status: form.status, text: form.body } : { status: 404, text: "{}" };
     }
     return { status: 404, text: "{}" };
+  }
+
+  #gameReads(uid: string) {
+    let reads = this.#games.get(uid);
+    if (!reads) this.#games.set(uid, (reads = { reads: 0, updated: false, readsAfterUpdate: 0 }));
+    return reads;
+  }
+
+  /** GET /game/<uid>: known once finalized in this Agent run (the spike never read it before). */
+  #game(uid: string): { status: number; text: string } {
+    if (!this.#downloads.has(uid)) return { status: 404, text: "{}" };
+    const reads = this.#gameReads(uid);
+    const recorded = gameRecording.game[uid];
+    const own = this.options.game?.[uid] ?? (recorded ? { answers: [recorded.ready] } : { answers: [] });
+    let sequence = own.answers;
+    let index = reads.reads++;
+    if (reads.updated && own.afterUpdate) {
+      sequence = own.afterUpdate;
+      index = reads.readsAfterUpdate++;
+    }
+    const answer = sequence[Math.min(index, sequence.length - 1)];
+    return answer ? { status: answer.status, text: answer.body } : { status: 404, text: "{}" };
   }
 
   /** What a finalize put in the WoW folder on kaptan (writesClient). */
@@ -245,6 +291,7 @@ export class FakeAgent {
         this.#lastRequest = this.now;
         this.#forms.clear();
         this.#downloads.clear();
+        this.#games.clear();
         return {
           terminate: () => {
             this.#agentStartedAt = null;
