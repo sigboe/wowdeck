@@ -9,6 +9,7 @@ import type { InstallDownload } from "../src/api/contracts";
 import { EngineError } from "../src/bridge/jsonl";
 import {
   type AgentProgress,
+  downloadCancellable,
   downloadPausable,
   downloadProgressing,
   downloadRunning,
@@ -256,6 +257,57 @@ describe("the client download's transitions", () => {
       const resuming = nextDownload(paused(), { type: "resumed" });
 
       expect(nextDownload(resuming, { type: "paused" })).toEqual(paused());
+    });
+  });
+
+  describe("cancel, by the player", () => {
+    const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
+    const paused = () => nextDownload(downloading(), { type: "paused" });
+    const resuming = () => nextDownload(paused(), { type: "resumed" });
+
+    test("downloading → stopping, with no error, then cancelled once the partial client is removed: not running, never the handoff", () => {
+      const stopping = nextDownload(downloading(), { type: "cancelled" });
+      const cancelled = nextDownload(stopping, { type: "cleaned" });
+
+      expect(stopping).toMatchObject({ phase: "stopping", percent: 25, bytesPerSecond: 0, secondsLeft: null, error: null });
+      expect(downloadRunning(stopping)).toBe(true);
+      expect(cancelled).toMatchObject({ phase: "cancelled", appId: 1, percent: 25, error: null, installationId: null });
+      expect(downloadRunning(cancelled)).toBe(false);
+    });
+
+    test("preparing, downloading, paused and resuming can cancel; starting and everything past the download can't", () => {
+      const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+      const repairing = nextDownload(checking, { type: "checked", playable: false });
+      const registering = nextDownload(checking, { type: "checked", playable: true });
+      const finished = nextDownload(registering, { type: "registered", installationId: "a" });
+      const stopping = run({ type: "failed", error: failure });
+      const handoff = nextDownload(stopping, { type: "cleaned" });
+      const cancelled = nextDownload(nextDownload(paused(), { type: "cancelled" }), { type: "cleaned" });
+
+      expect([run({ type: "accepted" }), downloading(), paused(), resuming()].map(downloadCancellable)).toEqual([true, true, true, true]);
+      expect([startDownload(start), checking, repairing, registering, finished, stopping, handoff, cancelled].map(downloadCancellable)).toEqual([
+        false, false, false, false, false, false, false, false,
+      ]);
+      expect(downloadCancellable(null)).toBe(false);
+      for (const state of [startDownload(start), checking, registering, finished, stopping, handoff, cancelled]) {
+        expect(() => nextDownload(state, { type: "cancelled" })).toThrow(IllegalTransition);
+      }
+    });
+
+    test("a cancelled download takes no event: a new download starts a new state", () => {
+      const cancelled = nextDownload(nextDownload(downloading(), { type: "cancelled" }), { type: "cleaned" });
+
+      expect(() => nextDownload(cancelled, { type: "cleaned" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(cancelled, { type: "resumed" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(cancelled, { type: "failed", error: failure })).toThrow(IllegalTransition);
+    });
+
+    test("a cancel while it stops takes no failure, so nothing it reads then ends it in the handoff", () => {
+      const stopping = nextDownload(resuming(), { type: "cancelled" });
+
+      expect(() => nextDownload(stopping, { type: "failed", error: failure })).toThrow(IllegalTransition);
+      expect(() => nextDownload(stopping, { type: "paused" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(stopping, { type: "progress", progress: working(0.3, 1) })).toThrow(IllegalTransition);
     });
   });
 

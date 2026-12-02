@@ -1214,6 +1214,11 @@ export type InstallForm = {
  * downloads; install.resume moves it to "resuming" while the engine starts
  * the Agent again and the Agent picks the download up where it stopped,
  * then on to "downloading" (or "checking" when it was done).
+ * The player can cancel it while "preparing", "downloading", "paused" or
+ * "resuming" (install.cancel): "stopping" with no `error` while the engine
+ * stops the Agent (already stopped when paused) and removes the partial
+ * client, then "cancelled". Battle.net and its shortcut stay, and a new
+ * download can start.
  */
 export type InstallDownloadPhase =
   | "starting"
@@ -1226,7 +1231,8 @@ export type InstallDownloadPhase =
   | "registering"
   | "finished"
   | "stopping"
-  | "handoff";
+  | "handoff"
+  | "cancelled";
 
 /**
  * WoWDeck's one client download (install.download, install.downloadState,
@@ -1513,6 +1519,26 @@ export interface MethodMap {
    * of AGENT_HANDOFF_CODES, which ends it in the ADR 0022 handoff.
    */
   "install.resume": {
+    params: Record<string, never>;
+    result: Settled<{ download: InstallDownload }>;
+  };
+
+  /**
+   * Install WoW: cancel WoWDeck's client download while it is
+   * "preparing", "downloading", "paused" or "resuming". The engine stops
+   * the Agent first (spike #366: the Agent refuses `/uninstall` while it
+   * has a job, so WoWDeck never sends it; a paused download's Agent is
+   * already stopped), then removes the partial client as the handoff does,
+   * and answers the "cancelled" state, with no `error`. Battle.net and its
+   * shortcut stay; the Agent helper is stopped, so a new download starts
+   * with install.agentStart, install.form and install.download, for the
+   * same client or another. `error.code`: "no_download" (none runs: none
+   * started, or it finished, was cancelled or ended in the handoff) or
+   * "not_cancellable" (it is starting, checking, repairing, registering or
+   * stopping; the message names the phase). A resume under way when the
+   * cancel comes answers "cancelled".
+   */
+  "install.cancel": {
     params: Record<string, never>;
     result: Settled<{ download: InstallDownload }>;
   };

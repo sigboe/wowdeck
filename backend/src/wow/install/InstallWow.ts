@@ -25,6 +25,7 @@ import { installableWowClients } from "../clients";
 import { AgentHelper } from "./AgentHelper";
 import {
   type DownloadEvent,
+  downloadCancellable,
   downloadPausable,
   downloadProgressing,
   downloadRunning,
@@ -175,8 +176,10 @@ export class InstallWow {
   #target: DownloadTarget | null = null;
   /** Bumped by a pause: a #follow started before it reads no more and drops what it was reading. */
   #follows = 0;
-  /** A pause stopping the Agent; a resume waits for it. */
+  /** A pause stopping the Agent; a resume and a cancel wait for it. */
   #pausing: Promise<void> | null = null;
+  /** A resume starting the Agent and asking it to carry on; a cancel waits for it, then stops what it started. */
+  #resuming: Promise<unknown> | null = null;
 
   constructor(private deps: InstallWowDeps) {}
 
@@ -430,6 +433,26 @@ export class InstallWow {
     const running = this.#agent;
     if (running && (running.appId !== appId || !running.helper)) throw new EngineError("busy", "The Agent helper runs for another Battle.net");
     this.#apply({ type: "resumed" });
+    const resuming = this.#resume(appId, versionUid);
+    this.#resuming = resuming;
+    try {
+      await resuming;
+    } finally {
+      if (this.#resuming === resuming) this.#resuming = null;
+    }
+    return { download: { ...this.#download! } };
+  }
+
+  /**
+   * The resume's Agent work: start the helper, `POST /update`, then follow.
+   * A cancel that comes meanwhile (#follows bumped) owns the cleanup: the
+   * resume then neither hands off nor waits paused again, and answers
+   * "cancelled".
+   */
+  async #resume(appId: number, versionUid: string): Promise<void> {
+    const follow = this.#follows;
+    const cancelled = () => follow !== this.#follows;
+    const cancelledError = () => new EngineError("cancelled", "The download was cancelled");
     await this.#pausing;
     let agent = this.#agent;
     if (!agent) {
@@ -439,6 +462,7 @@ export class InstallWow {
         agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId));
       } catch (err) {
         if (this.#agent === agent) this.#agent = null;
+        if (cancelled()) throw cancelledError();
         const error = asEngineError(err);
         if ((AGENT_HANDOFF_CODES as readonly string[]).includes(error.code)) {
           await this.#handOff(null, null, error);
@@ -449,16 +473,47 @@ export class InstallWow {
         throw err;
       }
     }
+    if (cancelled()) throw cancelledError();
     const helper = agent.helper!;
     try {
       const update = await this.#throughAgent(agent, () => helper.call("POST", "/update", updateRequest(versionUid)));
+      if (cancelled()) throw cancelledError();
       readUpdateStarted(update, versionUid);
     } catch (err) {
+      if (cancelled()) throw cancelledError();
       await this.#handOff(agent, helper, asEngineError(err));
       throw err;
     }
     log({ resume: "resumed", client: versionUid });
     void this.#follow(agent, helper, versionUid, `/update/${versionUid}`);
+  }
+
+  /**
+   * install.cancel (contracts.ts): stop the Agent, then remove the partial
+   * client, as the handoff does (#stopAndRemove), and end "cancelled".
+   * Which phases take a cancel, and why the others don't, is
+   * ClientDownload's rule. From paused the Agent is already stopped: only
+   * a helper the player started in the download's prefix since is stopped,
+   * since its Agent could take the job up again; one in another prefix
+   * stays. Battle.net and its shortcut stay.
+   */
+  async cancel(): Promise<{ download: InstallDownload }> {
+    const download = this.#download;
+    if (!downloadRunning(download)) throw new EngineError("no_download", "No WoW client download is running");
+    if (!downloadCancellable(download)) {
+      throw new EngineError("not_cancellable", `The download can't be cancelled while it is ${download!.phase}`);
+    }
+    const { appId, versionUid } = download!;
+    // First, so the progress read or the resume under way stops reading and never hands off when the Agent goes.
+    this.#follows++;
+    this.#apply({ type: "cancelled" });
+    await this.#pausing;
+    await this.#resuming?.catch(() => {});
+    const agent = this.#agent?.appId === appId ? this.#agent : null;
+    if (download!.phase === "paused" && !agent?.helper) await this.#stopAndRemove(null, null, false);
+    else await this.#stopAndRemove(agent, agent?.helper ?? null);
+    this.#apply({ type: "cleaned" });
+    log({ cancel: "cancelled", client: versionUid });
     return { download: { ...this.#download! } };
   }
 
@@ -553,16 +608,18 @@ export class InstallWow {
    * in the prefix), or when the client folder was there before the download.
    * PartialClient holds the rule for Battle.net's shared root files. Never
    * throws: the download ends either way. With no helper (a resume whose
-   * helper didn't start), everything in the download's prefix is ended.
+   * helper didn't start), everything in the download's prefix is ended,
+   * unless `stop` is false (a cancel while paused: the pause stopped the
+   * Agent already), which only checks that nothing runs there.
    */
-  async #stopAndRemove(agent: RunningAgent | null, helper: AgentHelper | null): Promise<void> {
+  async #stopAndRemove(agent: RunningAgent | null, helper: AgentHelper | null, stop = true): Promise<void> {
     const target = this.#target!;
     let compatData: string | null = helper?.compatData ?? null;
     try {
       if (helper) await helper.stop();
       else {
         compatData = await this.#compatData(this.#download!.appId);
-        await this.deps.runner.stop(compatData);
+        if (stop) await this.deps.runner.stop(compatData);
       }
     } catch (err) {
       log({ cleanup: "stop", code: err instanceof EngineError ? err.code : "unknown" });

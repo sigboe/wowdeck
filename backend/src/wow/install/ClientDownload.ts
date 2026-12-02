@@ -20,7 +20,9 @@
  *   repairing   --checked--->  registering (playable) | repairing (not)
  *   registering --registered-> finished
  *   starting … repairing, resuming --failed--> stopping
+ *   preparing | downloading | paused | resuming --cancelled--> stopping (no error)
  *   stopping    --cleaned--->  handoff      (stopping with an error)
+ *   stopping    --cleaned--->  cancelled    (stopping with no error)
  *
  * The playable check (spike #366): the Agent's `playable` turns true early
  * in a download (13 % for Classic Era) and once flipped back to false
@@ -38,9 +40,29 @@
  *
  * "stopping" is the one cleanup step (InstallWow's #stopAndRemove): stop
  * the Agent, then remove the partial client. A failure ends in the ADR 0022
- * handoff once it is done; #391's cancel enters "stopping" with no error
- * and adds its own end for "cleaned". "finished" and "handoff" take no
- * event: a new download starts a new state.
+ * handoff once it is done; the player's cancel enters "stopping" with no
+ * error and ends in "cancelled". "stopping" takes no failure, so a read
+ * that fails while a cancel stops the Agent can't turn it into a handoff.
+ * "finished", "handoff" and "cancelled" take no event: a new download
+ * starts a new state.
+ *
+ * Cancel, by the player (install.cancel): the rule is that a cancel is
+ * taken only while there is a partial client to give up and nothing of the
+ * engine's is half done that a stop would leave unclear:
+ * - preparing, downloading, resuming: the Agent downloads (or is being
+ *   started again to); the cleanup stops it, then removes the files.
+ * - paused: the Agent is already stopped; the cleanup only removes them.
+ * - starting: refused. The install call is in flight and install.download
+ *   answers once the Agent took it (or once a refusal is handed off), so
+ *   the window is one RPC long; a stop then would race the Agent writing
+ *   its first files and the finalize's own handoff.
+ * - checking, repairing: refused. The client is fully downloaded; a cancel
+ *   would throw away gigabytes the Agent is only checking, and a stop in
+ *   the middle of Blizzard's repair leaves its files in an unknown state.
+ *   Both end on their own (the repair within REPAIR_POLLS).
+ * - registering: refused (#389): the client is playable; nothing may
+ *   remove it.
+ * - stopping: refused; it is already ending.
  *
  * Pause and resume, by the player (install.pause, install.resume).
  * DEVICE (spike #366, kaptan): no pause call of the Agent's was recorded:
@@ -91,6 +113,8 @@ export type DownloadEvent =
   | { type: "paused" }
   /** The player resumed it: the engine starts the Agent again and asks it to continue. */
   | { type: "resumed" }
+  /** The player cancelled it: the Agent is being stopped and the partial client removed. */
+  | { type: "cancelled" }
   /** The playable check's read of `GET /game/<uid>`. */
   | { type: "checked"; playable: boolean }
   /** Find WoW's detection ran on the WoW folder: the installation it registered, or null when it registered none. */
@@ -110,6 +134,9 @@ const ACTIVE: readonly InstallDownloadPhase[] = ["starting", "preparing", "downl
 const RUNNING: readonly InstallDownloadPhase[] = [...ACTIVE, "paused", "registering", "stopping"];
 /** The Agent reports the download's progress. */
 const PROGRESSING: readonly InstallDownloadPhase[] = ["preparing", "downloading", "resuming"];
+
+/** The player may cancel: the Agent downloads, is stopped for a pause, or is started again. */
+const CANCELLABLE: readonly InstallDownloadPhase[] = ["preparing", "downloading", "paused", "resuming"];
 
 /** An event the phase doesn't take: a bug in the caller, never an Agent answer. */
 export class IllegalTransition extends Error {
@@ -131,6 +158,11 @@ export function downloadProgressing(download: InstallDownload | null): boolean {
 /** The player may pause it: the Agent downloads. Not before it took the call, nor past the download. */
 export function downloadPausable(download: InstallDownload | null): boolean {
   return download !== null && (download.phase === "preparing" || download.phase === "downloading");
+}
+
+/** The player may cancel it: there is a partial client to give up, and no step of the engine's half done (see the rule above). */
+export function downloadCancellable(download: InstallDownload | null): boolean {
+  return download !== null && CANCELLABLE.includes(download.phase);
 }
 
 /** A new download, before the Agent has taken the install call. */
@@ -158,7 +190,10 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
   if (event.type === "failed" && ACTIVE.includes(phase)) {
     return { ...download, phase: "stopping", bytesPerSecond: 0, secondsLeft: null, error: { code: event.error.code, message: event.error.message } };
   }
-  if (event.type === "cleaned" && phase === "stopping" && download.error) return { ...download, phase: "handoff" };
+  if (event.type === "cancelled" && CANCELLABLE.includes(phase)) {
+    return { ...download, phase: "stopping", bytesPerSecond: 0, secondsLeft: null, error: null };
+  }
+  if (event.type === "cleaned" && phase === "stopping") return { ...download, phase: download.error ? "handoff" : "cancelled" };
   if (event.type === "accepted" && phase === "starting") return { ...download, phase: "preparing" };
   if (event.type === "progress" && phase === "resuming" && !resumedDownloading(event.progress)) {
     return { ...download, bytesPerSecond: 0, secondsLeft: null, playable: event.progress.playable };
