@@ -61,6 +61,12 @@ const INSTALLER_DIR = "wowdeck-setup";
  */
 const SETUP_POLL_MS = 2000;
 const SETUP_POLLS = 900;
+/**
+ * How long a stopped setup run gets to return: 20 × 0.5 s. Spike #366:
+ * it returned as soon as Battle.net was killed.
+ */
+const STOP_POLL_MS = 500;
+const STOP_POLLS = 20;
 
 /** Structured and path-free (AGENTS.md rule 8). */
 function log(fields: Record<string, unknown>): void {
@@ -238,8 +244,8 @@ export class InstallWow {
       });
       await this.#step(appId, "stop", async () => {
         await this.deps.runner.stop(compatData);
-        await setupRun;
-        if ((await this.deps.runner.processes(compatData)).length > 0) {
+        const ended = setupRun ? await this.#ended(setupRun) : true;
+        if (!ended || (await this.deps.runner.processes(compatData)).length > 0) {
           throw new EngineError("stop_failed", "Battle.net kept running after setup");
         }
       });
@@ -248,7 +254,9 @@ export class InstallWow {
       const failure = err instanceof StepFailure ? err.cause : new EngineError("setup_failed", "Battle.net setup failed");
       // Stop what setup started, then take away the half-made prefix: nothing stays registered.
       await this.deps.runner.stop(compatData).catch(() => {});
-      await (setupRun as Promise<RunOutcome> | null);
+      // Bounded: a process stop missed must not keep the job, and the next setup, waiting forever.
+      const run = setupRun as Promise<RunOutcome> | null;
+      if (run) await this.#ended(run);
       await rm(compatData, { recursive: true, force: true }).catch(() => {});
       return { appId, error: { code: failure.code, message: failure.message } };
     }
@@ -284,6 +292,18 @@ export class InstallWow {
     }
     const installed = await stat(join(compatData, ...BATTLE_NET_DIR, LAUNCHER)).then((s) => s.isFile(), () => false);
     if (!installed) throw new EngineError("setup_failed", "Battle.net setup ended without installing Battle.net");
+  }
+
+  /**
+   * Whether a stopped run returned within STOP_POLLS × STOP_POLL_MS. The
+   * runner's stop has already asked and then killed everything it found;
+   * a run still waiting after that waits on a process it never found.
+   */
+  async #ended(run: Promise<RunOutcome>): Promise<boolean> {
+    let ended = false;
+    void run.then(() => (ended = true));
+    for (let poll = 0; poll < STOP_POLLS && !ended; poll++) await this.deps.wait(STOP_POLL_MS);
+    return ended;
   }
 
   #throwIfNotStarted(outcome: RunOutcome): void {

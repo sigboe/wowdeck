@@ -85,7 +85,7 @@ function engine({
       async stop() {
         steps.push("stop");
         running = stuck ? ["C:\\ProgramData\\Battle.net\\Agent\\Agent.exe"] : [];
-        endSetup?.({ status: "exited", code: 143 });
+        if (!unstoppable) endSetup?.({ status: "exited", code: 143 });
       },
     },
     compatRoot: async () => COMPAT,
@@ -203,6 +203,8 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
     ["a setup that exits with an error after writing Battle.net's launcher", { setup: "installs-then-errors" }, "setup", "setup_failed"],
     ["a setup that never starts Battle.net", { setup: "never-starts-battle-net" }, "setup", "setup_timeout"],
     ["a Battle.net that won't stop", { stuck: true }, "stop", "stop_failed"],
+    ["a setup run that never returns after stop", { unstoppable: true }, "stop", "stop_failed"],
+    ["a timed-out setup whose run never returns after stop", { setup: "never-starts-battle-net", unstoppable: true }, "setup", "setup_timeout"],
   ];
 
   test.each(failures)("%s fails its step, reaches the frontend, and leaves no Battle.net registered", async (_name, options, step, code) => {
@@ -236,6 +238,16 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
     expect((await e.job()).result).toMatchObject({ job: { appId: APPID } });
     await e.done;
     expect((await e.job()).result).toEqual({ job: null });
+  });
+
+  test("a setup whose run never returns still ends, so the next one can start", async () => {
+    const e = engine({ unstoppable: true });
+
+    await e.setup({ appId: APPID });
+    await e.done;
+
+    expect((await e.job()).result).toEqual({ job: null });
+    expect((await e.setup({ appId: APPID + 1 })).result).toMatchObject({ error: null });
   });
 
   test("a second setup is refused while one runs", async () => {
