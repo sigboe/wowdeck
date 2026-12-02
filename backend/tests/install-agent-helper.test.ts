@@ -34,6 +34,7 @@ function engine(options: FakeAgentOptions & { madeByInstallWow?: number[] } = {}
     prefixes: { add: () => {}, has: (appId) => (options.madeByInstallWow ?? [APPID]).includes(appId) },
     progress: () => {},
     completed: () => {},
+    download: () => {},
     shortcuts: { find: async () => null },
     steamShortcuts: async () => [],
     fetchInstaller: async () => {},

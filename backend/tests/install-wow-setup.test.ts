@@ -97,6 +97,7 @@ function engine({
       steps.push(`${event.step} ${event.status}`);
     },
     completed: (event) => completed(event),
+    download: () => {},
     shortcuts: { find: async (appId) => (shortcut?.appId === appId ? shortcut : null) },
     steamShortcuts: async () => [],
     fetchInstaller: async (destination) => {

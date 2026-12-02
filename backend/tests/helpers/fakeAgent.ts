@@ -23,6 +23,17 @@ const forms = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/install
   forms: Record<string, { status: number; body: string }>;
 };
 
+/** One recorded answer of the Agent's. */
+export interface RecordedAnswer {
+  status: number;
+  body: string;
+}
+
+/** The finalize answers and progress sequences recorded on kaptan (spike #366), by version UID. */
+export const progressRecording = JSON.parse(
+  readFileSync(join(import.meta.dir, "../fixtures/install/agent/progress.json"), "utf8"),
+) as { finalize: Record<string, RecordedAnswer>; sequences: Record<string, (RecordedAnswer & { at: string })[]> };
+
 /** The fake Agent's token: never in a log or a host file. */
 export const TOKEN = "Tk9UQVJFQUxUT0tFTjE";
 /** What the Agent's command line looks like in the prefix's process list. */
@@ -60,6 +71,8 @@ export interface FakeAgentOptions {
   agentDat?: boolean;
   /** An answer of the test's own, ahead of the recorded ones; undefined falls through to them. */
   answer?: (request: AgentRequest) => { status: number; text: string } | undefined;
+  /** The answers to GET /install/<uid> after finalize, one per call, by version UID; the last one repeats. Default: the recording. */
+  progress?: Record<string, RecordedAnswer[]>;
 }
 
 export class FakeAgent {
@@ -71,6 +84,10 @@ export class FakeAgent {
   #agentStartedAt: number | null = null;
   #lastRequest = 0;
   #helper: Helper | null = null;
+  /** Clients whose form this Agent run handed out (POST /install). */
+  #forms = new Set<string>();
+  /** Finalized clients and how many progress answers each has had. */
+  #downloads = new Map<string, number>();
   #end: ((outcome: RunOutcome) => void) | null = null;
 
   constructor(
@@ -137,9 +154,27 @@ export class FakeAgent {
     if (authorization !== TOKEN) return { status: 401, text: "" };
     const own = this.options.answer?.(this.requests.at(-1)!);
     if (own) return own;
+    const operation = /^\/install\/(\w+)$/.exec(path)?.[1];
+    if (method === "POST" && operation) {
+      // DEVICE (spike #366): finalize without a form first was never recorded; the 404 is a guess.
+      if (!this.#forms.has(operation) || this.#downloads.has(operation)) return { status: 404, text: "{}" };
+      const recorded = progressRecording.finalize[operation];
+      if (!recorded) return { status: 404, text: "{}" };
+      this.#downloads.set(operation, 0);
+      return { status: recorded.status, text: recorded.body };
+    }
+    if (method === "GET" && operation) {
+      const polls = this.#downloads.get(operation);
+      if (polls === undefined) return { status: 404, text: "{}" };
+      const sequence = this.options.progress?.[operation] ?? progressRecording.sequences[operation] ?? [];
+      this.#downloads.set(operation, polls + 1);
+      const answer = sequence[Math.min(polls, sequence.length - 1)];
+      return answer ? { status: answer.status, text: answer.body } : { status: 404, text: "{}" };
+    }
     if (method === "POST" && path === "/install") {
       const uid = (JSON.parse(body) as { uid?: string }).uid ?? "";
       const form = forms.forms[uid];
+      if (form?.status === 201) this.#forms.add(uid);
       // DEVICE (spike #366): an unknown uid was never recorded; the Agent's answer to it is a guess.
       return form ? { status: form.status, text: form.body } : { status: 404, text: "{}" };
     }
@@ -169,6 +204,8 @@ export class FakeAgent {
         this.started.push(commandLine);
         this.#agentStartedAt = this.now;
         this.#lastRequest = this.now;
+        this.#forms.clear();
+        this.#downloads.clear();
         return {
           terminate: () => {
             this.#agentStartedAt = null;

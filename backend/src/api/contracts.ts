@@ -1182,6 +1182,42 @@ export type InstallForm = {
 };
 
 /**
+ * Where WoWDeck's one client download is (GLOSSARY: Client download):
+ * "starting" while the Agent takes the install call; "preparing" while the
+ * Agent reads the client's file lists (about 190 MB for Classic Era, before
+ * the download's size is known); "downloading"; "finished" once the Agent
+ * reports the client downloaded and installed; "failed" when the download
+ * stopped with `error`.
+ */
+export type InstallDownloadPhase = "starting" | "preparing" | "downloading" | "finished" | "failed";
+
+/**
+ * WoWDeck's one client download (install.download, install.downloadState,
+ * the `install.download` event): the client `versionUid` going into the
+ * WoW folder `folder` through the Agent in shortcut `appId`'s prefix.
+ * `percent` is the Agent's own progress, 0 to 100. `bytes` is how much of
+ * the download is done out of its total, null until the Agent knows the
+ * total (Classic Era: 4.4 GB, while its form said up to 11.5 GB).
+ * `bytesPerSecond` is the download rate; `secondsLeft` is the Agent's
+ * estimate, null when it has none. `playable` turns true before the end
+ * (Classic Era: at 18 %, spike #366), but the client is ready only once
+ * `phase` is "finished". `error` is set in "failed" only: one of
+ * AGENT_HANDOFF_CODES, which ends in the ADR 0022 handoff.
+ */
+export type InstallDownload = {
+  appId: number;
+  versionUid: string;
+  folder: string;
+  phase: InstallDownloadPhase;
+  percent: number;
+  bytes: { done: number; total: number } | null;
+  bytesPerSecond: number;
+  secondsLeft: number | null;
+  playable: boolean;
+  error: { code: string; message: string } | null;
+};
+
+/**
  * The `install.*` error codes after which Install WoW stops and hands the
  * player to Battle.net's own window (ADR 0022): the Agent's undocumented
  * API answered with something unexpected or stopped answering. Never
@@ -1340,7 +1376,8 @@ export interface MethodMap {
   /**
    * Install WoW: stop the Agent helper and the Agent with it; everything
    * left in the prefix is ended too. `appId` is the stopped helper's
-   * shortcut, null when none ran. `error.code`: "stop_failed".
+   * shortcut, null when none ran. Refused while WoWDeck's client download
+   * runs through it. `error.code`: "download_running" or "stop_failed".
    */
   "install.agentStop": {
     params: Record<string, never>;
@@ -1364,6 +1401,38 @@ export interface MethodMap {
   "install.form": {
     params: { versionUid: string; folder: string };
     result: Settled<{ form: InstallForm }>;
+  };
+
+  /**
+   * Install WoW: start downloading the client `versionUid` into the WoW
+   * folder `folder` (an absolute host path; the client goes into that
+   * folder itself, no extra level) through the running Agent helper. No
+   * Battle.net account is needed. install.form for the same client and
+   * folder must come first on this helper: this finalizes that form
+   * (`POST /install/<uid>`) with `language`, Blizzard's locale (`enUS`
+   * when absent), as the client's language. Answers once the Agent took
+   * the call; the engine then follows the download and reports every change
+   * as the `install.download` event, until "finished" or "failed". One
+   * WoWDeck download runs at a time. A failed start is never retried.
+   * `error.code`: "invalid_request" (not an absolute folder or not a
+   * locale), "not_installable", "not_on_droiddeck", "agent_not_running",
+   * "form_not_read" (no install.form for this client and folder on this
+   * helper), "download_running" (WoWDeck's download already runs), or one
+   * of AGENT_HANDOFF_CODES.
+   */
+  "install.download": {
+    params: { versionUid: string; folder: string; language?: string };
+    result: Settled<{ download: InstallDownload }>;
+  };
+
+  /**
+   * WoWDeck's client download as the engine holds it now: the running one,
+   * or the last one to finish or fail; null when none ran since the engine
+   * started. Every view reads this rather than keeping its own copy.
+   */
+  "install.downloadState": {
+    params: Record<string, never>;
+    result: { download: InstallDownload | null };
   };
 
   /** The Battle.net setup running now, so a reopened view re-attaches; null when none runs. */
@@ -2664,6 +2733,8 @@ export interface EventMap {
   "install.progress": InstallProgress;
   /** A Battle.net setup (install.setupBattleNet) ended: ready, or the failed step's error. */
   "install.setupCompleted": InstallSetupCompletion;
+  /** WoWDeck's client download changed (InstallDownload): its phase, progress or error. */
+  "install.download": InstallDownload;
   "launch.completed": LaunchCompletion;
   /** Preferred artwork became available for this target. No image payload. */
   "launch.iconChanged": { appId: number; targetId: string };

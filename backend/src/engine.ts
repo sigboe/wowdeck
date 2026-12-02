@@ -423,6 +423,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId), has: (appId) => store.installWowPrefixes().includes(appId) },
     progress: (event) => server.emit("install.progress", event),
     completed: (event) => server.emit("install.setupCompleted", event),
+    download: (event) => server.emit("install.download", event),
     shortcuts: shortcutReadBack,
     steamShortcuts: () => steam.steamShortcuts(),
     fetchInstaller: (destination) => fetchBattleNetSetup(destination),

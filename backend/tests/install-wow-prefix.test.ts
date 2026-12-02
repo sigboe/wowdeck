@@ -22,6 +22,7 @@ const APPID = 3434826859;
 /** What only install.setupBattleNet uses; this file never calls it. */
 const SETUP_ONLY = {
   completed: () => {},
+  download: () => {},
   shortcuts: { find: async () => null },
   steamShortcuts: async () => [],
   fetchInstaller: async () => {},

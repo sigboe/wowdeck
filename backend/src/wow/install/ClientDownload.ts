@@ -1,0 +1,178 @@
+/**
+ * WoWDeck's one client download as a state machine (GLOSSARY: Client
+ * download). The state is the contract's InstallDownload; every change is
+ * one event through `nextDownload`, which is pure: no clock, no Agent, no
+ * I/O. InstallWow drives it (the install call, then the progress polls)
+ * and publishes each new state. Later steps (handoff, playable check,
+ * registration, pause and resume, cancel, kill recovery, persistence)
+ * add their phases and events here.
+ *
+ * Transitions, by phase:
+ *
+ *   starting    --accepted-->  preparing
+ *   preparing   --progress-->  preparing | downloading | finished
+ *   downloading --progress-->  preparing | downloading | finished
+ *   any running --failed---->  failed
+ *
+ * "finished" and "failed" take no event: a new download starts a new state.
+ *
+ * The progress answers are the Agent's `GET /install/<uid>`, undocumented
+ * (ADR 0022), so `readAgentProgress` checks them against the shape
+ * recorded on kaptan (spike #366, fixtures/install/agent/progress.json) and
+ * anything else is "agent_unexpected".
+ */
+
+import type { InstallDownload, InstallDownloadPhase } from "../../api/contracts";
+import { EngineError } from "../../bridge/jsonl";
+import type { AgentAnswer } from "./AgentHelper";
+
+/** One progress answer from the Agent, the fields WoWDeck uses. */
+export interface AgentProgress {
+  /** The install operation's state: 1003 while it works, 1004 once download_complete (spike #366); nothing else is read. */
+  state: number;
+  /** 0 to 1. */
+  progress: number;
+  playable: boolean;
+  downloadComplete: boolean;
+  /** Bytes per second. */
+  downloadRate: number;
+  /** The Agent's estimate; meaningless while it reads file lists (14 449 s for Classic Era). */
+  secondsLeft: number;
+  /** The Agent's stage: 3 while it reads the file lists, 500 while it downloads, 1000 when done; bytes of that stage. */
+  stage: { state: number; current: number; total: number };
+}
+
+export type DownloadEvent =
+  | { type: "accepted" }
+  | { type: "progress"; progress: AgentProgress }
+  | { type: "failed"; error: EngineError };
+
+/** The Agent's install operation states seen on kaptan. */
+const WORKING = 1003;
+const DONE = 1004;
+/** The Agent's stage while it downloads the client's files. */
+const DOWNLOADING = 500;
+
+const RUNNING: readonly InstallDownloadPhase[] = ["starting", "preparing", "downloading"];
+
+/** An event the phase doesn't take: a bug in the caller, never an Agent answer. */
+export class IllegalTransition extends Error {
+  constructor(phase: InstallDownloadPhase, event: DownloadEvent["type"]) {
+    super(`A client download in "${phase}" can't take "${event}"`);
+  }
+}
+
+/** The download still runs: a second one is refused, and the Agent helper stays. */
+export function downloadRunning(download: InstallDownload | null): boolean {
+  return download !== null && RUNNING.includes(download.phase);
+}
+
+/** A new download, before the Agent has taken the install call. */
+export function startDownload(start: { appId: number; versionUid: string; folder: string }): InstallDownload {
+  return {
+    ...start,
+    phase: "starting",
+    percent: 0,
+    bytes: null,
+    bytesPerSecond: 0,
+    secondsLeft: null,
+    playable: false,
+    error: null,
+  };
+}
+
+/** Two decimals of a percent: enough for 126 GB, steady enough for a view. */
+function percentOf(fraction: number): number {
+  return Math.round(Math.min(Math.max(fraction, 0), 1) * 10_000) / 100;
+}
+
+export function nextDownload(download: InstallDownload, event: DownloadEvent): InstallDownload {
+  const phase = download.phase;
+  if (event.type === "failed" && RUNNING.includes(phase)) {
+    return { ...download, phase: "failed", bytesPerSecond: 0, secondsLeft: null, error: { code: event.error.code, message: event.error.message } };
+  }
+  if (event.type === "accepted" && phase === "starting") return { ...download, phase: "preparing" };
+  if (event.type === "progress" && (phase === "preparing" || phase === "downloading")) return progressed(download, event.progress);
+  throw new IllegalTransition(phase, event.type);
+}
+
+function progressed(download: InstallDownload, progress: AgentProgress): InstallDownload {
+  const { stage } = progress;
+  if (progress.state === DONE && progress.downloadComplete) {
+    // The Agent's last stage reads 0 of 0 when done: the total stays what it was.
+    const total = download.bytes?.total ?? 0;
+    return {
+      ...download,
+      phase: "finished",
+      percent: 100,
+      bytes: download.bytes && { done: total, total },
+      bytesPerSecond: 0,
+      secondsLeft: null,
+      playable: progress.playable,
+    };
+  }
+  const downloading = stage.state === DOWNLOADING;
+  return {
+    ...download,
+    phase: downloading ? "downloading" : "preparing",
+    percent: percentOf(progress.progress),
+    // A total of 0 is the Agent's stage before it knows the size (Retail, spike #366).
+    bytes: downloading && stage.total > 0 ? { done: Math.min(stage.current, stage.total), total: stage.total } : null,
+    bytesPerSecond: progress.downloadRate,
+    secondsLeft: downloading && stage.total > 0 && progress.downloadRate > 0 ? progress.secondsLeft : null,
+    playable: progress.playable,
+  };
+}
+
+function unexpected(detail: string): EngineError {
+  console.error(JSON.stringify({ component: "install", download: "unexpected", detail }));
+  return new EngineError("agent_unexpected", "The Agent answered with something unexpected");
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const count = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+
+/** The Agent's answer to `GET /install/<uid>`; throws "agent_unexpected" or "unauthorized". */
+export function readAgentProgress(answer: AgentAnswer): AgentProgress {
+  if (answer.status === 401) throw new EngineError("unauthorized", "The Agent refused the helper");
+  // DEVICE (spike #366): 404 once the Agent lost the operation (killed); #392 recovers from it.
+  if (answer.status !== 200) throw unexpected(`progress status ${answer.status}`);
+  let body: unknown;
+  try {
+    body = JSON.parse(answer.body);
+  } catch {
+    throw unexpected("progress not JSON");
+  }
+  if (!isRecord(body)) throw unexpected("progress not an object");
+  const stage = body.extended_status;
+  if (
+    !count(body.state) ||
+    !count(body.progress) ||
+    typeof body.playable !== "boolean" ||
+    typeof body.download_complete !== "boolean" ||
+    !count(body.download_rate) ||
+    !count(body.estimated_time_in_sec) ||
+    !isRecord(stage) ||
+    !count(stage.state) ||
+    !count(stage.current) ||
+    !count(stage.total)
+  ) {
+    throw unexpected("progress fields");
+  }
+  // DEVICE (spike #366): only these two were seen; anything else is the ADR 0022 handoff.
+  if (body.state !== WORKING && !(body.state === DONE && body.download_complete === true)) {
+    throw unexpected(`progress state ${body.state}`);
+  }
+  return {
+    state: body.state,
+    progress: body.progress,
+    playable: body.playable,
+    downloadComplete: body.download_complete,
+    downloadRate: body.download_rate,
+    secondsLeft: body.estimated_time_in_sec,
+    stage: { state: stage.state, current: stage.current, total: stage.total },
+  };
+}

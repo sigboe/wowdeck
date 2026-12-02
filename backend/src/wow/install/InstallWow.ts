@@ -10,6 +10,7 @@ import type {
   AgentStatus,
   ExistingBattleNet,
   InstallableClient,
+  InstallDownload,
   InstallForm,
   InstallProgress,
   InstallSetupCompletion,
@@ -21,7 +22,8 @@ import type {
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClients } from "../clients";
 import { AgentHelper } from "./AgentHelper";
-import { readInstallForm } from "./InstallForm";
+import { type DownloadEvent, downloadRunning, nextDownload, readAgentProgress, startDownload } from "./ClientDownload";
+import { finalizeInstall, readInstallForm } from "./InstallForm";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
 
@@ -34,6 +36,8 @@ export interface InstallWowDeps {
   progress: (event: InstallProgress) => void;
   /** A Battle.net setup ended (`install.setupCompleted`). */
   completed: (event: InstallSetupCompletion) => void;
+  /** WoWDeck's client download changed (`install.download`). */
+  download: (event: InstallDownload) => void;
   /** The shortcut read-back (ShortcutReadBack). */
   shortcuts: { find(appId: number): Promise<SavedShortcut | null> };
   /** Every Steam user's shortcuts, as Find WoW reads them (InstallationDetector.steamShortcuts). */
@@ -77,9 +81,20 @@ const SETUP_POLLS = 900;
 const STOP_POLL_MS = 500;
 const STOP_POLLS = 20;
 
+/**
+ * How often a running download's progress is read. The spike polled every
+ * 10 s; 2 s keeps a progress bar moving. The helper keeps the Agent alive
+ * on its own, so this is only for the view.
+ */
+const PROGRESS_POLL_MS = 2000;
+
 /** Structured and path-free (AGENTS.md rule 8). */
 function log(fields: Record<string, unknown>): void {
   console.error(JSON.stringify({ component: "install", ...fields }));
+}
+
+function asEngineError(err: unknown): EngineError {
+  return err instanceof EngineError ? err : new EngineError("agent_unexpected", "The Agent answered with something unexpected");
 }
 
 /** A step's failure: the step it failed in and why. */
@@ -92,12 +107,30 @@ class StepFailure extends Error {
   }
 }
 
+/**
+ * The Agent helper and what this Agent run holds: the clients whose form it
+ * handed out, by version UID, with the folder each was read for. A form is
+ * finalized once, so a download takes its form out.
+ */
+interface RunningAgent {
+  appId: number;
+  helper: AgentHelper | null;
+  forms: Map<string, string>;
+}
+
+/** An absolute host path with no control characters. */
+function isFolder(folder: unknown): folder is string {
+  return typeof folder === "string" && isAbsolute(folder) && !/\p{Cc}/u.test(folder);
+}
+
 export class InstallWow {
   /** A step is running: Install WoW makes one prefix at a time. */
   #busy = false;
   #job: InstallSetupJob | null = null;
   /** The one Agent helper: starting (helper null) or running. */
-  #agent: { appId: number; helper: AgentHelper | null } | null = null;
+  #agent: RunningAgent | null = null;
+  /** WoWDeck's one client download: running, or the last one to end (ClientDownload). */
+  #download: InstallDownload | null = null;
 
   constructor(private deps: InstallWowDeps) {}
 
@@ -216,7 +249,7 @@ export class InstallWow {
     if (!this.deps.prefixes.has(appId)) throw new EngineError("unknown_prefix", "Install WoW didn't make this prefix");
     if (this.#agent) throw new EngineError("busy", "The Agent helper already runs");
     if (this.#busy) throw new EngineError("busy", "A Battle.net setup is running");
-    const agent: { appId: number; helper: AgentHelper | null } = { appId, helper: null };
+    const agent: RunningAgent = { appId, helper: null, forms: new Map() };
     this.#agent = agent;
     try {
       agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId));
@@ -240,21 +273,85 @@ export class InstallWow {
     if (this.deps.playOwner === "droiddeck") {
       throw new EngineError("not_on_droiddeck", "DroidDeck sets up its WoW clients itself");
     }
-    if (typeof folder !== "string" || !isAbsolute(folder) || /\p{Cc}/u.test(folder)) {
-      throw new EngineError("invalid_request", "Not an absolute folder");
-    }
+    if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
     const client = installableWowClients().find((candidate) => candidate.versionUid === versionUid);
     if (!client) throw new EngineError("not_installable", "Not a WoW client Install WoW can download");
     const agent = this.#agent;
     if (!agent?.helper) throw new EngineError("agent_not_running", "The Agent helper isn't running");
     const helper = agent.helper;
     const form = await this.#throughAgent(agent, () => readInstallForm((...args) => helper.call(...args), client, folder));
+    agent.forms.set(versionUid, folder);
     log({ form: versionUid, needsUpTo: form.needsUpTo });
     return { form };
   }
 
+  /** install.downloadState (contracts.ts). */
+  downloadState(): { download: InstallDownload | null } {
+    return { download: this.#download && { ...this.#download } };
+  }
+
+  /**
+   * install.download (contracts.ts): finalize the client's form, then
+   * follow the download in the background until it ends.
+   */
+  async download(versionUid: string, folder: string, language = "enUS"): Promise<{ download: InstallDownload }> {
+    if (this.deps.playOwner === "droiddeck") {
+      throw new EngineError("not_on_droiddeck", "DroidDeck sets up its WoW clients itself");
+    }
+    if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
+    if (typeof language !== "string" || !LOCALE.test(language)) throw new EngineError("invalid_request", "Not a Blizzard locale");
+    const client = installableWowClients().find((candidate) => candidate.versionUid === versionUid);
+    if (!client) throw new EngineError("not_installable", "Not a WoW client Install WoW can download");
+    if (downloadRunning(this.#download)) throw new EngineError("download_running", "WoWDeck is already downloading a WoW client");
+    const agent = this.#agent;
+    if (!agent?.helper) throw new EngineError("agent_not_running", "The Agent helper isn't running");
+    if (agent.forms.get(versionUid) !== folder) {
+      throw new EngineError("form_not_read", "Read this client's install form for this folder first");
+    }
+    const helper = agent.helper;
+    agent.forms.delete(versionUid);
+    this.#publish(startDownload({ appId: agent.appId, versionUid, folder }));
+    try {
+      await this.#throughAgent(agent, () => finalizeInstall((...args) => helper.call(...args), client, folder, language));
+    } catch (err) {
+      this.#apply({ type: "failed", error: asEngineError(err) });
+      throw err;
+    }
+    this.#apply({ type: "accepted" });
+    void this.#follow(agent, helper, versionUid);
+    return { download: { ...this.#download! } };
+  }
+
+  /** Read the Agent's progress until the download ends; any failure ends it (ADR 0022: never retried). */
+  async #follow(agent: RunningAgent, helper: AgentHelper, versionUid: string): Promise<void> {
+    while (downloadRunning(this.#download)) {
+      await this.deps.wait(PROGRESS_POLL_MS);
+      let event: DownloadEvent;
+      try {
+        const answer = await this.#throughAgent(agent, () => helper.call("GET", `/install/${versionUid}`));
+        event = { type: "progress", progress: readAgentProgress(answer) };
+      } catch (err) {
+        event = { type: "failed", error: asEngineError(err) };
+      }
+      this.#apply(event);
+    }
+  }
+
+  #apply(event: DownloadEvent): void {
+    const download = this.#download!;
+    const next = nextDownload(download, event);
+    if (next.phase !== download.phase) log({ download: next.phase, client: next.versionUid, code: next.error?.code });
+    this.#publish(next);
+  }
+
+  /** The one place the download state changes: every view hears of it. */
+  #publish(download: InstallDownload): void {
+    this.#download = download;
+    this.deps.download({ ...download });
+  }
+
   /** One call through the running helper; a helper that ended is gone for good, so it is cleared and a new start can run. */
-  async #throughAgent<T>(agent: { appId: number; helper: AgentHelper | null }, work: () => Promise<T>): Promise<T> {
+  async #throughAgent<T>(agent: RunningAgent, work: () => Promise<T>): Promise<T> {
     try {
       return await work();
     } catch (err) {
@@ -270,6 +367,7 @@ export class InstallWow {
   async agentStop(): Promise<{ appId: number | null }> {
     const agent = this.#agent;
     if (!agent?.helper) return { appId: null };
+    if (downloadRunning(this.#download)) throw new EngineError("download_running", "WoWDeck's download runs through the Agent");
     try {
       await agent.helper.stop();
     } finally {

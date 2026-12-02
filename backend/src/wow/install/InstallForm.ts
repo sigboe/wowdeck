@@ -3,7 +3,8 @@
  * client needs before its download starts. `POST /install` answers 201
  * with `{form, response_uri: "/install/<uid>"}` and writes nothing to disk
  * (spike #366, all five installable clients on kaptan). The download
- * itself is a later call to that `response_uri`.
+ * itself is the call to that `response_uri` (finalizeInstall), which the
+ * Agent takes once per form.
  *
  * The Agent's API is undocumented (ADR 0022), so the answer is checked
  * against the shape recorded on kaptan and anything else is
@@ -86,4 +87,62 @@ export async function readInstallForm(
     languages: languages as string[],
     minSpec: { os: spec.required_os, ramMb: spec.required_ram, cpuMhz: cpu, requires64bit: spec.requires_64bit },
   };
+}
+
+/**
+ * DEVICE (spike #366): the countries sent with the finalize. The spike sent
+ * its own (NOR, NO) and needed no account; Install WoW reads clients from
+ * the us patch service, so it says US until the wizard (#372) picks the
+ * region from Steam's country.
+ */
+const ACCOUNT_COUNTRY = "USA";
+const GEO_IP_COUNTRY = "US";
+
+/**
+ * JSON with every character outside printable ASCII escaped as \uXXXX: the
+ * helper sends the body through WinHttp, whose encoding of other text is
+ * untested on Wine (#384).
+ */
+function asciiJson(value: unknown): string {
+  return JSON.stringify(value).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+/** The finalize body: as the spike's on kaptan, the WoW folder itself as Wine sees it, the language in the Agent's lower case. */
+export function finalizeRequest(folder: string, language: string): string {
+  const locale = language.toLowerCase();
+  return asciiJson({
+    account_country: ACCOUNT_COUNTRY,
+    finalized: true,
+    game_dir: `Z:${folder}`,
+    geo_ip_country: GEO_IP_COUNTRY,
+    language: [locale],
+    selected_asset_locale: locale,
+    selected_locale: locale,
+    shortcut: "none",
+    tome_torrent: "",
+  });
+}
+
+/**
+ * Finalize the client's form (`POST /install/<uid>`): the Agent starts the
+ * download into `folder` and answers 200 with the operation to follow,
+ * `/install/<uid>` (spike #366). Anything else is "agent_unexpected",
+ * never retried: the spike's Agent refused a second finalize with 405.
+ */
+export async function finalizeInstall(
+  call: AgentCall,
+  client: Pick<InstallableClient, "versionUid">,
+  folder: string,
+  language: string,
+): Promise<void> {
+  const answer = await call("POST", `/install/${client.versionUid}`, finalizeRequest(folder, language));
+  if (answer.status === 401) throw new EngineError("unauthorized", "The Agent refused the helper");
+  if (answer.status !== 200) throw unexpected(`finalize status ${answer.status}`);
+  let body: unknown;
+  try {
+    body = JSON.parse(answer.body);
+  } catch {
+    throw unexpected("finalize not JSON");
+  }
+  if (!isRecord(body) || body.response_uri !== `/install/${client.versionUid}`) throw unexpected("finalize response_uri");
 }

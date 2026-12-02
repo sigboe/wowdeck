@@ -17,5 +17,7 @@ export function installHandlers({ installWow, shortcutReadBack }: Pick<HandlerDe
     "install.agentStatus": () => settle(() => installWow.agentStatus()),
     "install.agentStop": () => settle(() => installWow.agentStop()),
     "install.form": ({ versionUid, folder }) => settle(() => installWow.form(versionUid, folder)),
+    "install.download": ({ versionUid, folder, language }) => settle(() => installWow.download(versionUid, folder, language)),
+    "install.downloadState": async () => installWow.downloadState(),
   } satisfies Partial<HandlerTable>;
 }
