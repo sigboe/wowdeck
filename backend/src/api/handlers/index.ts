@@ -24,7 +24,6 @@ export function handlerTable(deps: HandlerDeps): HandlerTable {
     ...systemHandlers(deps),
     ...installationsHandlers(deps),
     ...launchHandlers(deps),
-    ...installHandlers(deps),
     ...linkedGamesHandlers(deps),
     ...addonsHandlers(deps),
     ...providersHandlers(deps),
@@ -32,6 +31,7 @@ export function handlerTable(deps: HandlerDeps): HandlerTable {
     ...wtfHandlers(deps),
     ...notificationsHandlers(deps),
     ...aboutHandlers(deps),
+    ...installHandlers(deps),
   };
 }
 

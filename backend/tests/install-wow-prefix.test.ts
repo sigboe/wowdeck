@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EventMap } from "../src/api/contracts";
 import { installHandlers } from "../src/api/handlers/install";
+import { subset } from "./helpers/subset";
 import { JsonlServer } from "../src/bridge/jsonl";
 import { InstallWow } from "../src/wow/install/InstallWow";
 import type { ProtonRun, RunOutcome } from "../src/wow/install/PrefixRunner";
@@ -55,7 +56,7 @@ function engine({ outcome = { status: "exited", code: 0 }, writes = true, compat
     const rpc = new JsonlServer((line) => {
       response = JSON.parse(line);
     });
-    rpc.handle(installHandlers({ installWow }));
+    rpc.handle(installHandlers(subset<Parameters<typeof installHandlers>[0]>({ installWow })));
     await rpc.handleLine(JSON.stringify({ id: 1, method, params }));
     return response;
   };

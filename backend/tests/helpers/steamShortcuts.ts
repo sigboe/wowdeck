@@ -7,6 +7,8 @@ export interface ShortcutFixture {
   /** Steam's AppName; empty is a shortcut detection can't name. */
   name: string;
   exe: string;
+  /** Steam's StartDir, stored quoted like Exe; empty when unset. */
+  startDir?: string;
   launchOptions?: string;
 }
 
@@ -21,7 +23,7 @@ export function writeShortcuts(steam: string, shortcuts: ShortcutFixture[]): voi
       appid,
       string("AppName", shortcut.name),
       string("Exe", `"${shortcut.exe}"`),
-      string("StartDir", ""),
+      string("StartDir", shortcut.startDir ? `"${shortcut.startDir}"` : ""),
       string("LaunchOptions", shortcut.launchOptions ?? ""),
       Buffer.from([8]),
     ]);

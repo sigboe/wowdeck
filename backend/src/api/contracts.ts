@@ -1074,6 +1074,17 @@ export type LaunchCompletion = {
 };
 
 /**
+ * A Steam shortcut as Steam saved it to `shortcuts.vdf`. Exe and start
+ * folder keep Steam's quotes.
+ */
+export interface SavedShortcut {
+  appId: number;
+  name: string;
+  exe: string;
+  startDir: string;
+}
+
+/**
  * A step of Install WoW (GLOSSARY: Install WoW), as `install.progress`
  * reports it. "prefix": the shortcut's Proton prefix is being made
  * (install.createPrefix).
@@ -1091,6 +1102,39 @@ export type InstallProgress = {
 };
 
 export interface MethodMap {
+  // ── Install WoW (GLOSSARY) ──────────────────────────────────────────────
+  /**
+   * Install WoW's read-back of the Battle.net shortcut it just created
+   * through Steam's client API (ADR 0021). Steam writes `shortcuts.vdf`
+   * about 50 ms after the last setter and loses the shortcut if it is
+   * killed before that, so the frontend reports the shortcut created only
+   * once this finds it. Null while no Steam user's `shortcuts.vdf` holds
+   * the appid, including a file caught mid-write: the caller retries.
+   */
+  "install.shortcut": {
+    params: { appId: number };
+    result: { shortcut: SavedShortcut | null };
+  };
+
+  /**
+   * Install WoW: make the Proton prefix of the Steam shortcut `appId`
+   * (`compatdata/<appId>`) through Steam Linux Runtime and Proton
+   * Experimental, before Steam ever launches the shortcut; Steam's own
+   * launch reuses it. Takes about 6 s. Reports `install.progress` for the
+   * "prefix" step. A failure leaves no prefix behind and registers none.
+   * `error.code`: "invalid_request" (not a shortcut appid),
+   * "not_on_droiddeck" (DroidDeck owns Battle.net there), "busy" (a prefix
+   * is being made), "steam_missing" (no Steam folder), "prefix_exists" (the
+   * shortcut already has compat data; it is left as it is),
+   * "runtime_missing" (Steam Linux Runtime 4 isn't installed or can't run on
+   * this system), "proton_missing" (Proton Experimental isn't installed) or
+   * "prefix_failed" (Proton failed or left no prefix).
+   */
+  "install.createPrefix": {
+    params: { appId: number };
+    result: Settled<{ appId: number }>;
+  };
+
   /** Local removal and optional account cleanup have independent outcomes. */
   "tradeskillmaster.cleanupPreview": { params: { installationId: string }; result: TradeSkillMasterAccount["follows"] };
   "tradeskillmaster.removeAddons": { params: { installationId: string; cleanupFollows?: boolean; cleanupPreview?: TradeSkillMasterAccount["follows"] }; result: { operations: OperationResult[]; cleanup?: { removed: TradeSkillMasterAccount["follows"]; leftBehind: TradeSkillMasterAccount["follows"]; error?: string } } };
@@ -1407,25 +1451,6 @@ export interface MethodMap {
   "launch.icon": {
     params: { appId: number; targetId: string };
     result: { icon: string | null };
-  };
-
-  /**
-   * Install WoW: make the Proton prefix of the Steam shortcut `appId`
-   * (`compatdata/<appId>`) through Steam Linux Runtime and Proton
-   * Experimental, before Steam ever launches the shortcut; Steam's own
-   * launch reuses it. Takes about 6 s. Reports `install.progress` for the
-   * "prefix" step. A failure leaves no prefix behind and registers none.
-   * `error.code`: "invalid_request" (not a shortcut appid),
-   * "not_on_droiddeck" (DroidDeck owns Battle.net there), "busy" (a prefix
-   * is being made), "steam_missing" (no Steam folder), "prefix_exists" (the
-   * shortcut already has compat data; it is left as it is),
-   * "runtime_missing" (Steam Linux Runtime 4 isn't installed or can't run on
-   * this system), "proton_missing" (Proton Experimental isn't installed) or
-   * "prefix_failed" (Proton failed or left no prefix).
-   */
-  "install.createPrefix": {
-    params: { appId: number };
-    result: Settled<{ appId: number }>;
   };
 
   /** The linked games and Show in Steam. */
