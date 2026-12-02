@@ -479,6 +479,15 @@ time, and the engine keeps its state: where it is, how far it has got, and why
 it stopped. Every view reads that state, so none keeps a copy of its own.
 _Avoid_: install job, download task
 
+**Handoff**:
+How a client download ends when Blizzard's Agent answers something WoWDeck
+doesn't expect. WoWDeck stops the Agent, removes the partial client from the
+WoW folder and keeps Battle.net and its shortcut. It then tells the player to
+open Battle.net and install World of Warcraft there, with a button that
+starts the shortcut. WoWDeck never retries the download, and it doesn't drive
+Battle.net's window instead.
+_Avoid_: fallback, failed download
+
 **Patch product**:
 The name Blizzard's patch servers give a WoW client's files, for example
 `wowf` for Forever or `wow_classic_era` for Classic Era. Install WoW downloads
