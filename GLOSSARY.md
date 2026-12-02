@@ -455,6 +455,13 @@ a Battle.net's Steam shortcut. On SteamOS it calls the runtime directly. On
 NixOS it goes through `steam-run`.
 _Avoid_: Wine runner, process launcher
 
+**Agent helper**:
+A small script WoWDeck runs inside a Battle.net's prefix. It starts
+Blizzard's Agent, the background program that downloads and updates games
+for Battle.net, and stays connected to it, because the Agent quits 10 s after
+nothing talks to it. Install WoW reaches the Agent only through the helper.
+_Avoid_: Agent driver, Agent proxy
+
 **Patch product**:
 The name Blizzard's patch servers give a WoW client's files, for example
 `wowf` for Forever or `wow_classic_era` for Classic Era. Install WoW downloads
