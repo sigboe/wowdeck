@@ -1117,7 +1117,7 @@ describe("recovery: an Agent lost while it downloads is started again and asked 
     expect(logged.join("\n")).toContain('"recover":"resumed"');
   });
 
-  describe("an update still starting (state 1008) is not yet an answer", () => {
+  describe("an update still starting (state 1008) or queued (1000) is not yet an answer", () => {
     // E-30 on kaptan (2026-12-03): GET /update 2 s after a recovery's POST /update answered state 1008, and the engine handed off.
     const starting = (() => {
       const body = JSON.parse(unsized.body);
@@ -1126,10 +1126,21 @@ describe("recovery: an Agent lost while it downloads is started again and asked 
     })();
     const bare = { status: 200, body: JSON.stringify({ state: 1008 }) };
 
+    // E-33 on kaptan: on the USB stick, GET /update 2 s after POST /update answered state 1000 ("installed": false, no stage) while the Agent's own update ran first.
+    const queued = (() => {
+      const body = JSON.parse(unsized.body);
+      body.state = 1000;
+      body.installed = false;
+      body.progress = 0;
+      body.extended_status = { current: 0, state: 0, total: 0, unit_type: "bytes" };
+      return { status: 200, body: JSON.stringify(body) };
+    })();
+
     test.each([
       ["the recorded answer's shape", starting],
       ["a body with nothing but the state", bare],
-    ])("after a kill: it stays resuming through 1008 (%s) and finishes", async (_, answer) => {
+      ["state 1000, the update queued behind the Agent's own (E-33)", queued],
+    ])("after a kill: it stays resuming through %s and finishes", async (_, answer) => {
       const options: FakeAgentOptions = { writesClient: true };
       const e = await readyFor("wow_classic_era", options);
       await e.download("wow_classic_era");

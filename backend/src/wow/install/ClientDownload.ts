@@ -497,28 +497,29 @@ const unexpected = (detail: string) => unexpectedAnswer("download", detail);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
 /**
- * DEVICE: an update operation that is still starting answers state 1008.
- * Spike #366 read it once in an Agent's first second; on kaptan
- * (2026-12-03, E-30) GET /update answered it 2 s after a recovery's POST
- * /update. Read while following an update, it is no answer yet: the
+ * DEVICE: an update operation that hasn't begun answers state 1008 (still
+ * starting) or 1000 (queued). Spike #366 read 1008 once in an Agent's
+ * first second; on kaptan (2026-12-03) GET /update answered 1008 2 s after
+ * a recovery's POST /update (E-30), and 1000, `installed` false, while the
+ * update waited behind the Agent's own self-update on a slow USB stick
+ * (E-33). Read while following an update, either is no answer yet: the
  * download stays as it is, for at most UPDATE_STARTING_READS reads in a
- * row (updateNeverStarted after that). Its body was never exported, so
- * only the state is read.
+ * row (updateNeverStarted after that). Only the state is read.
  */
-const UPDATE_STARTING = 1008;
+const UPDATE_NOT_BEGUN: readonly number[] = [1008, 1000];
 export const UPDATE_STARTING_READS = 30;
 
 export function updateStarting(answer: AgentAnswer): boolean {
   if (answer.status !== 200) return false;
   try {
     const body: unknown = JSON.parse(answer.body);
-    return isRecord(body) && body.state === UPDATE_STARTING;
+    return isRecord(body) && typeof body.state === "number" && UPDATE_NOT_BEGUN.includes(body.state);
   } catch {
     return false;
   }
 }
 
-export const updateNeverStarted = (): EngineError => unexpected(`progress state ${UPDATE_STARTING}`);
+export const updateNeverStarted = (): EngineError => unexpected("progress state: the update never began");
 
 /** The Agent's answer to `GET /install/<uid>` or `GET /update/<uid>`; throws "operation_lost", "agent_unexpected" or "unauthorized". */
 export function readAgentProgress(answer: AgentAnswer): AgentProgress {
