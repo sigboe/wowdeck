@@ -38,9 +38,10 @@ export interface EngineState {
   /** Random id of this plugin install, generated on first use. Not derived from hardware or hostname. */
   deviceId?: string;
   /**
-   * The Steam shortcuts whose Proton prefix Install WoW made (ADR 0020: the
-   * engine runs Blizzard's programs only in those, or in the player's chosen
-   * Battle.net). Absent in older files and until the first one.
+   * The Steam shortcuts whose Proton prefix Install WoW made, or whose
+   * existing Battle.net the player chose (install.useBattleNet). ADR 0020:
+   * the engine runs Blizzard's programs only in those. Absent in older
+   * files and until the first one.
    */
   installWowPrefixes?: number[];
   /**
@@ -167,12 +168,12 @@ export class StateStore {
     return state.deviceId;
   }
 
-  /** The shortcuts whose prefix Install WoW made (EngineState.installWowPrefixes). */
+  /** The shortcuts whose prefix Install WoW made or the player chose (EngineState.installWowPrefixes). */
   installWowPrefixes(): number[] {
     return [...(this.load().installWowPrefixes ?? [])];
   }
 
-  /** Register a prefix Install WoW made; written at once, like the device id. */
+  /** Register a prefix Install WoW made or the player chose; written at once, like the device id. */
   addInstallWowPrefix(appId: number): void {
     const state = this.load();
     if (state.installWowPrefixes?.includes(appId)) return;

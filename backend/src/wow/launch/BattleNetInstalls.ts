@@ -55,6 +55,20 @@ export async function battleNetInstalls(prefix: string): Promise<BattleNetInstal
   return resolved.filter((install) => install !== undefined);
 }
 
+/**
+ * The uid of every product Battle.net lists in this prefix's product.db,
+ * also those whose folder is gone; an empty list when it can't be read.
+ */
+export async function battleNetProducts(prefix: string): Promise<string[]> {
+  try {
+    const file = join(prefix, PRODUCT_DB);
+    if ((await stat(file)).size > MAX_BYTES) return [];
+    return parseProductDb(await readFile(file)).map(({ uid }) => uid);
+  } catch {
+    return [];
+  }
+}
+
 /** A drive-letter path through the prefix's own dosdevices links. */
 function windowsPath(prefix: string, path: string): string | undefined {
   const match = /^([a-z]):(?:[\\/](.*))?$/i.exec(path);

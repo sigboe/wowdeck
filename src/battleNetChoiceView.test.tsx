@@ -14,8 +14,8 @@ const { BattleNetChoiceView } = await import("./components/BattleNetChoiceView")
 const { createBattleNetChoice } = await import("./battleNetChoice");
 const { createBattleNetSetup } = await import("./battleNetSetup");
 
-const SPIKE: ExistingBattleNet = { appId: 3434826859, name: "Battle.net" };
-const OLDER: ExistingBattleNet = { appId: 2596113170, name: "World of Warcraft" };
+const SPIKE: ExistingBattleNet = { appId: 3434826859, name: "Battle.net", clients: [] };
+const OLDER: ExistingBattleNet = { appId: 2596113170, name: "World of Warcraft", clients: [] };
 const NEW_APP_ID = 4000000001;
 const SAVED: SavedShortcut = { appId: NEW_APP_ID, name: "Battle.net", exe: '"x"', startDir: '"y"' };
 

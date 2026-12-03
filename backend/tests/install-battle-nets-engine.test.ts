@@ -1,15 +1,18 @@
 /**
  * Install WoW's existing Battle.nets on the real engine: Steam shortcuts
  * whose prefix already holds Battle.net, offered before a new one
- * (install.battleNets), and Install WoW unavailable on DroidDeck
- * (install.available). Steam's folder is a fixture under a temporary home.
+ * (install.battleNets) with the WoW clients each already has, the
+ * player's choice registered (install.useBattleNet), and Install WoW
+ * unavailable on DroidDeck (install.available). Steam's folder is a
+ * fixture under a temporary home.
  */
 
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configFromEnv, startEngine } from "../src/engine";
+import { writeProductDb } from "./helpers/productDb";
 import { writeShortcuts, type ShortcutFixture } from "./helpers/steamShortcuts";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
@@ -51,6 +54,7 @@ async function engineOverHome({ droidDeck = false } = {}) {
     engine,
     home,
     steam,
+    pfx: (appId: number) => join(steam, "steamapps/compatdata", String(appId), "pfx"),
     /** Give the shortcut `appId` a prefix, with Battle.net in it or without. */
     prefix(appId: number, battleNet: boolean) {
       mkdirSync(join(prefix(appId), "windows"), { recursive: true });
@@ -74,7 +78,7 @@ test("a shortcut whose prefix holds Battle.net is an existing Battle.net", async
   prefix(SPIKE, true);
 
   expect(await engine.call("install.battleNets", {})).toEqual({
-    result: { battleNets: [{ appId: SPIKE, name: "Battle.net" }] },
+    result: { battleNets: [{ appId: SPIKE, name: "Battle.net", clients: [] }] },
     error: null,
   });
 });
@@ -95,8 +99,8 @@ test("several existing Battle.nets come in Steam's shortcut order, skipping pref
   expect(await engine.call("install.battleNets", {})).toEqual({
     result: {
       battleNets: [
-        { appId: SECOND, name: "World of Warcraft" },
-        { appId: SPIKE, name: "Battle.net" },
+        { appId: SECOND, name: "World of Warcraft", clients: [] },
+        { appId: SPIKE, name: "Battle.net", clients: [] },
       ],
     },
     error: null,
@@ -119,7 +123,7 @@ test("a Steam folder reached twice (~/.steam/steam links to it) lists each Battl
   symlinkSync(steam, join(home, ".steam/steam"));
 
   expect(await engine.call("install.battleNets", {})).toEqual({
-    result: { battleNets: [{ appId: SPIKE, name: "Battle.net" }] },
+    result: { battleNets: [{ appId: SPIKE, name: "Battle.net", clients: [] }] },
     error: null,
   });
 });
@@ -138,5 +142,64 @@ test("on DroidDeck Install WoW reports itself unavailable and lists no Battle.ne
   expect(await engine.call("install.battleNets", {})).toMatchObject({
     result: null,
     error: { code: "not_on_droiddeck" },
+  });
+});
+
+test("an existing Battle.net lists the WoW clients it already has, from its product.db", async () => {
+  const { engine, steam, prefix, pfx } = await engineOverHome();
+  writeShortcuts(steam, [shortcut(SPIKE, "Battle.net")]);
+  prefix(SPIKE, true);
+  // Classic Era and Anniversary, plus a game that isn't WoW; the folder needn't exist.
+  writeProductDb(pfx(SPIKE), [
+    { uid: "wow_classic_era", installPath: "Z:/home/deck/Games/World of Warcraft", subfolder: "_classic_era_" },
+    { uid: "pro", installPath: "C:/Program Files (x86)/Overwatch", subfolder: "" },
+    { uid: "wow_anniversary", installPath: "Z:/gone/World of Warcraft", subfolder: "_anniversary_" },
+  ]);
+
+  expect(await engine.call("install.battleNets", {})).toEqual({
+    result: { battleNets: [{ appId: SPIKE, name: "Battle.net", clients: ["wow_classic_era", "wow_anniversary"] }] },
+    error: null,
+  });
+});
+
+describe("the player's existing Battle.net (install.useBattleNet)", () => {
+  test("registers the prefix of a shortcut that holds Battle.net", async () => {
+    const { engine, steam, prefix } = await engineOverHome();
+    writeShortcuts(steam, [shortcut(SPIKE, "Battle.net")]);
+    prefix(SPIKE, true);
+
+    expect(await engine.call("install.useBattleNet", { appId: SPIKE })).toEqual({
+      result: { appId: SPIKE },
+      error: null,
+    });
+    // Past the registration: the Agent helper's start fails further on, with no Proton in this home.
+    const started = await engine.call("install.agentStart", { appId: SPIKE });
+    expect(started.error?.code).not.toBe("unknown_prefix");
+  });
+
+  test("refuses a shortcut whose prefix holds no Battle.net, and registers nothing", async () => {
+    const { engine, steam, prefix } = await engineOverHome();
+    writeShortcuts(steam, [shortcut(SPIKE, "Battle.net"), { appId: EBONHOLD, name: "Project Ebonhold", exe: "/opt/ebonhold/Wow.exe" }]);
+    prefix(EBONHOLD, false);
+
+    for (const appId of [EBONHOLD, SPIKE, SECOND]) {
+      expect(await engine.call("install.useBattleNet", { appId })).toMatchObject({
+        result: null,
+        error: { code: "no_battle_net" },
+      });
+      expect((await engine.call("install.agentStart", { appId })).error?.code).toBe("unknown_prefix");
+    }
+  });
+
+  test("refuses what isn't a shortcut appid, and DroidDeck", async () => {
+    const { engine } = await engineOverHome();
+    expect(await engine.call("install.useBattleNet", { appId: -1 })).toMatchObject({ error: { code: "invalid_request" } });
+
+    const droid = await engineOverHome({ droidDeck: true });
+    writeShortcuts(droid.steam, [shortcut(SPIKE, "Battle.net")]);
+    droid.prefix(SPIKE, true);
+    expect(await droid.engine.call("install.useBattleNet", { appId: SPIKE })).toMatchObject({
+      error: { code: "not_on_droiddeck" },
+    });
   });
 });

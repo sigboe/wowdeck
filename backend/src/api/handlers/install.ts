@@ -12,6 +12,7 @@ export function installHandlers({
   return {
     "install.available": async () => installWow.available(),
     "install.battleNets": () => settle(() => installWow.battleNets()),
+    "install.useBattleNet": ({ appId }) => settle(() => installWow.useBattleNet(appId)),
     "install.shortcut": async ({ appId }) => ({ shortcut: await shortcutReadBack.find(appId) }),
     "install.createPrefix": ({ appId }) => settle(() => installWow.createPrefix(appId)),
     "install.launcher": ({ appId }) => settle(() => installWow.launcher(appId)),

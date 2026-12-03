@@ -23,7 +23,8 @@ import {
   type SavedShortcut,
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
-import { installableWowClients } from "../clients";
+import { installableWowClient, installableWowClients } from "../clients";
+import { battleNetProducts } from "../launch/BattleNetInstalls";
 import { AgentHelper } from "./AgentHelper";
 import { type ClientDownloadDeps, ClientDownloadRunner, type RunningAgent } from "./ClientDownloadRunner";
 import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
@@ -33,7 +34,7 @@ import type { RunOutcome } from "./PrefixRunner";
 import { isBlizzardRegion, isFolder, isSetupDownload, isShortcutAppId, LOCALE } from "./Shapes";
 
 export interface InstallWowDeps extends ClientDownloadDeps {
-  /** The prefixes Install WoW made (ADR 0020: the engine runs Blizzard's programs only in those or the player's chosen one). */
+  /** The prefixes Install WoW made or the player chose (ADR 0020: the engine runs Blizzard's programs only in those). */
   prefixes: { add(appId: number): void; has(appId: number): boolean };
   progress: (event: InstallProgress) => void;
   /** A Battle.net setup ended (`install.setupCompleted`). */
@@ -108,7 +109,8 @@ export class InstallWow {
 
   /**
    * install.battleNets (contracts.ts): the shortcuts whose prefix holds
-   * Battle.net's folder, once each (two Steam folders can be one, linked).
+   * Battle.net's folder, once each (two Steam folders can be one, linked),
+   * with the installable clients each one's product.db lists.
    */
   async battleNets(): Promise<{ battleNets: ExistingBattleNet[] }> {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up Battle.net itself");
@@ -119,10 +121,29 @@ export class InstallWow {
       if (found.has(shortcut.appId)) continue;
       const folder = join(compatRoot, String(shortcut.appId), ...BATTLE_NET_DIR);
       if (await stat(folder).then((s) => s.isDirectory(), () => false)) {
-        found.set(shortcut.appId, { appId: shortcut.appId, name: shortcut.name ?? "" });
+        const products = await battleNetProducts(join(compatRoot, String(shortcut.appId), "pfx"));
+        const clients = products.filter((uid) => installableWowClient(uid) !== undefined);
+        found.set(shortcut.appId, { appId: shortcut.appId, name: shortcut.name ?? "", clients });
       }
     }
     return { battleNets: [...found.values()] };
+  }
+
+  /**
+   * install.useBattleNet (contracts.ts): register the prefix of the
+   * existing Battle.net the player chose, so the Agent helper may run there
+   * (ADR 0020). Only a Battle.net install.battleNets offers is registered.
+   */
+  async useBattleNet(appId: number): Promise<{ appId: number }> {
+    if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
+    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up Battle.net itself");
+    const { battleNets } = await this.battleNets();
+    if (!battleNets.some((battleNet) => battleNet.appId === appId)) {
+      throw new EngineError("no_battle_net", "This shortcut's prefix holds no Battle.net");
+    }
+    this.deps.prefixes.add(appId);
+    log({ useBattleNet: appId });
+    return { appId };
   }
 
   /**

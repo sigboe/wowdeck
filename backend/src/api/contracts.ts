@@ -1149,11 +1149,16 @@ export type InstallProgress = {
 /**
  * A Battle.net already on this machine: a Steam shortcut whose Proton
  * prefix holds `Program Files (x86)/Battle.net`. `name` is Steam's name
- * for the shortcut, empty when it has none.
+ * for the shortcut, empty when it has none. `clients`: the version UIDs of
+ * the installable WoW clients this Battle.net already has, as its Agent's
+ * `product.db` lists them, also when their folder is gone. A Battle.net
+ * holds one copy of each: the Agent refuses a second (#406, error 2410),
+ * so Install WoW doesn't download one of these into it.
  */
 export type ExistingBattleNet = {
   appId: number;
   name: string;
+  clients: string[];
 };
 
 /**
@@ -1452,6 +1457,21 @@ export interface MethodMap {
   };
 
   /**
+   * Install WoW: the player chose the existing Battle.net of the shortcut
+   * `appId` (install.battleNets) and confirmed with Start. Registers its
+   * prefix, so install.agentStart runs there (ADR 0020: the engine runs
+   * Blizzard's programs only in a prefix it made or the player chose). The
+   * shortcut is left as the player made it (ADR 0021). Registering again
+   * is harmless. `error.code`: "invalid_request" (not a shortcut appid),
+   * "not_on_droiddeck", or "no_battle_net" (no Steam shortcut with this
+   * appid has Battle.net in its prefix; nothing is registered).
+   */
+  "install.useBattleNet": {
+    params: { appId: number };
+    result: Settled<{ appId: number }>;
+  };
+
+  /**
    * Install WoW's read-back of the Battle.net shortcut it just created
    * through Steam's client API (ADR 0021). Steam writes `shortcuts.vdf`
    * about 50 ms after the last setter and loses the shortcut if it is
@@ -1595,7 +1615,8 @@ export interface MethodMap {
    * helper (about 15 s). One helper runs at a time. A failure leaves nothing
    * running and is never retried.
    * `error.code`: "invalid_request", "not_on_droiddeck", "unknown_prefix"
-   * (Install WoW didn't make this prefix), "busy" (a helper or a Battle.net
+   * (Install WoW didn't make this prefix, nor did install.useBattleNet
+   * register it), "busy" (a helper or a Battle.net
    * setup runs), "steam_missing", "prefix_busy" (something already runs in
    * the prefix), "runtime_missing", "proton_missing", "gamescope_missing",
    * "agent_missing" (no `Agent.exe` in the prefix), "agent_dat_missing"

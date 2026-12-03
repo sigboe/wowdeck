@@ -28,16 +28,17 @@ const consoleError = console.error;
 
 function engine(options: FakeAgentOptions & { madeByInstallWow?: number[] } = {}) {
   const agent = new FakeAgent(PREFIX, options);
+  const registered = new Set(options.madeByInstallWow ?? [APPID]);
   const installWow = new InstallWow({
     runner: agent.runner,
     compatRoot: async () => COMPAT,
-    prefixes: { add: () => {}, has: (appId) => (options.madeByInstallWow ?? [APPID]).includes(appId) },
+    prefixes: { add: (appId) => void registered.add(appId), has: (appId) => registered.has(appId) },
     progress: () => {},
     completed: () => {},
     download: () => {},
     register: async () => null,
     shortcuts: { find: async () => null },
-    steamShortcuts: async () => [],
+    steamShortcuts: async () => [{ appId: APPID, name: "Battle.net" }],
     fetchInstaller: async () => {},
     wait: (ms) => agent.advance(ms),
     playOwner: "wowdeck",
@@ -56,6 +57,7 @@ function engine(options: FakeAgentOptions & { madeByInstallWow?: number[] } = {}
   return {
     agent,
     start: (appId = APPID) => call("install.agentStart", { appId }),
+    use: (appId = APPID) => call("install.useBattleNet", { appId }),
     status: () => call("install.agentStatus"),
     stop: () => call("install.agentStop"),
   };
@@ -198,5 +200,14 @@ describe("the Agent helper (install.agentStart, install.agentStatus, install.age
     await f.start();
     expect((await f.start()).error?.code).toBe("busy");
     expect(f.agent.runs).toHaveLength(1);
+  });
+
+  test("runs in the prefix of an existing Battle.net once the player chose it (install.useBattleNet)", async () => {
+    const e = engine({ madeByInstallWow: [] });
+    mkdirSync(join(PREFIX, "pfx/drive_c/Program Files (x86)/Battle.net"), { recursive: true });
+
+    expect(await e.use()).toEqual({ result: { appId: APPID }, error: null });
+    expect(await e.start()).toEqual({ result: { appId: APPID }, error: null });
+    expect(e.agent.runs).toHaveLength(1);
   });
 });
