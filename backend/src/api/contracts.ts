@@ -1095,14 +1095,28 @@ export interface SavedShortcut {
 export type InstallStep = "shortcut" | "prefix" | "installer" | "setup" | "stop";
 
 /**
+ * The client download Install WoW's Start goes on with once its Battle.net
+ * is ready (install.setupBattleNet): the client's version UID and the WoW
+ * folder, an absolute host path.
+ */
+export type SetupDownload = {
+  versionUid: string;
+  folder: string;
+};
+
+/**
  * The Battle.net setup that is running (install.setupJob): its shortcut,
  * the step it is on, and the installer language it was started with, so a
- * re-attached view can try the same setup again.
+ * re-attached view can try the same setup again. `download` is the client
+ * download Start goes on with once Battle.net is ready, so a view that
+ * re-attaches after a plugin reload carries the run on; null when the
+ * setup was started without one.
  */
 export type InstallSetupJob = {
   appId: number;
   step: InstallStep;
   lang: string;
+  download: SetupDownload | null;
 };
 
 /** How a Battle.net setup ended (`install.setupCompleted`); `error` is null when Battle.net is ready. */
@@ -1481,6 +1495,9 @@ export interface MethodMap {
    * started, removes the prefix and registers nothing; the shortcut is the
    * frontend's to remove.
    * `lang`: Blizzard's locale (`enUS`, `deDE`, …), `enUS` when absent.
+   * `download`: the client download Start goes on with once Battle.net is
+   * ready; the engine only keeps it on the job (install.setupJob) and
+   * starts nothing with it.
    * Refused at once with `error.code` "invalid_request", "not_on_droiddeck",
    * "busy" (a setup or prefix is running), "steam_missing" or
    * "prefix_exists". A failed step ends with "shortcut_missing",
@@ -1489,7 +1506,7 @@ export interface MethodMap {
    * "setup_failed", "setup_timeout" or "stop_failed".
    */
   "install.setupBattleNet": {
-    params: { appId: number; lang?: string };
+    params: { appId: number; lang?: string; download?: SetupDownload };
     result: Settled<{ appId: number }>;
   };
 

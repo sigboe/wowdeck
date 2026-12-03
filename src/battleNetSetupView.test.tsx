@@ -124,7 +124,9 @@ describe("the Battle.net setup view", () => {
 
   test("re-attaches to a setup the engine is running", async () => {
     const { setup, fake } = flow();
-    fake.answers["install.setupJob"] = { job: { appId: APP_ID, step: "setup", lang: "enUS" } };
+    fake.answers["install.setupJob"] = {
+      job: { appId: APP_ID, step: "setup", lang: "enUS", download: null },
+    };
 
     await act(async () => root.render(<BattleNetSetupView setup={setup} />));
 

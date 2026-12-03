@@ -241,8 +241,28 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
 
     expect((await e.job()).result).toEqual({ job: null });
     await e.setup({ appId: APPID, lang: "frFR" });
-    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, lang: "frFR" } });
+    // Started without a client download, so the job carries none.
+    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, lang: "frFR", download: null } });
     await e.done;
+    expect((await e.job()).result).toEqual({ job: null });
+  });
+
+  test("the job carries the client download Start goes on with, so a view re-attached after a reload carries the run on", async () => {
+    const e = engine();
+    const download = { versionUid: "wow_classic_era", folder: "/home/deck/Games/World of Warcraft" };
+
+    await e.setup({ appId: APPID, lang: "enUS", download });
+    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, lang: "enUS", download } });
+    await e.done;
+  });
+
+  test("a download that isn't a version UID and an absolute folder is refused before anything starts", async () => {
+    const e = engine();
+
+    for (const download of [{ versionUid: "wow_classic_era", folder: "Games" }, { versionUid: 3, folder: "/home/deck" }, "wow"]) {
+      const answer = await e.setup({ appId: APPID, download });
+      expect(answer.result).toMatchObject({ error: { code: "invalid_request" } });
+    }
     expect((await e.job()).result).toEqual({ job: null });
   });
 

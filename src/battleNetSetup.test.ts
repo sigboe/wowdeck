@@ -194,7 +194,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
 
   test("a reopened view re-attaches to the engine's running setup", async () => {
     const { flow, complete } = setup({
-      "install.setupJob": { job: { appId: APP_ID, step: "setup", lang: "enUS" } },
+      "install.setupJob": { job: { appId: APP_ID, step: "setup", lang: "enUS", download: null } },
     });
 
     await flow.attach();
@@ -213,7 +213,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
     complete(null);
     await fake
       .next("install.setupJob")
-      .resolve({ job: { appId: APP_ID, step: "stop", lang: "enUS" } });
+      .resolve({ job: { appId: APP_ID, step: "stop", lang: "enUS", download: null } });
     await attached;
 
     expect(flow.get()).toEqual({ phase: "ready", appId: APP_ID });
@@ -221,7 +221,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
 
   test("a re-attached setup that fails can be tried again with its language", async () => {
     const { fake, flow, shortcutCalls, complete } = setup({
-      "install.setupJob": { job: { appId: APP_ID, step: "setup", lang: "frFR" } },
+      "install.setupJob": { job: { appId: APP_ID, step: "setup", lang: "frFR", download: null } },
     });
 
     await flow.attach();
