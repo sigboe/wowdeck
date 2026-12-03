@@ -13,6 +13,7 @@ import type {
   WowFolderChoice,
 } from "../backend/src/api/contracts";
 import type { ShortcutApps } from "./battleNetShortcut";
+import type { ArtworkApps } from "./shortcutArtwork";
 import type { SteamLocale } from "./steamLocale";
 import { createFakeEngine, engineFailure, type Answers } from "./testSupport/fakeEngine";
 import { createManualClock } from "./testSupport/manualClock";
@@ -68,6 +69,7 @@ const { FindWowWidget } = await import("./components/FindWowWidget");
 const { createInstallWow } = await import("./installWow");
 const { createBattleNetSetup } = await import("./battleNetSetup");
 const { createBattleNetShortcut } = await import("./battleNetShortcut");
+const { createShortcutArtwork } = await import("./shortcutArtwork");
 const { createEventRouter } = await import("./engineLink");
 const { rememberedFocus, forgetFocus } = await import("./focusMemory");
 const { QAM_VIEW } = await import("./qamState");
@@ -123,8 +125,8 @@ const STEAM_EN_US: SteamLocale = { language: "english", country: "US" };
  * Steam's `SteamClient.Apps` as a fake that records every call made on it,
  * whatever the method, and answers none.
  */
-function recordingSteamApps(calls: string[]): ShortcutApps {
-  return new Proxy({} as ShortcutApps, {
+function recordingSteamApps(calls: string[]): ShortcutApps & ArtworkApps {
+  return new Proxy({} as ShortcutApps & ArtworkApps, {
     get:
       (_, method) =>
       (...args: unknown[]) => {
@@ -140,10 +142,14 @@ function recordingSteamApps(calls: string[]): ShortcutApps {
  * every engine call and every shortcut made, removed or started, in the
  * order they happened. Nothing runs on the engine unless `answers` says
  * otherwise. A new wizard is what a plugin reload makes. Given `steamApps`,
- * the real shortcut module runs over it instead, for both the setup and
- * the handoff.
+ * the real shortcut and artwork modules run over it instead, for the
+ * setup, the handoff and the shortcut's art.
  */
-function wizardOn(answers: Answers, steam: SteamLocale = STEAM_EN_US, steamApps?: ShortcutApps) {
+function wizardOn(
+  answers: Answers,
+  steam: SteamLocale = STEAM_EN_US,
+  steamApps?: ShortcutApps & ArtworkApps,
+) {
   const log: string[] = [];
   const fake = createFakeEngine({ ...NOTHING_RUNS, ...answers }, {}, log);
   const router = createEventRouter();
@@ -151,6 +157,7 @@ function wizardOn(answers: Answers, steam: SteamLocale = STEAM_EN_US, steamApps?
   const real =
     steamApps &&
     createBattleNetShortcut({ apps: () => steamApps, rpc: fake.rpc, wait: async () => {} });
+  const artwork = steamApps && createShortcutArtwork({ apps: () => steamApps, rpc: fake.rpc });
   const setup = createBattleNetSetup({
     rpc: fake.rpc,
     events: router,
@@ -178,6 +185,10 @@ function wizardOn(answers: Answers, steam: SteamLocale = STEAM_EN_US, steamApps?
           log.push(`shortcut.rename ${appId} ${name}`);
           return true;
         },
+    fillArtwork: artwork
+      ? (appId, branding) => artwork.fill(appId, branding)
+      : async (appId, { branding, set }) =>
+          void log.push(`shortcut.artwork ${appId} ${branding}/${set}`),
     steam: { read: async () => steam },
   });
   return { fake, wizard, log };
@@ -1519,7 +1530,8 @@ describe("Start with an existing Battle.net", () => {
  * Steam's shortcut API as a fake SteamClient.Apps: every call recorded, and
  * each shortcut saved to `shortcuts.vdf` (what install.shortcut reads) as
  * Steam saves it. `saves` false: Steam takes the setters but saves nothing
- * more. `refusesName`: SetShortcutName throws.
+ * more. `refusesName`: SetShortcutName throws. The art Steam is given is
+ * recorded too.
  */
 function fakeSteamShortcuts() {
   const calls: string[] = [];
@@ -1528,7 +1540,7 @@ function fakeSteamShortcuts() {
   const update = (appId: number, patch: Partial<SavedShortcut>) => {
     if (steam.saves) saved.set(appId, { ...saved.get(appId)!, ...patch });
   };
-  const apps: ShortcutApps = {
+  const apps: ShortcutApps & ArtworkApps = {
     AddShortcut: async (name, exe, startDir) => {
       calls.push(`AddShortcut ${name}`);
       saved.set(APP_ID, { appId: APP_ID, name, exe, startDir });
@@ -1545,6 +1557,9 @@ function fakeSteamShortcuts() {
     RemoveShortcut: (appId) => {
       calls.push(`RemoveShortcut ${appId}`);
       saved.delete(appId);
+    },
+    SetCustomArtworkForApp: async (appId, base64) => {
+      calls.push(`SetCustomArtworkForApp ${appId} ${base64}`);
     },
   };
   const answers: Answers = {
@@ -1791,5 +1806,113 @@ describe("Try again and a re-attached setup keep the branding (#408)", () => {
       branding: "world-of-warcraft-classic",
       set: "horde",
     });
+  });
+});
+
+/** install.artwork answering every slot: the image's bytes name the set and slot. */
+const ARTWORK: Answers = {
+  "install.artwork": ({ branding, slot }) => ({
+    result: {
+      image: { slot, format: "png", base64: `${branding.branding}/${branding.set}/${slot}` },
+    },
+    error: null,
+  }),
+};
+
+/** The art Steam was given, as "<appid> <set's bytes>", in the order it was set. */
+const artworkSet = (calls: string[]) =>
+  calls
+    .filter((call) => call.startsWith("SetCustomArtworkForApp"))
+    .map((call) => call.replace("SetCustomArtworkForApp ", ""));
+
+describe("Install WoW fills the shortcut's art from its branding's set (#410)", () => {
+  test("B keeps the preselection: the shortcut gets its set's grid, wide grid, hero and logo", async () => {
+    const { steam } = await toBranding({ ...running(), ...ARTWORK });
+
+    await pressB();
+
+    expect(artworkSet(steam.calls)).toEqual([
+      `${APP_ID} world-of-warcraft-classic/alliance/grid`,
+      `${APP_ID} world-of-warcraft-classic/alliance/wideGrid`,
+      `${APP_ID} world-of-warcraft-classic/alliance/hero`,
+      `${APP_ID} world-of-warcraft-classic/alliance/logo`,
+    ]);
+  });
+
+  test("no art before the branding is settled", async () => {
+    const { steam, fake } = await toBranding({ ...running(), ...ARTWORK });
+
+    expect(fake.paramsOf("install.artwork")).toEqual([]);
+    expect(artworkSet(steam.calls)).toEqual([]);
+  });
+
+  test("the other faction gets that faction's art", async () => {
+    const { steam } = await toBranding({ ...running(), ...ARTWORK });
+
+    await press("World of Warcraft Classic (Horde)");
+
+    expect(artworkSet(steam.calls)).toEqual([
+      `${APP_ID} world-of-warcraft-classic/horde/grid`,
+      `${APP_ID} world-of-warcraft-classic/horde/wideGrid`,
+      `${APP_ID} world-of-warcraft-classic/horde/hero`,
+      `${APP_ID} world-of-warcraft-classic/horde/logo`,
+    ]);
+  });
+
+  test("another branding's art comes once the shortcut has its name; a refused rename keeps the preselection's art", async () => {
+    const renamed = await toBranding({ ...running(), ...ARTWORK });
+    await press("Battle.net");
+    expect(artworkSet(renamed.steam.calls)[0]).toBe(`${APP_ID} battle-net/main/grid`);
+    expect(
+      renamed.steam.calls.indexOf(`SetShortcutName ${APP_ID} Battle.net`) <
+        renamed.steam.calls.findIndex((call) => call.startsWith("SetCustomArtworkForApp")),
+    ).toBe(true);
+    await act(async () => root.unmount());
+    await act(async () => modalRoot?.unmount());
+    root = createRoot(container);
+
+    const refused = await toBranding({ ...running(), ...ARTWORK });
+    refused.steam.refusesName = true;
+    await press("Battle.net");
+    expect(artworkSet(refused.steam.calls)[0]).toBe(
+      `${APP_ID} world-of-warcraft-classic/alliance/grid`,
+    );
+  });
+
+  test("art that fails keeps Steam's default and never touches the download or the last page", async () => {
+    const { steam, log } = await toBranding({
+      ...running(),
+      "install.artwork": ({ slot }) =>
+        slot === "hero"
+          ? { result: null, error: { code: "artwork_vanished", message: "gone" } }
+          : { result: { image: { slot, format: "png", base64: slot } }, error: null },
+    });
+
+    await pressB();
+
+    expect(artworkSet(steam.calls)).toEqual([
+      `${APP_ID} grid`,
+      `${APP_ID} wideGrid`,
+      `${APP_ID} logo`,
+    ]);
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(log.some((line) => /install\.(cancel|pause|agentStop)/.test(line))).toBe(false);
+  });
+
+  test("an existing Battle.net gets no art: no download, no Steam call", async () => {
+    const steamCalls: string[] = [];
+    const { wizard, fake } = wizardOn(
+      { ...runningWith([OWN]), ...ARTWORK },
+      STEAM_EN_US,
+      recordingSteamApps(steamCalls),
+    );
+    await toBattleNetPage(wizard);
+    await press("Battle.net");
+
+    await press("Start");
+
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(fake.paramsOf("install.artwork")).toEqual([]);
+    expect(steamCalls).toEqual([]);
   });
 });

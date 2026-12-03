@@ -10,6 +10,7 @@ import type {
   BlizzardRegion,
   ExistingBattleNet,
   InstallableClient,
+  ShortcutBranding,
   WowFolderChoice,
 } from "../backend/src/api/contracts";
 import { preselectedBranding } from "../backend/src/wow/install/Brandings";
@@ -20,6 +21,7 @@ import { systemClock, type Clock } from "./clock";
 import { engine } from "./engineLink";
 import { backendErrorMessage } from "./errors";
 import { createInstallRun } from "./installRun";
+import { shortcutArtwork } from "./shortcutArtwork";
 import { createKeyedResource, type KeyedResource } from "./keyedResource";
 import type { Rpc } from "./services/envelope";
 import { steamLocale, type SteamLocaleSource } from "./steamLocale";
@@ -112,6 +114,8 @@ export interface InstallWowDeps {
   openBattleNet: (appId: number) => boolean;
   /** Rename the shortcut Install WoW made through Steam, once Steam saved it; false when it didn't (the branding page). */
   renameShortcut: (appId: number, name: string) => Promise<boolean>;
+  /** Give the shortcut Install WoW made its branding set's art (shortcutArtwork); never fails. */
+  fillArtwork: (appId: number, branding: ShortcutBranding) => Promise<unknown>;
   /** What Steam says about the player's language and country. */
   steam: SteamLocaleSource;
 }
@@ -122,6 +126,7 @@ export function createInstallWow({
   setup,
   openBattleNet,
   renameShortcut,
+  fillArtwork,
   steam,
 }: InstallWowDeps) {
   /** Never on DroidDeck; a failed read reads as not offered. */
@@ -207,7 +212,12 @@ export function createInstallWow({
   });
 
   /** What Start does; it outlives the modal and the wizard's reset. */
-  const run = createInstallRun({ rpc, setup, rename: renameShortcut });
+  const run = createInstallRun({
+    rpc,
+    setup,
+    rename: renameShortcut,
+    artwork: fillArtwork,
+  });
 
   let state: WizardState = FIRST_PAGE;
   const listeners = new Set<() => void>();
@@ -451,5 +461,6 @@ export const installWow = createInstallWow({
   setup: battleNetSetup,
   openBattleNet: (appId) => battleNetShortcut.start(appId),
   renameShortcut: (appId, name) => battleNetShortcut.rename(appId, name),
+  fillArtwork: (appId, branding) => shortcutArtwork.fill(appId, branding),
   steam: steamLocale,
 });

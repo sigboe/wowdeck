@@ -10,7 +10,8 @@
  * A new Battle.net's shortcut is created under the branding the client
  * preselects (Brandings.ts). Once the engine took the download, the
  * branding page lets the player pick another branding or set; that pick
- * settles the shortcut's branding (`settle`).
+ * settles the shortcut's branding (`settle`), and the shortcut gets that
+ * set's art (shortcutArtwork). An existing Battle.net gets none.
  *
  * The run lives in module scope, outside the modal, so closing the modal
  * doesn't stop it (G4, P6). Each step is one engine call or job; nothing
@@ -112,6 +113,8 @@ export interface InstallRunDeps {
   setup: BattleNetSetup;
   /** Rename shortcut `appId` through Steam and wait for Steam to save it (battleNetShortcut); false when it didn't. */
   rename: (appId: number, name: string) => Promise<boolean>;
+  /** Set the art of `branding`'s set on shortcut `appId` (shortcutArtwork); a slot that fails keeps Steam's default. */
+  artwork: (appId: number, branding: ShortcutBranding) => Promise<unknown>;
 }
 
 /** The phases in which WoWDeck's client download is still under way (InstallDownloadPhase). */
@@ -147,7 +150,7 @@ function settled<T>({
   return result;
 }
 
-export function createInstallRun({ rpc, setup, rename }: InstallRunDeps) {
+export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps) {
   let view: InstallRunView = { phase: "idle" };
   /** The download the last run went for, so Try again starts it over. */
   let last: RunRequest | null = null;
@@ -298,11 +301,13 @@ export function createInstallRun({ rpc, setup, rename }: InstallRunDeps) {
   }
 
   /**
-   * The new shortcut's branding is settled: the last page. #410 hangs the
-   * artwork of `branded.branding.set` on `branded.appId` here.
+   * The new shortcut's branding is settled: the last page, while the
+   * shortcut gets its set's art (#410) in the background. Art that fails
+   * keeps Steam's default and never touches the download or the page.
    */
   function settle(versionUid: string, branded: BrandedShortcut, keptName: string | null): void {
     set({ phase: "started", versionUid, branded, keptName });
+    void artwork(branded.appId, branded.branding).catch(() => undefined);
   }
 
   return {
