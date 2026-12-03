@@ -83,13 +83,16 @@ async function fixture(
   }
 }
 
-test("product.db decodes uid, install path and subfolder, skipping other fields", () => {
+test("product.db decodes uid, install path, subfolder and whether it is installed, skipping other fields", () => {
   const bytes = productDb([
     { uid: "wow_classic_era", installPath: "Z:/home/deck/Applications/World of Warcraft", subfolder: "_classic_era_" },
+    { uid: "wow_classic", installPath: "Z:/home/deck/Applications/World of Warcraft", subfolder: "_classic_", installed: false },
   ]);
   expect(parseProductDb(bytes)).toEqual([
-    { uid: "battle.net", installPath: "C:/Program Files (x86)/Battle.net", subfolder: "" },
-    { uid: "wow_classic_era", installPath: "Z:/home/deck/Applications/World of Warcraft", subfolder: "_classic_era_" },
+    // The fixture's Battle.net entry carries no state.
+    { uid: "battle.net", installPath: "C:/Program Files (x86)/Battle.net", subfolder: "", installed: false },
+    { uid: "wow_classic_era", installPath: "Z:/home/deck/Applications/World of Warcraft", subfolder: "_classic_era_", installed: true },
+    { uid: "wow_classic", installPath: "Z:/home/deck/Applications/World of Warcraft", subfolder: "_classic_", installed: false },
   ]);
   expect(() => parseProductDb(bytes.subarray(0, bytes.length - 3))).toThrow();
 });

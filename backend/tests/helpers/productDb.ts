@@ -9,6 +9,11 @@ export interface ProductDbEntry {
   uid: string;
   installPath: string;
   subfolder: string;
+  /**
+   * Whether Battle.net counts it installed (its cached state's `installed`
+   * flag); false for a download cancelled before it finished. Default true.
+   */
+  installed?: boolean;
 }
 
 const varint = (value: number): number[] => {
@@ -30,11 +35,12 @@ export function productDb(installs: ProductDbEntry[]): Uint8Array {
   return concat(
     // Battle.net's own entries carry no subfolder.
     field(1, concat(field(1, "battle.net"), field(2, "bna"), field(3, field(1, "C:/Program Files (x86)/Battle.net")))),
-    ...installs.map(({ uid, installPath, subfolder }) => field(1, concat(
+    ...installs.map(({ uid, installPath, subfolder, installed = true }) => field(1, concat(
       field(1, uid),
       field(2, uid),
       field(3, concat(field(1, installPath), field(2, "EU"), varintField(3, 2), field(13, subfolder))),
-      field(4, field(1, "state")),
+      // CachedProductState → BaseProductState: installed, playable, update complete.
+      field(4, field(1, concat(varintField(1, installed ? 1 : 0), varintField(2, installed ? 1 : 0), varintField(3, installed ? 1 : 0)))),
       field(6, "wow"),
     ))),
     varintField(6, 4148300),

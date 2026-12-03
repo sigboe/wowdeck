@@ -24,7 +24,7 @@ import {
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClient, installableWowClients } from "../clients";
-import { battleNetProducts } from "../launch/BattleNetInstalls";
+import { installedProducts } from "../launch/BattleNetInstalls";
 import { AgentHelper } from "./AgentHelper";
 import { type ClientDownloadDeps, ClientDownloadRunner, type RunningAgent } from "./ClientDownloadRunner";
 import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
@@ -110,7 +110,7 @@ export class InstallWow {
   /**
    * install.battleNets (contracts.ts): the shortcuts whose prefix holds
    * Battle.net's folder, once each (two Steam folders can be one, linked),
-   * with the installable clients each one's product.db lists.
+   * with the installable clients each one's product.db counts installed.
    */
   async battleNets(): Promise<{ battleNets: ExistingBattleNet[] }> {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up Battle.net itself");
@@ -121,7 +121,7 @@ export class InstallWow {
       if (found.has(shortcut.appId)) continue;
       const folder = join(compatRoot, String(shortcut.appId), ...BATTLE_NET_DIR);
       if (await stat(folder).then((s) => s.isDirectory(), () => false)) {
-        const products = await battleNetProducts(join(compatRoot, String(shortcut.appId), "pfx"));
+        const products = await installedProducts(join(compatRoot, String(shortcut.appId), "pfx"));
         const clients = products.filter((uid) => installableWowClient(uid) !== undefined);
         found.set(shortcut.appId, { appId: shortcut.appId, name: shortcut.name ?? "", clients });
       }

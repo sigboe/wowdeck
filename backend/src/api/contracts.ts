@@ -1150,10 +1150,12 @@ export type InstallProgress = {
  * A Battle.net already on this machine: a Steam shortcut whose Proton
  * prefix holds `Program Files (x86)/Battle.net`. `name` is Steam's name
  * for the shortcut, empty when it has none. `clients`: the version UIDs of
- * the installable WoW clients this Battle.net already has, as its Agent's
- * `product.db` lists them, also when their folder is gone. A Battle.net
+ * the installable WoW clients this Battle.net has installed, as its Agent's
+ * `product.db` marks them, also when their folder is gone. A Battle.net
  * holds one copy of each: the Agent refuses a second (#406, error 2410),
- * so Install WoW doesn't download one of these into it.
+ * so Install WoW doesn't download one of these into it. A download
+ * cancelled before it finished leaves its client listed but not installed,
+ * and the Agent takes it again (DEVICE kaptan 2026-12-03), so it isn't here.
  */
 export type ExistingBattleNet = {
   appId: number;

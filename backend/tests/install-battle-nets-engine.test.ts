@@ -145,14 +145,16 @@ test("on DroidDeck Install WoW reports itself unavailable and lists no Battle.ne
   });
 });
 
-test("an existing Battle.net lists the WoW clients it already has, from its product.db", async () => {
+test("an existing Battle.net lists the WoW clients it has installed, from its product.db", async () => {
   const { engine, steam, prefix, pfx } = await engineOverHome();
   writeShortcuts(steam, [shortcut(SPIKE, "Battle.net")]);
   prefix(SPIKE, true);
   // Classic Era and Anniversary, plus a game that isn't WoW; the folder needn't exist.
+  // Classic's download was cancelled: Battle.net keeps it listed, not installed, and takes it again (DEVICE kaptan 2026-12-03).
   writeProductDb(pfx(SPIKE), [
     { uid: "wow_classic_era", installPath: "Z:/home/deck/Games/World of Warcraft", subfolder: "_classic_era_" },
     { uid: "pro", installPath: "C:/Program Files (x86)/Overwatch", subfolder: "" },
+    { uid: "wow_classic", installPath: "Z:/home/deck/Games/World of Warcraft", subfolder: "_classic_", installed: false },
     { uid: "wow_anniversary", installPath: "Z:/gone/World of Warcraft", subfolder: "_anniversary_" },
   ]);
 
