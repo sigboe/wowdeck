@@ -157,7 +157,9 @@ function wizardOn(
   const real =
     steamApps &&
     createBattleNetShortcut({ apps: () => steamApps, rpc: fake.rpc, wait: async () => {} });
-  const artwork = steamApps && createShortcutArtwork({ apps: () => steamApps, rpc: fake.rpc });
+  const artwork =
+    steamApps &&
+    createShortcutArtwork({ apps: () => steamApps, rpc: fake.rpc, wait: async () => {} });
   const setup = createBattleNetSetup({
     rpc: fake.rpc,
     events: router,
@@ -1564,6 +1566,10 @@ function fakeSteamShortcuts() {
     SetCustomArtworkForApp: async (appId, base64) => {
       calls.push(`SetCustomArtworkForApp ${appId} ${base64}`);
     },
+    SetShortcutIcon: (appId, path) => {
+      calls.push(`SetShortcutIcon ${appId} ${path}`);
+      update(appId, { icon: path });
+    },
   };
   const answers: Answers = {
     "install.launcher": {
@@ -1812,12 +1818,19 @@ describe("Try again and a re-attached setup keep the branding (#408)", () => {
   });
 });
 
-/** install.artwork answering every slot: the image's bytes name the set and slot. */
+/**
+ * install.artwork answering every slot: the image's bytes name the set and
+ * slot. install.icon saves each shortcut's icon under a path naming its set.
+ */
 const ARTWORK: Answers = {
   "install.artwork": ({ branding, slot }) => ({
     result: {
       image: { slot, format: "png", base64: `${branding.branding}/${branding.set}/${slot}` },
     },
+    error: null,
+  }),
+  "install.icon": ({ appId, branding }) => ({
+    result: { path: `/data/shortcut-icons/${appId}.png#${branding.branding}/${branding.set}` },
     error: null,
   }),
 };
@@ -1829,8 +1842,8 @@ const artworkSet = (calls: string[]) =>
     .map((call) => call.replace("SetCustomArtworkForApp ", ""));
 
 describe("Install WoW fills the shortcut's art from its branding's set (#410)", () => {
-  test("B keeps the preselection: the shortcut gets its set's grid, wide grid, hero and logo", async () => {
-    const { steam } = await toBranding({ ...running(), ...ARTWORK });
+  test("B keeps the preselection: the shortcut gets its set's grid, wide grid, hero, logo and icon", async () => {
+    const { steam, fake } = await toBranding({ ...running(), ...ARTWORK });
 
     await pressB();
 
@@ -1840,12 +1853,19 @@ describe("Install WoW fills the shortcut's art from its branding's set (#410)", 
       `${APP_ID} world-of-warcraft-classic/alliance/hero`,
       `${APP_ID} world-of-warcraft-classic/alliance/logo`,
     ]);
+    expect(fake.paramsOf("install.icon")).toEqual([
+      { appId: APP_ID, branding: { branding: "world-of-warcraft-classic", set: "alliance" } },
+    ]);
+    expect(steam.saved.get(APP_ID)?.icon).toBe(
+      `/data/shortcut-icons/${APP_ID}.png#world-of-warcraft-classic/alliance`,
+    );
   });
 
   test("no art before the branding is settled", async () => {
     const { steam, fake } = await toBranding({ ...running(), ...ARTWORK });
 
     expect(fake.paramsOf("install.artwork")).toEqual([]);
+    expect(fake.paramsOf("install.icon")).toEqual([]);
     expect(artworkSet(steam.calls)).toEqual([]);
   });
 
@@ -1916,6 +1936,7 @@ describe("Install WoW fills the shortcut's art from its branding's set (#410)", 
 
     expect(modal()!.textContent).toContain(FIRST_PLAY);
     expect(fake.paramsOf("install.artwork")).toEqual([]);
+    expect(fake.paramsOf("install.icon")).toEqual([]);
     expect(steamCalls).toEqual([]);
   });
 });
