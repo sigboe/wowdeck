@@ -589,7 +589,7 @@ export class ClientDownloadRunner {
    * and a later start finds the prefix busy if anything stayed (DEVICE),
    * which leaves the download paused.
    */
-  async #stopAgent(appId: number, agent: RunningAgent | null, why: "pause" | "recover" | "cleanup"): Promise<string | null> {
+  async #stopAgent(appId: number, agent: RunningAgent | null, why: "pause" | "recover" | "cleanup" | "finish"): Promise<string | null> {
     let compatData = agent?.helper?.compatData ?? null;
     try {
       if (agent?.helper) await agent.helper.stop();
@@ -862,7 +862,12 @@ export class ClientDownloadRunner {
       else await this.#handOff(agent, error);
       return;
     }
-    if (this.#download?.phase === "registering") await this.#register();
+    if (this.#download?.phase !== "registering") return;
+    // Downloaded and playable: the Agent has no more work, so it stops
+    // before "finished" says ready (a Play then starts Battle.net in a
+    // quiet prefix). Detection reads the WoW folder only.
+    await this.#stopAgent(this.#download.appId, agent, "finish");
+    await this.#register();
   }
 
   /**

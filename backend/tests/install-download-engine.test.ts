@@ -348,11 +348,14 @@ describe("a client download (install.download)", () => {
     expect(await e.until(ended)).toMatchObject({ versionUid: "wow_classic_era", phase: "finished" });
   });
 
-  test("after one finishes, the next needs its own form, and then starts", async () => {
+  test("after one finishes, the next needs its own Agent helper and form, and then starts", async () => {
     const e = await readyFor("wow_classic_era");
     await e.download("wow_classic_era");
     await e.until(ended);
 
+    // The finished download stopped its helper.
+    expect((await e.download("wow")).error?.code).toBe("agent_not_running");
+    await e.start();
     expect((await e.download("wow")).error?.code).toBe("form_not_read");
     await e.form("wow");
     const next = await e.download("wow");
@@ -361,6 +364,24 @@ describe("a client download (install.download)", () => {
     expect(await e.state()).toMatchObject({ versionUid: "wow" });
     await e.until((event) => event.versionUid === "wow" && event.phase === "downloading");
     await e.cancel();
+  });
+
+  test("by the time it is finished, the Agent helper and the Agent are stopped: nothing is left running in Battle.net's prefix", async () => {
+    const e = await readyFor("wow_classic_era");
+    let runningAtFinished = null as boolean | null;
+    const finished = e.until((event) => {
+      if (event.phase !== "finished") return false;
+      runningAtFinished = e.agent.agentRunning;
+      return true;
+    });
+
+    await e.download("wow_classic_era");
+    await finished;
+
+    expect(runningAtFinished).toBe(false);
+    expect(await e.call<Answer<unknown>>("install.agentStatus")).toEqual({ result: { agent: null }, error: null });
+    // Nothing left to stop.
+    expect(await e.call<Answer<unknown>>("install.agentStop")).toEqual({ result: { appId: null }, error: null });
   });
 
   test("a registration that throws still finishes the playable client, with no installation, and keeps its files", async () => {
@@ -1137,8 +1158,16 @@ describe("recovery: an Agent lost while it downloads is started again and asked 
     // The rest of Classic Era's recording, after two of the resumed Agent's first answers.
     options.update = { wow_classic_era: [unsized, unsized, ...classicEra.slice(installReads(e.agent, "wow_classic_era").length)] };
     e.agent.killAgent();
+    // Held at the playable check, while the resumed Agent still runs (it stops at "finished").
+    e.holdAt((event) => event.phase === "checking");
+    await e.until((event) => event.phase === "checking");
+    const engineFinalizes = finalizes(e.agent).length;
+    // What a second install call would have met: the Agent refuses a finalize after the kill (recorded 405).
+    const secondFinalize = e.agent.ask("POST", "/install/wow_classic_era", finalizes(e.agent)[0]!.body).status;
+    e.release();
     const last = await e.until(ended);
 
+    expect(secondFinalize).toBe(405);
     expect(last).toMatchObject({ phase: "finished", percent: 100, playable: true, error: null, installationId: "ea10c2ff0f95" });
     expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "resuming", "downloading", "checking", "registering", "finished"]);
     // Resuming keeps the place the kill left, with no rate, while the Agent repeats its old progress.
@@ -1149,9 +1178,7 @@ describe("recovery: an Agent lost while it downloads is started again and asked 
     expect(e.agent.started).toHaveLength(2);
     expect(updates(e.agent)).toHaveLength(1);
     expect(JSON.parse(updates(e.agent)[0]!.body)).toEqual({ uid: "wow_classic_era", priority: { insert_at_head: true, value: 900 } });
-    expect(finalizes(e.agent)).toHaveLength(1);
-    // What a second install call would have met: the Agent refuses a finalize after the kill (recorded 405).
-    expect(e.agent.ask("POST", "/install/wow_classic_era", finalizes(e.agent)[0]!.body).status).toBe(405);
+    expect(engineFinalizes).toBe(1);
     expect(wowFolder()).toEqual([".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_classic_era_"]);
     expect(logged.join("\n")).toContain('"recover":"resumed"');
   });
@@ -1247,7 +1274,8 @@ describe("recovery: an Agent lost while it downloads is started again and asked 
     expect(e.agent.started).toHaveLength(2);
     expect(finalizes(e.agent)).toHaveLength(1);
     expect(wowFolder()).toContain("_classic_era_");
-    expect((await e.call<Answer<{ agent: { appId: number } | null }>>("install.agentStatus")).result!.agent).toMatchObject({ appId: APPID });
+    // The fresh helper ran it to the end, then stopped with it.
+    expect(e.agent.agentRunning).toBe(false);
   });
 
   test("bounded: three recoveries in a row that the Agent loses again end in the handoff (agent_lost), with the partial client removed", async () => {
@@ -1512,6 +1540,7 @@ describe("cancel (install.cancel): the partial client goes, Battle.net stays, an
     await e.download("wow_classic_era");
     await e.until(ended);
     const finished = await e.cancel();
+    await e.start();
     await e.form("wow");
     await e.download("wow");
     expect((await e.cancel()).error).toBeNull();

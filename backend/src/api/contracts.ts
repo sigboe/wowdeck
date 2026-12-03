@@ -1238,9 +1238,11 @@ export type InstallForm = {
  * reports the client downloaded, while the engine reads whether it is
  * playable (`GET /game/<uid>`); "repairing" when it wasn't, while Blizzard's
  * update repairs it (`POST /update`, spike #366: a flipped `playable` fixed
- * in under 40 s); "registering" once it is playable, while Find WoW's
- * detection registers the new installation (GLOSSARY: Installation) from the
- * WoW folder, linked to shortcut `appId`; "finished" after that, so ready.
+ * in under 40 s); "registering" once it is playable: the engine stops the
+ * Agent helper and the Agent (nothing is left running in the prefix), then
+ * Find WoW's detection registers the new installation (GLOSSARY:
+ * Installation) from the WoW folder, linked to shortcut `appId`;
+ * "finished" after that, so ready.
  * A failed registration never fails the download: it still ends
  * "finished", with no `installationId`. A
  * client that stays unplayable ends in the handoff with "not_playable",
@@ -1556,7 +1558,8 @@ export interface MethodMap {
    * `appId` (GLOSSARY: Agent helper; ADR 0022). Through the prefix runner,
    * in a headless gamescope, the helper starts Blizzard's Agent, takes the
    * Agent's token from `GET /agent` inside the prefix and keeps the Agent
-   * alive until install.agentStop. Answers once the Agent answers the
+   * alive until install.agentStop, or until a client download it runs
+   * reaches "registering" (InstallDownloadPhase). Answers once the Agent answers the
    * helper (about 15 s). One helper runs at a time. A failure leaves nothing
    * running and is never retried.
    * `error.code`: "invalid_request", "not_on_droiddeck", "unknown_prefix"
