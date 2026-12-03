@@ -8,7 +8,12 @@
  * survives the panel unmounting under a modal (G4, P6); a view reads it.
  */
 
-import type { InstallSetupCompletion, InstallStep } from "../backend/src/api/contracts";
+import type {
+  InstallSetupCompletion,
+  InstallSetupJob,
+  InstallStep,
+  SetupDownload,
+} from "../backend/src/api/contracts";
 import { battleNetShortcut, type ShortcutRequest, type ShortcutResult } from "./battleNetShortcut";
 import { engine, type EventRouter } from "./engineLink";
 import { backendErrorMessage } from "./errors";
@@ -30,6 +35,8 @@ export const NEW_SHORTCUT_NAME = "Battle.net";
 export interface BattleNetSetupRequest extends ShortcutRequest {
   /** Blizzard's locale for the installer (`enUS`); the engine's default when absent. */
   lang?: string;
+  /** The client download Install WoW goes on with; the engine keeps it on its setup job. */
+  download?: SetupDownload;
 }
 
 export interface BattleNetSetupDeps {
@@ -133,6 +140,7 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
         const { error } = await rpc("install.setupBattleNet", {
           appId,
           ...(request.lang ? { lang: request.lang } : {}),
+          ...(request.download ? { download: request.download } : {}),
         });
         if (error) fail(reasonFor(error));
       } catch (e) {
@@ -145,21 +153,30 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
       if (last) await this.start(last);
     },
 
-    /** Take the engine's view of a setup that runs, after a reload or a reopened view. */
-    async attach(): Promise<void> {
-      if (view.phase === "running") return;
+    /**
+     * Take the engine's view of a setup that runs, after a reload or a
+     * reopened view. Answers the job this view now follows; null when none
+     * runs, the read failed, or this view already runs one.
+     */
+    async attach(): Promise<InstallSetupJob | null> {
+      if (view.phase === "running") return null;
       try {
         const { job } = await rpc("install.setupJob", {});
         // A start while the call was out owns the view now.
-        if (job && (view as BattleNetSetupView).phase !== "running") {
-          appId = job.appId;
-          last = { name: NEW_SHORTCUT_NAME, lang: job.lang };
-          set({ phase: "running", step: job.step });
-          // The job may have ended while its snapshot was on the way.
-          if (unfollowed?.appId === job.appId) finish(unfollowed);
-        }
+        if (!job || (view as BattleNetSetupView).phase === "running") return null;
+        appId = job.appId;
+        last = {
+          name: NEW_SHORTCUT_NAME,
+          lang: job.lang,
+          ...(job.download ? { download: job.download } : {}),
+        };
+        set({ phase: "running", step: job.step });
+        // The job may have ended while its snapshot was on the way.
+        if (unfollowed?.appId === job.appId) finish(unfollowed);
+        return job;
       } catch {
         // Nothing to re-attach to; the view stays as it was.
+        return null;
       }
     },
 

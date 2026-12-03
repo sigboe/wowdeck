@@ -13,6 +13,7 @@ import type {
 } from "../backend/src/api/contracts";
 import { readInstallWowAvailable } from "./battleNetChoice";
 import { battleNetSetup, type BattleNetSetup } from "./battleNetSetup";
+import { battleNetShortcut } from "./battleNetShortcut";
 import { systemClock, type Clock } from "./clock";
 import { engine } from "./engineLink";
 import { backendErrorMessage } from "./errors";
@@ -83,9 +84,11 @@ export interface InstallWowDeps {
   clock: Clock;
   /** Battle.net's setup, which Start runs first. */
   setup: BattleNetSetup;
+  /** Start Battle.net's shortcut through Steam (the handoff); false when Steam couldn't. */
+  openBattleNet: (appId: number) => boolean;
 }
 
-export function createInstallWow({ rpc, clock, setup }: InstallWowDeps) {
+export function createInstallWow({ rpc, clock, setup, openBattleNet }: InstallWowDeps) {
   /** Never on DroidDeck; a failed read reads as not offered. */
   const availability: KeyedResource<boolean> = createKeyedResource<boolean>({
     read: () => readInstallWowAvailable(rpc),
@@ -213,6 +216,10 @@ export function createInstallWow({ rpc, clock, setup }: InstallWowDeps) {
     run,
     room,
     canStart,
+    openBattleNet,
+
+    /** The wizard opens: show what the engine runs, if anything (installRun's attach). */
+    attach: (): Promise<void> => run.attach(),
 
     /**
      * Start: set up Battle.net and start the client download (installRun).
@@ -287,6 +294,8 @@ export function createInstallWow({ rpc, clock, setup }: InstallWowDeps) {
     back(): boolean {
       const at = WIZARD_STEPS.indexOf(state.step);
       if (at <= 0) return false;
+      // A refused Start is said on the start page only.
+      run.reset();
       set({ ...state, step: WIZARD_STEPS[at - 1]! });
       return true;
     },
@@ -312,4 +321,5 @@ export const installWow = createInstallWow({
   rpc: engine.rpc,
   clock: systemClock,
   setup: battleNetSetup,
+  openBattleNet: (appId) => battleNetShortcut.start(appId),
 });

@@ -11,7 +11,7 @@ import {
   showModal,
   Spinner,
 } from "@decky/ui";
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { InstallRunView } from "../installRun";
 import { FaCheck } from "react-icons/fa";
 import type { WowFolderChoice } from "../../backend/src/api/contracts";
@@ -321,6 +321,22 @@ function BattleNetRow({ wizard }: { wizard: InstallWowStore }) {
   );
 }
 
+/** Start found another WoWDeck download under way and started nothing. */
+function DownloadRunning({ wizard, versionUid }: { wizard: InstallWowStore; versionUid: string }) {
+  const client = useClientName(wizard, versionUid);
+  return (
+    <Field
+      focusable
+      label="Couldn't start the download"
+      description={
+        <span style={descriptionStyle}>
+          WoWDeck is already downloading {client}. One download runs at a time.
+        </span>
+      }
+    />
+  );
+}
+
 /**
  * The start page: the client and the WoW folder the player chose, the
  * Battle.net path, and Start, which stays disabled until all three are
@@ -334,6 +350,7 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
   // Re-render as the Battle.net check answers: it decides whether Start can run.
   useResource(wizard.battleNets, MACHINE_KEY);
   const canStart = wizard.canStart();
+  const run = useSyncExternalStore(wizard.run.subscribe, wizard.run.get);
   useEffect(() => {
     requestFocus(START_ROW.view, START_ROW.key);
   }, []);
@@ -361,6 +378,7 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
         />
       )}
       <BattleNetRow wizard={wizard} />
+      {run.phase === "refused" && <DownloadRunning wizard={wizard} versionUid={run.versionUid} />}
       <Field
         label="Start"
         description={
@@ -381,10 +399,104 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
 /** The run page's step rows' focus memory, by step. */
 export const RUN_ROWS = "installWow.run";
 
+/** The row a failed run focuses: Try again, or Open Battle.net (S21). */
+const RUN_ACTION = { view: "installWow.runAction", key: "action" } as const;
+
+/** The name of the client `versionUid`, once the client list is known; "WoW" until then. */
+function useClientName(wizard: InstallWowStore, versionUid: string): string {
+  const { data } = useResource(wizard.clients, MACHINE_KEY);
+  return data?.find((c) => c.versionUid === versionUid)?.name ?? "WoW";
+}
+
+/** A failed run's one action row, focused when it appears. */
+function RunAction({
+  label,
+  description,
+  onClick,
+}: {
+  label: string;
+  description: string;
+  onClick: () => void;
+}) {
+  useEffect(() => {
+    requestFocus(RUN_ACTION.view, RUN_ACTION.key);
+  }, []);
+  return (
+    <Field
+      label={label}
+      description={<span style={descriptionStyle}>{description}</span>}
+      focusable
+      highlightOnFocus
+      preferredFocus
+      ref={(el: HTMLDivElement | null) => registerFocusElement(RUN_ACTION.view, RUN_ACTION.key, el)}
+      onClick={onClick}
+      onOKActionDescription={label}
+    />
+  );
+}
+
+/** Battle.net's setup failed: why, and Try again, which starts the same run over. */
+function SetupFailedPage({ wizard, reason }: { wizard: InstallWowStore; reason: string }) {
+  return (
+    <DialogControlsSection>
+      <Field
+        focusable
+        label="Couldn't set up Battle.net"
+        description={<span style={descriptionStyle}>{reason}</span>}
+      />
+      <RunAction
+        label="Try again"
+        description="Sets up Battle.net, then starts the download"
+        onClick={() => void wizard.run.retry()}
+      />
+    </DialogControlsSection>
+  );
+}
+
+/**
+ * The handoff (ADR 0022): the download couldn't start, so the player
+ * installs WoW in Battle.net's own window. Open Battle.net starts its
+ * shortcut through Steam and closes the wizard.
+ */
+function HandoffPage({
+  wizard,
+  appId,
+  close,
+}: {
+  wizard: InstallWowStore;
+  appId: number;
+  close: () => void;
+}) {
+  const [refused, setRefused] = useState(false);
+  const open = () => {
+    if (wizard.openBattleNet(appId)) close();
+    else setRefused(true);
+  };
+  return (
+    <DialogControlsSection>
+      <Field
+        focusable
+        label="Couldn't start the download"
+        description={
+          <span style={descriptionStyle}>Open Battle.net and install World of Warcraft there.</span>
+        }
+      />
+      <RunAction
+        label="Open Battle.net"
+        description={
+          refused
+            ? "Couldn't open Battle.net. Start it from your library."
+            : "Battle.net stays installed"
+        }
+        onClick={open}
+      />
+    </DialogControlsSection>
+  );
+}
+
 /**
  * The run after Start: Battle.net's setup steps, then the run's own, the
- * current one working. A failed step says why (#405 adds Try again and the
- * handoff).
+ * current one working.
  */
 function RunPage({ wizard, run }: { wizard: InstallWowStore; run: InstallRunView }) {
   const setupView = useSyncExternalStore(wizard.setup.subscribe, wizard.setup.get);
@@ -393,17 +505,6 @@ function RunPage({ wizard, run }: { wizard: InstallWowStore; run: InstallRunView
   useEffect(() => {
     requestFocus(RUN_ROWS, SETUP_STEPS[0]![0]);
   }, []);
-  if (run.phase === "failed") {
-    return (
-      <DialogControlsSection>
-        <Field
-          focusable
-          label={run.title}
-          description={<span style={descriptionStyle}>{run.reason}</span>}
-        />
-      </DialogControlsSection>
-    );
-  }
   const client = wizard.client()?.name ?? "WoW";
   const steps: [string, string][] = [
     ...SETUP_STEPS,
@@ -425,14 +526,23 @@ const FIRST_PLAY_ROW = { view: "installWow.firstPlay", key: "firstPlay" } as con
  * The last page, once the engine took the download: how Battle.net's
  * first Play goes. WoWDeck's patched Play (ADR 0016) is unchanged.
  */
-function FirstPlayPage({ wizard, close }: { wizard: InstallWowStore; close: () => void }) {
+function FirstPlayPage({
+  wizard,
+  versionUid,
+  close,
+}: {
+  wizard: InstallWowStore;
+  versionUid: string;
+  close: () => void;
+}) {
+  const client = useClientName(wizard, versionUid);
   useEffect(() => {
     requestFocus(FIRST_PLAY_ROW.view, FIRST_PLAY_ROW.key);
   }, []);
   return (
     <DialogControlsSection>
       <Field
-        label={`${wizard.client()?.name ?? "WoW"} is downloading`}
+        label={`${client} is downloading`}
         description={
           <span style={descriptionStyle}>
             Tick Keep me logged in when Battle.net asks you to sign in, then press Play in
@@ -448,6 +558,19 @@ function FirstPlayPage({ wizard, close }: { wizard: InstallWowStore; close: () =
         onClick={close}
         onOKActionDescription="Close"
       />
+    </DialogControlsSection>
+  );
+}
+
+/** While the wizard reads whether a run or a download is under way. */
+function CheckingPage() {
+  return (
+    <DialogControlsSection>
+      <Field label="Loading…" focusable>
+        <RowGlyph>
+          <Spinner style={{ width: "1em" }} />
+        </RowGlyph>
+      </Field>
     </DialogControlsSection>
   );
 }
@@ -479,8 +602,9 @@ export function InstallWowModal({
   const { step } = useSyncExternalStore(wizard.subscribe, wizard.get);
   const run = useSyncExternalStore(wizard.run.subscribe, wizard.run.get);
   // After Start the run owns the modal: no counter, no Back, and B closes
-  // it without stopping the run (G4).
-  const afterStart = run.phase !== "idle";
+  // it without stopping the run (G4). So does a run or a download the
+  // engine had under way when the wizard opened, and the read of it.
+  const afterStart = run.phase !== "idle" && run.phase !== "refused";
   const at = WIZARD_STEPS.indexOf(step);
   const back = () => {
     if (!wizard.back()) closeModal();
@@ -491,7 +615,13 @@ export function InstallWowModal({
       : ({} as const);
   const Page = PAGES[step];
   let body: ReactNode;
-  if (run.phase === "started") body = <FirstPlayPage wizard={wizard} close={closeModal} />;
+  if (run.phase === "checking") body = <CheckingPage />;
+  else if (run.phase === "started")
+    body = <FirstPlayPage wizard={wizard} versionUid={run.versionUid} close={closeModal} />;
+  else if (run.phase === "setupFailed")
+    body = <SetupFailedPage wizard={wizard} reason={run.reason} />;
+  else if (run.phase === "handoff")
+    body = <HandoffPage wizard={wizard} appId={run.appId} close={closeModal} />;
   else if (afterStart) body = <RunPage wizard={wizard} run={run} />;
   else body = Page && <Page wizard={wizard} />;
 
@@ -544,6 +674,7 @@ export function openInstallWowModal({
 }: { wizard?: InstallWowStore; show?: Show } = {}): void {
   rememberFocus(INSTALL_WOW_ROW.view, INSTALL_WOW_ROW.key);
   wizard.reset();
+  void wizard.attach();
   let closed = false;
   // ModalRoot may call both onCancel and closeModal for one B.
   const close = () => {

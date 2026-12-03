@@ -89,6 +89,7 @@ beforeEach(() => {
   modalContainer = dom.window.document.createElement("div");
   dom.window.document.body.append(modalContainer);
   modalRoot = null;
+  steamStarts = true;
 });
 
 afterEach(async () => {
@@ -100,15 +101,24 @@ afterEach(async () => {
 });
 
 const APP_ID = 3434826859;
+/** Whether Steam starts the Battle.net shortcut when the handoff asks. */
+let steamStarts = true;
+
+/** What the engine holds when nothing runs: no client download, no Battle.net setup. */
+const NOTHING_RUNS: Answers = {
+  "install.downloadState": { download: null },
+  "install.setupJob": { job: null },
+};
 
 /**
  * A wizard on a fake engine and a fake shortcut module (battleNetShortcut's
- * seam). `log` holds every engine call and every shortcut made or removed,
- * in the order they happened.
+ * seam). `log` holds every engine call and every shortcut made, removed or
+ * started, in the order they happened. Nothing runs on the engine unless
+ * `answers` says otherwise. A new wizard is what a plugin reload makes.
  */
 function wizardOn(answers: Answers) {
   const log: string[] = [];
-  const fake = createFakeEngine(answers, {}, log);
+  const fake = createFakeEngine({ ...NOTHING_RUNS, ...answers }, {}, log);
   const router = createEventRouter();
   fake.subscribe(router.dispatch);
   const setup = createBattleNetSetup({
@@ -122,7 +132,15 @@ function wizardOn(answers: Answers) {
       remove: (appId) => void log.push(`shortcut.remove ${appId}`),
     },
   });
-  const wizard = createInstallWow({ rpc: fake.rpc, clock: createManualClock(), setup });
+  const wizard = createInstallWow({
+    rpc: fake.rpc,
+    clock: createManualClock(),
+    setup,
+    openBattleNet: (appId) => {
+      log.push(`shortcut.start ${appId}`);
+      return steamStarts;
+    },
+  });
   return { fake, wizard, log };
 }
 
@@ -803,12 +821,12 @@ function setupEvents(fake: ReturnType<typeof wizardOn>["fake"]) {
 /** The run's own engine calls and shortcut changes, in order. */
 const runLog = (log: string[]) =>
   log.filter((line) =>
-    /^(shortcut\.|install\.(setupBattleNet|agent|form|download|cancel|pause))/.test(line),
+    /^(shortcut\.|install\.(setupBattleNet|agent|form|download(?!State)|cancel|pause))/.test(line),
   );
 
 const RUN_IN_ORDER = [
   "shortcut.create Battle.net",
-  `install.setupBattleNet {"appId":${APP_ID},"lang":"enUS"}`,
+  `install.setupBattleNet {"appId":${APP_ID},"lang":"enUS","download":{"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}"}}`,
   `install.agentStart {"appId":${APP_ID}}`,
   `install.form {"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}"}`,
   `install.download {"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}","language":"enUS"}`,
@@ -870,7 +888,7 @@ describe("Start: Battle.net, then the download", () => {
     expect(wizard.run.get().phase).toBe("started");
   });
 
-  test("on the last page B closes the wizard, focus goes back to Install WoW, and the next one starts on page 1", async () => {
+  test("on the last page B closes the wizard and focus goes back to Install WoW; reopened, it is back on the last page while the engine downloads, and on page 1 once it doesn't", async () => {
     const { wizard, fake } = wizardOn(running());
     forgetFocus(QAM_VIEW.installed);
     await toStart(wizard);
@@ -882,6 +900,12 @@ describe("Start: Battle.net, then the download", () => {
     expect(modal()).toBeNull();
     expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow");
 
+    fake.answers["install.downloadState"] = { download: downloadIn("downloading") };
+    await openFromWidget(wizard);
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    await pressB();
+
+    fake.answers["install.downloadState"] = { download: downloadIn("cancelled") };
     await openFromWidget(wizard);
     expect(modal()!.textContent).toContain("1 of 3");
   });
@@ -895,5 +919,248 @@ describe("Start: Battle.net, then the download", () => {
     await press("Classic Era is downloading");
 
     expect(modal()).toBeNull();
+  });
+});
+
+/** The client download as the engine holds it, `phase` aside. */
+const downloadIn = (phase: InstallDownload["phase"]): InstallDownload => ({ ...PREPARING, phase });
+
+describe("reopening Install WoW mid-run: the engine's state decides the page", () => {
+  test("while the engine downloads, a wizard opened after a reload shows the last page, not the client page", async () => {
+    const { wizard } = wizardOn({
+      ...ready(),
+      "install.downloadState": { download: downloadIn("downloading") },
+    });
+
+    await openFromWidget(wizard);
+
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()!.textContent).toContain("Classic Era is downloading");
+    expect(modal()!.textContent).not.toContain("1 of 3");
+  });
+
+  test("closed during the setup and opened again, it shows the setup's current step and goes on to the download", async () => {
+    const { wizard, fake, log } = wizardOn(running());
+    await toStart(wizard);
+    await press("Start");
+    const setup = setupEvents(fake);
+    await setup.step("installer");
+    await pressB();
+    expect(modal()).toBeNull();
+    await setup.step("setup");
+
+    await openFromWidget(wizard);
+
+    expect(modal()!.textContent).not.toContain("1 of 3");
+    expect(runSteps()[3]).toBe("Install Battle.net: Working…");
+    await setup.done();
+    expect(runLog(log)).toEqual(RUN_IN_ORDER);
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+  });
+
+  test("after a reload during the setup, it shows the engine's setup step and carries the run on with the download the setup job holds", async () => {
+    // A fresh wizard, as after a plugin reload, on an engine whose setup job runs on.
+    const { wizard, fake, log } = wizardOn({
+      ...running(),
+      "install.setupJob": {
+        job: {
+          appId: APP_ID,
+          step: "setup",
+          lang: "enUS",
+          download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
+        },
+      },
+    });
+
+    await openFromWidget(wizard);
+
+    expect(runSteps()[3]).toBe("Install Battle.net: Working…");
+    await setupEvents(fake).done();
+    expect(runLog(log)).toEqual(RUN_IN_ORDER.slice(2));
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()!.textContent).toContain("Classic Era is downloading");
+  });
+
+  test("a setup re-attached with no download to go on with offers Battle.net once it is ready", async () => {
+    const { wizard, fake, log } = wizardOn({
+      ...running(),
+      "install.setupJob": { job: { appId: APP_ID, step: "setup", lang: "enUS", download: null } },
+    });
+    await openFromWidget(wizard);
+
+    await setupEvents(fake).done();
+
+    expect(startRow("Open Battle.net")).toBeDefined();
+    expect(runLog(log)).toEqual([]);
+  });
+
+  test("a setup re-attached after a reload that then fails says why with Try again", async () => {
+    const { wizard, fake, log } = wizardOn({
+      ...running(),
+      "install.setupJob": {
+        job: {
+          appId: APP_ID,
+          step: "installer",
+          lang: "enUS",
+          download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
+        },
+      },
+    });
+    await openFromWidget(wizard);
+
+    await setupEvents(fake).done({ code: "installer_failed", message: "x" });
+
+    expect(startRow("Couldn't set up Battle.net")).toBeDefined();
+    log.length = 0;
+    fake.answers["install.setupJob"] = { job: null };
+    await press("Try again");
+    await setupEvents(fake).done();
+    expect(runLog(log)).toEqual(RUN_IN_ORDER);
+  });
+});
+
+describe("Start's failures", () => {
+  test("a failed setup says why with Try again, which starts the same run over; the failed setup's shortcut is gone", async () => {
+    const { wizard, fake, log } = wizardOn(running());
+    await toStart(wizard);
+    await press("Start");
+    await setupEvents(fake).done({ code: "proton_missing", message: "no Proton" });
+
+    expect(startRow("Couldn't set up Battle.net")).toBeDefined();
+    expect(description(startRow("Couldn't set up Battle.net")!)).toBe(
+      "Proton Experimental isn't installed. Install it from your Steam library, then try again.",
+    );
+    expect(rememberedFocus("installWow.runAction")).toBe("action");
+    expect(runLog(log)).toEqual([...RUN_IN_ORDER.slice(0, 2), `shortcut.remove ${APP_ID}`]);
+
+    await press("Try again");
+    expect(startRow("Couldn't set up Battle.net")).toBeUndefined();
+    expect(runSteps()[0]).toBe("Create the Battle.net shortcut: Working…");
+    await setupEvents(fake).done();
+
+    expect(runLog(log)).toEqual([
+      ...RUN_IN_ORDER.slice(0, 2),
+      `shortcut.remove ${APP_ID}`,
+      ...RUN_IN_ORDER,
+    ]);
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+  });
+
+  const HANDOFF = "Open Battle.net and install World of Warcraft there.";
+
+  test("a handoff from the Agent helper's start: Battle.net stays, and Open Battle.net starts its shortcut through Steam and closes the wizard", async () => {
+    const { wizard, fake, log } = wizardOn({
+      ...running(),
+      "install.agentStart": { result: null, error: { code: "agent_no_answer", message: "x" } },
+    });
+    await toStart(wizard);
+    await press("Start");
+    await setupEvents(fake).done();
+
+    expect(startRow("Couldn't start the download")).toBeDefined();
+    expect(description(startRow("Couldn't start the download")!)).toBe(HANDOFF);
+    expect(modal()!.textContent).not.toContain("agent_no_answer");
+    // The helper never started, so nothing is stopped; nothing is removed.
+    expect(runLog(log)).toEqual(RUN_IN_ORDER.slice(0, 3));
+
+    await press("Open Battle.net");
+
+    expect(log[log.length - 1]).toBe(`shortcut.start ${APP_ID}`);
+    expect(modal()).toBeNull();
+  });
+
+  test("a handoff from the form stops the Agent helper it leaves running, then offers Battle.net", async () => {
+    const { wizard, fake, log } = wizardOn({
+      ...running(),
+      "install.form": { result: null, error: { code: "agent_unexpected", message: "x" } },
+      "install.agentStop": { result: { appId: APP_ID }, error: null },
+    });
+    await toStart(wizard);
+    await press("Start");
+    await setupEvents(fake).done();
+
+    expect(description(startRow("Couldn't start the download")!)).toBe(HANDOFF);
+    expect(runLog(log)).toEqual([...RUN_IN_ORDER.slice(0, 4), "install.agentStop {}"]);
+  });
+
+  test("a handoff from the download: the engine stopped the Agent already, so the run only offers Battle.net", async () => {
+    const { wizard, fake, log } = wizardOn({
+      ...running(),
+      "install.download": { result: null, error: { code: "agent_unexpected", message: "x" } },
+    });
+    await toStart(wizard);
+    await press("Start");
+    await setupEvents(fake).done();
+
+    expect(description(startRow("Couldn't start the download")!)).toBe(HANDOFF);
+    expect(runLog(log)).toEqual(RUN_IN_ORDER);
+  });
+
+  test("a download refused for a reason of WoWDeck's side hands off too, its helper stopped", async () => {
+    const { wizard, fake, log } = wizardOn({
+      ...running(),
+      "install.download": { result: null, error: { code: "wow_folder_unavailable", message: "x" } },
+      "install.agentStop": { result: { appId: APP_ID }, error: null },
+    });
+    await toStart(wizard);
+    await press("Start");
+    await setupEvents(fake).done();
+
+    expect(description(startRow("Couldn't start the download")!)).toBe(HANDOFF);
+    expect(runLog(log)).toEqual([...RUN_IN_ORDER, "install.agentStop {}"]);
+  });
+
+  test("when Steam can't start Battle.net, the row says so and the wizard stays", async () => {
+    const { wizard, fake } = wizardOn({
+      ...running(),
+      "install.agentStart": { result: null, error: { code: "helper_exited", message: "x" } },
+    });
+    await toStart(wizard);
+    await press("Start");
+    await setupEvents(fake).done();
+    steamStarts = false;
+
+    await press("Open Battle.net");
+
+    expect(modal()).not.toBeNull();
+    expect(description(startRow("Open Battle.net")!)).toBe(
+      "Couldn't open Battle.net. Start it from your library.",
+    );
+  });
+
+  test("with another WoWDeck download under way, Start says so and starts nothing", async () => {
+    const { wizard, fake, log } = wizardOn(running());
+    await toStart(wizard);
+    // It started after the wizard opened.
+    fake.answers["install.downloadState"] = {
+      download: { ...downloadIn("paused"), versionUid: "wow", pausedBy: "player" },
+    };
+
+    await press("Start");
+
+    expect(runLog(log)).toEqual([]);
+    expect(modal()!.textContent).toContain("3 of 3");
+    expect(description(startRow("Couldn't start the download")!)).toBe(
+      "WoWDeck is already downloading Retail. One download runs at a time.",
+    );
+  });
+
+  test("a download refused as already running after the setup says so too, and stops the helper it started", async () => {
+    const { wizard, fake, log } = wizardOn({
+      ...running(),
+      "install.download": { result: null, error: { code: "download_running", message: "x" } },
+      "install.agentStop": { result: { appId: APP_ID }, error: null },
+    });
+    await toStart(wizard);
+    await press("Start");
+    fake.answers["install.downloadState"] = {
+      download: { ...downloadIn("paused"), versionUid: "wow" },
+    };
+    await setupEvents(fake).done();
+
+    expect(runLog(log)).toEqual([...RUN_IN_ORDER, "install.agentStop {}"]);
+    expect(description(startRow("Couldn't start the download")!)).toBe(
+      "WoWDeck is already downloading Retail. One download runs at a time.",
+    );
   });
 });
