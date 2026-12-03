@@ -110,6 +110,14 @@ const LEFT_HELPER = /\bagent-helper\.js\b/i;
 const PROGRESS_POLL_MS = 2000;
 
 /**
+ * Progress is saved every this many points as well as on every phase
+ * change: a restored download shows about where it was, and keeps the
+ * size a resumed update may not give again (E-31 on kaptan: the update
+ * sized only what was left).
+ */
+const SAVE_EVERY_PERCENT = 5;
+
+/**
  * How many times the playable check re-reads `GET /game/<uid>` after
  * `POST /update`, PROGRESS_POLL_MS apart: 5 minutes. DEVICE (spike #366,
  * kaptan): the one flipped client was playable again in under 40 s (a
@@ -190,6 +198,8 @@ export class ClientDownloadRunner {
   #restarting: Promise<unknown> | null = null;
   /** Recoveries in a row since the Agent last answered a progress read (RECOVERIES). */
   #recoveries = 0;
+  /** The percent the saved record holds. */
+  #savedPercent = 0;
   /** The frontend's last report of Steam's "Allow downloads during gameplay" (install.gameplay); nothing known before the first. */
   #gameplay: GameplayReport = { gameRunning: null, downloadsAllowed: null };
   /** The player resumed while gameplay held the download: it downloads through this game, until no game runs. */
@@ -944,15 +954,22 @@ export class ClientDownloadRunner {
 
   /**
    * The one place the download state changes: every view hears of it, and
-   * a new phase, or a pause that changed hands, is saved for an engine
-   * restart (never a progress read). A new download comes with its
-   * `target`; a change to the current one keeps the current target.
+   * a new phase, a pause that changed hands, a size the Agent now gives,
+   * or SAVE_EVERY_PERCENT more progress is saved for an engine restart. A
+   * new download comes with its `target`; a change to the current one
+   * keeps the current target.
    */
   #publish(download: InstallDownload, target: DownloadTarget = this.#current!.target): void {
     const before = this.#download;
     this.#current = { download, target };
-    if (before?.phase !== download.phase || before?.pausedBy !== download.pausedBy) {
+    if (
+      before?.phase !== download.phase ||
+      before?.pausedBy !== download.pausedBy ||
+      before?.bytes?.total !== download.bytes?.total ||
+      download.percent - this.#savedPercent >= SAVE_EVERY_PERCENT
+    ) {
       this.deps.saved.save(savedDownload(download, target.existed, target.sharedExisted));
+      this.#savedPercent = download.percent;
     }
     this.deps.download({ ...download });
   }

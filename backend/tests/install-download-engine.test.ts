@@ -1532,13 +1532,18 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
     return after;
   }
 
-  test("saved on every phase change, never on a progress read, and cleared once it ended", async () => {
+  test("saved on every phase change and every 5 points of progress, not on every read, and cleared once it ended", async () => {
     const e = await readyFor("wow_classic_era");
 
     await e.download("wow_classic_era");
     await e.until(ended);
 
-    expect(e.saved.writes.map((record) => record?.phase ?? null)).toEqual(["starting", "preparing", "downloading", "checking", "registering", null]);
+    const phases = e.saved.writes.map((record) => record?.phase ?? null);
+    expect(phases.filter((phase, i) => phase !== phases[i - 1])).toEqual(["starting", "preparing", "downloading", "checking", "registering", null]);
+    // Of the recording's 41 downloading reads, the first and one per 5 points since the last save.
+    expect(e.saved.writes.filter((record) => record?.phase === "downloading").map((record) => record!.percent)).toEqual([
+      0, 7.58, 12.89, 18.27, 25.51, 30.67, 35.88, 40.99, 46.34, 51.56, 59.02, 64.9, 70.78, 76.85, 82.25, 87.33, 93.32, 98.36,
+    ]);
     expect(e.saved.writes[2]).toEqual({
       appId: APPID,
       versionUid: "wow_classic_era",
@@ -1554,6 +1559,39 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
       pausedBy: null,
     });
     expect(e.saved.record).toBeNull();
+  });
+
+  test("an Agent that sizes the download after its first answer (kaptan): the size is saved, and a restored update that sizes only what is left keeps the place (E-31)", async () => {
+    // E-31 on kaptan: the first downloading answer had no size, the record kept none, and after a reboot the update's 3.9 GB of what was left read as the whole, from 0 %.
+    const unsizedFirst = JSON.parse(classicEra[2]!.body);
+    unsizedFirst.extended_status.total = 0;
+    unsizedFirst.extended_status.current = 0;
+    const options: FakeAgentOptions = {
+      writesClient: true,
+      progress: { wow_classic_era: [classicEra[0]!, classicEra[1]!, { status: 200, body: JSON.stringify(unsizedFirst) }, ...classicEra.slice(2)] },
+    };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    const saved = e.saved.record!;
+    expect(saved.bytes?.total).toBe(4_401_709_011);
+    expect(saved.percent).toBeGreaterThanOrEqual(15);
+
+    // What is left, sized by the restored Agent's update: 3,934,516,530 of the 4,401,709,011.
+    const left = (current: number, progress: number) => {
+      const body = JSON.parse(classicEra[10]!.body);
+      body.progress = progress;
+      body.extended_status.current = current;
+      body.extended_status.total = 3_934_516_530;
+      return { status: 200, body: JSON.stringify(body) };
+    };
+    options.update = { wow_classic_era: [unsized, left(9_108_382, 0.0023), left(1_967_258_265, 0.5), ...classicEra.slice(-3)] };
+    const r = await restarted(e);
+
+    expect(await r.state()).toMatchObject({ phase: "resuming", percent: saved.percent, bytes: saved.bytes });
+    const again = await r.until((event) => event.phase === "downloading");
+    expect(again).toMatchObject({ percent: 10.82, bytes: { done: 476_300_863, total: 4_401_709_011 } });
+    expect(await r.until(ended)).toMatchObject({ phase: "finished", percent: 100 });
   });
 
   test("a running download: the helper left from before is stopped, a fresh one sends POST /update, and it finishes; the install call is never repeated", async () => {
