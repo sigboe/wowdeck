@@ -10,8 +10,8 @@
  * through AgentAccess.
  */
 
-import { lstat, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, mkdir, stat } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
 import type { GameplayReport, InstallDownload, PlayOwner } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClient } from "../clients";
@@ -70,6 +70,13 @@ export interface ClientDownloadDeps {
   register: (download: { appId: number; folder: string; clientFolder: string }) => Promise<string | null>;
   wait: (ms: number) => Promise<void>;
   playOwner: PlayOwner;
+  /**
+   * The player's home folder. A WoW folder that doesn't exist yet is
+   * created at the start, with its missing parents only inside this folder
+   * (`~/Games`); elsewhere its parent, a drive's mount point, must be there.
+   * Absent: only the WoW folder itself is created.
+   */
+  homeDir?: string;
   /**
    * The client download saved in the engine's state file (StateStore
    * `installWowDownload`), so an engine restart carries it on: `save` on
@@ -408,12 +415,32 @@ export class ClientDownloadRunner {
     return { download: { ...this.#download! } };
   }
 
+  /**
+   * Install WoW offers `~/Games/World of Warcraft` and a drive's `World of
+   * Warcraft` before they exist; the download starts in a folder that is
+   * there, so a missing one later means a drive gone (#393). Parents are
+   * made only inside the home folder: a drive's missing mount point means
+   * the drive is out, and making it would put the client on the root disk.
+   */
+  async #createWowFolder(wowFolder: string): Promise<void> {
+    if (await isDirectory(wowFolder)) return;
+    const home = this.deps.homeDir;
+    const inHome = home !== undefined && !relative(home, dirname(wowFolder)).startsWith("..");
+    try {
+      await mkdir(wowFolder, { recursive: inHome });
+    } catch {
+      log({ wowFolder: "not created" });
+      throw new EngineError("wow_folder_unavailable", "Couldn't create the WoW folder. Is the SD card inserted?");
+    }
+  }
+
   /** Where a download into `wowFolder` puts its client, and what was there before it. Throws "not_a_folder" for a link or a file. */
   async #targetFor(wowFolder: string, clientFolder: string): Promise<DownloadTarget> {
     // The cleanup refuses a WoW folder that is a link (PartialClient), so a download never starts in one.
     await assertWowFolder(wowFolder).catch((err) => {
       throw err instanceof NotAFolder ? new EngineError(err.code, err.message) : err;
     });
+    await this.#createWowFolder(wowFolder);
     const existed = await lstat(join(wowFolder, clientFolder)).then(
       () => true,
       () => false,

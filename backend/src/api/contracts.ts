@@ -1620,7 +1620,9 @@ export interface MethodMap {
   /**
    * Install WoW: start downloading the client `versionUid` into the WoW
    * folder `folder` (an absolute host path; the client goes into that
-   * folder itself, no extra level) through the running Agent helper. No
+   * folder itself, no extra level) through the running Agent helper. A
+   * WoW folder that doesn't exist yet is created first, with its missing
+   * parents only inside the home folder (`~/Games`). No
    * Battle.net account is needed. install.form for the same client and
    * folder must come first on this helper: this finalizes that form
    * (`POST /install/<uid>`) with `language`, Blizzard's locale (`enUS`
@@ -1635,6 +1637,8 @@ export interface MethodMap {
    * "form_not_read" (no install.form for this client and folder on this
    * helper), "not_a_folder" (the WoW folder is a symlink or a file: the
    * cleanup could never remove a partial client from it safely),
+   * "wow_folder_unavailable" (the WoW folder couldn't be created: outside
+   * the home folder its parent, a drive, isn't there),
    * "download_running" (WoWDeck's download already runs), or one of
    * AGENT_HANDOFF_CODES.
    */

@@ -440,6 +440,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     fetchInstaller: (destination) => fetchBattleNetSetup(destination),
     wait: config.installWait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     playOwner,
+    homeDir,
     patchStatus: (product) => patchStatus(network, product),
     saved: { load: () => store.installWowDownload(), save: (saved) => store.setInstallWowDownload(saved) },
   });

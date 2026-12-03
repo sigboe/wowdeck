@@ -62,6 +62,8 @@ async function fixture(options: FakeAgentOptions & { inGames?: boolean } = { wri
   writeShortcuts(steam, [{ appId: APPID, name: NAME, exe: join(battleNet, "Battle.net Launcher.exe"), startDir: battleNet }]);
   // `inGames`: ~/Games, where Find WoW looks anyway (Lutris' folder), as on kaptan; it links nothing there.
   const folder = options.inGames ? join(home, "Games/World of Warcraft") : join(root, "library/World of Warcraft");
+  // Outside the home, as on a drive: the engine makes the WoW folder, never the drive it sits on.
+  if (!options.inGames) mkdirSync(join(root, "library"));
   const agent = new FakeAgent(prefix, options);
 
   const events: EngineEvent[] = [];

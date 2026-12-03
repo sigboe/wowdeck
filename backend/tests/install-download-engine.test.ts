@@ -25,7 +25,8 @@ const COMPAT = join(ROOT, "steamapps/compatdata");
 const APPID = 3434826859;
 const PREFIX = join(COMPAT, String(APPID));
 /** The WoW folder: under the test's root, since the handoff removes a partial client from it. */
-const FOLDER = join(ROOT, "home/deck/Games/World of Warcraft");
+const HOME = join(ROOT, "home/deck");
+const FOLDER = join(HOME, "Games/World of Warcraft");
 /** Battle.net in the shortcut's prefix, which the handoff keeps. */
 const BATTLE_NET = join(PREFIX, "pfx/drive_c/Program Files (x86)/Battle.net");
 
@@ -89,6 +90,7 @@ function engine(options: EngineOptions = {}) {
       return agent.advance(ms);
     },
     playOwner: options.playOwner ?? "wowdeck",
+    homeDir: HOME,
     patchStatus: async () => "live",
     saved: {
       // As StateStore reads it back: through readSavedDownload.
@@ -564,6 +566,43 @@ describe("a client download (install.download)", () => {
     });
   });
 
+  describe("a WoW folder that doesn't exist yet (Install WoW's offered folders)", () => {
+    test("the default folder is created, with its missing parents in the home folder, before the Agent is asked", async () => {
+      rmSync(join(HOME, "Games"), { recursive: true });
+      const e = await readyFor("wow_classic_era");
+
+      const answer = await e.download("wow_classic_era");
+
+      expect(answer.error).toBeNull();
+      expect(lstatSync(FOLDER).isDirectory()).toBe(true);
+      expect(JSON.parse(downloadCalls(e.agent)[0]!.body).game_dir).toBe(`Z:${FOLDER}`);
+      await e.until(ended);
+    });
+
+    test("a drive's folder is created on the drive; with the drive gone nothing is created and nothing reaches the Agent", async () => {
+      const drive = join(ROOT, "run/media/deck/SD");
+      const onDrive = join(drive, "World of Warcraft");
+      mkdirSync(drive, { recursive: true });
+      const e = engine();
+      await e.start();
+      await e.form("wow_classic_era", onDrive);
+
+      expect((await e.download("wow_classic_era", onDrive)).error).toBeNull();
+      expect(lstatSync(onDrive).isDirectory()).toBe(true);
+      await e.until(ended);
+
+      rmSync(drive, { recursive: true });
+      await e.start();
+      await e.form("wow_classic_era", onDrive);
+      const calls = downloadCalls(e.agent).length;
+      const refused = await e.download("wow_classic_era", onDrive);
+
+      expect(refused.error?.code).toBe("wow_folder_unavailable");
+      expect(existsSync(drive)).toBe(false);
+      expect(downloadCalls(e.agent)).toHaveLength(calls);
+    });
+  });
+
   test("the chosen language goes to the Agent in its lower-case form", async () => {
     const e = await readyFor("wow_classic_era");
 
@@ -578,7 +617,7 @@ describe("a client download (install.download)", () => {
   });
 
   test("a folder with non-ASCII letters reaches the Agent escaped, so WinHttp sends plain ASCII", async () => {
-    const folder = join(ROOT, "Spill/Wörld of Warcraft");
+    const folder = join(HOME, "Spill/Wörld of Warcraft");
     const e = engine();
     await e.start();
     await e.form("wow_classic_era", folder);
