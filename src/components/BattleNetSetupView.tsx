@@ -2,6 +2,7 @@ import { DialogBodyText, DialogControlsSection, Field, Spinner } from "@decky/ui
 import { useEffect, useSyncExternalStore } from "react";
 import type { InstallStep } from "../../backend/src/api/contracts";
 import { battleNetSetup as defaultSetup, type BattleNetSetup } from "../battleNetSetup";
+import { registerFocusElement } from "../focusMemory";
 import { descriptionStyle } from "../steamTheme";
 
 /** The steps in the order they run, as the player reads them (C05: no internal words). */
@@ -20,7 +21,16 @@ const spinnerStyle = { width: "1em", display: "inline-block" };
  * with a spinner, later ones are blank. Install WoW's run (#372) shows the
  * setup's steps and its own this way.
  */
-export function StepRows({ steps, current }: { steps: [string, string][]; current: number }) {
+export function StepRows({
+  steps,
+  current,
+  focusView,
+}: {
+  steps: [string, string][];
+  current: number;
+  /** Registers each row in focus memory under this view, keyed by its step. */
+  focusView?: string;
+}) {
   return (
     <DialogControlsSection>
       {steps.map(([step, label], index) => (
@@ -28,6 +38,11 @@ export function StepRows({ steps, current }: { steps: [string, string][]; curren
           <Field
             label={label}
             focusable
+            {...(focusView
+              ? {
+                  ref: (el: HTMLDivElement | null) => registerFocusElement(focusView, step, el),
+                }
+              : {})}
             description={index < current ? "Done" : index === current ? "Working…" : ""}
           >
             {index === current && <Spinner style={spinnerStyle} />}

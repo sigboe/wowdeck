@@ -378,6 +378,9 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
   );
 }
 
+/** The run page's step rows' focus memory, by step. */
+export const RUN_ROWS = "installWow.run";
+
 /**
  * The run after Start: Battle.net's setup steps, then the run's own, the
  * current one working. A failed step says why (#405 adds Try again and the
@@ -385,6 +388,11 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
  */
 function RunPage({ wizard, run }: { wizard: InstallWowStore; run: InstallRunView }) {
   const setupView = useSyncExternalStore(wizard.setup.subscribe, wizard.setup.get);
+  // Start's row is gone: focus the first step rather than whichever row
+  // took its place (DEVICE kaptan 2026-12-03). It stays there as steps move (S26).
+  useEffect(() => {
+    requestFocus(RUN_ROWS, SETUP_STEPS[0]![0]);
+  }, []);
   if (run.phase === "failed") {
     return (
       <DialogControlsSection>
@@ -407,7 +415,7 @@ function RunPage({ wizard, run }: { wizard: InstallWowStore; run: InstallRunView
     step === "battleNet"
       ? SETUP_STEPS.findIndex(([s]) => setupView.phase === "running" && s === setupView.step)
       : steps.findIndex(([s]) => s === (step === "form" ? "download" : step));
-  return <StepRows steps={steps} current={Math.max(current, 0)} />;
+  return <StepRows steps={steps} current={Math.max(current, 0)} focusView={RUN_ROWS} />;
 }
 
 /** The last page's row; A on it closes the wizard. */

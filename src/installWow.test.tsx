@@ -66,7 +66,7 @@ const { createBattleNetSetup } = await import("./battleNetSetup");
 const { createEventRouter } = await import("./engineLink");
 const { rememberedFocus, forgetFocus } = await import("./focusMemory");
 const { QAM_VIEW } = await import("./qamState");
-const { CLIENT_ROWS, FOLDER_ROWS } = await import("./components/InstallWowModal");
+const { CLIENT_ROWS, FOLDER_ROWS, RUN_ROWS } = await import("./components/InstallWowModal");
 
 let dom: JSDOM;
 let root: Root;
@@ -830,6 +830,8 @@ describe("Start: Battle.net, then the download", () => {
       "Download Blizzard's installer: ",
     ]);
     expect(modal()!.textContent).not.toContain("3 of 3");
+    // Focus starts on the first step, not on whichever row took Start's place (DEVICE kaptan 2026-12-03).
+    expect(rememberedFocus(RUN_ROWS)).toBe("shortcut");
     await setup.step("stop");
     await setup.done();
 
