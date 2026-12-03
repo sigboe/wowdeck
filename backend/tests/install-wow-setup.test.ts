@@ -190,6 +190,28 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
     expect(existsSync(join(PREFIX, "pfx/drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config"))).toBe(false);
   });
 
+  test("tells Blizzard's installer the player's region, in its upper case", async () => {
+    const e = engine();
+
+    await e.setup({ appId: APPID, lang: "deDE", region: "eu" });
+    await e.done;
+
+    expect(e.runs[1]!.command.slice(1)).toEqual([
+      "--lang=deDE",
+      "--region=EU",
+      "--installpath=C:\\Program Files (x86)\\Battle.net",
+    ]);
+  });
+
+  test("leaves the region to Blizzard's installer when none is given", async () => {
+    const e = engine();
+
+    await e.setup({ appId: APPID });
+    await e.done;
+
+    expect(e.runs[1]!.command.some((arg) => arg.startsWith("--region"))).toBe(false);
+  });
+
   test("uses English when no language is given", async () => {
     const e = engine();
 
@@ -242,7 +264,7 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
     expect((await e.job()).result).toEqual({ job: null });
     await e.setup({ appId: APPID, lang: "frFR" });
     // Started without a client download, so the job carries none.
-    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, lang: "frFR", download: null } });
+    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, lang: "frFR", region: null, download: null } });
     await e.done;
     expect((await e.job()).result).toEqual({ job: null });
   });
@@ -251,8 +273,8 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
     const e = engine();
     const download = { versionUid: "wow_classic_era", folder: "/home/deck/Games/World of Warcraft" };
 
-    await e.setup({ appId: APPID, lang: "enUS", download });
-    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, lang: "enUS", download } });
+    await e.setup({ appId: APPID, lang: "enUS", region: "kr", download });
+    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, lang: "enUS", region: "kr", download } });
     await e.done;
   });
 
@@ -290,6 +312,7 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
     ["a shortcut that already has compat data", () => mkdirSync(PREFIX, { recursive: true }), { appId: APPID }, "prefix_exists"],
     ["an appid that isn't a shortcut's", () => {}, { appId: 0 }, "invalid_request"],
     ["a language that isn't Blizzard's form", () => {}, { appId: APPID, lang: "en; rm -rf" }, "invalid_request"],
+    ["a region Blizzard's installer isn't given (China has none)", () => {}, { appId: APPID, region: "cn" }, "invalid_request"],
   ])("%s is refused before anything starts", async (_name, arrange, params, code) => {
     arrange();
     const e = engine();

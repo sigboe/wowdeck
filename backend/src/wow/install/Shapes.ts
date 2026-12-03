@@ -4,11 +4,16 @@
  */
 
 import { isAbsolute } from "node:path";
-import type { SetupDownload } from "../../api/contracts";
+import { BLIZZARD_REGIONS, type BlizzardRegion, type SetupDownload } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 
 /** Blizzard's locale form: `enUS`, `deDE`, `zhTW`. */
 export const LOCALE = /^[a-z]{2}[A-Z]{2}$/;
+
+/** One of Blizzard's regions Install WoW sets up for (BlizzardRegion). */
+export function isBlizzardRegion(value: unknown): value is BlizzardRegion {
+  return (BLIZZARD_REGIONS as readonly unknown[]).includes(value);
+}
 
 /** A JSON object: not null, not an array. */
 export function isRecord(value: unknown): value is Record<string, unknown> {

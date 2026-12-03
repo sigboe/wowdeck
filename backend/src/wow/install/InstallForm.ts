@@ -20,7 +20,7 @@
  * "agent_unexpected".
  */
 
-import type { InstallableClient, InstallForm } from "../../api/contracts";
+import type { BlizzardRegion, InstallableClient, InstallForm } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import type { AgentAnswer } from "./AgentHelper";
 import { log } from "./InstallCommon";
@@ -31,12 +31,21 @@ const PATCH_URL = "http://us.patch.battle.net:1119";
 
 type AgentCall = (method: string, path: string, body?: string) => Promise<AgentAnswer>;
 
-/** The request body: as recorded for Classic Era in spike #366. */
-export function installRequest(client: Pick<InstallableClient, "versionUid" | "patchProduct">): string {
+/**
+ * The request body: as recorded for Classic Era in spike #366, plus the
+ * region as `patch_region_hint`, the field Blizzard's installer sends the
+ * Agent its region in for Battle.net (Battle.net-Setup.exe 2.0.0.4232,
+ * #406). Without one the Agent picks its own (us on kaptan).
+ */
+export function installRequest(
+  client: Pick<InstallableClient, "versionUid" | "patchProduct">,
+  region: BlizzardRegion | null = null,
+): string {
   return JSON.stringify({
     uid: client.versionUid,
     instructions_patch_url: `${PATCH_URL}/${client.patchProduct}`,
     instructions_product: "NGDP",
+    ...(region ? { patch_region_hint: region } : {}),
   });
 }
 
@@ -52,8 +61,9 @@ export async function readInstallForm(
   call: AgentCall,
   client: Pick<InstallableClient, "versionUid" | "patchProduct">,
   folder: string,
+  region: BlizzardRegion | null = null,
 ): Promise<InstallForm> {
-  const answer = await call("POST", "/install", installRequest(client));
+  const answer = await call("POST", "/install", installRequest(client, region));
   if (answer.status === 401) throw new EngineError("unauthorized", "The Agent refused the helper");
   if (answer.status !== 201) throw unexpected(`status ${answer.status}`);
   let body: unknown;
@@ -99,13 +109,19 @@ export async function readInstallForm(
 }
 
 /**
- * DEVICE (spike #366): the countries sent with the finalize. The spike sent
- * its own (NOR, NO) and needed no account; Install WoW reads clients from
- * the us patch service, so it says US until the wizard (#372) picks the
- * region from Steam's country.
+ * The countries the finalize sends for each region: the account's (ISO
+ * alpha-3) and the GeoIP one (alpha-2). With no account they are the
+ * country of Blizzard's office for the region (Versailles for eu), never
+ * the player's own. DEVICE (spike #366): they don't pick the region: the
+ * spike's NOR and NO downloaded in region us. The Agent puts them in the
+ * download's tags (`acct-USA? geoip-US?`, E-24) beside the region's.
  */
-const ACCOUNT_COUNTRY = "USA";
-const GEO_IP_COUNTRY = "US";
+const REGION_COUNTRIES: Record<BlizzardRegion, { account: string; geoIp: string }> = {
+  us: { account: "USA", geoIp: "US" },
+  eu: { account: "FRA", geoIp: "FR" },
+  kr: { account: "KOR", geoIp: "KR" },
+  tw: { account: "TWN", geoIp: "TW" },
+};
 
 /**
  * JSON with every character outside printable ASCII escaped as \uXXXX: the
@@ -116,14 +132,19 @@ function asciiJson(value: unknown): string {
   return JSON.stringify(value).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
-/** The finalize body: as the spike's on kaptan, the WoW folder itself as Wine sees it, the language in the Agent's lower case. */
-export function finalizeRequest(folder: string, language: string): string {
+/**
+ * The finalize body: as the spike's on kaptan, the WoW folder itself as
+ * Wine sees it, the language in the Agent's lower case, the countries of
+ * the form's region (us when it was read without one).
+ */
+export function finalizeRequest(folder: string, language: string, region: BlizzardRegion | null = null): string {
   const locale = language.toLowerCase();
+  const countries = REGION_COUNTRIES[region ?? "us"];
   return asciiJson({
-    account_country: ACCOUNT_COUNTRY,
+    account_country: countries.account,
     finalized: true,
     game_dir: `Z:${folder}`,
-    geo_ip_country: GEO_IP_COUNTRY,
+    geo_ip_country: countries.geoIp,
     language: [locale],
     selected_asset_locale: locale,
     selected_locale: locale,
@@ -165,9 +186,10 @@ export async function finalizeInstall(
   client: Pick<InstallableClient, "versionUid">,
   folder: string,
   language: string,
+  region: BlizzardRegion | null,
   wait: (ms: number) => Promise<void>,
 ): Promise<void> {
-  const request = finalizeRequest(folder, language);
+  const request = finalizeRequest(folder, language, region);
   let answer = await call("POST", `/install/${client.versionUid}`, request);
   for (let tries = 1; tries < FINALIZE_TRIES && handedBack(answer, client.versionUid); tries++) {
     log({ finalize: "estimating", client: client.versionUid, tries });

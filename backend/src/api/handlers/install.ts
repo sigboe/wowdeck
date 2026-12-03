@@ -15,7 +15,8 @@ export function installHandlers({
     "install.shortcut": async ({ appId }) => ({ shortcut: await shortcutReadBack.find(appId) }),
     "install.createPrefix": ({ appId }) => settle(() => installWow.createPrefix(appId)),
     "install.launcher": ({ appId }) => settle(() => installWow.launcher(appId)),
-    "install.setupBattleNet": ({ appId, lang, download }) => settle(() => installWow.setupBattleNet(appId, lang, download)),
+    "install.setupBattleNet": ({ appId, lang, region, download }) =>
+      settle(() => installWow.setupBattleNet(appId, lang, download, region)),
     "install.clients": () => settle(() => installWow.clients()),
     "install.setupJob": async () => ({ job: installWow.setupJob() }),
     "install.wowFolders": () => settle(() => wowFolders.list()),
@@ -24,7 +25,7 @@ export function installHandlers({
     "install.agentStart": ({ appId }) => settle(() => installWow.agentStart(appId)),
     "install.agentStatus": () => settle(() => installWow.agentStatus()),
     "install.agentStop": () => settle(() => installWow.agentStop()),
-    "install.form": ({ versionUid, folder }) => settle(() => installWow.form(versionUid, folder)),
+    "install.form": ({ versionUid, folder, region }) => settle(() => installWow.form(versionUid, folder, region)),
     "install.download": ({ versionUid, folder, language }) => settle(() => installWow.download(versionUid, folder, language)),
     "install.downloadState": async () => installWow.downloadState(),
     "install.pause": () => settle(() => installWow.pause()),

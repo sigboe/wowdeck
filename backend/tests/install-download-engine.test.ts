@@ -125,7 +125,8 @@ function engine(options: EngineOptions = {}) {
       held = { promise: new Promise<void>(() => {}), release: () => {} };
     },
     start: () => call<Answer<{ appId: number }>>("install.agentStart", { appId: APPID }),
-    form: (versionUid: string, folder = FOLDER) => call<Answer<unknown>>("install.form", { versionUid, folder }),
+    form: (versionUid: string, folder = FOLDER, region?: string) =>
+      call<Answer<unknown>>("install.form", { versionUid, folder, ...(region ? { region } : {}) }),
     download: (versionUid: string, folder: unknown = FOLDER, language?: unknown) =>
       call<Answer<{ download: InstallDownload }>>("install.download", { versionUid, folder, language }),
     state: async () => (await call<{ download: InstallDownload | null }>("install.downloadState")).download,
@@ -221,6 +222,27 @@ describe("a client download (install.download)", () => {
       selected_locale: "enus",
       shortcut: "none",
       tome_torrent: "",
+    });
+    await e.until(ended);
+  });
+
+  test.each([
+    ["eu", "FRA", "FR"],
+    ["kr", "KOR", "KR"],
+    ["tw", "TWN", "TW"],
+    ["us", "USA", "US"],
+  ])("a form read for region %s finalizes with that region's countries, %s and %s", async (region, account, geoIp) => {
+    const e = engine();
+    await e.start();
+    await e.form("wow_classic_era", FOLDER, region);
+
+    await e.download("wow_classic_era", FOLDER, "deDE");
+
+    expect(JSON.parse(downloadCalls(e.agent)[0]!.body)).toMatchObject({
+      account_country: account,
+      geo_ip_country: geoIp,
+      language: ["dede"],
+      selected_locale: "dede",
     });
     await e.until(ended);
   });

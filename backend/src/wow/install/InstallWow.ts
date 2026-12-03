@@ -9,6 +9,7 @@
 import { lstat, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  type BlizzardRegion,
   type AgentStatus,
   type GameplayReport,
   type ExistingBattleNet,
@@ -29,7 +30,7 @@ import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./Ins
 import { readInstallForm } from "./InstallForm";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
-import { isFolder, isSetupDownload, isShortcutAppId, LOCALE } from "./Shapes";
+import { isBlizzardRegion, isFolder, isSetupDownload, isShortcutAppId, LOCALE } from "./Shapes";
 
 export interface InstallWowDeps extends ClientDownloadDeps {
   /** The prefixes Install WoW made (ADR 0020: the engine runs Blizzard's programs only in those or the player's chosen one). */
@@ -180,9 +181,12 @@ export class InstallWow {
    * install.setupBattleNet (contracts.ts): checks what it can at once,
    * then runs the setup as a job and answers without waiting for it.
    */
-  async setupBattleNet(appId: number, lang = "enUS", download?: unknown): Promise<{ appId: number }> {
+  async setupBattleNet(appId: number, lang = "enUS", download?: unknown, region?: unknown): Promise<{ appId: number }> {
     this.#refuseToStart(appId);
     if (typeof lang !== "string" || !LOCALE.test(lang)) throw new EngineError("invalid_request", "Not a Blizzard locale");
+    if (region !== undefined && !isBlizzardRegion(region)) {
+      throw new EngineError("invalid_request", "Not a region Install WoW sets up for");
+    }
     if (download !== undefined && !isSetupDownload(download)) {
       throw new EngineError("invalid_request", "Not a client download: a version UID and an absolute folder");
     }
@@ -194,8 +198,14 @@ export class InstallWow {
       this.#busy = false;
       throw err;
     }
-    this.#job = { appId, step: "shortcut", lang, download: download ? { versionUid: download.versionUid, folder: download.folder } : null };
-    void this.#setup(appId, compatData, lang).then((completion) => {
+    this.#job = {
+      appId,
+      step: "shortcut",
+      lang,
+      region: region ?? null,
+      download: download ? { versionUid: download.versionUid, folder: download.folder } : null,
+    };
+    void this.#setup(appId, compatData, lang, region ?? null).then((completion) => {
       // Free first, so a view told of the end finds no job running.
       this.#job = null;
       this.#busy = false;
@@ -225,15 +235,21 @@ export class InstallWow {
   }
 
   /** install.form (contracts.ts): one read per call, never retried (ADR 0022); the caller re-reads while `estimating`. */
-  async form(versionUid: string, folder: string): Promise<{ form: InstallForm }> {
+  async form(versionUid: string, folder: string, region?: unknown): Promise<{ form: InstallForm }> {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
     if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
+    if (region !== undefined && !isBlizzardRegion(region)) {
+      throw new EngineError("invalid_request", "Not a region Install WoW sets up for");
+    }
     const client = installableClient(versionUid);
     const agent = this.#agent;
     if (!agent?.helper) throw new EngineError("agent_not_running", "The Agent helper isn't running");
     const helper = agent.helper;
-    const form = await this.#throughAgent(agent, () => readInstallForm((...args) => helper.call(...args), client, folder));
-    agent.forms.set(versionUid, folder);
+    const read = { folder, region: region ?? null };
+    const form = await this.#throughAgent(agent, () =>
+      readInstallForm((...args) => helper.call(...args), client, folder, read.region),
+    );
+    agent.forms.set(versionUid, read);
     log({ form: versionUid, needsUpTo: form.needsUpTo, estimating: form.estimating });
     return { form };
   }
@@ -375,7 +391,7 @@ export class InstallWow {
     }
   }
 
-  async #setup(appId: number, compatData: string, lang: string): Promise<InstallSetupCompletion> {
+  async #setup(appId: number, compatData: string, lang: string, region: BlizzardRegion | null): Promise<InstallSetupCompletion> {
     let setupRun: Promise<RunOutcome> | null = null;
     try {
       await this.#step(appId, "shortcut", async () => {
@@ -395,7 +411,12 @@ export class InstallWow {
             compatData,
             verb: "run",
             headless: true,
-            command: [installer, `--lang=${lang}`, `--installpath=${BATTLE_NET_WINDOWS}`],
+            command: [
+              installer,
+              `--lang=${lang}`,
+              ...(region ? [`--region=${region.toUpperCase()}`] : []),
+              `--installpath=${BATTLE_NET_WINDOWS}`,
+            ],
           })
           .catch(() => ({ status: "exited", code: -1 }) as RunOutcome);
         await this.#awaitSetup(compatData, setupRun);

@@ -12,7 +12,7 @@
 
 import { lstat, mkdir, stat } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import type { GameplayReport, InstallDownload, PlayOwner } from "../../api/contracts";
+import type { BlizzardRegion, GameplayReport, InstallDownload, PlayOwner } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClient } from "../clients";
 import type { AgentHelper } from "./AgentHelper";
@@ -159,13 +159,13 @@ const FIRST_REPORT_WAIT_MS = 60_000;
 
 /**
  * The Agent helper and what this Agent run holds: the clients whose form it
- * handed out, by version UID, with the folder each was read for. A form is
- * finalized once, so a download takes its form out.
+ * handed out, by version UID, with the folder and region each was read for.
+ * A form is finalized once, so a download takes its form out.
  */
 export interface RunningAgent {
   appId: number;
   helper: AgentHelper | null;
-  forms: Map<string, string>;
+  forms: Map<string, { folder: string; region: BlizzardRegion | null }>;
 }
 
 /** What #restartAgentAndFollow came to: following, superseded by a cancel, or failed in its start or its `POST /update`. */
@@ -387,7 +387,8 @@ export class ClientDownloadRunner {
     }
     const agent = this.agents.running();
     if (!agent?.helper) throw new EngineError("agent_not_running", "The Agent helper isn't running");
-    if (agent.forms.get(versionUid) !== folder) {
+    const read = agent.forms.get(versionUid);
+    if (read?.folder !== folder) {
       throw new EngineError("form_not_read", "Read this client's install form for this folder first");
     }
     const helper = agent.helper;
@@ -404,7 +405,7 @@ export class ClientDownloadRunner {
     this.#publish(startDownload({ appId: agent.appId, versionUid, folder }), target);
     try {
       await this.agents.through(agent, () =>
-        finalizeInstall((...args) => helper.call(...args), client, folder, language, this.deps.wait),
+        finalizeInstall((...args) => helper.call(...args), client, folder, language, read.region, this.deps.wait),
       );
     } catch (err) {
       await this.#handOff(agent, asEngineError(err));

@@ -1095,6 +1095,15 @@ export interface SavedShortcut {
 export type InstallStep = "shortcut" | "prefix" | "installer" | "setup" | "stop";
 
 /**
+ * Blizzard's region a new Battle.net and client download are set up for
+ * (GLOSSARY: Region): Install WoW infers it from Steam's country. China
+ * ("cn") is not one: Install WoW downloads through Blizzard's global
+ * patch service, and a Chinese country maps to "tw" (#406).
+ */
+export const BLIZZARD_REGIONS = ["us", "eu", "kr", "tw"] as const;
+export type BlizzardRegion = (typeof BLIZZARD_REGIONS)[number];
+
+/**
  * The client download Install WoW's Start goes on with once its Battle.net
  * is ready (install.setupBattleNet): the client's version UID and the WoW
  * folder, an absolute host path.
@@ -1106,8 +1115,9 @@ export type SetupDownload = {
 
 /**
  * The Battle.net setup that is running (install.setupJob): its shortcut,
- * the step it is on, and the installer language it was started with, so a
- * re-attached view can try the same setup again. `download` is the client
+ * the step it is on, and the installer language and region it was started
+ * with (`region` null: none given), so a re-attached view can try the same
+ * setup again and download in them. `download` is the client
  * download Start goes on with once Battle.net is ready, so a view that
  * re-attaches after a plugin reload carries the run on; null when the
  * setup was started without one.
@@ -1116,6 +1126,7 @@ export type InstallSetupJob = {
   appId: number;
   step: InstallStep;
   lang: string;
+  region: BlizzardRegion | null;
   download: SetupDownload | null;
 };
 
@@ -1495,6 +1506,9 @@ export interface MethodMap {
    * started, removes the prefix and registers nothing; the shortcut is the
    * frontend's to remove.
    * `lang`: Blizzard's locale (`enUS`, `deDE`, …), `enUS` when absent.
+   * `region`: passed as setup's `--region` (upper case), which Battle.net
+   * then starts with as its detected region; absent leaves it to the
+   * installer (US on kaptan).
    * `download`: the client download Start goes on with once Battle.net is
    * ready; the engine only keeps it on the job (install.setupJob) and
    * starts nothing with it.
@@ -1506,7 +1520,7 @@ export interface MethodMap {
    * "setup_failed", "setup_timeout" or "stop_failed".
    */
   "install.setupBattleNet": {
-    params: { appId: number; lang?: string; download?: SetupDownload };
+    params: { appId: number; lang?: string; region?: BlizzardRegion; download?: SetupDownload };
     result: Settled<{ appId: number }>;
   };
 
@@ -1624,8 +1638,12 @@ export interface MethodMap {
    * InstallForm), a placeholder while `estimating` is true: read the form
    * again for the estimate. Battle.net's `DefaultInstallPath` plays no
    * part: the folder given is where the client goes. One read per call,
-   * never retried.
-   * `error.code`: "invalid_request" (not an absolute folder),
+   * never retried. `region` is sent as the Agent's `patch_region_hint`
+   * (the field Blizzard's installer gives the Agent Battle.net's region
+   * in); without it the Agent picks its own. install.download downloads
+   * in the region its form was read for.
+   * `error.code`: "invalid_request" (not an absolute folder or not a
+   * BlizzardRegion),
    * "not_installable" (not an installable client's version UID),
    * "not_on_droiddeck", "agent_not_running" (install.agentStart first), or
    * one of AGENT_HANDOFF_CODES ("agent_unexpected" when the Agent's answer
@@ -1633,7 +1651,7 @@ export interface MethodMap {
    * handoff.
    */
   "install.form": {
-    params: { versionUid: string; folder: string };
+    params: { versionUid: string; folder: string; region?: BlizzardRegion };
     result: Settled<{ form: InstallForm }>;
   };
 
@@ -1646,7 +1664,8 @@ export interface MethodMap {
    * Battle.net account is needed. install.form for the same client and
    * folder must come first on this helper: this finalizes that form
    * (`POST /install/<uid>`) with `language`, Blizzard's locale (`enUS`
-   * when absent), as the client's language. Answers once the Agent took
+   * when absent), as the client's language, and the form's region's
+   * countries (InstallForm.ts). Answers once the Agent took
    * the call; the engine then follows the download and reports every change
    * as the `install.download` event, until "finished" or "handoff". One
    * WoWDeck download runs at a time. A failed start is never retried: it

@@ -580,6 +580,14 @@ client, it asks Blizzard's patch service for the patch product's versions. It
 leaves the client out as retired when the answer is a 404 or lists no build.
 _Avoid_: product code, TACT code
 
+**Region**:
+The part of Blizzard's service a client downloads from and Battle.net signs in
+to first: us (the Americas and Oceania), eu, kr or tw. Install WoW never asks
+for it. It takes the region of the country Steam places the player in, and
+sets up in the language that matches Steam's own. China has no region of its
+own in Install WoW: a player in China gets tw.
+_Avoid_: realm region, server, locale
+
 **Branding**:
 The name and artwork Install WoW gives the Steam shortcut it creates: World of
 Warcraft, World of Warcraft Classic, World of Warcraft: Forever or Battle.net.

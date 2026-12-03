@@ -969,6 +969,7 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
           appId: APP_ID,
           step: "setup",
           lang: "enUS",
+          region: null,
           download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
         },
       },
@@ -987,7 +988,9 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
   test("a setup re-attached with no download to go on with offers Battle.net once it is ready", async () => {
     const { wizard, fake, log } = wizardOn({
       ...running(),
-      "install.setupJob": { job: { appId: APP_ID, step: "setup", lang: "enUS", download: null } },
+      "install.setupJob": {
+        job: { appId: APP_ID, step: "setup", lang: "enUS", region: null, download: null },
+      },
     });
     await openFromWidget(wizard);
 
@@ -1005,6 +1008,7 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
           appId: APP_ID,
           step: "installer",
           lang: "enUS",
+          region: null,
           download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
         },
       },

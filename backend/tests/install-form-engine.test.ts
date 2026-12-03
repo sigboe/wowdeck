@@ -55,7 +55,8 @@ function engine(options: FakeAgentOptions & { playOwner?: "wowdeck" | "droiddeck
   return {
     agent,
     start: () => call("install.agentStart", { appId: APPID }),
-    form: (versionUid: string, folder: unknown = FOLDER) => call("install.form", { versionUid, folder }),
+    form: (versionUid: string, folder: unknown = FOLDER, region?: unknown) =>
+      call("install.form", { versionUid, folder, ...(region === undefined ? {} : { region }) }),
   };
 }
 
@@ -136,6 +137,31 @@ describe("a client's install form (install.form)", () => {
       uid: versionUid,
       instructions_patch_url: `http://us.patch.battle.net:1119/${patchProduct}`,
     });
+  });
+
+  test("asks for the player's region as the Agent's patch region hint, as Blizzard's installer asks for Battle.net's", async () => {
+    const e = engine();
+    await e.start();
+
+    const answer = await e.form("wow_classic_era", FOLDER, "eu");
+
+    expect(answer.error).toBeNull();
+    expect(JSON.parse(formCalls(e.agent)[0]!.body)).toEqual({
+      uid: "wow_classic_era",
+      instructions_patch_url: "http://us.patch.battle.net:1119/wow_classic_era",
+      instructions_product: "NGDP",
+      patch_region_hint: "eu",
+    });
+  });
+
+  test("refuses a region Install WoW doesn't set up for, China's included, without calling the Agent", async () => {
+    const e = engine();
+    await e.start();
+
+    for (const region of ["cn", "EU", 3]) {
+      expect((await e.form("wow_classic_era", FOLDER, region)).error).toMatchObject({ code: "invalid_request" });
+    }
+    expect(formCalls(e.agent)).toEqual([]);
   });
 
   test("while the Agent still estimates the size, says so; a later read has the estimate (E-23 on kaptan)", async () => {
