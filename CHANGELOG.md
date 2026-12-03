@@ -8,7 +8,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ### Added
 
-- With no WoW yet, Install WoW in Find WoW sets up Battle.net and downloads the WoW client you pick in Steam's language, without signing in.
+- With no WoW yet, Install WoW in Find WoW downloads the WoW client you pick in Steam's language, through your Battle.net or a new one, without signing in.
 
 ### Fixed
 

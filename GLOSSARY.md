@@ -444,7 +444,10 @@ _Avoid_: Battle.net install, launcher prefix
 
 **Install WoW**:
 WoWDeck's guided setup for a player with no WoW yet: it gets Battle.net
-ready and downloads the WoW client the player picks. The player signs in to
+ready and downloads the WoW client the player picks. A player who already
+has a Battle.net can use it instead of a new one; its shortcut stays as the
+player made it. A Battle.net holds one copy of each client, so one that
+already has the chosen client can't take it. The player signs in to
 Battle.net in Battle.net's own window; WoWDeck never handles the account.
 _Avoid_: WoW installer, setup wizard
 

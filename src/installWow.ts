@@ -12,7 +12,6 @@ import type {
   InstallableClient,
   WowFolderChoice,
 } from "../backend/src/api/contracts";
-import { readInstallWowAvailable } from "./battleNetChoice";
 import { battleNetSetup, type BattleNetSetup } from "./battleNetSetup";
 import { battleNetShortcut } from "./battleNetShortcut";
 import { blizzardLocale, blizzardRegion } from "./blizzardLocale";
@@ -28,24 +27,39 @@ import { steamLocale, type SteamLocaleSource } from "./steamLocale";
 export const MACHINE_KEY = "machine";
 
 /**
- * The wizard's pages before Start, in order; the step counter ("1 of 3")
- * counts these. Pages after Start (the run, branding, first Play) follow
- * the run (installRun.ts) and aren't counted.
+ * The wizard's pages before Start, in order. "battleNet" shows only while
+ * a Battle.net is already here (`steps`). The step counter ("1 of 3")
+ * counts the pages shown. Pages after Start (the run, branding, first
+ * Play) follow the run (installRun.ts) and aren't counted.
  */
-export const WIZARD_STEPS = ["client", "location", "start"] as const;
+export const WIZARD_STEPS = ["client", "location", "battleNet", "start"] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
+
+/** The Battle.net Start goes on with: one already here (its shortcut), or a new one. */
+export type BattleNetChoice = { kind: "existing"; battleNet: ExistingBattleNet } | { kind: "new" };
 
 export interface WizardState {
   step: WizardStep;
   /** The client the player chose (its version UID); null keeps the first listed. */
   client: string | null;
+  /**
+   * The Battle.net the player chose: an existing one's appid, or "new";
+   * null keeps the first existing one that can take the client.
+   */
+  battleNet: number | "new" | null;
   /** The WoW folder the player chose; null keeps the default. */
   wowFolder: WowFolderChoice | null;
   /** Why the player's last Custom pick was refused, in a player's words; null when it wasn't. */
   refusal: string | null;
 }
 
-const FIRST_PAGE: WizardState = { step: "client", client: null, wowFolder: null, refusal: null };
+const FIRST_PAGE: WizardState = {
+  step: "client",
+  client: null,
+  battleNet: null,
+  wowFolder: null,
+  refusal: null,
+};
 
 /** Why the engine refused a Custom pick (install.checkWowFolder), in a player's words (C05). */
 const FOLDER_REFUSALS: Record<string, string> = {
@@ -153,8 +167,8 @@ export function createInstallWow({ rpc, clock, setup, openBattleNet, steam }: In
 
   /**
    * The Battle.nets already on this machine: Start's Battle.net path is
-   * known once they are. With none, Start sets up a new one (#407 offers
-   * the ones found).
+   * known once they are. With none, Start sets up a new one; with some,
+   * the Battle.net page offers them.
    */
   const battleNets: KeyedResource<ExistingBattleNet[]> = createKeyedResource<ExistingBattleNet[]>({
     async read() {
@@ -221,13 +235,51 @@ export function createInstallWow({ rpc, clock, setup, openBattleNet, steam }: In
     return offered?.find((c) => c.kind === "default") ?? offered?.[0] ?? null;
   }
 
-  /** Start can run: the client, a WoW folder with room, the Battle.net path and the locale are known. */
+  /**
+   * Whether `battleNet` already has the chosen client. A Battle.net holds
+   * one copy of each, and its Agent refuses a second (#406), so it can't
+   * take the download.
+   */
+  function hasClient(battleNet: ExistingBattleNet): boolean {
+    const client = chosenClient();
+    return client !== null && battleNet.clients.includes(client.versionUid);
+  }
+
+  /**
+   * The Battle.net Start goes on with: the player's choice, else the first
+   * existing one without the chosen client, else a new one. Null while
+   * WoWDeck doesn't know which Battle.nets are here.
+   */
+  function battleNetChoice(): BattleNetChoice | null {
+    const here = battleNets.get(MACHINE_KEY).data;
+    if (!here) return null;
+    if (state.battleNet === "new") return { kind: "new" };
+    const usable = here.filter((battleNet) => !hasClient(battleNet));
+    const chosen = usable.find((b) => b.appId === state.battleNet) ?? usable[0];
+    return chosen ? { kind: "existing", battleNet: chosen } : { kind: "new" };
+  }
+
+  /** The pages shown, in order: the Battle.net page only while a Battle.net is here. */
+  function steps(): WizardStep[] {
+    const here = battleNets.get(MACHINE_KEY).data;
+    return WIZARD_STEPS.filter((step) => step !== "battleNet" || (here?.length ?? 0) > 0);
+  }
+
+  /** The page after `step`. */
+  function after(step: WizardStep): WizardStep {
+    const shown = steps();
+    return (
+      WIZARD_STEPS.slice(WIZARD_STEPS.indexOf(step) + 1).find((s) => shown.includes(s)) ?? "start"
+    );
+  }
+
+  /** Start can run: the client, a WoW folder with room, the Battle.net and the locale are known. */
   function canStart(): boolean {
     return (
       state.step === "start" &&
       chosenClient() !== null &&
       startFolder() !== null &&
-      battleNets.get(MACHINE_KEY).data !== null &&
+      battleNetChoice() !== null &&
       locale.get(MACHINE_KEY).data !== null
     );
   }
@@ -244,23 +296,28 @@ export function createInstallWow({ rpc, clock, setup, openBattleNet, steam }: In
     room,
     canStart,
     openBattleNet,
+    steps,
+    hasClient,
+    battleNet: battleNetChoice,
 
     /** The wizard opens: show what the engine runs, if anything (installRun's attach). */
     attach: (): Promise<void> => run.attach(),
 
     /**
-     * Start: set up Battle.net and start the client download (installRun).
-     * Does nothing until `canStart`.
+     * Start: set up a new Battle.net or take the chosen one, then start the
+     * client download (installRun). Does nothing until `canStart`.
      */
     async start(): Promise<void> {
       const client = chosenClient();
       const folder = startFolder();
       const inferred = locale.get(MACHINE_KEY).data;
-      if (!canStart() || !client || !folder || !inferred) return;
+      const battleNet = battleNetChoice();
+      if (!canStart() || !client || !folder || !inferred || !battleNet) return;
       await run.start({
         download: { versionUid: client.versionUid, folder: folder.folder },
         lang: inferred.lang,
         region: inferred.region,
+        battleNet: battleNet.kind === "existing" ? battleNet.battleNet.appId : null,
       });
     },
 
@@ -276,7 +333,7 @@ export function createInstallWow({ rpc, clock, setup, openBattleNet, steam }: In
 
     /** A on a client: choose it and go on to the next page. */
     chooseClient(versionUid: string): void {
-      set({ ...state, step: WIZARD_STEPS[1], client: versionUid });
+      set({ ...state, step: after("client"), client: versionUid });
     },
 
     /**
@@ -295,7 +352,20 @@ export function createInstallWow({ rpc, clock, setup, openBattleNet, steam }: In
      */
     chooseWowFolder(choice: WowFolderChoice): void {
       if (room(choice) !== "enough") return;
-      set({ ...state, step: WIZARD_STEPS[2], wowFolder: choice, refusal: null });
+      set({ ...state, step: after("location"), wowFolder: choice, refusal: null });
+    },
+
+    /**
+     * A on a Battle.net: an existing one's appid, or "new". Choose it and
+     * go on to Start; an existing one that already has the chosen client
+     * can't be chosen, and nothing happens.
+     */
+    chooseBattleNet(choice: number | "new"): void {
+      if (choice !== "new") {
+        const existing = battleNets.get(MACHINE_KEY).data?.find((b) => b.appId === choice);
+        if (!existing || hasClient(existing)) return;
+      }
+      set({ ...state, step: after("battleNet"), battleNet: choice });
     },
 
     /**
@@ -324,11 +394,12 @@ export function createInstallWow({ rpc, clock, setup, openBattleNet, steam }: In
      * (the caller closes it).
      */
     back(): boolean {
-      const at = WIZARD_STEPS.indexOf(state.step);
+      const shown = steps();
+      const at = shown.indexOf(state.step);
       if (at <= 0) return false;
       // A refused Start is said on the start page only.
       run.reset();
-      set({ ...state, step: WIZARD_STEPS[at - 1]! });
+      set({ ...state, step: shown[at - 1]! });
       return true;
     },
 
@@ -349,6 +420,18 @@ export function createInstallWow({ rpc, clock, setup, openBattleNet, steam }: In
 }
 
 export type InstallWowStore = ReturnType<typeof createInstallWow>;
+
+/**
+ * Whether Install WoW is offered on this machine: never on DroidDeck. A
+ * failed read hides it too, since nothing could be set up then.
+ */
+export async function readInstallWowAvailable(rpc: Rpc): Promise<boolean> {
+  try {
+    return (await rpc("install.available", {})).available;
+  } catch {
+    return false;
+  }
+}
 
 export const installWow = createInstallWow({
   rpc: engine.rpc,

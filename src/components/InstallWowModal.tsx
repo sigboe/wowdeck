@@ -14,13 +14,12 @@ import {
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { InstallRunView } from "../installRun";
 import { FaCheck } from "react-icons/fa";
-import type { WowFolderChoice } from "../../backend/src/api/contracts";
+import type { ExistingBattleNet, WowFolderChoice } from "../../backend/src/api/contracts";
 import { localeName } from "../blizzardLocale";
 import { registerFocusElement, rememberFocus, requestFocus } from "../focusMemory";
 import {
   installWow as defaultWizard,
   MACHINE_KEY,
-  WIZARD_STEPS,
   type InstallWowStore,
   type Room,
   type WizardStep,
@@ -282,15 +281,99 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
   );
 }
 
+/** The Battle.net page's rows' focus memory, by appid (and NEW_ROW). */
+export const BATTLE_NET_ROWS = "installWow.battleNet";
+const NEW_ROW = "new";
+
+/** What an existing Battle.net row says: it can be used, or why not. */
+function battleNetFacts(wizard: InstallWowStore, battleNet: ExistingBattleNet): string {
+  return wizard.hasClient(battleNet)
+    ? `Already has ${wizard.client()?.name ?? "this WoW client"}`
+    : "Use the Battle.net you have";
+}
+
+/**
+ * The Battle.net page, shown only while a Battle.net is already here: each
+ * one, the chosen one (at first the first that can take the client)
+ * checked and focused, and "Set up a new Battle.net" below them. A on a
+ * row chooses it and moves on to Start. A Battle.net that already has the
+ * chosen client is greyed out: its Agent can't download a second copy.
+ */
+function BattleNetPage({ wizard }: { wizard: InstallWowStore }) {
+  const { data } = useResource(wizard.battleNets, MACHINE_KEY);
+  useSyncExternalStore(wizard.subscribe, wizard.get);
+  const choice = wizard.battleNet();
+  const chosen =
+    choice?.kind === "existing" ? String(choice.battleNet.appId) : choice ? NEW_ROW : undefined;
+  // As on the client page: B from Start brings this one back.
+  useEffect(() => {
+    if (chosen) requestFocus(BATTLE_NET_ROWS, chosen);
+  }, [chosen !== undefined]);
+
+  const check = (key: string) =>
+    key === chosen && (
+      <RowGlyph>
+        <FaCheck style={checkStyle} />
+      </RowGlyph>
+    );
+  return (
+    <DialogControlsSection>
+      <DialogControlsSectionHeader>Battle.net</DialogControlsSectionHeader>
+      {(data ?? []).map((battleNet) => {
+        const key = String(battleNet.appId);
+        const grey = wizard.hasClient(battleNet);
+        const label = battleNet.name || "Battle.net";
+        return (
+          <div key={key} data-battle-net={key} data-usable={!grey}>
+            <Field
+              label={grey ? <span style={greyStyle}>{label}</span> : label}
+              description={
+                <span style={grey ? { ...descriptionStyle, ...greyStyle } : descriptionStyle}>
+                  {battleNetFacts(wizard, battleNet)}
+                </span>
+              }
+              focusable
+              highlightOnFocus
+              preferredFocus={key === chosen}
+              ref={(el: HTMLDivElement | null) => registerFocusElement(BATTLE_NET_ROWS, key, el)}
+              onClick={() => wizard.chooseBattleNet(battleNet.appId)}
+              {...(grey ? {} : { onOKActionDescription: "Next" })}
+            >
+              {!grey && check(key)}
+            </Field>
+          </div>
+        );
+      })}
+      <div data-battle-net={NEW_ROW}>
+        <Field
+          label="Set up a new Battle.net"
+          description={
+            <span style={descriptionStyle}>Installs another Battle.net from Blizzard</span>
+          }
+          focusable
+          highlightOnFocus
+          preferredFocus={chosen === NEW_ROW}
+          ref={(el: HTMLDivElement | null) => registerFocusElement(BATTLE_NET_ROWS, NEW_ROW, el)}
+          onClick={() => wizard.chooseBattleNet("new")}
+          onOKActionDescription="Next"
+        >
+          {check(NEW_ROW)}
+        </Field>
+      </div>
+    </DialogControlsSection>
+  );
+}
+
 /** The start page's Start row, focused when the page opens (S21). */
 const START_ROW = { view: "installWow.start", key: "start" } as const;
 
 /**
  * The Battle.net row: whether WoWDeck is still checking for a Battle.net,
- * couldn't (why, and Try again), or sets up a new one.
+ * couldn't (why, and Try again), uses the player's own, or sets up a new one.
  */
 function BattleNetRow({ wizard }: { wizard: InstallWowStore }) {
   const { data, error, refresh } = useResource(wizard.battleNets, MACHINE_KEY);
+  const choice = wizard.battleNet();
   if (!data && error) {
     return (
       <>
@@ -301,6 +384,15 @@ function BattleNetRow({ wizard }: { wizard: InstallWowStore }) {
         />
         <Field label="Try again" focusable highlightOnFocus onClick={() => void refresh()} />
       </>
+    );
+  }
+  if (choice?.kind === "existing") {
+    return (
+      <Field
+        label={choice.battleNet.name || "Battle.net"}
+        focusable
+        description={<span style={descriptionStyle}>Use the Battle.net you have</span>}
+      />
     );
   }
   return (
@@ -352,6 +444,7 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
   useResource(wizard.battleNets, MACHINE_KEY);
   const inferred = useResource(wizard.locale, MACHINE_KEY).data;
   const canStart = wizard.canStart();
+  const existing = wizard.battleNet()?.kind === "existing";
   const run = useSyncExternalStore(wizard.run.subscribe, wizard.run.get);
   useEffect(() => {
     requestFocus(START_ROW.view, START_ROW.key);
@@ -391,7 +484,11 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
       <Field
         label="Start"
         description={
-          <span style={descriptionStyle}>Sets up Battle.net, then starts the download</span>
+          <span style={descriptionStyle}>
+            {existing
+              ? "Starts the download in this Battle.net"
+              : "Sets up Battle.net, then starts the download"}
+          </span>
         }
         focusable
         highlightOnFocus
@@ -504,20 +601,22 @@ function HandoffPage({
 }
 
 /**
- * The run after Start: Battle.net's setup steps, then the run's own, the
- * current one working.
+ * The run after Start: Battle.net's setup steps (none for an existing
+ * Battle.net), then the run's own, the current one working.
  */
 function RunPage({ wizard, run }: { wizard: InstallWowStore; run: InstallRunView }) {
   const setupView = useSyncExternalStore(wizard.setup.subscribe, wizard.setup.get);
   // Start's row is gone: focus the first step rather than whichever row
   // took its place (DEVICE kaptan 2026-12-03). It stays there as steps move (S26).
+  const setsUp = run.phase !== "running" || run.newBattleNet;
+  const setupSteps = setsUp ? SETUP_STEPS : [];
   useEffect(() => {
-    requestFocus(RUN_ROWS, SETUP_STEPS[0]![0]);
+    requestFocus(RUN_ROWS, setsUp ? SETUP_STEPS[0]![0] : "agent");
   }, []);
   // The run's own client: a reopened wizard starts afresh, with no choice of its own.
   const client = useClientName(wizard, run.phase === "running" ? run.versionUid : null);
   const steps: [string, string][] = [
-    ...SETUP_STEPS,
+    ...setupSteps,
     ["agent", "Start Blizzard's downloader"],
     ["download", `Start downloading ${client}`],
   ];
@@ -588,6 +687,7 @@ function CheckingPage() {
 const PAGES: Partial<Record<WizardStep, (p: { wizard: InstallWowStore }) => ReactNode>> = {
   client: ClientPage,
   location: LocationPage,
+  battleNet: BattleNetPage,
   start: StartPage,
 };
 
@@ -611,11 +711,15 @@ export function InstallWowModal({
 }) {
   const { step } = useSyncExternalStore(wizard.subscribe, wizard.get);
   const run = useSyncExternalStore(wizard.run.subscribe, wizard.run.get);
+  // Read from the first page on: whether a Battle.net is here decides
+  // whether the Battle.net page shows, and so the counter.
+  useResource(wizard.battleNets, MACHINE_KEY);
+  const shown = wizard.steps();
   // After Start the run owns the modal: no counter, no Back, and B closes
   // it without stopping the run (G4). So does a run or a download the
   // engine had under way when the wizard opened, and the read of it.
   const afterStart = run.phase !== "idle" && run.phase !== "refused";
-  const at = WIZARD_STEPS.indexOf(step);
+  const at = shown.indexOf(step);
   const back = () => {
     if (!wizard.back()) closeModal();
   };
@@ -649,7 +753,7 @@ export function InstallWowModal({
           <span>Install WoW</span>
           {!afterStart && (
             <span style={counterStyle}>
-              {at + 1} of {WIZARD_STEPS.length}
+              {at + 1} of {shown.length}
             </span>
           )}
         </div>

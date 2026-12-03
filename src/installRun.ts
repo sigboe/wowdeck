@@ -1,9 +1,11 @@
 /**
  * Install WoW's run after Start (GLOSSARY: Install WoW): set up a new
- * Battle.net (battleNetSetup), start the Agent helper in its prefix, read
- * the client's install form for the WoW folder, then start the client
- * download (`install.download`). Once the engine took the download, the
- * engine follows it; the run is done.
+ * Battle.net (battleNetSetup), or register the player's existing one
+ * (`install.useBattleNet`), start the Agent helper in its prefix, read the
+ * client's install form for the WoW folder, then start the client download
+ * (`install.download`). Once the engine took the download, the engine
+ * follows it; the run is done. An existing Battle.net's shortcut is left as
+ * the player made it (ADR 0021): no Steam call touches it.
  *
  * The run lives in module scope, outside the modal, so closing the modal
  * doesn't stop it (G4, P6). Each step is one engine call or job; nothing
@@ -29,8 +31,12 @@ export type InstallRunView =
   | { phase: "idle" }
   /** Reading the engine's state as the wizard opens: a run or a download may be under way. */
   | { phase: "checking" }
-  /** The run is on `step`, for the client `versionUid` (null: a re-attached setup with no download to go on with). */
-  | { phase: "running"; step: RunStep; versionUid: string | null }
+  /**
+   * The run is on `step`, for the client `versionUid` (null: a re-attached
+   * setup with no download to go on with). `newBattleNet`: the run sets up
+   * a new Battle.net, rather than using one already here.
+   */
+  | { phase: "running"; step: RunStep; versionUid: string | null; newBattleNet: boolean }
   /** The engine downloads `versionUid` and follows it now. */
   | { phase: "started"; versionUid: string }
   /**
@@ -52,12 +58,14 @@ export type InstallRunView =
  * there yet; null for a re-attached setup started without one), and the
  * locale and region Battle.net and the client get (blizzardLocale.ts). The
  * client downloads in English when its install form doesn't offer the
- * locale.
+ * locale. `battleNet`: the appid of the existing Battle.net to download
+ * through, which keeps its own language and region; null sets up a new one.
  */
 export interface RunRequest {
   download: SetupDownload | null;
   lang: string;
   region: BlizzardRegion | null;
+  battleNet: number | null;
 }
 
 export interface InstallRunDeps {
@@ -151,23 +159,38 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
       set({ phase: "handoff", appId });
       return;
     }
-    const { versionUid, folder } = request.download;
+    await downloadThrough(appId, request.download, request);
+  }
+
+  /**
+   * Download through the Battle.net of shortcut `appId`: its Agent helper,
+   * the form, then the download. An existing Battle.net is registered
+   * first; whatever fails then ends in the handoff to it.
+   */
+  async function downloadThrough(
+    appId: number,
+    wanted: SetupDownload,
+    request: RunRequest,
+  ): Promise<void> {
+    const { versionUid, folder } = wanted;
     const { region } = request;
+    const newBattleNet = request.battleNet === null;
     let helperStarted = false;
     let downloadAsked = false;
     try {
-      set({ phase: "running", step: "agent", versionUid });
+      set({ phase: "running", step: "agent", versionUid, newBattleNet });
+      if (!newBattleNet) settled(await rpc("install.useBattleNet", { appId }));
       settled(await rpc("install.agentStart", { appId }));
       helperStarted = true;
-      set({ phase: "running", step: "form", versionUid });
+      set({ phase: "running", step: "form", versionUid, newBattleNet });
       const { form } = settled(
         await rpc("install.form", { versionUid, folder, ...(region ? { region } : {}) }),
       );
-      set({ phase: "running", step: "download", versionUid });
+      set({ phase: "running", step: "download", versionUid, newBattleNet });
       downloadAsked = true;
       const language = clientLanguage(request.lang, form.languages);
-      const { download } = settled(await rpc("install.download", { versionUid, folder, language }));
-      set({ phase: "started", versionUid: download.versionUid });
+      const started = settled(await rpc("install.download", { versionUid, folder, language }));
+      set({ phase: "started", versionUid: started.download.versionUid });
     } catch (e) {
       // A download that handed off stopped its helper already; any other
       // failure leaves it running, and Battle.net's own Agent needs the
@@ -188,7 +211,13 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
 
   async function run(request: RunRequest): Promise<void> {
     last = request;
-    set({ phase: "running", step: "battleNet", versionUid: request.download?.versionUid ?? null });
+    const versionUid = request.download?.versionUid ?? null;
+    const existing = request.battleNet;
+    set(
+      existing === null
+        ? { phase: "running", step: "battleNet", versionUid, newBattleNet: true }
+        : { phase: "running", step: "agent", versionUid, newBattleNet: false },
+    );
     // One WoWDeck download at a time: with one under way, Start starts nothing.
     const other = await runningDownload();
     if (other) {
@@ -196,6 +225,12 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
       return;
     }
     const { download, lang, region } = request;
+    if (existing !== null) {
+      // Start always carries a download; with none there is nothing to do in a Battle.net already set up.
+      if (download) await downloadThrough(existing, download, request);
+      else set({ phase: "handoff", appId: existing });
+      return;
+    }
     await setup.start({
       name: NEW_SHORTCUT_NAME,
       lang,
@@ -246,8 +281,18 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
         return;
       }
       // The language and region the setup was started in, so the run downloads in them.
-      last = { download: job.download, lang: job.lang || ENGLISH, region: job.region };
-      set({ phase: "running", step: "battleNet", versionUid: job.download?.versionUid ?? null });
+      last = {
+        download: job.download,
+        lang: job.lang || ENGLISH,
+        region: job.region,
+        battleNet: null,
+      };
+      set({
+        phase: "running",
+        step: "battleNet",
+        versionUid: job.download?.versionUid ?? null,
+        newBattleNet: true,
+      });
       await afterSetup(last);
     },
 
