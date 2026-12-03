@@ -102,7 +102,8 @@ export interface FakeAgentOptions {
   /**
    * A finalize the Agent takes writes what Classic Era's did on kaptan
    * (spike #366, step 5): the client folder, `Data`, `.product.db` and
-   * `Launcher.db` in `game_dir` at once, and `.build.info` (step 9). Only
+   * `Launcher.db` in `game_dir` at once, and `.build.info` (step 9), and
+   * `.battle.net` and `World of Warcraft Launcher.exe` (E-25). Only
    * for a `game_dir` the test owns: Z: is the host's root.
    */
   writesClient?: boolean;
@@ -304,6 +305,10 @@ export class FakeAgent {
     writeFileSync(join(wow, ".product.db"), "db");
     writeFileSync(join(wow, "Launcher.db"), "enUS");
     writeFileSync(join(wow, ".build.info"), `Branch!STRING:0|Product!STRING:0\nus|${uid}\n`);
+    // DEVICE (E-25, E-27 on kaptan, 2026-12-03): the Agent's own cache and the launcher, at once too.
+    mkdirSync(join(wow, ".battle.net", "config"), { recursive: true });
+    writeFileSync(join(wow, ".battle.net", "config", "config.000"), "cfg");
+    writeFileSync(join(wow, "World of Warcraft Launcher.exe"), "MZ");
   }
 
   /** Ask the Agent as the helper would, with its token: what the Agent answers right now. */

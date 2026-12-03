@@ -714,7 +714,7 @@ describe("a client download (install.download)", () => {
 
       expect(JSON.parse(refused.text)).toMatchObject({ error: 2410, error_details: { conflict_op: "update", requested_op: "uninstall", requested_uid: "wow_classic_era" } });
       // By the runner's stop (the helper's stop ends the Agent first) the Agent was gone and every partial file still there.
-      expect(atStop[0]).toEqual({ agentRunning: false, folder: [".build.info", ".product.db", "Data", "Launcher.db", "_classic_era_"] });
+      expect(atStop[0]).toEqual({ agentRunning: false, folder: [".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_classic_era_"] });
       expect(wowFolder()).toEqual([]);
       // The only /uninstall the Agent saw was the test's own.
       expect(e.agent.requests.filter((request) => request.path === "/uninstall")).toHaveLength(1);
@@ -730,7 +730,7 @@ describe("a client download (install.download)", () => {
       await e.download("wow_classic_era");
       await e.until(ended);
 
-      expect(wowFolder()).toEqual([".build.info", ".product.db", "Data", "Launcher.db", "_retail_"]);
+      expect(wowFolder()).toEqual([".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_retail_"]);
       expect(readdirSync(join(FOLDER, "_retail_"))).toEqual(["Wow.exe"]);
       expect(existsSync(beside)).toBe(true);
     });
@@ -762,6 +762,26 @@ describe("a client download (install.download)", () => {
       expect(e.saved.writes[0]!.sharedExisted).toEqual(["Data"]);
     });
 
+    test("the Agent's .battle.net and launcher in a folder that was empty go; ones a Battle.net install left there before stay", async () => {
+      const e = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+      await e.download("wow_classic_era");
+      await e.until(ended);
+      // E-25 on kaptan: these two were all that was left after a handoff.
+      expect(wowFolder()).toEqual([]);
+
+      // A WoW folder whose client the player removed in Battle.net keeps its cache and launcher.
+      mkdirSync(join(FOLDER, ".battle.net"), { recursive: true });
+      writeFileSync(join(FOLDER, ".battle.net", "old"), "theirs");
+      writeFileSync(join(FOLDER, "World of Warcraft Launcher.exe"), "theirs");
+      const again = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+      await again.download("wow_classic_era");
+      await again.until(ended);
+
+      expect(wowFolder()).toEqual([".battle.net", "World of Warcraft Launcher.exe"]);
+      expect(readdirSync(join(FOLDER, ".battle.net")).sort()).toEqual(["config", "old"]);
+      expect(again.saved.writes[0]!.sharedExisted).toEqual([".battle.net", "World of Warcraft Launcher.exe"]);
+    });
+
     test("a WoW folder swapped for a symlink during the download: the cleanup refuses it and keeps everything, in the folder it points to too", async () => {
       const real = join(ROOT, "home/deck/sd/World of Warcraft");
       const e = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
@@ -776,7 +796,7 @@ describe("a client download (install.download)", () => {
       const last = await e.until(ended);
 
       expect(last.phase).toBe("handoff");
-      expect(readdirSync(real).sort()).toEqual([".build.info", ".product.db", "Data", "Launcher.db", "_classic_era_"]);
+      expect(readdirSync(real).sort()).toEqual([".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_classic_era_"]);
       expect(lstatSync(FOLDER).isSymbolicLink()).toBe(true);
       expect(logged.join("\n")).toContain('"cleanup":"kept","reason":"not_a_folder"');
     });
@@ -813,7 +833,8 @@ describe("a client download (install.download)", () => {
       expect(log).toContain('"download":"handoff"');
       expect(log).toContain('"cleanup":"removed"');
       expect(log).not.toContain(ROOT);
-      expect(log).not.toContain("World of Warcraft");
+      // The launcher's own name is a removed entry; the folder's name never shows.
+      expect(log.replaceAll("World of Warcraft Launcher.exe", "")).not.toContain("World of Warcraft");
     });
   });
 
@@ -1043,7 +1064,7 @@ describe("recovery: an Agent lost while it downloads is started again and asked 
     expect(finalizes(e.agent)).toHaveLength(1);
     // What a second install call would have met: the Agent refuses a finalize after the kill (recorded 405).
     expect(e.agent.ask("POST", "/install/wow_classic_era", finalizes(e.agent)[0]!.body).status).toBe(405);
-    expect(wowFolder()).toEqual([".build.info", ".product.db", "Data", "Launcher.db", "_classic_era_"]);
+    expect(wowFolder()).toEqual([".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_classic_era_"]);
     expect(logged.join("\n")).toContain('"recover":"resumed"');
   });
 
@@ -1209,7 +1230,7 @@ describe("cancel (install.cancel): the partial client goes, Battle.net stays, an
     expect(cancelled.result!.download).toMatchObject({ phase: "cancelled", appId: APPID, versionUid: "wow_classic_era", error: null, bytesPerSecond: 0 });
     expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "stopping", "cancelled"]);
     expect(e.events.find((event) => event.phase === "stopping")!.error).toBeNull();
-    expect(atStop[0]).toEqual({ agentRunning: false, folder: [".build.info", ".product.db", "Data", "Launcher.db", "_classic_era_"] });
+    expect(atStop[0]).toEqual({ agentRunning: false, folder: [".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_classic_era_"] });
     expect(wowFolder()).toEqual([]);
     expect(battleNetKept()).toBe(true);
     expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
@@ -1389,7 +1410,8 @@ describe("cancel (install.cancel): the partial client goes, Battle.net stays, an
     expect(log).toContain('"cancel":"cancelled"');
     expect(log).toContain('"cleanup":"removed"');
     expect(log).not.toContain(ROOT);
-    expect(log).not.toContain("World of Warcraft");
+    // The launcher's own name is a removed entry; the folder's name never shows.
+    expect(log.replaceAll("World of Warcraft Launcher.exe", "")).not.toContain("World of Warcraft");
   });
 });
 
@@ -1572,7 +1594,7 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
     expect(last).toMatchObject({ phase: "handoff", appId: APPID, error: { code: "battle_net_gone" } });
     expect(AGENT_HANDOFF_CODES).toContain("battle_net_gone");
     expect(e.agent.started).toHaveLength(1);
-    expect(wowFolder()).toEqual([".build.info", ".product.db", "Data", "Launcher.db", "_retail_"]);
+    expect(wowFolder()).toEqual([".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_retail_"]);
     expect(existsSync(join(FOLDER, "_retail_", "Wow.exe"))).toBe(true);
   });
 
@@ -1603,7 +1625,7 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
     const r = await restarted(e);
     await r.until(ended);
 
-    expect(wowFolder()).toEqual([".build.info", ".product.db", "Data", "Launcher.db"]);
+    expect(wowFolder()).toEqual([".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe"]);
   });
 
   test("registering carries on: the client is registered and finished, with no Agent started", async () => {

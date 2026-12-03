@@ -14,7 +14,9 @@
  * folder: CASC's `Data` holds every client's files, and `.build.info`,
  * `.product.db` and `Launcher.db` hold one row or setting per client.
  * `.patch.result` is Battle.net's own root file after a patch; kaptan's
- * fresh install hadn't written one yet.
+ * fresh install hadn't written one yet. The Agent also makes its cache
+ * `.battle.net` and `World of Warcraft Launcher.exe` at the root as a
+ * download begins (E-25 on kaptan, 2026-12-03), shared the same way.
  *
  * The rule:
  * - the client's own folder always goes;
@@ -43,7 +45,15 @@ import { lstat, readdir, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 /** Battle.net's files at a WoW folder's root, shared by every client in it (see above). */
-export const SHARED_ROOT_ENTRIES: readonly string[] = ["Data", ".build.info", ".product.db", "Launcher.db", ".patch.result"];
+export const SHARED_ROOT_ENTRIES: readonly string[] = [
+  "Data",
+  ".build.info",
+  ".product.db",
+  "Launcher.db",
+  ".patch.result",
+  ".battle.net",
+  "World of Warcraft Launcher.exe",
+];
 
 /** Blizzard's client folder names: `_retail_`, `_classic_era_`, `_xptr_`. */
 const CLIENT_FOLDER = /^_[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*_$/;
