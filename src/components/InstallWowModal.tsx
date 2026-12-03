@@ -6,13 +6,14 @@ import {
   DialogFooter,
   DialogHeader,
   Field,
+  Focusable,
   ModalRoot,
   showModal,
   Spinner,
 } from "@decky/ui";
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { FaCheck } from "react-icons/fa";
-import { rememberFocus, requestFocus } from "../focusMemory";
+import { registerFocusElement, rememberFocus, requestFocus } from "../focusMemory";
 import {
   installWow as defaultWizard,
   MACHINE_KEY,
@@ -30,6 +31,9 @@ import { ScrollBuffer } from "./ScrollBuffer";
 /** Find WoW's button that opens the wizard; focus goes back to it on close (S36). */
 export const INSTALL_WOW_ROW = { view: QAM_VIEW.installed, key: "installWow" } as const;
 
+/** The client rows' focus memory: B from the next page lands on the chosen client (S21). */
+export const CLIENT_ROWS = "installWow.client";
+
 const counterStyle = { color: STEAM.textMuted, fontSize: STEAM_FONT.body, fontWeight: "normal" };
 const checkStyle = { width: "16px", color: STEAM.positive };
 
@@ -41,6 +45,12 @@ const checkStyle = { width: "16px", color: STEAM.positive };
 function ClientPage({ wizard }: { wizard: InstallWowStore }) {
   const { data, error, refresh } = useResource(wizard.clients, MACHINE_KEY);
   const chosen = wizard.client();
+  // Steam's preferredFocus counts only when the modal opens, not when B
+  // brings this page back (DEVICE kaptan 2026-12-03), so focus it here.
+  const chosenUid = chosen?.versionUid;
+  useEffect(() => {
+    if (chosenUid) requestFocus(CLIENT_ROWS, chosenUid);
+  }, [chosenUid !== undefined]);
 
   if (!data && error) {
     return (
@@ -94,11 +104,14 @@ function ClientPage({ wizard }: { wizard: InstallWowStore }) {
             label={client.name}
             focusable
             highlightOnFocus
-            preferredFocus={client.versionUid === chosen?.versionUid}
+            preferredFocus={client.versionUid === chosenUid}
+            ref={(el: HTMLDivElement | null) =>
+              registerFocusElement(CLIENT_ROWS, client.versionUid, el)
+            }
             onClick={() => wizard.chooseClient(client.versionUid)}
             onOKActionDescription="Next"
           >
-            {client.versionUid === chosen?.versionUid && (
+            {client.versionUid === chosenUid && (
               <RowGlyph>
                 <FaCheck style={checkStyle} />
               </RowGlyph>
@@ -134,6 +147,11 @@ const PAGES: Partial<Record<WizardStep, (p: { wizard: InstallWowStore }) => Reac
  * goes one page back, and on the first page closes the wizard. Its state
  * lives in the wizard store (installWow.ts), so it outlives the QAM panel
  * the modal unmounts (G4).
+ *
+ * Steam's ModalRoot closes the modal after running its onCancel, whatever
+ * that does (DEVICE kaptan 2026-12-03: B on page 2 closed the wizard). So
+ * past the first page, B is taken before it reaches ModalRoot: by the page
+ * and by the footer button, whose onCancelButton Steam's nav tree runs first.
  */
 export function InstallWowModal({
   wizard = defaultWizard,
@@ -147,12 +165,21 @@ export function InstallWowModal({
   const back = () => {
     if (!wizard.back()) closeModal();
   };
+  const backOnB =
+    at > 0 ? { onCancelButton: back, onCancelActionDescription: "Back" } : ({} as const);
   const Page = PAGES[step];
 
   return (
-    <ModalRoot onCancel={back} closeModal={closeModal} bAllowFullSize>
+    <ModalRoot onCancel={closeModal} closeModal={closeModal} bAllowFullSize>
       <DialogHeader>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+        <div
+          style={{
+            display: "flex",
+            width: "100%",
+            justifyContent: "space-between",
+            alignItems: "baseline",
+          }}
+        >
           <span>Install WoW</span>
           <span style={counterStyle}>
             {at + 1} of {WIZARD_STEPS.length}
@@ -161,10 +188,14 @@ export function InstallWowModal({
       </DialogHeader>
       <DialogBody>
         <style>{wowupModalStyleCss()}</style>
-        <ScrollBuffer>{Page && <Page wizard={wizard} />}</ScrollBuffer>
+        <ScrollBuffer>
+          <Focusable {...backOnB}>{Page && <Page wizard={wizard} />}</Focusable>
+        </ScrollBuffer>
       </DialogBody>
       <DialogFooter>
-        <DialogButton onClick={back}>{at === 0 ? "Cancel" : "Back"}</DialogButton>
+        <DialogButton {...backOnB} onClick={back}>
+          {at === 0 ? "Cancel" : "Back"}
+        </DialogButton>
       </DialogFooter>
     </ModalRoot>
   );
@@ -184,7 +215,11 @@ export function openInstallWowModal({
 }: { wizard?: InstallWowStore; show?: Show } = {}): void {
   rememberFocus(INSTALL_WOW_ROW.view, INSTALL_WOW_ROW.key);
   wizard.reset();
+  let closed = false;
+  // ModalRoot may call both onCancel and closeModal for one B.
   const close = () => {
+    if (closed) return;
+    closed = true;
     modal.Close();
     wizard.reset();
     requestFocus(INSTALL_WOW_ROW.view, INSTALL_WOW_ROW.key);

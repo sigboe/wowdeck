@@ -13,11 +13,40 @@ mock.module("@decky/api", () => ({
   FileSelectionType: { FOLDER: 1 },
   openFilePicker: () => {},
 }));
-// B is Escape on a Steam modal (recipe R8): the stand-in runs ModalRoot's onCancel on it.
+type CancelProps = { children?: ReactNode; onCancelButton?: () => void };
+// B is Escape (recipe R8). It goes up Steam's nav tree from the focused row:
+// the first node with onCancelButton takes it; otherwise ModalRoot runs its
+// onCancel and closes the modal (DEVICE kaptan 2026-12-03).
 mock.module("@decky/ui", () => ({
   ...deckyUiStub,
-  ModalRoot: ({ children, onCancel }: { children?: ReactNode; onCancel?: () => void }) => (
-    <div role="dialog" onKeyDown={(e) => e.key === "Escape" && onCancel?.()}>
+  ModalRoot: ({
+    children,
+    onCancel,
+    closeModal,
+  }: {
+    children?: ReactNode;
+    onCancel?: () => void;
+    closeModal?: () => void;
+  }) => (
+    <div
+      role="dialog"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        onCancel?.();
+        closeModal?.();
+      }}
+    >
+      {children}
+    </div>
+  ),
+  Focusable: ({ children, onCancelButton }: CancelProps) => (
+    <div
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !onCancelButton) return;
+        e.stopPropagation();
+        onCancelButton();
+      }}
+    >
       {children}
     </div>
   ),
@@ -27,6 +56,7 @@ const { FindWowWidget } = await import("./components/FindWowWidget");
 const { createInstallWow } = await import("./installWow");
 const { rememberedFocus, forgetFocus } = await import("./focusMemory");
 const { QAM_VIEW } = await import("./qamState");
+const { CLIENT_ROWS } = await import("./components/InstallWowModal");
 
 let dom: JSDOM;
 let root: Root;
@@ -214,7 +244,8 @@ describe("Install WoW's client page", () => {
 /** B on the open modal. */
 const pressB = () =>
   act(async () =>
-    modal()!.dispatchEvent(
+    // From the page's first row, where focus is.
+    (modal()!.querySelector("b") ?? modal()!).dispatchEvent(
       new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     ),
   );
@@ -231,6 +262,8 @@ describe("moving through Install WoW", () => {
     await pressB();
     expect(modal()!.textContent).toContain("1 of 3");
     expect(clientRows()).toEqual(["Retail", "Classic Era ✓", "Forever"]);
+    // Focus goes back to the chosen client, not the first row (S21).
+    expect(rememberedFocus(CLIENT_ROWS)).toBe("wow_classic_era");
   });
 
   test("B on the first page closes the wizard and focus goes back to Install WoW", async () => {
