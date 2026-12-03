@@ -1,0 +1,7 @@
+{"at": "2026-12-03 08:42:13.0603 UTC", "method": "GET", "path": "/agent", "status": 200, "ms": 67.203, "state": 1007, "version": "2.42.1.9886", "region": "eu", "authorization": "<redacted>", "body": "<not exported>"}
+{"at": "2026-12-03 08:42:13.0895 UTC", "method": "GET", "path": "/agent", "status": 200, "ms": 0.167, "state": 1004, "version": "2.42.1.9886", "region": "eu", "authorization": "<redacted>", "body": "<not exported>"}
+{"at": "2026-12-03 08:42:13.0902 UTC", "method": "POST", "path": "/update", "status": 200, "ms": 0.284, "state": null, "version": null, "region": null, "authorization": "<redacted>", "body": "<not exported>"}
+{"at": "2026-12-03 08:42:16.0204 UTC", "method": "GET", "path": "/update/wow_classic_era", "status": 200, "ms": 0.807, "state": 1003, "version": null, "region": "us", "authorization": "<redacted>", "body": "<not exported>"}
+{"at": "2026-12-03 08:42:18.0494 UTC", "method": "GET", "path": "/update/wow_classic_era", "status": 200, "ms": 0.536, "state": 1003, "version": null, "region": "us", "authorization": "<redacted>", "body": "<not exported>"}
+{"at": "2026-12-03 08:42:23.0077 UTC", "method": "GET", "path": "/update/wow_classic_era", "status": 200, "ms": 0.465, "state": 1003, "version": null, "region": "us", "authorization": "<redacted>", "body": "<not exported>"}
+{"at": "2026-12-03 08:42:25.0379 UTC", "method": "GET", "path": "/update/wow_classic_era", "status": 200, "ms": 0.468, "state": 1003, "version": null, "region": "us", "authorization": "<redacted>", "body": "<not exported>"}

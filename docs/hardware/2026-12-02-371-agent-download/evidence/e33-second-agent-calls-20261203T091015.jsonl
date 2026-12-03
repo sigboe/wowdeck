@@ -1,0 +1,4 @@
+{"at": "2026-12-03 09:10:16.0615 UTC", "method": "GET", "path": "/agent", "status": 200, "ms": 0.221, "state": 1007, "version": "2.42.1.9886", "region": "eu", "authorization": "<redacted>", "body": "<not exported>"}
+{"at": "2026-12-03 09:10:16.0881 UTC", "method": "POST", "path": "/update", "status": 200, "ms": 0.147, "state": null, "version": null, "region": null, "authorization": "<redacted>", "body": "<not exported>"}
+{"at": "2026-12-03 09:10:17.0894 UTC", "method": "GET", "path": "/agent", "status": 200, "ms": 0.143, "state": 1003, "version": "2.42.1.9886", "region": "eu", "authorization": "<redacted>", "body": "<not exported>"}
+{"at": "2026-12-03 09:10:18.0912 UTC", "method": "GET", "path": "/agent", "status": 200, "ms": 0.193, "state": 1004, "version": "2.42.1.9886", "region": "eu", "authorization": "<redacted>", "body": "<not exported>"}

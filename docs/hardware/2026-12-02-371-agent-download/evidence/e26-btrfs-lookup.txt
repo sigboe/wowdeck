@@ -1,0 +1,60 @@
+7.3.1
+stat: cannot statx '/home/sigurdb/Games/wowdeck-e26a/_classic_era_/WoWClassic.exe': No such file or directory
+stat: cannot statx '/home/sigurdb/Games/wowdeck-e26a/_classic_era_/WoWClassic.exe': No such file or directory
+stat: cannot statx '/home/sigurdb/Games/wowdeck-e26a/_classic_era_/WoWClassic.exe': No such file or directory
+stat: cannot statx '/home/sigurdb/Games/wowdeck-e26a/_classic_era_/WoWClassic.exe': No such file or directory
+stat: cannot statx '/home/sigurdb/Games/wowdeck-e26a/_classic_era_/WoWClassic.exe': No such file or directory
+stat: cannot statx '/home/sigurdb/Games/wowdeck-e26a/_classic_era_/WoWClassic.exe': No such file or directory
+--- readdir ---
+WowClassic.exe
+WowClassic_loader.dll
+--- flags via ioctl (python) ---
+/home/sigurdb/Games ERR [Errno 25] Inappropriate ioctl for device
+/home/sigurdb/Games/wowdeck-e26a ERR [Errno 25] Inappropriate ioctl for device
+/home/sigurdb/Games/wowdeck-e26a/_classic_era_ ERR [Errno 25] Inappropriate ioctl for device
+/home/sigurdb/Games/wowdeck-e26a/Data ERR [Errno 25] Inappropriate ioctl for device
+/home/sigurdb/Games/World of Warcraft ERR [Errno 25] Inappropriate ioctl for device
+tmpfs on / type tmpfs (rw,relatime,size=12582912k,mode=755)
+/dev/mapper/crypted on /home type btrfs (rw,noatime,compress=zstd:3,ssd,discard=async,space_cache=v2,subvolid=256,subvol=/home)
+total 24
+drwxr-xr-x 1 sigurdb users 172 2026-12-03 06:38 .
+drwxr-xr-x 1 sigurdb users   4 2026-12-03 06:38 ..
+-rw-r--r-- 1 sigurdb users   3 2026-12-03 06:38 classic.exe
+-rw-r--r-- 1 sigurdb users   3 2026-12-03 06:38 foo_WowClassic.exe
+-rw-r--r-- 1 sigurdb users   3 2026-12-03 06:38 Wowclassic2.exe
+-rw-r--r-- 1 sigurdb users   3 2026-12-03 06:38 WowClassic.exe
+-rw-r--r-- 1 sigurdb users   3 2026-12-03 06:38 wowclassic.exe
+-rw-r--r-- 1 sigurdb users   3 2026-12-03 06:38 WowClassic.txt
+--- stat by absolute path ---
+/home/sigurdb/Games/wowdeck-e26b/_t/WowClassic.exe 3
+/home/sigurdb/Games/wowdeck-e26b/_t/WowClassic.txt 3
+/home/sigurdb/Games/wowdeck-e26b/_t/wowclassic.exe 3
+/home/sigurdb/Games/wowdeck-e26b/_t/Wowclassic2.exe 3
+/home/sigurdb/Games/wowdeck-e26b/_t/foo_WowClassic.exe 3
+/home/sigurdb/Games/wowdeck-e26b/_t/classic.exe 3
+--- stat relative ---
+WowClassic.exe 3
+WowClassic.txt 3
+wowclassic.exe 3
+--- the real one, python by dir fd ---
+dirfd stat WowClassic.exe 64858320
+path stat WowClassic.exe 64858320
+dirfd stat BlizzardError.exe 796296
+path stat BlizzardError.exe 796296
+dirfd stat WowClassic_loader.dll 38997200
+path stat WowClassic_loader.dll 38997200
+readdir: ['WowClassic.exe', 'WowClassic_loader.dll']
+2026-12-03 06:39:26
+bash [ -f ]: yes
+bash [ -e ] BlizzardError: yes
+coreutils stat: 64858320
+cat open by path: 64858320
+find by path: /home/sigurdb/Games/wowdeck-e26a/_classic_era_/WowClassic.exe
+realpath: /home/sigurdb/Games/wowdeck-e26a/_classic_era_/WowClassic.exe
+statx flags=0 rc 0 errno 0 size 64858320
+statx SYNC_AS_STAT rc -1 errno 22 size 0
+AT_SYMLINK_NOFOLLOW|SYNC_AS_STAT rc 0 errno 22 size 64858320
+AT_NO_AUTOMOUNT rc 0 errno 22 size 64858320
+open by path ok 64858320
+os.stat 64858320 os.lstat 64858320
+which stat: /run/current-system/sw/bin/stat stat (GNU coreutils) 9.12

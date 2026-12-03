@@ -1,0 +1,4 @@
+["2026-12-03T05:51:28.451Z",{"phase":"handoff","percent":0,"done":null,"total":null,"rate":0,"left":null,"playable":false,"code":"agent_unexpected","pausedBy":null,"installationId":null,"appId":3988958903}]
+["2026-12-03T05:51:28.451Z",{"_broke":true}]
+["2026-12-03T06:02:18.225Z",{"phase":"finished","percent":100,"done":4401709011,"total":4401709011,"rate":0,"left":null,"playable":true,"code":null,"pausedBy":null,"installationId":"c9ab7e12781e","appId":3988958903}]
+["2026-12-03T06:02:18.225Z",{"_broke":true}]

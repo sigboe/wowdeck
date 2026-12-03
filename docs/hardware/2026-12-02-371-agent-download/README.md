@@ -347,3 +347,344 @@ Warnings in the log set, none blocking the download:
 ### State left on kaptan
 
 The client stays at `/home/sigurdb/Games/World of Warcraft Classic Era`, unregistered, next to the earlier `World of Warcraft`. The build stays installed: engine `44fa8180…`, PID 50954. No process in the prefix, mailbox gone; the Agent's log folder grew by one set of 8 files (66 files now). Both tunnels of this run are closed and `deck down` had nothing to restore ([down](evidence/e24-down.log)). Steam and Decky were untouched; no sudo, sign-in, Steam restart, commit or push. The session paused on a usage limit between 17:45 and 23:50; the final check ran at 23:54 and found the same state.
+
+## E-23 recheck on b94b33d: passed
+
+DEVICE, 2026-12-03, 00:33 to 00:43 CET, kaptan. **The form's `estimating` flag tells the placeholder from the estimate.** The first two reads answered `needsUpTo` 11500000000 with `estimating` true; the third, 2.8 s after the first, answered 4800000000 with `estimating` false. Every call is **RPC**, through the plugin's `rpc` over the tunnel [e24-tunnel2.sh](evidence/e24-tunnel2.sh) opens; SSH supplied the folder, the prefix and the logs.
+
+### Build, fixture and method
+
+- Source `feat/370-battlenet-setup` at `b94b33dd97627c1f308fdac31dbfac1d05f8a297`, `/home/sigurdb/project/wowdeck-370`, no tracked change. `deck up --engine` built and deployed `index.js` and the engine; `main.py` hashed the same as before. Engine PID 50954 → 67427. [Deployment](evidence/e23b-up.log)
+- Installed SHA-256: engine `ffb6b8ff6297bca4dbf6495cbe66061cdeeb80b1a1e27a5dcc4b175267497c3c`, frontend `a56717c674527e831458f49ace0ca10840858429e0f19da2cbe50aa11d3e6688`, main.py `883f94cc4b5919fa5bc3b97688e76012913bbc0b71845c49f0a53afdb962001b`, each equal to the local build. [Hashes](evidence/e23b-hashes.log)
+- Before the deploy: no process in the fixture prefix, no WoW, Battle.net, Agent, cscript or wineserver process, mailbox absent, E-24's client in place. [Pre-flight](evidence/e23b-preflight-before.log)
+- Fixture appid 3988958903 as above. The kaptan runner is the checkout's `deck.mjs` with the same substitutions as before ([refresh script](evidence/e23b-kaptan-runner-refresh.py), [wrapper](evidence/e23b-kaptan-runner.sh)); the scratch copy matched a fresh regeneration byte for byte.
+- The harness for this and the rows below: [e23b.sh](evidence/e23b.sh), the shared [library](evidence/e23b-harness-lib.sh), [remote probes](evidence/e23b-remote-probes.sh), the CEF caller [cef.mjs](evidence/e23b-cef.mjs) (one `Runtime.evaluate` with a long timeout, since the runner's `eval` and its focus reads stop at 10 s), the events listener [start](evidence/e23b-events-start.js) / [page](evidence/e23b-events-page.js) / [stop](evidence/e23b-events-stop.js), the SSH control master [ctl.sh](evidence/e23b-ctl.sh), and the after-row reads [post.sh](evidence/e23b-post.sh), [calls-summary.mjs](evidence/e23b-calls-summary.mjs).
+- One slip: the script's first attempt sent its CEF calls to the runner's default port 18080 and could not run `ctl.sh`, which was mode 644. No engine call went through ([first attempt](evidence/e23b-run-first-attempt.log)); the prefix was idle before the second.
+
+### Results
+
+The form was read for `wow_classic_era` and `/home/sigurdb/Games/wowdeck-e23b-form-test`, which never existed: the form needs no folder and makes none. [Run](evidence/e23b-run.log), [the reads](evidence/e23b-forms.json), [the page loop](evidence/e23b-forms.js).
+
+| Step | Result | Evidence (DEVICE, RPC unless named) |
+| --- | --- | --- |
+| `install.agentStart {"appId":3988958903}` | passed | `{"appId":3988958903}` at 00:41:50, 7 s after the call; before it `agent: null`. Status: 2.42.1.9886, `us`, state 1007, `polls` 0. |
+| First read: `needsUpTo` 11500000000, `estimating` true | passed | 00:41:51.9, 0.3 s after the loop began, 255 ms. |
+| Second read right away: may still | passed | 00:41:52.1, 0.5 s after the first: 11500000000, `estimating` true, 253 ms. |
+| Third read: the estimate, `estimating` false | passed | 00:41:54.4, 2.8 s after the first: 4800000000, `estimating` false, 256 ms. The estimate came sooner than the row's 12 s. |
+| Ten languages, `enUS` first; `minSpec` | passed | `["enUS","esMX","ptBR","deDE","esES","frFR","ruRU","koKR","zhTW","zhCN"]` and `{"os":"Windows 7","ramMb":2048,"cpuMhz":2600,"requires64bit":true}` in all three. |
+| Each answer in a few seconds | passed | 253 to 256 ms each. |
+| The engine log names the flag | passed | `{"component":"install","form":"wow_classic_era","needsUpTo":11500000000,"estimating":true}` at 00:41:52.120 and 00:41:52.374, then `"needsUpTo":4800000000,"estimating":false` at 00:41:54.630. [Engine log](evidence/e23b-engine-log.log) |
+| `install.agentStop`; nothing left | passed | `{"appId":3988958903}` at 00:41:59, status `{agent:null}` at 00:42:00; prefix processes `[]`, mailbox gone at 00:42:01. During the run the prefix held the usual chain: headless gamescope (parent the engine, 67427), `proton run … cscript.exe //nologo … agent-helper.js`, `Agent.exe --internalclienttools`; the helper's `state` file read `ready` with `authorization` `<redacted>` and no other authorization value in the file. |
+| The engine log has no token | passed | 0 matches for `token` or `authorization` in any case in the five engine logs and Decky's journal; this start's token (19 characters) occurs 0 times. [Token check](evidence/e23b-token-check.log) |
+
+Blizzard's Agent log for this start ([calls](evidence/e23b-agent-calls-20261202T234150.jsonl), [redacted lines](evidence/e23b-agent-logs-redacted-20261202T234150.log)) holds two `Request POST /install`, both 201 in 2.1 ms with the three-field body and no `monitor_pid`, where the engine made three reads: the first two came 255 ms apart. Which read is missing from the Agent's log can't be told from the stamps. Nothing else differs from the earlier passes.
+
+### State left on kaptan
+
+Engine `ffb6b8ff…`, PID 67427; no process in the prefix, mailbox gone, the test folder never existed. The runner's own tunnel is closed; tunnel2 (tolerant keepalives) and one SSH control master of this run stay open for the rows that follow and are closed at the end of the run.
+
+## E-25 Agent killed every second (b94b33d): failed on one claim
+
+DEVICE, 2026-12-03, 05:53 to 06:00 CET, kaptan. **The handoff came as the row says, 5 min 10 s after the first kill: `resuming` through three recoveries, then `stopping` → `handoff` with `agent_lost`; the engine log shows `recover` `lost` with attempts 1 to 3 and then `gave_up`; nothing is left in the prefix; Battle.net's shortcut opens its sign-in.** One claim failed: the WoW folder is not empty after the handoff. The download's own `.battle.net` and `World of Warcraft Launcher.exe` stay in it, 10,965,828 bytes in 85 files.
+
+Verdicts: the state sequence PASS, `agent_lost` with the shortcut's `appId` PASS, the engine log PASS, `install.agentStatus` null PASS, nothing left in the prefix PASS, **the WoW folder empty FAIL**, Battle.net's launcher and sign-in PASS, the log names the removed entries with no folder or token PASS.
+
+Four attempts before this one are invalid and left no result here: the first and second broke in the harness, the third got `agent_unexpected` from the Agent at the finalize, and the fourth's kill loop ended at once, so its download ran to 100 % ([first](evidence/e25-first-attempt-run.log), [second](evidence/e25-second-attempt-run.log), [third](evidence/e25-third-attempt-run.log), [fourth](evidence/e25-fourth-attempt-run.log)).
+
+### Why the fourth attempt's loop ended at once, and the fix
+
+- The device still held the fourth attempt's script, `/tmp/wowdeck-e2x/e25kill.sh`: `while (( $(date +%s) < end )) && [ ! -e "$WORK/killloop.stop" ]; do pkill …; sleep 1; done`. It ran no iteration in 7 ms, so a condition was false at its first check. Its limit was 480 s ahead, so the stop file was there. `/tmp/wowdeck-e2x/killloop.stop` is on the device, only the probes' `kill_loop_stop` writes it, and no attempt's script removed it first. Which attempt left it is not in the logs. [Pre-flight](evidence/e25-preflight.log)
+- The loop of this run runs from a file, so `pgrep -f` can't match its own shell (the row's inline loop, sent as `ssh host "while …; do pkill -f …; done"`, kills its own parent shell with its first kill). Its stop file is unique to its name and removed first. It kills only an `Agent.exe --internalclienttools` whose environment names the fixture prefix, and it writes one line per kill with the pid. [Probes](evidence/e25-final-remote-probes.sh)
+- Dry run, 05:52, with an idle helper and no download: the loop killed the Agent (pid 206198) 40 ms after it started. Eight seconds later no Agent was in the prefix, the helper's state read `failed`, and `install.agentStatus` answered `agent_gone`. The loop's log says 1 kill. `install.agentStop` then answered `{appId: null}`, since the helper had ended by itself. [Dry run](evidence/e25-final-killloop-dryrun.log)
+
+### Build, fixture and method
+
+- Installed build unchanged and equal to the local build of b94b33d: engine `ffb6b8ff…`, frontend `a56717c6…`, main.py `883f94cc…`, engine PID 67427. [Hashes](evidence/e25-preflight.log)
+- Pre-flight, 05:46: the earlier run's last cleanup (01:16) had already stopped its helper, so there was nothing to bring back. Prefix processes `[]`, mailbox gone, `install.agentStatus` `{agent: null}`, `install.agentStop` `{appId: null}`, no `installWowDownload` in `state.json`. `install.downloadState` still answered the fourth attempt's `finished` download, from memory. `wowdeck-e25` was gone. E-24's client was at `/home/sigurdb/wowdeck-held/World of Warcraft Classic Era`. The earlier run's tunnel (pid 2741161) and control master (pid 2742236) answered and were reused.
+- Fixture appid 3988958903. The WoW folder `/home/sigurdb/Games/wowdeck-e25`, made empty at 05:53:43; 133 GB free. Every engine call is **RPC** over tunnel2; the probes and the kill loop go over the control master.
+- The run: [orchestration](evidence/e25-final-orchestration.sh), [library](evidence/e25-final-harness-lib.sh), [run log](evidence/e25-final-run.log), the poll's reads [to 5 %](evidence/e25-final-poll-5pct.jsonl) and [to the end](evidence/e25-final-poll.jsonl) ([transitions](evidence/e25-final-timeline.txt)), the [sampler](evidence/e25-final-samples.log) (folder bytes and network every 10 s), the [engine log](evidence/e25-final-engine-log.log), the Agent's [calls](evidence/e25-final-agent-calls-20261203T045350.jsonl), the [token check](evidence/e25-final-token-check.log), [post](evidence/e25-final-post.log).
+- The events listener kept no record this time: it counted 22 frames with `install.` in them and parsed none, so the scratch listener's shape no longer matched. The timeline stands on the 2 s poll, the engine log, the kill loop's log and the sampler. The listener is rewritten for the rows below ([start](evidence/e25-final-events-start.js)).
+
+### E-25 / #392: results
+
+| Step | Verdict | Evidence (DEVICE, RPC unless named) |
+| --- | --- | --- |
+| Form and `install.download` for `wow_classic_era` into the empty folder | PASS | Form 11500000000 with `estimating` true, then 4800000000 with `estimating` false 2.5 s later. `install.download` answered `preparing`. The Agent took the finalize at 05:53:54.12, 200 in 22 ms. |
+| `downloading` past 5 %, then the kill loop | PASS | The poll read `downloading` 5.89 %, 259,096,702 of 4,401,709,011 bytes, 12.4 MB/s, at 05:54:31.8. The loop started at 05:54:33.88 and killed the Agent at 05:54:33.93. |
+| `downloading` → `resuming`, there through three recoveries, then `stopping` → `handoff` | PASS | Engine log: `resuming` 05:54:36.2, `stopping` 05:59:43.5, `handoff` 05:59:43.8. The poll read `resuming` 6.78 % from 05:54:39.5 to 05:59:45.2 without one other phase, then `handoff`. |
+| Within about 6 minutes | PASS | 5 min 10 s from the first kill to the handoff. Each recovery took about 101 s: the helper's start waits for an Agent the loop kills as it appears, and ends in `agent_no_answer`. |
+| `error.code` `agent_lost`, `appId` the shortcut's | PASS | 05:59:56: `phase: handoff`, `error: {code: agent_lost}`, `appId: 3988958903`, 6.78 %, 298,377,871 / 4,401,709,011 bytes. |
+| Engine log: `recover` `lost` attempts 1 to 3, then `gave_up` | PASS | `recover lost … agent_unreachable, attempt 1` 05:54:36.2; `agent_no_answer, attempt 2` 05:56:17.8; `attempt 3` 05:58:02.2; `recover gave_up` 05:59:43.5. The loop's log: 4 kills, pids 209913, 215567, 225930, 236238, at 05:54:33, 05:54:47, 05:56:29 and 05:58:13. |
+| `install.agentStatus` answers null | PASS | 05:59:56: `{"result":{"agent":null},"error":null}`. |
+| Nothing is left running in the prefix | PASS | 05:59:57: prefix processes `[]`, mailbox gone, no WoW, Battle.net, Agent, cscript, wineserver or headless gamescope process anywhere. The sampler's last line, 05:59:44: `prefix_procs=0`. |
+| The WoW folder is still there and empty; `_classic_era_`, `Data`, `.build.info`, `.product.db` and `Launcher.db` are gone | **FAIL** | The folder is there and the five names are gone, but it holds `.battle.net/` (84 files: `bts`, `config`, `data`, `ecache`, `indices`) and `World of Warcraft Launcher.exe` (4,865,656 bytes): 10,965,828 bytes, 85 files, 05:59:56. Both were made at 05:54 by this download, into a folder that held 0 entries at 05:53:43. The engine log names four removed entries: `["_classic_era_","Data",".product.db","Launcher.db"]`. `.build.info` had not been written at 6.78 %. |
+| `Battle.net Launcher.exe` still in the prefix; the shortcut opens Battle.net's sign-in | PASS | The launcher is in `pfx/drive_c/Program Files (x86)/Battle.net/`, `Agent.dat` 43093. `RunGame` at 05:59:58: `Battle.net Launcher.exe`, then `Battle.net.exe --from-launcher` from 06:00:25. The screenshot at 06:00:28 shows Battle.net's "Log in or sign up". [PNG](evidence/e25-final-battle-net-signin.png) |
+| The engine log names the removed entries and no folder or token | PASS | The `cleanup removed` line above, with no path. 0 matches for `token` or `authorization`, any case, in the five engine logs and Decky's journal; this run's two token values (19 and 20 characters) occur 0 times. |
+| No installation for the test folder | PASS | `installations.list` at 05:59:58 holds the two earlier entries only. |
+
+### Timeline
+
+| CET | What | Source |
+| --- | --- | --- |
+| 05:53:51.1 | Helper ready: 2.42.1.9886, region `eu`, state 1004 | RPC |
+| 05:53:52.3, 05:53:54.5 | Form: 11500000000 `estimating`, then 4800000000 | RPC, engine log |
+| 05:53:55.1 | `preparing` | engine log |
+| 05:54:18.2 | `downloading` | engine log |
+| 05:54:31.8 | 5.89 %, 12.4 MB/s | poll |
+| 05:54:33.9 | Kill 1: the downloading Agent, pid 209913 | loop log |
+| 05:54:36.2 | `resuming`; `recover lost`, `agent_unreachable`, attempt 1; `agent stopped` 05:54:36.5 | engine log |
+| 05:54:47.5 | Kill 2: pid 215567, recovery 1's Agent | loop log |
+| 05:56:17.7 | `agent failed`, `agent_no_answer`; `recover lost`, attempt 2 | engine log |
+| 05:56:29.8 | Kill 3: pid 225930 | loop log |
+| 05:57:59.1, 05:58:02.2 | `agent failed`; `recover lost`, attempt 3 | engine log |
+| 05:58:13.2 | Kill 4: pid 236238 | loop log |
+| 05:59:43.5 | `agent failed`; `recover gave_up`; `download stopping`, `agent_lost` | engine log |
+| 05:59:43.8 | `cleanup removed` four entries; `download handoff`, `agent_lost` | engine log |
+| 05:59:45.2 | The poll reads `handoff` 6.78 % | poll |
+
+The Agent's own log for the first start holds 17 progress answers, the last at 6.78 % a second before the kill, one finalize and no `POST /update`: each recovery's Agent died before the helper could ask it. The folder held 679,086,249 bytes in 1,745 files from 05:54:41 to 05:59:32, and the network took nothing in that time (`eno1` under 50 KB per 10 s).
+
+### Finding: the handoff leaves the download's `.battle.net` and launcher
+
+`PartialClient.SHARED_ROOT_ENTRIES` is `Data`, `.build.info`, `.product.db`, `Launcher.db` and `.patch.result`, and the cleanup removes those and the client folder, nothing else at the root. The Agent writes two more root entries when a download begins: `.battle.net/` and `World of Warcraft Launcher.exe`. In a folder that was empty before, nothing removes them after a handoff or a cancel, so the player is left with 11 MB in the folder they chose. The engine's cleanup log names what it removed, so the row's "names the removed entries" holds; "empty" does not. E-29's "the WoW folder is empty" after a cancel should expect the same two entries.
+
+### What the next tickets should know
+
+- A recovery whose Agent dies at once costs about 101 s, the helper's start bound, not the 15 s of a healthy start. Three of them plus the stop took 5 min 10 s here.
+- The first `recover lost` carries the code of the loss the engine saw, `agent_unreachable` here; the later ones carry `agent_no_answer`, the failed restart.
+- Two of today's seven finalize calls answered 201 where the engine reads 200, and each ended the download at once in a handoff with `agent_unexpected` (`form unexpected, detail finalize status 201` at 00:44:45 and 01:03:34, the first and third invalid attempts). The Agent's status read just before was state 1003 in the third. The other five answered 200 and started the download. This is not part of E-25 and was not pursued.
+- After the handoff, starting Battle.net recreated an empty `_classic_era_` in the WoW folder and its Agent answered `GET /game/wow_classic_era` with 200: Battle.net still knows the game for that folder.
+
+### State left on kaptan
+
+06:04: the test folder is removed, so `~/Games` holds `World of Warcraft` only; E-24's client is still at `/home/sigurdb/wowdeck-held/`. No process in the prefix, mailbox gone, `install.downloadState` answers the `handoff`. The build stays installed. Tunnel2 and the control master stay open for the rows below.
+
+## E-26 The end of a download and a deleted `WoWClassic.exe` (b94b33d): partial, with a finding
+
+DEVICE, 2026-12-03, 06:09 to 07:15 CET, kaptan. **Both downloads ended `downloading` → `checking` → `registering` → `finished` with `playable` true, and `finished` came 1.3 s after the Agent's done answer each time, with `playable` true from 11.3 % and 11.8 %.** The second download's `_classic_era_/WoWClassic.exe` was deleted at 90.08 %, and neither of the row's two outcomes followed: the Agent kept the client playable, no `repairing` came, the download ended `finished`, and `WoWClassic.exe` is still missing while the engine registered the client as an available installation.
+
+Verdicts: the first download's phases PASS, its RPC reads PARTIAL (lost after 36.48 %), the order of `finished` PASS, the engine log PASS. For the second download neither branch ran: `repairing` and the `not_playable` handoff are NOT RUN, because the trigger didn't take. The row is PARTIAL.
+
+### Build, fixture and method
+
+- Build unchanged: engine `ffb6b8ff…`, PID 67427. Two empty folders under `~/Games`, `wowdeck-e26a` and `wowdeck-e26b`, each removed with its installation entry at the end. Every engine call is **RPC**.
+- The CEF tunnel (tunnel2) died during the first download, `Timeout, server kaptan.local not responding`, 30 s × 10, while the control master lived. From here on the CEF forward rides on the control master (`ssh -O forward`, port 18082), and the harness keeps its records in two places that a stall can't reach: a loop in Steam's page that reads `install.downloadState` into `window.__trace`, and detached watchers on the device that act on the Agent's own progress (`"progress"` in its newest log). [Library](evidence/e26-harness-lib.sh), [probes](evidence/e26-remote-probes.sh), [orchestration](evidence/e26-orchestration.sh), [watcher action](evidence/e26-watcher-action.sh)
+- Even over the control master CEF stalled for whole downloads: 06:58:30 to 07:02:17 in part 2's second try, and 07:08:41 to 07:14:49 in its third. The control master itself answered SSH throughout.
+- Evidence: [run log](evidence/e26-run.log), the first download's poll [to 36.48 %](evidence/e26-poll-a1.jsonl), the second download's [trace](evidence/e26-trace-b.jsonl) (200 reads every 2 s), [events](evidence/e26-events.jsonl) (178), the Agent's calls for [A](evidence/e26-agent-calls-20261203T051000.jsonl), [B, refused](evidence/e26-agent-calls-20261203T051000.jsonl) and [B](evidence/e26-agent-calls-20261203T060741.jsonl), the [engine log](evidence/e26-engine-log.log), the [token check](evidence/e26-token-check.log).
+
+### E-26 / #388: results
+
+| Step | Verdict | Evidence (DEVICE, RPC unless named) |
+| --- | --- | --- |
+| First download (A), 06:10:05 to 06:16:59: `downloading` → `checking` → `registering` → `finished`, `playable` true | PASS, the reads PARTIAL | Engine log: `downloading` 06:10:28.3, `checking` 06:16:58.9, `registering` 06:16:59.2, `finished` 06:16:59.4. `install.downloadState` 06:33: `finished`, 100 %, 4,401,709,011 / 4,401,709,011 bytes, `playable` true, `installationId` `7e296fcacde4`. The poll read the state every 4 s to 36.48 % (06:12:43); the tunnel died after that, so no RPC read covers 95 % to the end. |
+| `finished` never comes before the Agent's done answer; `playable` true near 13 % | PASS | A: the Agent's first answer with `download_complete` true came 06:16:58.085, `finished` 1.3 s later; `playable` first true at 06:11:04.0, 11.31 %. B: done 07:14:21.097, `finished` 1.4 s later; `playable` first true at 07:08:47.0, 11.80 %, 37 s after `downloading` began. |
+| The engine log shows the phases and no token or folder | PASS | The five phase lines per download above. 0 matches for `token` or `authorization`, any case, in the five engine logs and Decky's journal; this row's three token values occur 0 times. |
+| Second download (B): `WoWClassic.exe` deleted past 90 %, then followed every 2 s | done as asked | Began 07:07:46. The watcher deleted `_classic_era_/WoWClassic.exe` (64,858,320 bytes, inode 12023980) at 07:13:43.59, when the Agent's log read progress 0.9008; absent by readdir after it. The trace read 90.08 % at 07:13:45 and every 2 s to the end. |
+| If the Agent reads the client unplayable: `checking` → `repairing` → `registering` → `finished`, `WoWClassic.exe` back | NOT RUN: the Agent never read it unplayable | |
+| If it stays unplayable for 5 minutes: `handoff` with `not_playable`, `_classic_era_` kept | NOT RUN: same | |
+| What happened instead | **finding** | The Agent kept `playable` true and reported `download_complete` at 07:14:21. The state went `downloading` 99.76 % (07:14:21.05) → `finished` (07:14:23.05); the engine log has `checking` 07:14:22.0 and `registering` 07:14:22.3, 1.5 s in all, no `repairing`. `_classic_era_` holds 35 files, 223,097,452 bytes, and `WoWClassic.exe` is not among them. The engine registered `c9ab7e12781e` for the folder as `available`, linked to Battle.net. |
+
+### Finding: a game file removed during the download is neither missed nor restored
+
+The row guessed that a missing `WoWClassic.exe` would turn the Agent's `playable` flag, the one flip spike #366 saw. It doesn't: the Agent had downloaded the file in the first minute and never looked at it again, so `playable` stayed true, the engine's check (`GET /game/wow_classic_era`, 200) found nothing wrong, and the download ended `finished` with the client's exe gone. WoWDeck then listed the client as an available installation. A player would find Classic Era in My Addons with nothing to launch. The engine's `checking` reads the Agent's flag; it doesn't look for the exe itself. Whether Battle.net's own Scan and Repair restores it was not tried.
+
+**No code change for this (Claude, 2026-12-03).** A check that the client's exe is on disk before `finished` would have caught this run, but Find WoW's own detection was validated on the reference Deck, where the Retail client in use had no executable at all (`InstallationDetector.classifyFlavorDir`). Such a check could hand a good Retail download over to Battle.net. A game file deleted while the Agent downloads is not something a player does, and Battle.net's Scan and Repair restores it. The `repairing` path and the `not_playable` handoff keep their automated coverage; the device has no reliable way to make the Agent call a client unplayable.
+
+The flag's one flip in the spike stays unexplained. The `repairing` path and the `not_playable` handoff (#388) have still not run on a device.
+
+### Two more things this row turned up
+
+- **The finalize answered 201 three times in nine starts today**, and each ended the download at once in a handoff with `agent_unexpected`: 00:44:45, 01:03:34 (the E-25 attempts) and 06:39:52 (this row's second download, first try). The 201's body is a new, unfinalized form (`finalized: false`, `required_space` 11500000000, `required_space_info` `{size: -1, state: 1005}`), not the `response_uri` of a 200. The forms read before it were the same as before a 200: nothing in them tells the two apart. [Calls](evidence/e26-agent-calls-20261203T051000.jsonl). The engine should treat a 201 as "ask again", not as a handoff.
+- **Correction (Claude, 2026-12-03): no lookup problem.** This run first reported that `WowClassic.exe` could be listed but not found by name for minutes on btrfs. The lookups that failed asked for `WoWClassic.exe` (capital W in "WoW"); the file is `WowClassic.exe`, and btrfs names are case-sensitive. Every lookup with the right name worked ([lookups](evidence/e26-btrfs-lookup.txt)). The deletion that counted, at 07:13:43, removed `WowClassic.exe` by its real name.
+
+### Tries that didn't count
+
+Part 2 took three tries. The first (06:39) was refused by the 201 above. The second (06:54) deleted the exe at 07:02:18, 44 s after the download had finished, because the CEF poll saw nothing between 51.72 % and the end; the state stayed `finished` after that deletion too. The third ran as the row asks.
+
+### State left on kaptan
+
+07:15: `~/Games` holds `World of Warcraft` only; both test folders and their installation entries are removed; no process in the prefix, mailbox gone, no helper. The build stays installed. Tunnel2 is dead (its process ended); the control master with the CEF forward stays open for the rows below.
+
+## E-27 Registration without Find WoW (b94b33d): passed
+
+DEVICE, 2026-12-03, 07:41 to 07:52 CET, kaptan, run by Claude. **The download ended `finished` with an `installationId`, and the installation was there at once, linked to the Battle.net shortcut, without Find WoW. It stayed there exactly once, still linked, after a Steam restart and after Find WoW.** Engine calls are **RPC**; My Addons and the game page are **UI**.
+
+- Build unchanged: engine `ffb6b8ff…`, PID 67427. Empty folder `/home/sigurdb/Games/wowdeck-e27`. The harness is GLM's E-2x library with three short row scripts ([A](evidence/e27.sh), [B](evidence/e27b.sh), [C](evidence/e27c.sh)); [run log](evidence/e27-run.log), [trace](evidence/e27-trace.jsonl).
+- Before the download: `installations.list` held two Classic Era installations, `ea10c2ff0f95` (`World of Warcraft`, linked to World of Warcraft Classic) and `6f06b99f5b5d` (E-24's client, unavailable while it is moved aside); `linkedGames.get` listed both shortcuts as found. [Before](evidence/e27-installations-before.json)
+
+| Step | Verdict | Evidence |
+| --- | --- | --- |
+| The download goes `registering`, then `finished` with an `installationId` | PASS | Trace: `preparing` 07:42:31, `downloading` 07:42:55, `registering` 07:49:23.9, `finished` 07:49:25.9, `installationId` `953947f0658b`, `playable` true. 6 min 55 s; the finalize answered 200 at the first try. [End state](evidence/e27-download-end.json) |
+| The second `installations.list` holds exactly one new installation with that id, its `path` the folder's `_classic_era_`, `steamGames` the shortcut | PASS | `953947f0658b`, `/home/sigurdb/Games/wowdeck-e27/_classic_era_`, `available`, `source` `detected`, `steamGames` `[{appId: 3988958903, name: "Battle.net"}]`; total 3. [After](evidence/e27-installations-after.json) |
+| `linkedGames.get` lists the shortcut as found | PASS | `{appId: 3988958903, name: "Battle.net", source: "found"}`. [Linked](evidence/e27-linked-after.json) |
+| My Addons shows Classic Era without a manual scan | PASS (UI) | The installation picker lists three entries: Classic Era, Classic Era (unavailable), Classic Era. The picker names clients, not folders, so the two available entries read the same. [Screenshot](evidence/e27-my-addons-picker.png) |
+| The game page shows WoWDeck's section | PASS (UI) | Battle.net's page shows "WoW addons are up to date · Classic Era" with Check for updates and My Addons. [Screenshot](evidence/e27-game-page.png) |
+| `system.reg` names the folder | recorded | Yes: `[Software\\Wow6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\World of Warcraft Classic Era]` with `"InstallLocation"="Z:\\home\\sigurdb\\Games\\wowdeck-e27"`. The Agent writes the uninstall key in Wine's path form. |
+| After the Steam restart the installation is there once, still linked | PASS | `SteamClient.User.StartRestart(false)` at 07:51:43; a new Steam process at 07:51:45; Decky back by 07:52:11. Same entry, total 3. [After restart](evidence/e27-installations-after-restart.json) |
+| After Find WoW it is there once, still linked | PASS | `installations.detect`: `restored` 0, total 3, the same entry once. [Detect](evidence/e27-detect.json), [list](evidence/e27-installations-after-detect.json) |
+| The engine log shows `register` `registered` and no folder | PASS | `{"component":"install","register":"registered","client":"_classic_era_"}` at 07:49:24.088. No path in any install line; 0 matches for `token` or `authorization` in the engine logs and Decky's journal, and this start's token occurs 0 times. [Engine log](evidence/e27-engine-log.log), [token check](evidence/e27-token-check.log) |
+
+The WoW folder after `finished` holds `.battle.net/`, `.build.info`, `_classic_era_`, `Data`, `Launcher.db`, `.patch.result`, `.product.db` and `World of Warcraft Launcher.exe`.
+
+Cleanup at 07:52: the installation `953947f0658b` removed over RPC, the helper stopped, the folder removed. Prefix empty, mailbox gone.
+
+## E-28 Pause and resume (b94b33d): passed, with a note
+
+DEVICE, 2026-12-03, 07:53 to 08:03 CET, kaptan, run by Claude. **The pause stopped the Agent and the network at 20.43 %, and the resume carried the download on from 20.43 % to `finished`: `POST /update` resumes a Classic Era download after the Agent was killed for a pause.** Every call is **RPC**; the network, the prefix and the folder over SSH.
+
+[Script](evidence/e28.sh), [run log](evidence/e28-run.log), [console](evidence/e28-console.log), [trace](evidence/e28-trace.jsonl), [the in-page pause](evidence/e28-acts.jsonl), Agent calls [before](evidence/e28-agent-calls-20261203T065313.jsonl) and [after the resume](evidence/e28-agent-calls-20261203T065622.jsonl), [engine log](evidence/e28-engine-log.log), [token check](evidence/e28-token-check.log). Empty folder `/home/sigurdb/Games/wowdeck-e28`; the finalize answered 200 at the first try.
+
+| Step | Verdict | Evidence |
+| --- | --- | --- |
+| Before any download, `install.pause` and `install.resume` answer `no_download` | PASS | Both at 07:53:05. |
+| `install.pause` above 20 % answers `paused` with the percent and `bytesPerSecond` 0 | PASS | Called in the page at 07:54:54.4, when the trace went from 19.82 % to 20.43 %. It answered `{phase: paused, percent: 20.43, pausedBy: player, bytesPerSecond: 0}`, 899,426,495 bytes. |
+| The network goes idle within seconds | PASS | `eno1` received 25 to 37 KB per 10 s from 07:55:02 to 07:56:03, against about 12 MB/s while downloading. |
+| Nothing runs in the prefix; the files are kept | PASS | 07:56:15: prefix processes `[]`. The folder held 1,317,726,266 bytes in 1,781 files; `_classic_era_` 36 files. |
+| The second pause answers `not_pausable` | PASS | 07:56:16: `not_pausable`, "The download can't be paused while it is paused". |
+| `install.resume` answers `resuming` with the same percent | PASS | 07:56:23.9: `resuming`, 20.43 %, 899,426,495 bytes. |
+| Then `downloading` from about where it stopped, on to `finished` | PASS | `downloading` 21.2 % at 07:56:28.4, `checking` 08:01:31.7, `registering` 08:01:32.0, `finished` 08:01:32.2, `playable` true. |
+| `resuming` lasted | recorded | 11.8 s (engine log 07:56:16.6 to 07:56:28.4). The helper's start took 7 s of it; `POST /update` at 07:56:23.07 answered 200. |
+| Whether the first `GET /update/wow_classic_era` repeated an old progress | not readable | The Agent's log exports no body for `/update`. The engine showed 20.43 % until its first changed read, 21.2 %, and never a lower percent. |
+| After the download both calls answer `no_download` | PASS | 08:03:07. |
+
+**A 2-second `preparing` at 100 %.** After the resumed download reached 99.26 %, the engine logged `download` `preparing` at 08:01:29.5 and the trace read `preparing` 100 % before `checking`. The uninterrupted downloads of E-26 and E-27 went straight from `downloading` to `checking`. The player would see "Preparing" flash at the end of a resumed download.
+
+Cleanup at 08:03: the installation removed over RPC, the helper stopped, the folder removed. Prefix empty, mailbox gone.
+
+## E-29 Cancel (b94b33d): passed except the empty folder
+
+DEVICE, 2026-12-03, 08:04 to 08:14 CET, kaptan, run by Claude. **Both cancels, while downloading and from paused, answered `cancelled` with no `error`, stopped the Agent, removed the partial client and left Battle.net and its shortcut alone. A second cancel answered `no_download`, and a new download into the same folder started from zero and finished. The engine never sent `/uninstall`.** One claim failed as in E-25: the WoW folder isn't empty afterwards, because the Agent's `.battle.net/` and `World of Warcraft Launcher.exe` stay.
+
+[Script](evidence/e29.sh), [run log](evidence/e29-run.log), [console](evidence/e29-console.log), traces [cancel](evidence/e29-trace-1.jsonl), [new download](evidence/e29-trace-2.jsonl), [pause and cancel](evidence/e29-trace-3.jsonl), [engine log](evidence/e29-engine-log.log), [token check](evidence/e29-token-check.log). Every call is **RPC**; the shortcut is read from Steam's `appStore` in the page. Every finalize answered 200 at the first try.
+
+| Step | Verdict | Evidence |
+| --- | --- | --- |
+| `install.cancel` above 10 % answers `cancelled` with no `error`, after `stopping` | PASS | Called in the page at 10.48 %, 08:05:16.7: `cancelled`, `error` null. Trace: `downloading` → `stopping` 08:05:17.9 → `cancelled` 08:05:19.9. |
+| Nothing runs in the prefix | PASS | 08:05:43: prefix processes `[]`, mailbox gone. |
+| The WoW folder is empty | **FAIL** | It holds `.battle.net/` and `World of Warcraft Launcher.exe`: 85 files, 10,965,828 bytes. The engine removed `_classic_era_`, `Data`, `.product.db` and `Launcher.db` (`cleanup removed` at 08:05:19.2). Fixed on `fix/371-device` (both are shared root entries now). |
+| Battle.net's folder and its shortcut are unchanged | PASS | `Battle.net Launcher.exe` present before and after; Steam's `appStore` names 3988958903 "Battle.net" before and after. |
+| The second cancel answers `no_download` | PASS | 08:05:44. |
+| The new download starts from zero and goes on to `finished` | PASS | `install.agentStart`, the form and `install.download` at 08:05:57; the trace's first `downloading` read 0.02 % (664,064 bytes), the same as a fresh start; `finished` 08:12:54, `playable` true. |
+| From paused, the cancel answers `cancelled` and the engine empties the folder | PASS except the same two entries | A second folder `wowdeck-e29b`: paused in the page at 10.48 %, 08:14:06.6; the prefix was empty before the cancel. `install.cancel` at 08:14:22: `cancelled`, `error` null, straight from `paused` with no `stopping` (no Agent ran). The engine removed the same four entries; `.battle.net/` and the launcher stayed. |
+| The engine never sends `/uninstall` | PASS | 0 `/uninstall` calls in the Agent's logs of all three starts. |
+
+Cleanup at 08:14: the installation of the finished download removed over RPC, the helper stopped, both folders removed. Prefix empty, mailbox gone.
+
+## E-30 Agent kill, suspend and Steam restart (c4029de, rechecked on f2fa8eb): passed after two fixes
+
+DEVICE, 2026-12-03, 08:30 to 09:05 CET, kaptan, run by Claude. **The download survived an Agent kill, a suspend with a Wake-on-LAN wake, and a Steam restart, and ended `finished` and playable. That took two fixes. On b94b33d the kill ended in a handoff. On c4029de the kill recovered, but the percent fell from 10.27 % to 0.23 %. On f2fa8eb the recovery carries on from where it stopped.** Engine calls are **RPC**; the kill, the ping and Wake-on-LAN over the network.
+
+### First attempt on b94b33d (08:30): the kill ended in a handoff (finding, fixed in c4029de)
+
+The Agent was killed at 10.10 % (08:31:15.3). The engine went `resuming` (`recover lost`, `agent_unreachable`, attempt 1), started a new Agent (`ready` 08:31:29.98) and sent `POST /update` (08:31:30.0, 200). Its first `GET /update/wow_classic_era`, 2 s later, answered **state 1008**. The engine read that as unexpected (`download unexpected`, `progress state 1008`) and handed off at 08:31:35.3 with `agent_unexpected`. Spike #366 had seen 1008 once, in an Agent's first second; it is an update that is still starting. E-28's resume got lucky: its first read came 3 s after `POST /update` and saw 1003. Fixed on `fix/371-device` ("wait out an update that is still starting"): while following an update, 1008 is no answer yet, for at most 30 reads in a row. [Trace](evidence/e30-first-trace.jsonl), [Agent calls before](evidence/e30-first-agent-calls-20261203T073013.jsonl) and [after the kill](evidence/e30-first-agent-calls-20261203T073129.jsonl), [console](evidence/e30-first-console.log).
+
+The run's script also stopped early: one ping dropped on the saturated line at 08:31:35, and the script took it for the suspend. The suspend now waits for 20 s without an answer ([script](evidence/e30.sh), [continuation](evidence/e30-cont.sh)).
+
+### Rerun on c4029de (08:51 to 08:59)
+
+Engine `5a415cfe…`, equal to the local build of c4029de ([hashes](evidence/e30-hashes.log)). [Run log](evidence/e30-run.log), [console](evidence/e30-console.log), traces [to the Steam restart](evidence/e30-trace-1.jsonl) and [after it](evidence/e30-trace-2.jsonl), [the suspend](evidence/e30-acts-suspend.jsonl), [samples](evidence/e30-samples.log), Agent calls of [the first Agent](evidence/e30-agent-calls-20261203T075147.jsonl) and [the recovered one](evidence/e30-agent-calls-20261203T075304.jsonl), [engine log](evidence/e30-engine-log.log), [token check](evidence/e30-token-check.log).
+
+| Step | Verdict | Evidence |
+| --- | --- | --- |
+| After the kill: `downloading` → `resuming` → `downloading` within about 20 s, no `error` | PASS | Killed at 10.27 % (08:52:50.8, one Agent). `resuming` 08:52:52.2, `recover lost` attempt 1; new Agent `ready` 08:53:05.1, `recover resumed` 08:53:05.3; `downloading` 08:53:09.8: 17.6 s. |
+| … from about where it stopped, not from zero | **FAIL on c4029de, PASS on f2fa8eb** | The trace read 10.27 % (452,267,862 of 4,401,709,011) before the kill and **0.23 % (9,108,382 of 3,934,516,530)** after it: the recovered Agent's update sized only what was left. The files on disk were kept (the folder held 1.4 GB at 08:54:04, as expected at that point) but the bar restarted. Fixed in f2fa8eb, rechecked below. |
+| The Agent saw one `POST /install/wow_classic_era` and one `POST /update` per recovery | PASS | First Agent: 1 finalize (200). Recovered Agent: 1 `POST /update` (08:53:05.0), then 96 `GET /update`. |
+| The suspend: whether the Agent survived | recorded: it survived | `SteamClient.System.SuspendPC()` in the page at 30.13 % (08:54:57.3); kaptan stopped answering ping; Wake-on-LAN at 08:56:32, ping back at 08:56:43. No new Agent start (its log set stays `20261203T075304` to the end), no `recover` line and no phase change in the engine log: the Agent was frozen and carried on. |
+| The Steam restart: whether the Agent survived | recorded: it survived | `SteamClient.User.StartRestart(false)` in the page past 50 %, 08:56:49 onwards; Steam back with Decky by 08:57:30; the new trace read `downloading` 67.44 % at 08:57:40. No new Agent, no `recover` line, no phase change. The Agent runs under the engine's headless gamescope, outside Steam. |
+| On through `checking` and `registering` to `finished` with `playable` true, never `handoff` | PASS | `checking` 08:58:25.4, `registering` 08:58:25.7, `finished` 08:58:25.9, `playable` true. The final bytes read 3,934,516,530 of 3,934,516,530, the update's own total (fixed in f2fa8eb as well). |
+| The engine log has no token or folder | PASS | No path in any install line; 0 `token` or `authorization` matches and 0 occurrences of this run's tokens in the engine logs and Decky's journal. |
+
+Cleanup at 08:58: the installation removed over RPC, the helper stopped, the folder removed.
+
+### Recheck on f2fa8eb (09:01 to 09:03): the kill keeps the place, and a cancel empties the folder
+
+Engine `039ce871…`, equal to the local build of f2fa8eb, which also holds the cleanup, finalize and late-stage fixes ([hashes](evidence/f2fa8eb-hashes.log)). One download into `wowdeck-e30b`: the Agent killed past 10 %, then a cancel past 20 % in the page, which rechecks E-29's failed claim as well. [Script](evidence/e30b.sh), [run log](evidence/e30b-run.log), [console](evidence/e30b-console.log), [trace](evidence/e30b-trace.jsonl), [engine log](evidence/e30b-engine-log.log), [token check](evidence/e30b-token-check.log).
+
+| Step | Verdict | Evidence |
+| --- | --- | --- |
+| After the kill, `resuming` → `downloading` from where it stopped | PASS | Killed at 11 % (09:01:34.96). The trace read `resuming` 11 % (484,356,928 of 4,401,709,011) from 09:01:38, then `downloading` 11 % at 09:01:54 and 20.65 % (909,109,668 of 4,401,709,011) at 09:02:10. The total stayed the client's. Engine log: `recover lost` attempt 1, `recover resumed` 09:01:49.5, `downloading` 09:01:54.0. |
+| A cancel empties the WoW folder (E-29) | PASS | `stopping` 09:02:10.7, `cancelled` 09:02:13.5. `cleanup removed` names `_classic_era_`, `Data`, `.build.info`, `.product.db`, `Launcher.db`, `.battle.net` and `World of Warcraft Launcher.exe`; at 09:02:45 the folder holds 0 entries. Prefix empty, Battle.net's folder unchanged. |
+| The engine log has no token or folder | PASS | 0 matches, 0 occurrences of this run's two tokens. |
+
+## E-31 Engine restart, reboot and a missing WoW folder (f2fa8eb): failed on the percent, fixed in 2b8b700
+
+DEVICE, 2026-12-03, 09:03 to 09:38 CET, kaptan, run by Claude. **The download came back after an engine restart, a reboot, and a pause with an engine restart, and finished playable each time. A missing WoW folder paused it, and it resumed by itself once the folder was back. One claim failed: after a restart the download showed 0 % of 3.9 GB instead of where it was.** The engine had saved the record only on phase changes, so it never saved the size. Fixed in 2b8b700. Engine calls are **RPC**; the engine restarts are Decky's `loader/reload_plugin`, the reboot `SteamClient.System.RestartPC()`.
+
+[Scripts](evidence/e31a.sh) ([continuation](evidence/e31a-cont.sh), [part B](evidence/e31b.sh)), [run log](evidence/e31-run.log), consoles [A](evidence/e31a-first-console.log), [A continued](evidence/e31a-console.log), [B](evidence/e31b-console.log), traces [to the reboot](evidence/e31-trace-1.jsonl), [after it](evidence/e31-trace-2.jsonl), [part B](evidence/e31-trace-b.jsonl), [engine log](evidence/e31-engine-log.log), [token check](evidence/e31-token-check.log).
+
+Two slips in the run. The first script took the reboot for a dropped ping, and I stopped it at 09:06:41 while kaptan really was rebooting (up again in about 40 s). A continuation took over from the reboot. Before it was stopped, the first script had armed its own pause in the page. That pause fired at 60.84 % at 09:07:20, before the continuation's. So the download sat paused until 09:32, then went on with step 3 as written.
+
+| Step | Verdict | Evidence |
+| --- | --- | --- |
+| After the engine restart past 10 %: `resuming` as soon as the engine answers, then `downloading` from about where it stopped | **FAIL (percent)** | Reloaded at 9.83 % (09:04:00). The trace read `resuming` **0 % with no bytes** from 09:04:03, then `downloading` **0 of 3,917,352,083** at 09:04:39. The record saved at `downloading` was taken before the Agent sized the download, so it held no size, and the restored update's "what is left" read as the whole. The files on disk were kept. Fixed in 2b8b700, rechecked below. |
+| After the reboot past 40 %: the same | **FAIL (percent), resumed** | Reboot asked at 09:05:4x; Decky back by 09:06:57. `install.downloadState`: `resuming` 0 %, 0 of 3,917,352,083. Engine log: `restore resuming` 09:06:41.4, `recover lost` `engine_restarted`, `recover resumed` 09:06:58.8, `downloading` 09:07:05.6 at 43.82 % of the 3.9 GB. |
+| The engine log shows `restore` `resuming`, then `recover` `resumed` | PASS | As above, after the reboot. |
+| One `POST /install/wow_classic_era` in the whole run; one `POST /update` per restart | PASS | Agent starts `080322` (1 finalize), `080428` (the engine restart: 1 `POST /update`), `080657` (the reboot: 1), `083226` (the resume after the paused restart: 1). |
+| Nothing from before the restart is left running in the prefix (`prefix_busy` never shows) | PASS | 0 `prefix_busy` in the engine log. |
+| The paused download reads `paused` after its restart, with no Agent running; `install.resume` carries it on | PASS | Paused at 60.84 %. Reloaded at 09:32:12 (`restore paused`): `paused` 60.84 % with no process in the prefix, at 09:32:13 and 09:32:18. `install.resume` 09:32:27: `resuming`, then `downloading` 65.03 % at 09:32:34. |
+| It ends `finished` with `playable` true | PASS | 09:32:59.8, `playable` true. |
+| Second download, engine restarted while the folder was renamed away: `paused`, `pausedBy` `wow_folder`, `wow_folder_unavailable`, no Agent start, the folder untouched | PASS | Reload at 5 % (09:34:11.3), rename at 09:34:13.4. Engine log `restore paused`, `wow_folder_unavailable` (09:34:13.5) and `stopped_left_helper`. At 09:34:39: `paused` with `wow_folder_unavailable`; no process in the prefix; `wowdeck-e31b-away` holds 781,347,376 bytes. |
+| `install.resume` answers `wow_folder_unavailable` and it stays paused | PASS | 09:34:41: "The WoW folder isn't available. Is the SD card inserted?"; still `paused` at 09:34:44. |
+| Within 30 s of the rename back: `resuming`, then `finished` | PASS | Renamed back 09:34:44.6; `resuming` 09:35:11.6 (27 s), `wowFolder resumed` 09:35:19.4, `downloading` 09:35:23.9, `finished` 09:37:16.0, the whole 4,401,709,011 bytes. |
+| The state file holds `installWowDownload` while running or paused, none once ended | PASS | Present at 09:07:00 (`resuming`), 09:32:10 and 09:34:41 (`paused`); absent at 09:33:40 and 09:37:47. |
+| No token in the engine log | PASS | 0 matches, 0 occurrences of this run's tokens. |
+
+The restored percent after the folder restart was 0.05 %, though the Agent was at 5 %: the record still held the percent from when `downloading` began. 2b8b700 also saves every 5 points of progress, so a restart shows about where it was.
+
+### Recheck on d0ce234 (09:39 to 09:43): the place survives an engine restart and a reboot
+
+Engine `579793a0…`, equal to the local build of d0ce234 ([hashes](evidence/d0ce234-hashes.log)). One download into `wowdeck-e31r`: an engine restart past 10 %, a reboot past 30 %, then a cancel past 40 %. [Script](evidence/e31r.sh), [run log](evidence/e31r-run.log), [console](evidence/e31r-console.log), traces [before](evidence/e31r-trace-1.jsonl) and [after the reboot](evidence/e31r-trace-2.jsonl), [token check](evidence/e31r-token-check.log).
+
+| Step | Verdict | Evidence |
+| --- | --- | --- |
+| After the engine restart: `resuming` at about where it was, then `downloading` from there | PASS | Reloaded at 9.96 % (09:40:00). The engine answered at 09:40:02.3: `resuming` 11 %, 484,356,928 of 4,401,709,011, the record saved at the last 5-point step. `downloading` 11.27 % at 09:40:24. |
+| After the reboot: the same | PASS | Reboot asked past 30 %; ping silent from 09:40:58, back at 09:41:42 (`up 0:00`). The engine answered at 09:41:57: `resuming` 30.86 %, 1,358,264,604 of 4,401,709,011; `downloading` 35.65 % at 09:42:19. |
+| The state file holds the size and the place | PASS | `installWowDownload` at 09:40:02 and 09:41:57 holds `bytes.total` 4,401,709,011 and the percent above. |
+| A cancel then empties the folder and clears the record | PASS | Cancelled at 40.43 % (09:42:26); the folder holds 0 entries and `installWowDownload` is absent at 09:42:43. |
+
+## E-32 Allow downloads during gameplay (d0ce234): passed
+
+DEVICE, 2026-12-03, 09:44 to 09:50 CET, kaptan, run by Claude. **With Steam's "Allow downloads during gameplay" off, a running game paused the download for gameplay within 3 s and quitting it resumed the download. The player's pause during a game held after the game quit, and with the setting on the game changed nothing.** The game was Vampire Survivors (1794680), started and quit with `SteamClient.Apps.RunGame` and `TerminateApp`. The setting is set with Steam's own `CMsgClientSettings` through `SteamClient.Settings.SetSetting` ([setter](evidence/e32-set-setting.js)), since the toggle in Settings → Downloads could not be reached with the runner's `seek`. It was off before the run and is off again after it. Engine calls are **RPC**.
+
+[Script](evidence/e32.sh), [run log](evidence/e32-run.log), [console](evidence/e32-console.log), [trace](evidence/e32-trace.jsonl), [engine log](evidence/e32-engine-log.log), [token check](evidence/e32-token-check.log).
+
+| Step | Verdict | Evidence |
+| --- | --- | --- |
+| With a game running: `paused`, `pausedBy` `gameplay` within a few seconds; the network idle; nothing in the prefix; the log shows `gameplay` `paused` | PASS | Game started in the page past 10 %; Steam's `RunningApps` `[1794680]`. Engine log `gameplay paused` 09:45:08.2; the trace read `paused` 11 %, `gameplay` at 09:45:09.8. `eno1` took 89 KB in 30 s (09:45:33 to 09:46:03); prefix processes `[]` at 09:45:32. |
+| After the game quits: `resuming`, then `downloading` from about where it stopped; the log shows `gameplay` `resumed` | PASS | Quit at 09:46:03. `resuming` 09:46:04.2, `gameplay resumed` 09:46:11.9, `downloading` 11 % at 09:46:14.2. |
+| The player's `install.pause` during the second game turns it to `pausedBy` `player`; quitting the game leaves it paused | PASS | Paused for gameplay at 25.91 % (09:46:38); `install.pause` 09:46:41: `pause paused, was gameplay`; the trace reads `player` from 09:46:42. After the quit, still `paused` at 09:47:30 with no process in the prefix. |
+| `install.resume` carries it on | PASS | 09:47:39.9: `resuming` 25.91 %; `downloading` 28.66 % at 09:47:46. |
+| With the setting on, the running game changes nothing and the download ends `finished` | PASS | Setting `true`, the game running from 09:47:4x: no pause; `registering` 09:49:14.1, `finished` 09:49:14.4, `playable` true. |
+| The state file holds the pause while paused | PASS in part | `installWowDownload` read `phase` `paused` at 09:45:32 and 09:47:32. The probe line was cut at 200 characters, before `pausedBy`; the engine's restore of a paused record is shown in E-31. |
+| No token in the engine log | PASS | 0 matches, 0 occurrences of this run's tokens. |
+
+## E-33 SD card out and back (USB stick; f2fa8eb to d40cebc): the pause passes, the resume after a forced eject fails
+
+DEVICE, 2026-12-03, 09:50 to 10:35 CET, kaptan, run by Claude. kaptan has no SD slot: the WoW folder is on the USB stick that stands in for an SD card (exFAT, `/run/media/sigurdb/Ventoy`, mounted and unmounted with `udisksctl` in the session, as `local-kaptan.md` says; its own files untouched and left unmounted). "Eject" is `udisksctl unmount -f` while the Agent writes; "insert" is `udisksctl mount`. **Taking the card out paused the download for the WoW folder within a second, with nothing left running, and a resume was refused until the card was back. Putting the card back started the resume in time, but the download did not carry on after a forced eject.** Engine calls are **RPC**.
+
+| Step | Verdict | Evidence |
+| --- | --- | --- |
+| Within a few seconds of the eject: `paused`, `pausedBy` `wow_folder`, `wow_folder_unavailable`, never `stopping` or `handoff`; nothing runs in the prefix; the log shows `wowFolder` `waiting` | PASS (three runs) | First run: the eject at 20 % (09:52:16.3); engine log `wowFolder waiting` and `download paused`, `wow_folder_unavailable`, at 09:52:16.9; `agent stopped` 09:52:27.4; prefix processes `[]` at 09:52:44. The same in the second and third runs. |
+| `install.resume` answers `wow_folder_unavailable` | PASS | 09:52:45: "The WoW folder isn't available. Is the SD card inserted?"; still `paused`. |
+| Within 30 s of the card being mounted again: `resuming` | PASS | First run: mounted 09:58:03, `resuming` 09:58:14 (11 s). Second run: mounted 10:09:43, `resuming` 10:10:13 (30 s). The mounts themselves took 5 minutes: `udisksctl` waits for the stick to flush the forced unmount's writes. |
+| Then `downloading` from about where it stopped, `finished`, `playable` true; the log shows `wowFolder` `resumed` | **FAIL** | First run (f2fa8eb): the fresh Agent answered `POST /update` with 200 `{"error": 2421}`; the engine handed off (`agent_unexpected`, "update operation") and removed the partial client from the stick. Second run (d6421b9, which asked again every 2 s): the Agent logged "Duplicate POST /update" and repeated 2421 for a minute, then the same handoff. Third run (d40cebc, 10:26 to 10:35): 2421 again at 10:34:19, the same handoff. |
+| The Agent saw one `POST /install/wow_classic_era` in the whole run | PASS | One finalize per run, 200. |
+
+### What 2421 and 1000 are
+
+Two follow-ups on the stick, each a short download paused by the player past 10 %:
+
+- **Unmounted cleanly while paused, then mounted and resumed** ([e33x](evidence/e33x-run.log)): `POST /update` was accepted (`response_uri` `/update/wow_classic_era`), but the first `GET /update` 2 s later answered **state 1000**, `installed` false, with no stage, and the engine handed off (`progress state 1000`).
+- **No unmount at all, resumed after 10 s** ([e33y](evidence/e33y-run.log)): the same 1000 and the same handoff. The Agent's operation log explains it: our `POST /update` was queued behind the Agent's own self-update (`OP_UPDATE for 'agent'`, finished 09:20:12.9); the client's update started at 09:20:14.0, a second after the engine's read. State 1000 is a queued update, and the slow stick makes the race likely.
+
+d40cebc fixes it. While the engine follows an update, state 1000 is no answer yet, like 1008. On the recheck ([e33z](evidence/e33z-run.log)), a pause and resume on the stick went from `resuming` to `downloading` at 11 %; the script then cancelled it and the folder was emptied.
+
+2421 is something else. It came only after a forced eject while the Agent was writing (all three times), never after the clean unmount or the plain pause. Asking again doesn't help: the Agent treats an identical `POST /update` as a duplicate and repeats its answer, so the retry in d6421b9 was dropped. The Agent's logs don't say what 2421 means.
+
+Runs and evidence: first run on f2fa8eb ([console](evidence/e33-first-console.log), [run log](evidence/e33-first-run.log), [trace](evidence/e33-first-trace.jsonl), [engine log](evidence/e33-first-engine-log.log), [the Agent's answer](evidence/e33-first-agent-logs-redacted-20261203T085820.log)); second on d6421b9 ([console](evidence/e33-second-console.log), [the duplicates](evidence/e33-second-agent-logs-redacted-20261203T091015.log)); third on d40cebc ([console](evidence/e33-console.log), [run log](evidence/e33-run.log), [engine log](evidence/e33-engine-log.log), [the Agent's answer](evidence/e33-agent-logs-redacted-20261203T093418.log)); the follow-ups [e33x](evidence/e33x.sh), [e33y](evidence/e33y.sh), [e33z](evidence/e33z.sh) with their consoles. The script for all three E-33 runs: [e33.sh](evidence/e33.sh). The `cleanup failed`, `ENOENT` at 10:20:29 in e33y's engine log is the script's own `rm` racing the engine's cleanup, not the engine. No token in any engine log of these runs.
+
+**What to do on 2421 after the card comes back is open.** The handoff today removes the partial client from the card, so the player starts the download again in Battle.net. Whether Battle.net itself can carry on from such a folder was not tried. The owner decides; the question is in the session's reply.
+
+## State left on kaptan (2026-12-03, 10:36)
+
+The build of d40cebc stays installed: engine `608f7057…` ([hashes](evidence/d40cebc-hashes.log)). `~/Games` holds `World of Warcraft` and E-24's client `World of Warcraft Classic Era`, which is back in place, available as installation `6f06b99f5b5d`. Every test folder and its installation entry is removed, including `ac9414365d5a`, which the startup scan after E-31's reboot had picked up for `wowdeck-e31r`. Nothing runs in the Battle.net prefix; the helper is stopped. The USB stick is unmounted, its own files untouched. Steam's "Allow downloads during gameplay" is off, as before. kaptan rebooted twice (E-31 and its recheck) and suspended once (E-30). `deck down` ran, and every tunnel and control master of this session is closed.
