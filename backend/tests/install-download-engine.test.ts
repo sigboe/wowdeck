@@ -592,6 +592,55 @@ describe("a client download (install.download)", () => {
     expect(JSON.parse(body).game_dir).toBe(`Z:${folder}`);
   });
 
+  describe("a finalize the Agent hands back unfinalized (201) while it still estimates the folder's space", () => {
+    /** The first `times` finalizes answer as recorded on kaptan (3 of 12 starts, 2026-12-03); the rest fall through. */
+    const estimating = (times: number) => {
+      let left = times;
+      return (request: { method: string; path: string }) =>
+        request.method === "POST" && request.path === "/install/wow_classic_era" && left-- > 0
+          ? { status: progressRecording.finalizeEstimating.status, text: progressRecording.finalizeEstimating.body }
+          : undefined;
+    };
+    const finalizes = (agent: FakeAgent) => agent.requests.filter((r) => r.method === "POST" && r.path === "/install/wow_classic_era");
+
+    test("the engine asks again, the same, 2 s later, and the download starts", async () => {
+      const e = await readyFor("wow_classic_era", { answer: estimating(2) });
+
+      const answer = await e.download("wow_classic_era");
+
+      expect(answer.error).toBeNull();
+      expect(answer.result!.download.phase).toBe("preparing");
+      const sent = finalizes(e.agent);
+      expect(sent).toHaveLength(3);
+      expect(new Set(sent.map((r) => r.body)).size).toBe(1);
+      expect(sent[1]!.at - sent[0]!.at).toBeGreaterThanOrEqual(2000);
+      expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+      expect(e.events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]).slice(0, 2)).toEqual(["starting", "preparing"]);
+      expect(logged.join("\n")).toContain('"finalize":"estimating"');
+    });
+
+    test("an Agent that never takes it: after ten tries the start ends in the handoff (agent_unexpected)", async () => {
+      const e = await readyFor("wow_classic_era", { answer: estimating(Infinity) });
+
+      const answer = await e.download("wow_classic_era");
+
+      expect(answer.error?.code).toBe("agent_unexpected");
+      expect(finalizes(e.agent)).toHaveLength(10);
+      expect(await e.state()).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+    });
+
+    test("a 201 that isn't the form handed back (another client's operation) is unexpected at once", async () => {
+      const body = JSON.parse(progressRecording.finalizeEstimating.body);
+      body.response_uri = "/install/wow";
+      const e = await readyFor("wow_classic_era", {
+        answer: (r) => (r.method === "POST" && r.path === "/install/wow_classic_era" ? { status: 201, text: JSON.stringify(body) } : undefined),
+      });
+
+      expect((await e.download("wow_classic_era")).error?.code).toBe("agent_unexpected");
+      expect(finalizes(e.agent)).toHaveLength(1);
+    });
+  });
+
   describe("an unexpected answer ends the download in the handoff, asked once and never retried", () => {
     test("a finalize the Agent refuses: the start answers the error and the state is the handoff", async () => {
       const e = await readyFor("wow_classic_era", {

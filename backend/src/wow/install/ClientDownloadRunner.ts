@@ -373,7 +373,9 @@ export class ClientDownloadRunner {
     this.#recoveries = 0;
     this.#publish(startDownload({ appId: agent.appId, versionUid, folder }), target);
     try {
-      await this.agents.through(agent, () => finalizeInstall((...args) => helper.call(...args), client, folder, language));
+      await this.agents.through(agent, () =>
+        finalizeInstall((...args) => helper.call(...args), client, folder, language, this.deps.wait),
+      );
     } catch (err) {
       await this.#handOff(agent, asEngineError(err));
       throw err;

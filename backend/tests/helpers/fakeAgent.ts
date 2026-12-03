@@ -37,6 +37,8 @@ export const progressRecording = JSON.parse(
   finalize: Record<string, RecordedAnswer>;
   /** A repeated finalize of a client the Agent already took, after a kill and a fresh Agent start: 405. */
   finalizeAfterKill: RecordedAnswer;
+  /** A finalize the Agent took while it still estimated the folder's space (2026-12-03): 201, the form handed back unfinalized. */
+  finalizeEstimating: RecordedAnswer;
   sequences: Record<string, (RecordedAnswer & { at: string })[]>;
 };
 

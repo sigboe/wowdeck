@@ -23,6 +23,7 @@
 import type { InstallableClient, InstallForm } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import type { AgentAnswer } from "./AgentHelper";
+import { log } from "./InstallCommon";
 import { isRecord, unexpected as unexpectedAnswer } from "./Shapes";
 
 /** The patch service Install WoW reads clients from (PatchVersions reads us.version.battle.net). */
@@ -132,18 +133,47 @@ export function finalizeRequest(folder: string, language: string): string {
 }
 
 /**
+ * DEVICE (kaptan, 2026-12-03, 3 of 12 starts): a finalize can come while
+ * the Agent still estimates the space our folder needs. It then answers
+ * 201 with the form handed back, our folder and language taken,
+ * `finalized` false and `required_space_info` estimating, and downloads
+ * nothing. The same finalize sent again takes it once the estimate is in.
+ */
+const FINALIZE_TRIES = 10;
+const FINALIZE_RETRY_MS = 2000;
+
+/** The 201 above: the client's own form back, not finalized. */
+function handedBack(answer: AgentAnswer, versionUid: string): boolean {
+  if (answer.status !== 201) return false;
+  try {
+    const body: unknown = JSON.parse(answer.body);
+    return isRecord(body) && body.response_uri === `/install/${versionUid}` && isRecord(body.form) && body.form.finalized === false;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Finalize the client's form (`POST /install/<uid>`): the Agent starts the
  * download into `folder` and answers 200 with the operation to follow,
- * `/install/<uid>` (spike #366). Anything else is "agent_unexpected",
- * never retried: the spike's Agent refused a second finalize with 405.
+ * `/install/<uid>` (spike #366). A form handed back unfinalized is sent
+ * again (see FINALIZE_TRIES). Anything else is "agent_unexpected", never
+ * retried: the spike's Agent refused a second finalize it had taken with 405.
  */
 export async function finalizeInstall(
   call: AgentCall,
   client: Pick<InstallableClient, "versionUid">,
   folder: string,
   language: string,
+  wait: (ms: number) => Promise<void>,
 ): Promise<void> {
-  const answer = await call("POST", `/install/${client.versionUid}`, finalizeRequest(folder, language));
+  const request = finalizeRequest(folder, language);
+  let answer = await call("POST", `/install/${client.versionUid}`, request);
+  for (let tries = 1; tries < FINALIZE_TRIES && handedBack(answer, client.versionUid); tries++) {
+    log({ finalize: "estimating", client: client.versionUid, tries });
+    await wait(FINALIZE_RETRY_MS);
+    answer = await call("POST", `/install/${client.versionUid}`, request);
+  }
   if (answer.status === 401) throw new EngineError("unauthorized", "The Agent refused the helper");
   if (answer.status !== 200) throw unexpected(`finalize status ${answer.status}`);
   let body: unknown;
