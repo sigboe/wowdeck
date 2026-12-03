@@ -1075,13 +1075,15 @@ export type LaunchCompletion = {
 
 /**
  * A Steam shortcut as Steam saved it to `shortcuts.vdf`. Exe and start
- * folder keep Steam's quotes.
+ * folder keep Steam's quotes. `icon`: the icon file `SetShortcutIcon` set,
+ * as Steam saved it; empty while the shortcut has Steam's default icon.
  */
 export interface SavedShortcut {
   appId: number;
   name: string;
   exe: string;
   startDir: string;
+  icon: string;
 }
 
 /**
@@ -1528,7 +1530,9 @@ export interface MethodMap {
    * about 50 ms after the last setter and loses the shortcut if it is
    * killed before that, so the frontend reports the shortcut created only
    * once this finds it. Null while no Steam user's `shortcuts.vdf` holds
-   * the appid, including a file caught mid-write: the caller retries.
+   * the appid, including a file caught mid-write: the caller retries. The
+   * shortcut's `icon` is how the frontend sees Steam saved the icon
+   * install.icon gave it.
    */
   "install.shortcut": {
     params: { appId: number };
@@ -1876,6 +1880,26 @@ export interface MethodMap {
   "install.artwork": {
     params: { branding: ShortcutBranding; slot: CustomArtworkSlot };
     result: Settled<{ image: ArtworkImage }>;
+  };
+
+  /**
+   * Install WoW: the icon of `branding`'s artwork set, saved for shortcut
+   * `appId`. Steam refuses the icon in `SetCustomArtworkForApp`; its
+   * `SetShortcutIcon(appId, path)` takes a file that has to stay on disk.
+   * So the engine downloads the catalogue's pinned 256×256 PNG from
+   * `cdn2.steamgriddb.com` (no API key), checks it is a PNG by its magic
+   * bytes, and saves it as `shortcut-icons/<appId>.png` in WoWDeck's data
+   * folder, one file per shortcut. Saving again replaces the file
+   * atomically; a failed download leaves any earlier file as it was. The
+   * file is data, never run. `path`: the saved file, for SetShortcutIcon.
+   * `error.code`: "invalid_request" (not a shortcut appid, or a set the
+   * branding doesn't have), "not_on_droiddeck", "artwork_vanished",
+   * "artwork_unreachable" or "artwork_unexpected" (as install.artwork), or
+   * "artwork_unsaved" (the file couldn't be written).
+   */
+  "install.icon": {
+    params: { appId: number; branding: ShortcutBranding };
+    result: Settled<{ path: string }>;
   };
 
   /** The Battle.net setup running now, so a reopened view re-attaches; null when none runs. */

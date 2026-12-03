@@ -15,7 +15,13 @@ const { createBattleNetSetup } = await import("./battleNetSetup");
 const APP_ID = 3434826859;
 /** The branding named "Battle.net" (Brandings.ts). */
 const BATTLE_NET: ShortcutBranding = { branding: "battle-net", set: "main" };
-const SAVED: SavedShortcut = { appId: APP_ID, name: "Battle.net", exe: '"x"', startDir: '"y"' };
+const SAVED: SavedShortcut = {
+  appId: APP_ID,
+  name: "Battle.net",
+  exe: '"x"',
+  startDir: '"y"',
+  icon: "",
+};
 
 let dom: JSDOM;
 let root: Root;

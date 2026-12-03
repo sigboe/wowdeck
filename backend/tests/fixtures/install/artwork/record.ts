@@ -5,10 +5,12 @@
  *
  *   cd backend && bun tests/fixtures/install/artwork/record.ts
  *
- * Two answers, both verbatim:
+ * Three answers, all verbatim:
  * 1. Battle.net's pinned logo (ArtworkCatalogue.ts), the catalogue's
  *    smallest file (about 32 KB), as base64;
- * 2. the CDN's answer for a file that isn't there: a logo path with a
+ * 2. Battle.net's pinned icon, the 256×256 PNG install.icon saves (#411),
+ *    as base64;
+ * 3. the CDN's answer for a file that isn't there: a logo path with a
  *    made-up hash. Its status is kept; the test answers a pinned URL with
  *    it, which is how a vanished file looks.
  *
@@ -21,13 +23,16 @@ import { NetworkClient, NetworkError } from "../../../../src/wow/net/network";
 import type { Cassette, Interaction } from "../../../providers/cassette";
 
 export const PRESENT = ARTWORK_CATALOGUE["battle-net"].main!.logo.url;
+export const ICON = ARTWORK_CATALOGUE["battle-net"].main!.icon.url;
 export const VANISHED = "https://cdn2.steamgriddb.com/logo/00000000000000000000000000000000.png";
 
 if (import.meta.main) {
   const network = new NetworkClient();
   const interactions: Interaction[] = [];
-  const bytes = await network.getBytes(PRESENT);
-  interactions.push({ method: "GET", url: PRESENT, status: 200, response: Buffer.from(bytes).toString("base64") });
+  for (const url of [PRESENT, ICON]) {
+    const bytes = await network.getBytes(url);
+    interactions.push({ method: "GET", url, status: 200, response: Buffer.from(bytes).toString("base64") });
+  }
   try {
     await network.getBytes(VANISHED);
     throw new Error(`${VANISHED} answered; pick another made-up hash`);

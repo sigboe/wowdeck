@@ -64,7 +64,10 @@ const PLACEHOLDER_START_DIR = "/tmp";
 
 export function createBattleNetShortcut({ apps, rpc, wait }: BattleNetShortcutDeps) {
   /** The saved shortcut once it holds what was set, else null (not yet, or the read failed). */
-  async function readBack(appId: number, expected: SavedShortcut): Promise<SavedShortcut | null> {
+  async function readBack(
+    appId: number,
+    expected: Omit<SavedShortcut, "icon">,
+  ): Promise<SavedShortcut | null> {
     try {
       const { shortcut } = await rpc("install.shortcut", { appId });
       const complete =

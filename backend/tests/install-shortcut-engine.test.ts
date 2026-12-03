@@ -43,8 +43,18 @@ test("the read-back finds the new shortcut by appid in shortcuts.vdf", async () 
   ]);
 
   expect(await engine.call("install.shortcut", { appId: NEW_SHORTCUT })).toEqual({
-    shortcut: { appId: NEW_SHORTCUT, name: "World of Warcraft Classic", exe: `"${exe}"`, startDir: `"${folder}"` },
+    shortcut: { appId: NEW_SHORTCUT, name: "World of Warcraft Classic", exe: `"${exe}"`, startDir: `"${folder}"`, icon: "" },
   });
+});
+
+test("the read-back gives the icon path SetShortcutIcon saved, unquoted as Steam keeps it", async () => {
+  const { engine, steam, home } = await engineOverHome();
+  const exe = join(home, "Applications/Battle.net/Battle.net Launcher.exe");
+  // DEVICE (kaptan, spike #366): Steam saved SetShortcutIcon's path in the shortcut's `icon`.
+  const icon = join(home, "homebrew/data/wowdeck/shortcut-icons", `${NEW_SHORTCUT}.png`);
+  writeShortcuts(steam, [{ appId: NEW_SHORTCUT, name: "Battle.net", exe, icon }]);
+
+  expect((await engine.call("install.shortcut", { appId: NEW_SHORTCUT })).shortcut?.icon).toBe(icon);
 });
 
 test("the read-back reports a shortcut Steam hasn't written as missing", async () => {

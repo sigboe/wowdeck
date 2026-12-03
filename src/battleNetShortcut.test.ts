@@ -13,6 +13,7 @@ const saved: SavedShortcut = {
   name: request.name,
   exe: `"${launcher.exe}"`,
   startDir: `"${launcher.startDir}"`,
+  icon: "",
 };
 
 /** Steam's client API as the spike saw it: AddShortcut resolves an appid, the setters return nothing. */

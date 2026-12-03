@@ -10,6 +10,8 @@ export interface ShortcutFixture {
   /** Steam's StartDir, stored quoted like Exe; empty when unset. */
   startDir?: string;
   launchOptions?: string;
+  /** Steam's icon: the file SetShortcutIcon set, unquoted; absent as Steam leaves it unset. */
+  icon?: string;
 }
 
 /** Write `shortcuts` as Steam user 100's shortcuts under the Steam root `steam`. */
@@ -24,6 +26,7 @@ export function writeShortcuts(steam: string, shortcuts: ShortcutFixture[]): voi
       string("AppName", shortcut.name),
       string("Exe", `"${shortcut.exe}"`),
       string("StartDir", shortcut.startDir ? `"${shortcut.startDir}"` : ""),
+      string("icon", shortcut.icon ?? ""),
       string("LaunchOptions", shortcut.launchOptions ?? ""),
       Buffer.from([8]),
     ]);

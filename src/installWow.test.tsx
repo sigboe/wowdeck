@@ -164,7 +164,10 @@ function wizardOn(
     shortcut: real ?? {
       async create({ name }) {
         log.push(`shortcut.create ${name}`);
-        return { ok: true, shortcut: { appId: APP_ID, name, exe: '"x"', startDir: '"y"' } };
+        return {
+          ok: true,
+          shortcut: { appId: APP_ID, name, exe: '"x"', startDir: '"y"', icon: "" },
+        };
       },
       remove: (appId) => void log.push(`shortcut.remove ${appId}`),
     },
@@ -1543,7 +1546,7 @@ function fakeSteamShortcuts() {
   const apps: ShortcutApps & ArtworkApps = {
     AddShortcut: async (name, exe, startDir) => {
       calls.push(`AddShortcut ${name}`);
-      saved.set(APP_ID, { appId: APP_ID, name, exe, startDir });
+      saved.set(APP_ID, { appId: APP_ID, name, exe, startDir, icon: "" });
       return APP_ID;
     },
     SetShortcutName: (appId, name) => {

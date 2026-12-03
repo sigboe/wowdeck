@@ -23,7 +23,7 @@ const APPID = 3434826859;
 const PREFIX = join(COMPAT, String(APPID));
 const BATTLE_NET = join(PREFIX, "pfx/drive_c/Program Files (x86)/Battle.net");
 const RUNNING_BATTLE_NET = "C:\\Program Files (x86)\\Battle.net\\Battle.net.exe --from-setup";
-const SHORTCUT: SavedShortcut = { appId: APPID, name: "Battle.net", exe: '"x"', startDir: '"y"' };
+const SHORTCUT: SavedShortcut = { appId: APPID, name: "Battle.net", exe: '"x"', startDir: '"y"', icon: "" };
 
 interface Options {
   shortcut?: SavedShortcut | null;
