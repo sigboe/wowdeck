@@ -26,6 +26,8 @@ import type { About } from "../../about/About";
 export interface HandlerDeps {
   /** Install WoW: the prefix and the steps after it (install.createPrefix). */
   installWow: import("../../wow/install/InstallWow").InstallWow;
+  /** Install WoW's location page: the WoW folders offered and the player's own pick checked. */
+  wowFolders: import("../../wow/install/WowFolders").WowFolders;
   launch: import("../../wow/launch/LaunchService").LaunchService;
   /** Install WoW's read-back of the shortcut it created (install.shortcut). */
   shortcutReadBack: import("../../wow/install/ShortcutReadBack").ShortcutReadBack;

@@ -1146,6 +1146,24 @@ export type InstallableClient = {
 };
 
 /**
+ * A WoW folder Install WoW can download into (install.wowFolders,
+ * install.checkWowFolder). `kind`: "default" is `~/Games/World of Warcraft`;
+ * "card" is the folder at the top of a removable drive formatted for Linux
+ * (`card` is the drive's mount folder name); "custom" is the player's pick.
+ * `exists` is false while nothing is there yet (the Agent makes it).
+ * `freeBytes` is the free space on the drive that would hold the folder,
+ * read on the folder or, when it is absent, its nearest existing parent;
+ * null when it can't be read.
+ */
+export type WowFolderChoice = {
+  folder: string;
+  kind: "default" | "card" | "custom";
+  card?: string;
+  exists: boolean;
+  freeBytes: number | null;
+};
+
+/**
  * Blizzard's Agent as the Agent helper reads it (install.agentStatus):
  * from the Agent's own `GET /agent`, its `version`, `region` (`us`, `eu`,
  * …) and `state` code (1004 when idle, spike #366), plus `polls`, how
@@ -1461,6 +1479,33 @@ export interface MethodMap {
   "install.clients": {
     params: Record<string, never>;
     result: Settled<{ clients: InstallableClient[] }>;
+  };
+
+  /**
+   * Install WoW: the WoW folders offered on the location page, in order:
+   * `~/Games/World of Warcraft` (also when it doesn't exist yet), then the
+   * folder `World of Warcraft` at the top of each removable drive mounted
+   * under the media folder (/run/media) and formatted for Linux (ext4,
+   * btrfs, xfs, f2fs; exFAT, NTFS and FAT drives are left out). A folder
+   * install.checkWowFolder would refuse is left out too.
+   * `error.code`: "not_on_droiddeck".
+   */
+  "install.wowFolders": {
+    params: Record<string, never>;
+    result: Settled<{ choices: WowFolderChoice[] }>;
+  };
+
+  /**
+   * Install WoW: check the player's own WoW folder `folder` (Custom on the
+   * location page) and read its drive's free space. `error.code`:
+   * "invalid_request" (not an absolute folder), "not_on_droiddeck",
+   * "in_prefix" (inside a Proton prefix, `compatdata/<appid>/pfx`, also
+   * through a link) or "not_a_folder" (a symlink or a file, which
+   * install.download refuses).
+   */
+  "install.checkWowFolder": {
+    params: { folder: string };
+    result: Settled<{ choice: WowFolderChoice }>;
   };
 
   /**

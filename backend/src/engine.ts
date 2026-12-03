@@ -3,6 +3,7 @@ import { InstallationDetector } from "./wow/installation/InstallationDetector";
 import { LaunchService, type LaunchWorld } from "./wow/launch/LaunchService";
 import { localLaunchWorld } from "./wow/launch/LaunchProcesses";
 import { InstallWow } from "./wow/install/InstallWow";
+import { WowFolders } from "./wow/install/WowFolders";
 import { localPrefixRunner, localRunnerHost, steamClientFolder, type PrefixRunner } from "./wow/install/PrefixRunner";
 import { resolveLaunchEntry } from "./wow/launch/LaunchEntries";
 import { LinkedGameList } from "./wow/installation/LinkedGames";
@@ -16,6 +17,7 @@ import { detectPlayOwner } from "./wow/launch/PlayOwner";
  * network client and clock, and call methods through the contract.
  */
 
+import { statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MethodMap, MethodName, OperationResult } from "./api/contracts";
@@ -43,7 +45,7 @@ import { TradeSkillMasterAuth, TradeSkillMasterProvider } from "./wow/tsm/TradeS
 import { DownloadService } from "./wow/downloads/DownloadService";
 import { AddonService, type ServiceEvents } from "./wow/addons/AddonService";
 import { InstallationService } from "./wow/installation/InstallationService";
-import { availabilityProbe, type AvailabilityProbeOptions } from "./wow/installation/availability";
+import { availabilityProbe, REMOVABLE_MEDIA_ROOT, type AvailabilityProbeOptions } from "./wow/installation/availability";
 import { AvailabilityFollowUp } from "./wow/installation/AvailabilityFollowUp";
 import { watchMounts, type MountWatchOptions } from "./wow/installation/MountWatch";
 import { Catalogue } from "./wow/catalogue/Catalogue";
@@ -440,8 +442,15 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     patchStatus: (product) => patchStatus(network, product),
     saved: { load: () => store.installWowDownload(), save: (saved) => store.setInstallWowDownload(saved) },
   });
+  const wowFolders = new WowFolders({
+    homeDir,
+    mediaRoot: config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT,
+    playOwner,
+    statfs,
+  });
   const deps: HandlerDeps = {
     installWow,
+    wowFolders,
     launch,
     shortcutReadBack,
     linkedGames,

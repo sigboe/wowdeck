@@ -3,7 +3,11 @@ import { settle } from "../../bridge/jsonl";
 import type { HandlerDeps } from "./deps";
 
 /** Install WoW (GLOSSARY): every `install.*` method. */
-export function installHandlers({ installWow, shortcutReadBack }: Pick<HandlerDeps, "installWow" | "shortcutReadBack">) {
+export function installHandlers({
+  installWow,
+  shortcutReadBack,
+  wowFolders,
+}: Pick<HandlerDeps, "installWow" | "shortcutReadBack" | "wowFolders">) {
   return {
     "install.available": async () => installWow.available(),
     "install.battleNets": () => settle(() => installWow.battleNets()),
@@ -13,6 +17,8 @@ export function installHandlers({ installWow, shortcutReadBack }: Pick<HandlerDe
     "install.setupBattleNet": ({ appId, lang }) => settle(() => installWow.setupBattleNet(appId, lang)),
     "install.clients": () => settle(() => installWow.clients()),
     "install.setupJob": async () => ({ job: installWow.setupJob() }),
+    "install.wowFolders": () => settle(() => wowFolders.list()),
+    "install.checkWowFolder": ({ folder }) => settle(() => wowFolders.check(folder)),
     "install.agentStart": ({ appId }) => settle(() => installWow.agentStart(appId)),
     "install.agentStatus": () => settle(() => installWow.agentStatus()),
     "install.agentStop": () => settle(() => installWow.agentStop()),
