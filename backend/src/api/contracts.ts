@@ -1506,8 +1506,9 @@ export interface MethodMap {
    * started, removes the prefix and registers nothing; the shortcut is the
    * frontend's to remove.
    * `lang`: Blizzard's locale (`enUS`, `deDE`, …), `enUS` when absent.
-   * `region`: passed as setup's `--region` (upper case), which Battle.net
-   * then starts with as its detected region; absent leaves it to the
+   * `region`: passed as setup's `--region` (upper case). DEVICE (E-39):
+   * setup then installs from that region (`https://eu.version.battle.net`)
+   * and starts Battle.net with `--setregion=EU`. Absent leaves it to the
    * installer (US on kaptan).
    * `download`: the client download Start goes on with once Battle.net is
    * ready; the engine only keeps it on the job (install.setupJob) and
@@ -1638,10 +1639,10 @@ export interface MethodMap {
    * InstallForm), a placeholder while `estimating` is true: read the form
    * again for the estimate. Battle.net's `DefaultInstallPath` plays no
    * part: the folder given is where the client goes. One read per call,
-   * never retried. `region` is sent as the Agent's `patch_region_hint`
-   * (the field Blizzard's installer gives the Agent Battle.net's region
-   * in); without it the Agent picks its own. install.download downloads
-   * in the region its form was read for.
+   * never retried. The form is read from `region`'s patch service
+   * (`http://<region>.patch.battle.net:1119`, us when absent), and the
+   * Agent downloads the client in the region that URL names (E-39).
+   * install.download downloads in the region its form was read for.
    * `error.code`: "invalid_request" (not an absolute folder or not a
    * BlizzardRegion),
    * "not_installable" (not an installable client's version UID),

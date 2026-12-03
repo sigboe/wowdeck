@@ -26,26 +26,26 @@ import type { AgentAnswer } from "./AgentHelper";
 import { log } from "./InstallCommon";
 import { isRecord, unexpected as unexpectedAnswer } from "./Shapes";
 
-/** The patch service Install WoW reads clients from (PatchVersions reads us.version.battle.net). */
-const PATCH_URL = "http://us.patch.battle.net:1119";
+/**
+ * The region's patch service the Agent reads the client from. DEVICE
+ * (E-39, kaptan 2026-12-03): the Agent downloads in the region this URL
+ * names, as Blizzard's installer sets Battle.net's region with its own
+ * patch URL (`https://eu.version.battle.net/patch` for --region=EU). A form
+ * read from us's with `patch_region_hint` "eu" still downloaded in us.
+ */
+const patchUrl = (region: BlizzardRegion) => `http://${region}.patch.battle.net:1119`;
 
 type AgentCall = (method: string, path: string, body?: string) => Promise<AgentAnswer>;
 
-/**
- * The request body: as recorded for Classic Era in spike #366, plus the
- * region as `patch_region_hint`, the field Blizzard's installer sends the
- * Agent its region in for Battle.net (Battle.net-Setup.exe 2.0.0.4232,
- * #406). Without one the Agent picks its own (us on kaptan).
- */
+/** The request body: as recorded for Classic Era in spike #366, from the region's patch service (us without one). */
 export function installRequest(
   client: Pick<InstallableClient, "versionUid" | "patchProduct">,
   region: BlizzardRegion | null = null,
 ): string {
   return JSON.stringify({
     uid: client.versionUid,
-    instructions_patch_url: `${PATCH_URL}/${client.patchProduct}`,
+    instructions_patch_url: `${patchUrl(region ?? "us")}/${client.patchProduct}`,
     instructions_product: "NGDP",
-    ...(region ? { patch_region_hint: region } : {}),
   });
 }
 
@@ -112,9 +112,10 @@ export async function readInstallForm(
  * The countries the finalize sends for each region: the account's (ISO
  * alpha-3) and the GeoIP one (alpha-2). With no account they are the
  * country of Blizzard's office for the region (Versailles for eu), never
- * the player's own. DEVICE (spike #366): they don't pick the region: the
- * spike's NOR and NO downloaded in region us. The Agent puts them in the
- * download's tags (`acct-USA? geoip-US?`, E-24) beside the region's.
+ * the player's own. DEVICE (spike #366, E-39): they don't pick the region
+ * (the spike's NOR and NO downloaded in us, E-39's FRA and FR too); the
+ * Agent puts them in the download's tags (`acct-FRA? geoip-FR?`) beside
+ * the region's.
  */
 const REGION_COUNTRIES: Record<BlizzardRegion, { account: string; geoIp: string }> = {
   us: { account: "USA", geoIp: "US" },
