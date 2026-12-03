@@ -86,6 +86,14 @@ describe("the client download's transitions", () => {
     expect(preparing).toMatchObject({ phase: "preparing", bytes: null, secondsLeft: null });
   });
 
+  test("once downloading, a later stage that isn't the download keeps it downloading, with the bytes it had", () => {
+    // E-28 on kaptan: a resumed Classic Era read `preparing` at 100 % for 2 s before it was done.
+    const late = { ...working(1, 0, 0), stage: { state: 3, current: 0, total: 0 } };
+    const downloading = run({ type: "accepted" }, { type: "progress", progress: working(0.99, 4_368_000_000) }, { type: "progress", progress: late });
+
+    expect(downloading).toMatchObject({ phase: "downloading", percent: 100, bytes: { done: 4_368_000_000, total: 4_401_709_011 }, secondsLeft: null });
+  });
+
   test.each([["starting"], ["preparing"], ["downloading"], ["checking"], ["repairing"]] as const)(
     "a failure from %s stops: the error and the progress so far stay, and it still runs until cleaned up",
     (phase) => {

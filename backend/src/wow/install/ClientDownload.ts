@@ -461,6 +461,10 @@ function progressed(download: InstallDownload, progress: AgentProgress): Install
     };
   }
   const downloading = stage.state === DOWNLOADING;
+  if (!downloading && download.phase === "downloading") {
+    // A stage after the download (E-28: a resumed client's last seconds) is no "preparing" again: the bytes it had stay.
+    return { ...download, percent: percentOf(progress.progress), bytesPerSecond: progress.downloadRate, secondsLeft: null, playable: progress.playable };
+  }
   return {
     ...download,
     phase: downloading ? "downloading" : "preparing",
