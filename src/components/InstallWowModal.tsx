@@ -15,6 +15,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import type { InstallRunView } from "../installRun";
 import { FaCheck } from "react-icons/fa";
 import type { WowFolderChoice } from "../../backend/src/api/contracts";
+import { localeName } from "../blizzardLocale";
 import { registerFocusElement, rememberFocus, requestFocus } from "../focusMemory";
 import {
   installWow as defaultWizard,
@@ -349,6 +350,7 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
   const needs = useResource(wizard.clientSize, client?.versionUid ?? null).data;
   // Re-render as the Battle.net check answers: it decides whether Start can run.
   useResource(wizard.battleNets, MACHINE_KEY);
+  const inferred = useResource(wizard.locale, MACHINE_KEY).data;
   const canStart = wizard.canStart();
   const run = useSyncExternalStore(wizard.run.subscribe, wizard.run.get);
   useEffect(() => {
@@ -375,6 +377,13 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
               style={descriptionStyle}
             />
           }
+        />
+      )}
+      {inferred && (
+        <Field
+          label={localeName(inferred.lang)}
+          focusable
+          description={<span style={descriptionStyle}>Language, from Steam</span>}
         />
       )}
       <BattleNetRow wizard={wizard} />

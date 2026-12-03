@@ -14,17 +14,13 @@
 
 import {
   AGENT_HANDOFF_CODES,
+  type BlizzardRegion,
   type InstallDownload,
   type SetupDownload,
 } from "../backend/src/api/contracts";
 import { NEW_SHORTCUT_NAME, type BattleNetSetup, type BattleNetSetupView } from "./battleNetSetup";
+import { clientLanguage, ENGLISH } from "./blizzardLocale";
 import type { Rpc } from "./services/envelope";
-
-/**
- * The language Battle.net and the client get until Install WoW infers it
- * from Steam's (#406).
- */
-export const RUN_LANGUAGE = "enUS";
 
 /** The run's steps in order; "battleNet" is the setup job's own steps (InstallStep). */
 export type RunStep = "battleNet" | "agent" | "form" | "download";
@@ -50,8 +46,19 @@ export type InstallRunView =
   /** Another WoWDeck download, of `versionUid`, already runs: Start started nothing. */
   | { phase: "refused"; versionUid: string };
 
-/** The client download a run starts: the client's version UID and the WoW folder, which the engine creates when it isn't there yet. */
-export type RunRequest = SetupDownload;
+/**
+ * What a run sets up and downloads: the client download (the client's
+ * version UID and the WoW folder, which the engine creates when it isn't
+ * there yet; null for a re-attached setup started without one), and the
+ * locale and region Battle.net and the client get (blizzardLocale.ts). The
+ * client downloads in English when its install form doesn't offer the
+ * locale.
+ */
+export interface RunRequest {
+  download: SetupDownload | null;
+  lang: string;
+  region: BlizzardRegion | null;
+}
 
 export interface InstallRunDeps {
   rpc: Rpc;
@@ -132,7 +139,7 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
    * download. With no request (a setup started without one) Battle.net is
    * ready but nothing downloads, so the player installs WoW there.
    */
-  async function afterSetup(request: RunRequest | null): Promise<void> {
+  async function afterSetup(request: RunRequest): Promise<void> {
     const ended = await setupEnded();
     if (ended.phase === "failed") {
       set({ phase: "setupFailed", reason: ended.reason });
@@ -140,11 +147,12 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
     }
     if (ended.phase !== "ready") return;
     const { appId } = ended;
-    if (!request) {
+    if (!request.download) {
       set({ phase: "handoff", appId });
       return;
     }
-    const { versionUid, folder } = request;
+    const { versionUid, folder } = request.download;
+    const { region } = request;
     let helperStarted = false;
     let downloadAsked = false;
     try {
@@ -152,12 +160,13 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
       settled(await rpc("install.agentStart", { appId }));
       helperStarted = true;
       set({ phase: "running", step: "form", versionUid });
-      settled(await rpc("install.form", { versionUid, folder }));
+      const { form } = settled(
+        await rpc("install.form", { versionUid, folder, ...(region ? { region } : {}) }),
+      );
       set({ phase: "running", step: "download", versionUid });
       downloadAsked = true;
-      const { download } = settled(
-        await rpc("install.download", { versionUid, folder, language: RUN_LANGUAGE }),
-      );
+      const language = clientLanguage(request.lang, form.languages);
+      const { download } = settled(await rpc("install.download", { versionUid, folder, language }));
       set({ phase: "started", versionUid: download.versionUid });
     } catch (e) {
       // A download that handed off stopped its helper already; any other
@@ -179,14 +188,20 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
 
   async function run(request: RunRequest): Promise<void> {
     last = request;
-    set({ phase: "running", step: "battleNet", versionUid: request.versionUid });
+    set({ phase: "running", step: "battleNet", versionUid: request.download?.versionUid ?? null });
     // One WoWDeck download at a time: with one under way, Start starts nothing.
     const other = await runningDownload();
     if (other) {
       set({ phase: "refused", versionUid: other.versionUid });
       return;
     }
-    await setup.start({ name: NEW_SHORTCUT_NAME, lang: RUN_LANGUAGE, download: request });
+    const { download, lang, region } = request;
+    await setup.start({
+      name: NEW_SHORTCUT_NAME,
+      lang,
+      ...(region ? { region } : {}),
+      ...(download ? { download } : {}),
+    });
     await afterSetup(request);
   }
 
@@ -230,9 +245,10 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
         set({ phase: "idle" });
         return;
       }
-      last = job.download;
+      // The language and region the setup was started in, so the run downloads in them.
+      last = { download: job.download, lang: job.lang || ENGLISH, region: job.region };
       set({ phase: "running", step: "battleNet", versionUid: job.download?.versionUid ?? null });
-      await afterSetup(job.download);
+      await afterSetup(last);
     },
 
     /** Forget a run that ended; one that runs carries on. */

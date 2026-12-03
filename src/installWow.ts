@@ -7,6 +7,7 @@
  */
 
 import type {
+  BlizzardRegion,
   ExistingBattleNet,
   InstallableClient,
   WowFolderChoice,
@@ -14,12 +15,14 @@ import type {
 import { readInstallWowAvailable } from "./battleNetChoice";
 import { battleNetSetup, type BattleNetSetup } from "./battleNetSetup";
 import { battleNetShortcut } from "./battleNetShortcut";
+import { blizzardLocale, blizzardRegion } from "./blizzardLocale";
 import { systemClock, type Clock } from "./clock";
 import { engine } from "./engineLink";
 import { backendErrorMessage } from "./errors";
 import { createInstallRun } from "./installRun";
 import { createKeyedResource, type KeyedResource } from "./keyedResource";
 import type { Rpc } from "./services/envelope";
+import { steamLocale, type SteamLocaleSource } from "./steamLocale";
 
 /** The one key of each read here: there is one machine. */
 export const MACHINE_KEY = "machine";
@@ -69,6 +72,12 @@ const CLIENT_SIZE_REASONS: Record<string, string> = {
  */
 export type Room = "reading" | "short" | "enough";
 
+/** The locale and region Install WoW sets up in, from Steam's language and country (#406). */
+export interface RunLocale {
+  lang: string;
+  region: BlizzardRegion;
+}
+
 /** A failed engine answer: its code picks the player's words. */
 class EngineRefusal extends Error {
   constructor(
@@ -86,9 +95,11 @@ export interface InstallWowDeps {
   setup: BattleNetSetup;
   /** Start Battle.net's shortcut through Steam (the handoff); false when Steam couldn't. */
   openBattleNet: (appId: number) => boolean;
+  /** What Steam says about the player's language and country. */
+  steam: SteamLocaleSource;
 }
 
-export function createInstallWow({ rpc, clock, setup, openBattleNet }: InstallWowDeps) {
+export function createInstallWow({ rpc, clock, setup, openBattleNet, steam }: InstallWowDeps) {
   /** Never on DroidDeck; a failed read reads as not offered. */
   const availability: KeyedResource<boolean> = createKeyedResource<boolean>({
     read: () => readInstallWowAvailable(rpc),
@@ -157,6 +168,20 @@ export function createInstallWow({ rpc, clock, setup, openBattleNet }: InstallWo
     revalidateOnReturn: false,
   });
 
+  /**
+   * The locale and region Start sets up in, inferred from Steam: no page
+   * asks. Never fails: what Steam doesn't say reads as English and us.
+   */
+  const locale: KeyedResource<RunLocale> = createKeyedResource<RunLocale>({
+    async read() {
+      const { language, country } = await steam.read();
+      return { lang: blizzardLocale(language), region: blizzardRegion(country) };
+    },
+    errorText: backendErrorMessage,
+    clock,
+    revalidateOnReturn: false,
+  });
+
   /** What Start does; it outlives the modal and the wizard's reset. */
   const run = createInstallRun({ rpc, setup });
 
@@ -196,13 +221,14 @@ export function createInstallWow({ rpc, clock, setup, openBattleNet }: InstallWo
     return offered?.find((c) => c.kind === "default") ?? offered?.[0] ?? null;
   }
 
-  /** Start can run: the client, a WoW folder with room, and the Battle.net path are known. */
+  /** Start can run: the client, a WoW folder with room, the Battle.net path and the locale are known. */
   function canStart(): boolean {
     return (
       state.step === "start" &&
       chosenClient() !== null &&
       startFolder() !== null &&
-      battleNets.get(MACHINE_KEY).data !== null
+      battleNets.get(MACHINE_KEY).data !== null &&
+      locale.get(MACHINE_KEY).data !== null
     );
   }
 
@@ -212,6 +238,7 @@ export function createInstallWow({ rpc, clock, setup, openBattleNet }: InstallWo
     wowFolders,
     clientSize,
     battleNets,
+    locale,
     setup,
     run,
     room,
@@ -228,8 +255,13 @@ export function createInstallWow({ rpc, clock, setup, openBattleNet }: InstallWo
     async start(): Promise<void> {
       const client = chosenClient();
       const folder = startFolder();
-      if (!canStart() || !client || !folder) return;
-      await run.start({ versionUid: client.versionUid, folder: folder.folder });
+      const inferred = locale.get(MACHINE_KEY).data;
+      if (!canStart() || !client || !folder || !inferred) return;
+      await run.start({
+        download: { versionUid: client.versionUid, folder: folder.folder },
+        lang: inferred.lang,
+        region: inferred.region,
+      });
     },
 
     /** Where the player is (`useSyncExternalStore`). */
@@ -308,6 +340,7 @@ export function createInstallWow({ rpc, clock, setup, openBattleNet }: InstallWo
       clients.forget(MACHINE_KEY);
       wowFolders.forget(MACHINE_KEY);
       battleNets.forget(MACHINE_KEY);
+      locale.forget(MACHINE_KEY);
       clientSize.retainOnly([]);
       run.reset();
       set(FIRST_PAGE);
@@ -322,4 +355,5 @@ export const installWow = createInstallWow({
   clock: systemClock,
   setup: battleNetSetup,
   openBattleNet: (appId) => battleNetShortcut.start(appId),
+  steam: steamLocale,
 });

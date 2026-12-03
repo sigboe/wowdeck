@@ -10,6 +10,7 @@ import type {
   InstallStep,
   WowFolderChoice,
 } from "../backend/src/api/contracts";
+import type { SteamLocale } from "./steamLocale";
 import { createFakeEngine, engineFailure, type Answers } from "./testSupport/fakeEngine";
 import { createManualClock } from "./testSupport/manualClock";
 
@@ -110,13 +111,17 @@ const NOTHING_RUNS: Answers = {
   "install.setupJob": { job: null },
 };
 
+/** Steam as kaptan's was before #406's run: English, in the US unless a test says otherwise. */
+const STEAM_EN_US: SteamLocale = { language: "english", country: "US" };
+
 /**
- * A wizard on a fake engine and a fake shortcut module (battleNetShortcut's
- * seam). `log` holds every engine call and every shortcut made, removed or
- * started, in the order they happened. Nothing runs on the engine unless
- * `answers` says otherwise. A new wizard is what a plugin reload makes.
+ * A wizard on a fake engine, a fake shortcut module (battleNetShortcut's
+ * seam) and a fake Steam (steamLocale's seam) saying `steam`. `log` holds
+ * every engine call and every shortcut made, removed or started, in the
+ * order they happened. Nothing runs on the engine unless `answers` says
+ * otherwise. A new wizard is what a plugin reload makes.
  */
-function wizardOn(answers: Answers) {
+function wizardOn(answers: Answers, steam: SteamLocale = STEAM_EN_US) {
   const log: string[] = [];
   const fake = createFakeEngine({ ...NOTHING_RUNS, ...answers }, {}, log);
   const router = createEventRouter();
@@ -140,6 +145,7 @@ function wizardOn(answers: Answers) {
       log.push(`shortcut.start ${appId}`);
       return steamStarts;
     },
+    steam: { read: async () => steam },
   });
   return { fake, wizard, log };
 }
@@ -766,6 +772,20 @@ const PREPARING: InstallDownload = {
   pausedBy: null,
 };
 
+/** The languages Classic Era's form offers on kaptan (spike #366): no Italian. */
+const CLASSIC_ERA_LANGUAGES = [
+  "enUS",
+  "esMX",
+  "ptBR",
+  "deDE",
+  "esES",
+  "frFR",
+  "ruRU",
+  "koKR",
+  "zhTW",
+  "zhCN",
+];
+
 /** install.form's answer for a client and folder, as kaptan's Agent gave Classic Era's. */
 const formFor = (versionUid: string, folder: string) => ({
   result: {
@@ -774,7 +794,7 @@ const formFor = (versionUid: string, folder: string) => ({
       folder,
       needsUpTo: 4_800_000_000,
       estimating: false,
-      languages: ["enUS"],
+      languages: CLASSIC_ERA_LANGUAGES,
       minSpec: { os: "Windows 7", ramMb: 2048, cpuMhz: 2600, requires64bit: true },
     },
   },
@@ -824,13 +844,16 @@ const runLog = (log: string[]) =>
     /^(shortcut\.|install\.(setupBattleNet|agent|form|download(?!State)|cancel|pause))/.test(line),
   );
 
-const RUN_IN_ORDER = [
+/** A run's calls in order, set up in `lang` and `region`, its client downloading in `language`. */
+const runInOrder = (lang: string, region: string, language = lang) => [
   "shortcut.create Battle.net",
-  `install.setupBattleNet {"appId":${APP_ID},"lang":"enUS","download":{"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}"}}`,
+  `install.setupBattleNet {"appId":${APP_ID},"lang":"${lang}","region":"${region}","download":{"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}"}}`,
   `install.agentStart {"appId":${APP_ID}}`,
-  `install.form {"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}"}`,
-  `install.download {"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}","language":"enUS"}`,
+  `install.form {"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}","region":"${region}"}`,
+  `install.download {"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}","language":"${language}"}`,
 ];
+
+const RUN_IN_ORDER = runInOrder("enUS", "us");
 
 describe("Start: Battle.net, then the download", () => {
   test("sets up a new Battle.net, starts the Agent, reads the form and starts the download, in that order", async () => {
@@ -922,6 +945,82 @@ describe("Start: Battle.net, then the download", () => {
   });
 });
 
+describe("Start: the language and region follow Steam (#406)", () => {
+  test("the start page shows the language Steam's maps to, as plain text", async () => {
+    const { wizard } = wizardOn(ready(), { language: "german", country: "NO" });
+    await toStart(wizard);
+
+    expect(startRow("German")).toBeDefined();
+    expect(description(startRow("German")!)).toBe("Language, from Steam");
+  });
+
+  test("Steam in German in Norway: Battle.net's installer and the client download get deDE, both in region eu", async () => {
+    const { wizard, fake, log } = wizardOn(running(), { language: "german", country: "NO" });
+    await toStart(wizard);
+
+    await press("Start");
+    await setupEvents(fake).done();
+
+    expect(runLog(log)).toEqual(runInOrder("deDE", "eu"));
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+  });
+
+  test("Steam in Italian: Battle.net is set up in Italian, the client downloads in English since its form lacks Italian", async () => {
+    const { wizard, fake, log } = wizardOn(running(), { language: "italian", country: "IT" });
+    await toStart(wizard);
+    expect(startRow("Italian")).toBeDefined();
+
+    await press("Start");
+    await setupEvents(fake).done();
+
+    expect(runLog(log)).toEqual(runInOrder("itIT", "eu", "enUS"));
+  });
+
+  test("Steam in China sets up in Simplified Chinese in region tw: there is no China region", async () => {
+    const { wizard, fake, log } = wizardOn(running(), { language: "schinese", country: "CN" });
+    await toStart(wizard);
+
+    await press("Start");
+    await setupEvents(fake).done();
+
+    expect(runLog(log)).toEqual(runInOrder("zhCN", "tw"));
+  });
+
+  test("when Steam says neither, it sets up in English in region us", async () => {
+    const { wizard, fake, log } = wizardOn(running(), { language: null, country: null });
+    await toStart(wizard);
+    expect(startRow("English")).toBeDefined();
+
+    await press("Start");
+    await setupEvents(fake).done();
+
+    expect(runLog(log)).toEqual(RUN_IN_ORDER);
+  });
+
+  test("a setup re-attached after a reload downloads in the language and region it was started in, not Steam's now", async () => {
+    const { wizard, fake, log } = wizardOn(
+      {
+        ...running(),
+        "install.setupJob": {
+          job: {
+            appId: APP_ID,
+            step: "setup",
+            lang: "deDE",
+            region: "eu",
+            download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
+          },
+        },
+      },
+      STEAM_EN_US,
+    );
+
+    await openFromWidget(wizard);
+    await setupEvents(fake).done();
+
+    expect(runLog(log)).toEqual(runInOrder("deDE", "eu").slice(2));
+  });
+});
+
 /** The client download as the engine holds it, `phase` aside. */
 const downloadIn = (phase: InstallDownload["phase"]): InstallDownload => ({ ...PREPARING, phase });
 
@@ -969,7 +1068,7 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
           appId: APP_ID,
           step: "setup",
           lang: "enUS",
-          region: null,
+          region: "us",
           download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
         },
       },
@@ -1008,7 +1107,7 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
           appId: APP_ID,
           step: "installer",
           lang: "enUS",
-          region: null,
+          region: "us",
           download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
         },
       },

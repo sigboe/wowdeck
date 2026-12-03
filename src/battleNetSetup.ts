@@ -9,6 +9,7 @@
  */
 
 import type {
+  BlizzardRegion,
   InstallSetupCompletion,
   InstallSetupJob,
   InstallStep,
@@ -35,6 +36,8 @@ export const NEW_SHORTCUT_NAME = "Battle.net";
 export interface BattleNetSetupRequest extends ShortcutRequest {
   /** Blizzard's locale for the installer (`enUS`); the engine's default when absent. */
   lang?: string;
+  /** Blizzard's region for the installer; Blizzard's default when absent. */
+  region?: BlizzardRegion;
   /** The client download Install WoW goes on with; the engine keeps it on its setup job. */
   download?: SetupDownload;
 }
@@ -140,6 +143,7 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
         const { error } = await rpc("install.setupBattleNet", {
           appId,
           ...(request.lang ? { lang: request.lang } : {}),
+          ...(request.region ? { region: request.region } : {}),
           ...(request.download ? { download: request.download } : {}),
         });
         if (error) fail(reasonFor(error));
@@ -168,6 +172,7 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
         last = {
           name: NEW_SHORTCUT_NAME,
           lang: job.lang,
+          ...(job.region ? { region: job.region } : {}),
           ...(job.download ? { download: job.download } : {}),
         };
         set({ phase: "running", step: job.step });
