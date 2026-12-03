@@ -7,7 +7,8 @@ export function installHandlers({
   installWow,
   shortcutReadBack,
   wowFolders,
-}: Pick<HandlerDeps, "installWow" | "shortcutReadBack" | "wowFolders">) {
+  clientSizes,
+}: Pick<HandlerDeps, "installWow" | "shortcutReadBack" | "wowFolders" | "clientSizes">) {
   return {
     "install.available": async () => installWow.available(),
     "install.battleNets": () => settle(() => installWow.battleNets()),
@@ -19,6 +20,7 @@ export function installHandlers({
     "install.setupJob": async () => ({ job: installWow.setupJob() }),
     "install.wowFolders": () => settle(() => wowFolders.list()),
     "install.checkWowFolder": ({ folder }) => settle(() => wowFolders.check(folder)),
+    "install.clientSize": ({ versionUid }) => settle(() => clientSizes.forClient(versionUid)),
     "install.agentStart": ({ appId }) => settle(() => installWow.agentStart(appId)),
     "install.agentStatus": () => settle(() => installWow.agentStatus()),
     "install.agentStop": () => settle(() => installWow.agentStop()),

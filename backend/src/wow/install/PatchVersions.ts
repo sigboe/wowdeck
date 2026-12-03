@@ -50,8 +50,16 @@ export class PatchServiceUnreachable extends Error {
   }
 }
 
-/** Live or retired, from a versions answer's text; null when it isn't a versions table. */
-export function parsePatchVersions(text: string): PatchStatus | null {
+/** One region's row of a versions table. */
+export interface VersionsRow {
+  region: string;
+  /** The build config's hash on Blizzard's CDN; empty when the row names no build. */
+  buildConfig: string;
+  versionsName: string;
+}
+
+/** A versions answer's region rows; null when it isn't a versions table. */
+export function parseVersionsTable(text: string): VersionsRow[] | null {
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== "");
   const header = lines[0]?.split("|").map((column) => column.split("!")[0]);
   if (!header) return null;
@@ -61,7 +69,14 @@ export function parsePatchVersions(text: string): PatchStatus | null {
   if (region < 0 || build < 0 || version < 0) return null;
   const rows = lines.slice(1).filter((line) => !line.startsWith("#")).map((line) => line.split("|"));
   if (rows.some((row) => row.length !== header.length)) return null;
-  return rows.some((row) => row[build] !== "" && row[version] !== "") ? "live" : "retired";
+  return rows.map((row) => ({ region: row[region]!, buildConfig: row[build]!, versionsName: row[version]! }));
+}
+
+/** Live or retired, from a versions answer's text; null when it isn't a versions table. */
+export function parsePatchVersions(text: string): PatchStatus | null {
+  const rows = parseVersionsTable(text);
+  if (!rows) return null;
+  return rows.some((row) => row.buildConfig !== "" && row.versionsName !== "") ? "live" : "retired";
 }
 
 /** Ask the patch service about `product`. Throws PatchServiceUnreachable when it can't tell. */

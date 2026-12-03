@@ -1164,6 +1164,30 @@ export type WowFolderChoice = {
 };
 
 /**
+ * How much room a WoW client needs (install.clientSize), read before
+ * Battle.net exists, from Blizzard's public patch data: the versions
+ * table's build, its build config on Blizzard's CDN, and the size manifest
+ * that names (GLOSSARY: Patch product). `needsUpTo` is in bytes and errs
+ * high, never low: the largest total any language's Windows x86_64 files
+ * take, plus 5 %. The language is chosen later, so the largest one counts.
+ * High-resolution textures are left out: the Agent's own estimates leave
+ * them out too (Mists of Pandaria Classic: 22.5 GB, where they would add
+ * 58 GB).
+ *
+ * Against kaptan's Classic Era (1.15.9): it downloaded 4.4 GB and took
+ * 4.6 GB on disk in spike #366 (4.81 GB in the E-24 run); the Agent's own
+ * estimate was 4.8 GB, after its default of 11.5 GB while it estimated
+ * (InstallForm). This figure is 5.5 GB. The Agent estimated 6.3 GB for
+ * Anniversary (this: 7.2 GB), 22.5 GB for Mists of Pandaria Classic
+ * (24.5 GB), 48.4 GB for Forever (54.2 GB) and 140 GB for Retail
+ * (144.4 GB) on kaptan, 2026-12-03.
+ */
+export type ClientSize = {
+  versionUid: string;
+  needsUpTo: number;
+};
+
+/**
  * Blizzard's Agent as the Agent helper reads it (install.agentStatus):
  * from the Agent's own `GET /agent`, its `version`, `region` (`us`, `eu`,
  * …) and `state` code (1004 when idle, spike #366), plus `polls`, how
@@ -1506,6 +1530,25 @@ export interface MethodMap {
   "install.checkWowFolder": {
     params: { folder: string };
     result: Settled<{ choice: WowFolderChoice }>;
+  };
+
+  /**
+   * Install WoW: how much room the installable client `versionUid`
+   * (install.clients) needs (ClientSize), read from Blizzard's public patch
+   * data with no account and no Battle.net: its patch product's versions on
+   * `us.version.battle.net`, then the build config and size manifest on
+   * `us.cdn.blizzard.com`. What comes back is data, never run (ADR 0020).
+   * A build's figure is kept while the engine runs, so asking again costs
+   * one versions read; a failure is not kept. The size manifest is up to
+   * about 40 MB (Retail), so the call can take seconds; it gives up after
+   * 100 s, under the bridge's 120 s.
+   * `error.code`: "not_installable", "not_on_droiddeck",
+   * "patch_unreachable" (no answer, after retries) or "patch_unexpected"
+   * (an answer that isn't the patch data's shape).
+   */
+  "install.clientSize": {
+    params: { versionUid: string };
+    result: Settled<{ size: ClientSize }>;
   };
 
   /**

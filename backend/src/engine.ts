@@ -25,6 +25,7 @@ import { JsonlServer } from "./bridge/jsonl";
 import { createStateStore, type SettingsChange } from "./wow/storage/StateStore";
 import type { StageFs } from "./wow/fs/StageFs";
 import { NetworkClient } from "./wow/net/network";
+import { ClientSizes } from "./wow/install/ClientSize";
 import { patchStatus } from "./wow/install/PatchVersions";
 import { ProviderRegistry } from "./wow/providers/provider-registry";
 import { WowUpHubProvider } from "./wow/providers/wowup-hub/WowUpHubProvider";
@@ -448,9 +449,11 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     playOwner,
     statfs,
   });
+  const clientSizes = new ClientSizes({ network, playOwner });
   const deps: HandlerDeps = {
     installWow,
     wowFolders,
+    clientSizes,
     launch,
     shortcutReadBack,
     linkedGames,

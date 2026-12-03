@@ -28,6 +28,8 @@ export interface HandlerDeps {
   installWow: import("../../wow/install/InstallWow").InstallWow;
   /** Install WoW's location page: the WoW folders offered and the player's own pick checked. */
   wowFolders: import("../../wow/install/WowFolders").WowFolders;
+  /** Install WoW's location page: the room each client needs, from Blizzard's patch data. */
+  clientSizes: import("../../wow/install/ClientSize").ClientSizes;
   launch: import("../../wow/launch/LaunchService").LaunchService;
   /** Install WoW's read-back of the shortcut it created (install.shortcut). */
   shortcutReadBack: import("../../wow/install/ShortcutReadBack").ShortcutReadBack;
