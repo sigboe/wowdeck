@@ -563,7 +563,7 @@ open Battle.net and install World of Warcraft there, with a button that
 starts the shortcut. A client that is fully downloaded but stays unplayable
 keeps its files, and the player repairs it in Battle.net with Scan and Repair. So
 does a download whose SD card was pulled while the Agent wrote, when the Agent
-won't carry it on after the card is back: Battle.net can reuse what was
+won't carry it on after the card is back, so Battle.net can reuse what was
 downloaded. WoWDeck never retries the download, and it doesn't drive
 Battle.net's window instead. An Agent that stops while it downloads gets an
 Agent recovery first, and only a recovery that keeps failing ends in the
