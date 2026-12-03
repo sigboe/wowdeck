@@ -91,7 +91,13 @@ components. For custom `Focusable`s, check that a focus ring or highlight
 actually appears (visual tier, [§8](verification.md#8-testing-and-verification)).
 
 **F2 MUST** keep a modal's B-button/close working: pass `onCancel` and
-`closeModal` to `ModalRoot`.
+`closeModal` to `ModalRoot`. `ModalRoot` closes the modal after its
+`onCancel` runs, so `onCancel` can't keep it open. When B has to do
+something else, such as going back a page in Install WoW, put
+`onCancelButton` on the focused control or on a `Focusable` group around
+the page. Steam's nav tree runs that handler first. Steam ignores
+`preferredFocus` on a page that comes back while the modal stays open, so
+focus the row with `requestFocus`. (DEVICE, kaptan, 2026-12-03, `InstallWowModal.tsx`.)
 
 **F3 SHOULD** keep modal focus management to `ModalRoot`'s own behavior.
 Commit 7370532 records (LIVE) that focus returns to the opener on close; no
