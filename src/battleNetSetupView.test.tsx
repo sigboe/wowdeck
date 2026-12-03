@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { deckyUiStub } from "./deckyUiStub";
-import type { SavedShortcut } from "../backend/src/api/contracts";
+import type { SavedShortcut, ShortcutBranding } from "../backend/src/api/contracts";
 import { createFakeEngine, type FakeEngine } from "./testSupport/fakeEngine";
 import { createEventRouter } from "./engineLink";
 
@@ -13,6 +13,8 @@ const { BattleNetSetupView } = await import("./components/BattleNetSetupView");
 const { createBattleNetSetup } = await import("./battleNetSetup");
 
 const APP_ID = 3434826859;
+/** The branding named "Battle.net" (Brandings.ts). */
+const BATTLE_NET: ShortcutBranding = { branding: "battle-net", set: "main" };
 const SAVED: SavedShortcut = { appId: APP_ID, name: "Battle.net", exe: '"x"', startDir: '"y"' };
 
 let dom: JSDOM;
@@ -71,7 +73,7 @@ describe("the Battle.net setup view", () => {
     const { setup, emit } = flow();
     await act(async () => root.render(<BattleNetSetupView setup={setup} />));
 
-    await act(async () => setup.start({ name: "Battle.net" }));
+    await act(async () => setup.start({ branding: BATTLE_NET }));
     await emit({
       event: "install.progress",
       params: { appId: APP_ID, step: "installer", status: "running" },
@@ -93,7 +95,7 @@ describe("the Battle.net setup view", () => {
   test("a failure explains itself, offers Try again, and points to Desktop Mode", async () => {
     const { setup, emit, fake, removed } = flow();
     await act(async () => root.render(<BattleNetSetupView setup={setup} />));
-    await act(async () => setup.start({ name: "Battle.net" }));
+    await act(async () => setup.start({ branding: BATTLE_NET }));
 
     await emit({
       event: "install.setupCompleted",
@@ -125,7 +127,14 @@ describe("the Battle.net setup view", () => {
   test("re-attaches to a setup the engine is running", async () => {
     const { setup, fake } = flow();
     fake.answers["install.setupJob"] = {
-      job: { appId: APP_ID, step: "setup", lang: "enUS", region: null, download: null },
+      job: {
+        appId: APP_ID,
+        step: "setup",
+        lang: "enUS",
+        region: null,
+        download: null,
+        branding: null,
+      },
     };
 
     await act(async () => root.render(<BattleNetSetupView setup={setup} />));

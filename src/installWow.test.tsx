@@ -9,6 +9,7 @@ import type {
   InstallableClient,
   InstallDownload,
   InstallStep,
+  SavedShortcut,
   WowFolderChoice,
 } from "../backend/src/api/contracts";
 import type { ShortcutApps } from "./battleNetShortcut";
@@ -70,7 +71,7 @@ const { createBattleNetShortcut } = await import("./battleNetShortcut");
 const { createEventRouter } = await import("./engineLink");
 const { rememberedFocus, forgetFocus } = await import("./focusMemory");
 const { QAM_VIEW } = await import("./qamState");
-const { BATTLE_NET_ROWS, CLIENT_ROWS, FOLDER_ROWS, RUN_ROWS } =
+const { BATTLE_NET_ROWS, BRANDING_ROWS, CLIENT_ROWS, FOLDER_ROWS, RUN_ROWS } =
   await import("./components/InstallWowModal");
 
 let dom: JSDOM;
@@ -170,6 +171,12 @@ function wizardOn(answers: Answers, steam: SteamLocale = STEAM_EN_US, steamApps?
       : (appId) => {
           log.push(`shortcut.start ${appId}`);
           return steamStarts;
+        },
+    renameShortcut: real
+      ? (appId, name) => real.rename(appId, name)
+      : async (appId, name) => {
+          log.push(`shortcut.rename ${appId} ${name}`);
+          return true;
         },
     steam: { read: async () => steam },
   });
@@ -779,6 +786,9 @@ describe("Install WoW's start page", () => {
   });
 });
 
+/** The branding page's heading (#408), which a new Battle.net's run shows before the last page. */
+const BRANDING_PAGE = "Library name and artwork";
+
 /** The last page's words, as subspec #372 has them. */
 const FIRST_PLAY =
   "Tick Keep me logged in when Battle.net asks you to sign in, then press Play in Battle.net.";
@@ -874,8 +884,8 @@ const runLog = (log: string[]) =>
 
 /** A run's calls in order, set up in `lang` and `region`, its client downloading in `language`. */
 const runInOrder = (lang: string, region: string, language = lang) => [
-  "shortcut.create Battle.net",
-  `install.setupBattleNet {"appId":${APP_ID},"lang":"${lang}","region":"${region}","download":{"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}"}}`,
+  "shortcut.create World of Warcraft Classic",
+  `install.setupBattleNet {"appId":${APP_ID},"lang":"${lang}","region":"${region}","download":{"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}"},"branding":{"branding":"world-of-warcraft-classic","set":"alliance"}}`,
   `install.agentStart {"appId":${APP_ID}}`,
   `install.form {"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}","region":"${region}"}`,
   `install.download {"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}","language":"${language}"}`,
@@ -917,7 +927,7 @@ describe("Start: Battle.net, then the download", () => {
     );
 
     expect(runLog(log)).toEqual(RUN_IN_ORDER);
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()!.textContent).toContain(BRANDING_PAGE);
     expect(runSteps()).toEqual([]);
   });
 
@@ -936,7 +946,7 @@ describe("Start: Battle.net, then the download", () => {
       fake.next("install.download").resolve({ result: { download: PREPARING }, error: null }),
     );
     expect(runLog(log)).toEqual(RUN_IN_ORDER);
-    expect(wizard.run.get().phase).toBe("started");
+    expect(wizard.run.get().phase).toBe("branding");
   });
 
   test("on the last page B closes the wizard and focus goes back to Install WoW; reopened, it is back on the last page while the engine downloads, and on page 1 once it doesn't", async () => {
@@ -945,6 +955,8 @@ describe("Start: Battle.net, then the download", () => {
     await toStart(wizard);
     await press("Start");
     await setupEvents(fake).done();
+    // B on the branding page keeps the preselection.
+    await pressB();
     expect(modal()!.textContent).toContain(FIRST_PLAY);
 
     await pressB();
@@ -966,6 +978,7 @@ describe("Start: Battle.net, then the download", () => {
     await toStart(wizard);
     await press("Start");
     await setupEvents(fake).done();
+    await pressB();
 
     await press("Classic Era is downloading");
 
@@ -990,7 +1003,7 @@ describe("Start: the language and region follow Steam (#406)", () => {
     await setupEvents(fake).done();
 
     expect(runLog(log)).toEqual(runInOrder("deDE", "eu"));
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()!.textContent).toContain(BRANDING_PAGE);
   });
 
   test("Steam in Italian: Battle.net is set up in Italian, the client downloads in English since its form lacks Italian", async () => {
@@ -1036,6 +1049,7 @@ describe("Start: the language and region follow Steam (#406)", () => {
             lang: "deDE",
             region: "eu",
             download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
+            branding: { branding: "world-of-warcraft-classic", set: "alliance" },
           },
         },
       },
@@ -1084,7 +1098,7 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
     expect(runSteps()[runSteps().length - 1]).toBe("Start downloading Classic Era: ");
     await setup.done();
     expect(runLog(log)).toEqual(RUN_IN_ORDER);
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()!.textContent).toContain(BRANDING_PAGE);
   });
 
   test("after a reload during the setup, it shows the engine's setup step and carries the run on with the download the setup job holds", async () => {
@@ -1098,6 +1112,7 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
           lang: "enUS",
           region: "us",
           download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
+          branding: { branding: "world-of-warcraft-classic", set: "alliance" },
         },
       },
     });
@@ -1108,7 +1123,7 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
     expect(runSteps()[runSteps().length - 1]).toBe("Start downloading Classic Era: ");
     await setupEvents(fake).done();
     expect(runLog(log)).toEqual(RUN_IN_ORDER.slice(2));
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()!.textContent).toContain(BRANDING_PAGE);
     expect(modal()!.textContent).toContain("Classic Era is downloading");
   });
 
@@ -1116,7 +1131,14 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
     const { wizard, fake, log } = wizardOn({
       ...running(),
       "install.setupJob": {
-        job: { appId: APP_ID, step: "setup", lang: "enUS", region: null, download: null },
+        job: {
+          appId: APP_ID,
+          step: "setup",
+          lang: "enUS",
+          region: null,
+          download: null,
+          branding: null,
+        },
       },
     });
     await openFromWidget(wizard);
@@ -1137,6 +1159,7 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
           lang: "enUS",
           region: "us",
           download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
+          branding: { branding: "world-of-warcraft-classic", set: "alliance" },
         },
       },
     });
@@ -1177,7 +1200,7 @@ describe("Start's failures", () => {
       `shortcut.remove ${APP_ID}`,
       ...RUN_IN_ORDER,
     ]);
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()!.textContent).toContain(BRANDING_PAGE);
   });
 
   const HANDOFF = "Open Battle.net and install World of Warcraft there.";
@@ -1489,5 +1512,284 @@ describe("Start with an existing Battle.net", () => {
     expect(runLog(log)).toEqual(existingRunInOrder(OWN.appId).slice(0, 2));
     await press("Open Battle.net");
     expect(log[log.length - 1]).toBe(`shortcut.start ${OWN.appId}`);
+  });
+});
+
+/**
+ * Steam's shortcut API as a fake SteamClient.Apps: every call recorded, and
+ * each shortcut saved to `shortcuts.vdf` (what install.shortcut reads) as
+ * Steam saves it. `saves` false: Steam takes the setters but saves nothing
+ * more. `refusesName`: SetShortcutName throws.
+ */
+function fakeSteamShortcuts() {
+  const calls: string[] = [];
+  const saved = new Map<number, SavedShortcut>();
+  const steam = { calls, saved, saves: true, refusesName: false };
+  const update = (appId: number, patch: Partial<SavedShortcut>) => {
+    if (steam.saves) saved.set(appId, { ...saved.get(appId)!, ...patch });
+  };
+  const apps: ShortcutApps = {
+    AddShortcut: async (name, exe, startDir) => {
+      calls.push(`AddShortcut ${name}`);
+      saved.set(APP_ID, { appId: APP_ID, name, exe, startDir });
+      return APP_ID;
+    },
+    SetShortcutName: (appId, name) => {
+      calls.push(`SetShortcutName ${appId} ${name}`);
+      if (steam.refusesName) throw new Error("refused");
+      update(appId, { name });
+    },
+    SetShortcutExe: (appId, exe) => update(appId, { exe }),
+    SetShortcutStartDir: (appId, startDir) => update(appId, { startDir }),
+    SpecifyCompatTool: (appId, tool) => void calls.push(`SpecifyCompatTool ${appId} ${tool}`),
+    RemoveShortcut: (appId) => {
+      calls.push(`RemoveShortcut ${appId}`);
+      saved.delete(appId);
+    },
+  };
+  const answers: Answers = {
+    "install.launcher": {
+      result: { exe: "/bnet/Battle.net Launcher.exe", startDir: "/bnet" },
+      error: null,
+    },
+    "install.shortcut": ({ appId }) => ({ shortcut: saved.get(appId) ?? null }),
+  };
+  return { steam, apps, answers };
+}
+
+/** The branding page's rows: label, and whether it carries the check. */
+const brandingRows = () =>
+  [...modalContainer.querySelectorAll("div[data-branding]")].map(
+    (row) => `${row.querySelector("b")?.textContent}${row.querySelector("svg") ? " ✓" : ""}`,
+  );
+
+/** The rows #409's catalogue gives, Classic Era's preselection checked. */
+const CLASSIC_ERA_PRESELECTED = [
+  "World of Warcraft",
+  "Mists of Pandaria Classic",
+  "World of Warcraft Classic (Alliance) ✓",
+  "World of Warcraft Classic (Horde)",
+  "Burning Crusade Anniversary",
+  "World of Warcraft: Forever (Alliance)",
+  "World of Warcraft: Forever (Horde)",
+  "Battle.net",
+];
+
+/** A wizard over the fake Steam, run up to the branding page: Classic Era into ~/Games. */
+async function toBranding(answers: Answers = running()) {
+  const shortcuts = fakeSteamShortcuts();
+  const on = wizardOn({ ...answers, ...shortcuts.answers }, STEAM_EN_US, shortcuts.apps);
+  await toStart(on.wizard);
+  await press("Start");
+  await setupEvents(on.fake).done();
+  return { ...on, ...shortcuts };
+}
+
+/** What the run settled on for the shortcut once the branding page is done; null before. */
+const branded = (wizard: ReturnType<typeof createInstallWow>) => {
+  const view = wizard.run.get();
+  return view.phase === "started" ? view.branded : null;
+};
+
+describe("Install WoW names the shortcut after its branding (#408)", () => {
+  test("the new shortcut is created under the client's branding, and the setup job carries it", async () => {
+    const { steam, fake } = await toBranding();
+
+    expect(steam.calls.slice(0, 2)).toEqual([
+      "AddShortcut World of Warcraft Classic",
+      `SetShortcutName ${APP_ID} World of Warcraft Classic`,
+    ]);
+    expect(steam.saved.get(APP_ID)?.name).toBe("World of Warcraft Classic");
+    expect(fake.paramsOf("install.setupBattleNet")[0]?.branding).toEqual({
+      branding: "world-of-warcraft-classic",
+      set: "alliance",
+    });
+  });
+
+  test("the branding page comes only once install.download answered, the preselected branding's first set focused", async () => {
+    const { fake, wizard } = await toBranding(running("install.download"));
+
+    expect(brandingRows()).toEqual([]);
+    expect(runSteps()[runSteps().length - 1]).toBe("Start downloading Classic Era: Working…");
+    await act(() =>
+      fake.next("install.download").resolve({ result: { download: PREPARING }, error: null }),
+    );
+
+    expect(brandingRows()).toEqual(CLASSIC_ERA_PRESELECTED);
+    expect(rememberedFocus(BRANDING_ROWS)).toBe("world-of-warcraft-classic/alliance");
+    expect(modal()!.textContent).not.toContain(FIRST_PLAY);
+    expect(branded(wizard)).toBeNull();
+  });
+
+  test("A on another branding renames the shortcut, and the last page comes once Steam saved the name", async () => {
+    const { steam, fake, wizard } = await toBranding();
+    delete fake.answers["install.shortcut"];
+
+    await press("Battle.net");
+
+    expect(steam.calls[steam.calls.length - 1]).toBe(`SetShortcutName ${APP_ID} Battle.net`);
+    expect(modal()!.textContent).not.toContain(FIRST_PLAY);
+    await act(() => fake.next("install.shortcut").resolve({ shortcut: steam.saved.get(APP_ID)! }));
+
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(branded(wizard)).toEqual({
+      appId: APP_ID,
+      branding: { branding: "battle-net", set: "main" },
+    });
+  });
+
+  test("A on the other faction of the same branding keeps the name and changes only the set", async () => {
+    const { steam, wizard } = await toBranding();
+    const before = steam.calls.length;
+
+    await press("World of Warcraft Classic (Horde)");
+
+    expect(steam.calls.length).toBe(before);
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(branded(wizard)).toEqual({
+      appId: APP_ID,
+      branding: { branding: "world-of-warcraft-classic", set: "horde" },
+    });
+  });
+
+  test("B keeps the preselection and goes on to the last page", async () => {
+    const { steam, wizard } = await toBranding();
+    const before = steam.calls.length;
+
+    await pressB();
+
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(steam.calls.length).toBe(before);
+    expect(branded(wizard)).toEqual({
+      appId: APP_ID,
+      branding: { branding: "world-of-warcraft-classic", set: "alliance" },
+    });
+  });
+
+  test("a rename Steam refuses keeps the preselected name and says so once; the download goes on", async () => {
+    const { steam, wizard, fake, log } = await toBranding();
+    steam.refusesName = true;
+
+    await press("Battle.net");
+
+    expect(steam.saved.get(APP_ID)?.name).toBe("World of Warcraft Classic");
+    expect(description(startRow("Couldn't rename the shortcut")!)).toBe(
+      "It keeps the name World of Warcraft Classic.",
+    );
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(branded(wizard)?.branding).toEqual({
+      branding: "world-of-warcraft-classic",
+      set: "alliance",
+    });
+    expect(log.some((line) => /install\.(cancel|pause|agentStop)/.test(line))).toBe(false);
+
+    // Once: the last page shown again doesn't repeat it.
+    await pressB();
+    fake.answers["install.downloadState"] = { download: downloadIn("downloading") };
+    await openFromWidget(wizard);
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(startRow("Couldn't rename the shortcut")).toBeUndefined();
+  });
+
+  test("a rename Steam never saves keeps the preselected name and says so too", async () => {
+    const { steam, fake, wizard } = await toBranding();
+    steam.saves = false;
+    const reads = fake.paramsOf("install.shortcut").length;
+
+    await press("Battle.net");
+
+    expect(fake.paramsOf("install.shortcut").length - reads).toBe(20);
+    expect(startRow("Couldn't rename the shortcut")).toBeDefined();
+    expect(branded(wizard)?.branding.branding).toBe("world-of-warcraft-classic");
+  });
+
+  test("closed on the branding page and opened again, it shows the branding page again", async () => {
+    const { fake, wizard } = await toBranding();
+    fake.answers["install.downloadState"] = { download: downloadIn("downloading") };
+
+    await act(async () =>
+      [...modalContainer.querySelectorAll("button")]
+        .find((b) => b.textContent === "Close")!
+        .click(),
+    );
+    expect(modal()).toBeNull();
+    await openFromWidget(wizard);
+
+    expect(brandingRows()).toEqual(CLASSIC_ERA_PRESELECTED);
+  });
+
+  test("an existing Battle.net never sees the page: its shortcut keeps the player's name", async () => {
+    const { wizard } = wizardOn(runningWith([OWN]));
+    await toBattleNetPage(wizard);
+    await press("Battle.net");
+    await press("Start");
+
+    expect(brandingRows()).toEqual([]);
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+  });
+});
+
+describe("Try again and a re-attached setup keep the branding (#408)", () => {
+  test("Try again after a failed setup creates the shortcut under the same branding", async () => {
+    const { wizard, fake, log } = wizardOn(running());
+    await toStart(wizard);
+    await press("Start");
+    await setupEvents(fake).done({ code: "installer_failed", message: "x" });
+
+    await press("Try again");
+
+    expect(log.filter((line) => line.startsWith("shortcut.create"))).toEqual([
+      "shortcut.create World of Warcraft Classic",
+      "shortcut.create World of Warcraft Classic",
+    ]);
+    expect(fake.paramsOf("install.setupBattleNet").map((p) => p?.branding)).toEqual([
+      { branding: "world-of-warcraft-classic", set: "alliance" },
+      { branding: "world-of-warcraft-classic", set: "alliance" },
+    ]);
+  });
+
+  /** A setup job the engine runs on after a reload, created under Classic's Horde set. */
+  const HORDE_JOB: Answers = {
+    "install.setupJob": {
+      job: {
+        appId: APP_ID,
+        step: "setup",
+        lang: "enUS",
+        region: "us",
+        download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
+        branding: { branding: "world-of-warcraft-classic", set: "horde" },
+      },
+    },
+  };
+
+  test("a setup re-attached after a reload keeps the job's set: the branding page preselects it", async () => {
+    const { wizard, fake } = wizardOn({ ...running(), ...HORDE_JOB });
+    await openFromWidget(wizard);
+    await setupEvents(fake).done();
+
+    expect(brandingRows()[3]).toBe("World of Warcraft Classic (Horde) ✓");
+    expect(rememberedFocus(BRANDING_ROWS)).toBe("world-of-warcraft-classic/horde");
+    await pressB();
+    expect(branded(wizard)?.branding).toEqual({
+      branding: "world-of-warcraft-classic",
+      set: "horde",
+    });
+  });
+
+  test("a re-attached setup that fails: Try again creates the shortcut under the job's branding and set", async () => {
+    const { wizard, fake, log } = wizardOn({ ...running(), ...HORDE_JOB });
+    await openFromWidget(wizard);
+    await setupEvents(fake).done({ code: "installer_failed", message: "x" });
+    fake.answers["install.setupJob"] = { job: null };
+
+    await press("Try again");
+
+    expect(log.filter((line) => line.startsWith("shortcut.create"))).toEqual([
+      "shortcut.create World of Warcraft Classic",
+    ]);
+    expect(fake.paramsOf("install.setupBattleNet")[0]?.branding).toEqual({
+      branding: "world-of-warcraft-classic",
+      set: "horde",
+    });
   });
 });

@@ -7,6 +7,11 @@
  * follows it; the run is done. An existing Battle.net's shortcut is left as
  * the player made it (ADR 0021): no Steam call touches it.
  *
+ * A new Battle.net's shortcut is created under the branding the client
+ * preselects (Brandings.ts). Once the engine took the download, the
+ * branding page lets the player pick another branding or set; that pick
+ * settles the shortcut's branding (`settle`).
+ *
  * The run lives in module scope, outside the modal, so closing the modal
  * doesn't stop it (G4, P6). Each step is one engine call or job; nothing
  * here waits on its own (A10). A reopened wizard reads where things are
@@ -19,8 +24,10 @@ import {
   type BlizzardRegion,
   type InstallDownload,
   type SetupDownload,
+  type ShortcutBranding,
 } from "../backend/src/api/contracts";
-import { NEW_SHORTCUT_NAME, type BattleNetSetup, type BattleNetSetupView } from "./battleNetSetup";
+import { brandingName, preselectedBranding } from "../backend/src/wow/install/Brandings";
+import type { BattleNetSetup, BattleNetSetupView } from "./battleNetSetup";
 import { clientLanguage, ENGLISH } from "./blizzardLocale";
 import type { Rpc } from "./services/envelope";
 
@@ -37,8 +44,32 @@ export type InstallRunView =
    * a new Battle.net, rather than using one already here.
    */
   | { phase: "running"; step: RunStep; versionUid: string | null; newBattleNet: boolean }
-  /** The engine downloads `versionUid` and follows it now. */
-  | { phase: "started"; versionUid: string }
+  /**
+   * The engine downloads `versionUid` through the new Battle.net of
+   * shortcut `appId`, created under `preselected`: the branding page.
+   * `renaming`: the player picked another branding, and Steam is saving
+   * the shortcut's new name.
+   */
+  | {
+      phase: "branding";
+      versionUid: string;
+      appId: number;
+      preselected: ShortcutBranding;
+      renaming: boolean;
+    }
+  /**
+   * The engine downloads `versionUid` and follows it now. `branded`: the
+   * new shortcut and the branding it settled on; null when the run made
+   * none (an existing Battle.net, or a download the wizard found running).
+   * `keptName`: the name the shortcut kept because Steam didn't rename it,
+   * said once on the last page; null when nothing went wrong.
+   */
+  | {
+      phase: "started";
+      versionUid: string;
+      branded: BrandedShortcut | null;
+      keptName: string | null;
+    }
   /**
    * Battle.net's setup failed, with the setup's reason. The setup already
    * removed its prefix and shortcut; Try again starts the same run over.
@@ -63,14 +94,24 @@ export type InstallRunView =
  */
 export interface RunRequest {
   download: SetupDownload | null;
+  /** The branding a new Battle.net's shortcut is created under; an existing one keeps its own. */
+  branding: ShortcutBranding;
   lang: string;
   region: BlizzardRegion | null;
   battleNet: number | null;
 }
 
+/** A shortcut Install WoW made, and the branding (name and artwork set) it settled on. */
+export interface BrandedShortcut {
+  appId: number;
+  branding: ShortcutBranding;
+}
+
 export interface InstallRunDeps {
   rpc: Rpc;
   setup: BattleNetSetup;
+  /** Rename shortcut `appId` through Steam and wait for Steam to save it (battleNetShortcut); false when it didn't. */
+  rename: (appId: number, name: string) => Promise<boolean>;
 }
 
 /** The phases in which WoWDeck's client download is still under way (InstallDownloadPhase). */
@@ -106,7 +147,7 @@ function settled<T>({
   return result;
 }
 
-export function createInstallRun({ rpc, setup }: InstallRunDeps) {
+export function createInstallRun({ rpc, setup, rename }: InstallRunDeps) {
   let view: InstallRunView = { phase: "idle" };
   /** The download the last run went for, so Try again starts it over. */
   let last: RunRequest | null = null;
@@ -190,7 +231,18 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
       downloadAsked = true;
       const language = clientLanguage(request.lang, form.languages);
       const started = settled(await rpc("install.download", { versionUid, folder, language }));
-      set({ phase: "started", versionUid: started.download.versionUid });
+      const downloading = started.download.versionUid;
+      set(
+        newBattleNet
+          ? {
+              phase: "branding",
+              versionUid: downloading,
+              appId,
+              preselected: request.branding,
+              renaming: false,
+            }
+          : { phase: "started", versionUid: downloading, branded: null, keptName: null },
+      );
     } catch (e) {
       // A download that handed off stopped its helper already; any other
       // failure leaves it running, and Battle.net's own Agent needs the
@@ -232,12 +284,25 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
       return;
     }
     await setup.start({
-      name: NEW_SHORTCUT_NAME,
+      branding: request.branding,
       lang,
       ...(region ? { region } : {}),
       ...(download ? { download } : {}),
     });
     await afterSetup(request);
+  }
+
+  /** A run under way: running, being read, or waiting on the branding page. */
+  function busy(): boolean {
+    return view.phase === "running" || view.phase === "checking" || view.phase === "branding";
+  }
+
+  /**
+   * The new shortcut's branding is settled: the last page. #410 hangs the
+   * artwork of `branded.branding.set` on `branded.appId` here.
+   */
+  function settle(versionUid: string, branded: BrandedShortcut, keptName: string | null): void {
+    set({ phase: "started", versionUid, branded, keptName });
   }
 
   return {
@@ -250,7 +315,7 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
 
     /** Start: the whole run, step by step; ignored while one runs. */
     async start(request: RunRequest): Promise<void> {
-      if (view.phase === "running" || view.phase === "checking") return;
+      if (busy()) return;
       await run(request);
     },
 
@@ -268,11 +333,11 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
      * this view drives itself is left as it is.
      */
     async attach(): Promise<void> {
-      if (view.phase === "running" || view.phase === "checking") return;
+      if (busy()) return;
       set({ phase: "checking" });
       const download = await runningDownload();
       if (download) {
-        set({ phase: "started", versionUid: download.versionUid });
+        set({ phase: "started", versionUid: download.versionUid, branded: null, keptName: null });
         return;
       }
       const job = await setup.attach();
@@ -283,6 +348,8 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
       // The language and region the setup was started in, so the run downloads in them.
       last = {
         download: job.download,
+        // The setup carries the branding its shortcut was created under.
+        branding: job.branding ?? preselectedBranding(job.download?.versionUid ?? null),
         lang: job.lang || ENGLISH,
         region: job.region,
         battleNet: null,
@@ -296,9 +363,35 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
       await afterSetup(last);
     },
 
-    /** Forget a run that ended; one that runs carries on. */
+    /**
+     * A on a branding page row: settle on `choice`. Another branding's name
+     * renames the shortcut first, and waits for Steam to save it; one Steam
+     * doesn't rename keeps the preselection, which the last page says. The
+     * other set of the same branding keeps the name: no Steam call.
+     */
+    async chooseBranding(choice: ShortcutBranding): Promise<void> {
+      if (view.phase !== "branding" || view.renaming) return;
+      const { versionUid, appId, preselected } = view;
+      const name = brandingName(choice);
+      if (name === brandingName(preselected)) {
+        settle(versionUid, { appId, branding: choice }, null);
+        return;
+      }
+      set({ ...view, renaming: true });
+      const renamed = await rename(appId, name);
+      if (renamed) settle(versionUid, { appId, branding: choice }, null);
+      else settle(versionUid, { appId, branding: preselected }, brandingName(preselected));
+    },
+
+    /** B on the branding page: keep the preselection. */
+    keepBranding(): void {
+      if (view.phase !== "branding" || view.renaming) return;
+      settle(view.versionUid, { appId: view.appId, branding: view.preselected }, null);
+    },
+
+    /** Forget a run that ended; one that runs, or waits for its branding, carries on. */
     reset(): void {
-      if (view.phase === "running" || view.phase === "checking") return;
+      if (busy()) return;
       last = null;
       set({ phase: "idle" });
     },

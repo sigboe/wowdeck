@@ -30,7 +30,7 @@ function shortcutGameId(appId: number): string {
 }
 
 export interface ShortcutRequest {
-  /** The branding's shortcut name. */
+  /** The branding's shortcut name (Brandings.ts). */
   name: string;
 }
 
@@ -72,6 +72,15 @@ export function createBattleNetShortcut({ apps, rpc, wait }: BattleNetShortcutDe
         shortcut.exe === expected.exe &&
         shortcut.startDir === expected.startDir;
       return complete ? shortcut : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The name `shortcuts.vdf` holds for `appId`; null when it isn't there or the read failed. */
+  async function savedName(appId: number): Promise<string | null> {
+    try {
+      return (await rpc("install.shortcut", { appId })).shortcut?.name ?? null;
     } catch {
       return null;
     }
@@ -140,6 +149,29 @@ export function createBattleNetShortcut({ apps, rpc, wait }: BattleNetShortcutDe
       return FAILED;
     },
     remove,
+
+    /**
+     * Rename the shortcut `appId` Install WoW made (the branding page,
+     * #408), then wait for Steam to save the name, as `create` does. False
+     * when Steam refuses the name or never saves it; the shortcut keeps
+     * whatever name Steam has.
+     */
+    async rename(appId: number, name: string): Promise<boolean> {
+      const steam = apps();
+      if (!steam) return false;
+      try {
+        steam.SetShortcutName(appId, name);
+      } catch {
+        console.warn("wowdeck: Steam refused to rename the Battle.net shortcut");
+        return false;
+      }
+      for (let attempt = 0; attempt < READ_BACK_ATTEMPTS; attempt++) {
+        if (attempt > 0) await wait(READ_BACK_INTERVAL_MS);
+        if ((await savedName(appId)) === name) return true;
+      }
+      console.warn("wowdeck: Steam never saved the Battle.net shortcut's new name");
+      return false;
+    },
 
     /**
      * Start the shortcut through Steam, as its Play does: Battle.net opens

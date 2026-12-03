@@ -592,10 +592,15 @@ own in Install WoW: a player in China gets tw.
 _Avoid_: realm region, server, locale
 
 **Branding**:
-The name and artwork Install WoW gives the Steam shortcut it creates: World of
-Warcraft, World of Warcraft Classic, World of Warcraft: Forever or Battle.net.
-Each has a curated artwork set with backups. The player picks one once, during
-Install WoW.
+The name and artwork Install WoW gives the Steam shortcut it creates. There are
+six: World of Warcraft, Mists of Pandaria Classic, World of Warcraft Classic,
+Burning Crusade Anniversary, World of Warcraft: Forever and Battle.net. Each
+client preselects its own, and only a pick gives Battle.net. Each branding has
+one curated artwork set, except World of Warcraft Classic and World of
+Warcraft: Forever, which have two: Alliance and Horde. Alliance is preselected.
+The shortcut is created under the preselected branding. The player picks once,
+while the download already runs, and another branding renames the shortcut.
+A shortcut the player made keeps its name.
 _Avoid_: theme, skin, art pack
 
 **Adopt**:

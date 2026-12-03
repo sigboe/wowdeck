@@ -31,6 +31,7 @@ import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./Ins
 import { readInstallForm } from "./InstallForm";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
+import { isShortcutBranding } from "./Brandings";
 import { isBlizzardRegion, isFolder, isSetupDownload, isShortcutAppId, LOCALE } from "./Shapes";
 
 export interface InstallWowDeps extends ClientDownloadDeps {
@@ -202,7 +203,13 @@ export class InstallWow {
    * install.setupBattleNet (contracts.ts): checks what it can at once,
    * then runs the setup as a job and answers without waiting for it.
    */
-  async setupBattleNet(appId: number, lang = "enUS", download?: unknown, region?: unknown): Promise<{ appId: number }> {
+  async setupBattleNet(
+    appId: number,
+    lang = "enUS",
+    download?: unknown,
+    region?: unknown,
+    branding?: unknown,
+  ): Promise<{ appId: number }> {
     this.#refuseToStart(appId);
     if (typeof lang !== "string" || !LOCALE.test(lang)) throw new EngineError("invalid_request", "Not a Blizzard locale");
     if (region !== undefined && !isBlizzardRegion(region)) {
@@ -210,6 +217,9 @@ export class InstallWow {
     }
     if (download !== undefined && !isSetupDownload(download)) {
       throw new EngineError("invalid_request", "Not a client download: a version UID and an absolute folder");
+    }
+    if (branding !== undefined && !isShortcutBranding(branding)) {
+      throw new EngineError("invalid_request", "Not a branding and one of its artwork sets");
     }
     this.#busy = true;
     let compatData: string;
@@ -225,6 +235,7 @@ export class InstallWow {
       lang,
       region: region ?? null,
       download: download ? { versionUid: download.versionUid, folder: download.folder } : null,
+      branding: branding ? { branding: branding.branding, set: branding.set } : null,
     };
     void this.#setup(appId, compatData, lang, region ?? null).then((completion) => {
       // Free first, so a view told of the end finds no job running.

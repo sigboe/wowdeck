@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { InstallStep, SavedShortcut } from "../backend/src/api/contracts";
+import type { InstallStep, SavedShortcut, ShortcutBranding } from "../backend/src/api/contracts";
 import { createBattleNetSetup } from "./battleNetSetup";
 import type { ShortcutResult } from "./battleNetShortcut";
 import { createEventRouter } from "./engineLink";
 import { createFakeEngine, settle, type Answers } from "./testSupport/fakeEngine";
 
 const APP_ID = 3434826859;
+/** The branding named "Battle.net" (Brandings.ts). */
+const BATTLE_NET: ShortcutBranding = { branding: "battle-net", set: "main" };
 const SAVED: SavedShortcut = { appId: APP_ID, name: "Battle.net", exe: '"x"', startDir: '"y"' };
 
 function setup(answers: Answers = {}, created: ShortcutResult = { ok: true, shortcut: SAVED }) {
@@ -39,10 +41,12 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
   test("creates the shortcut, then has the engine set Battle.net up in it", async () => {
     const { fake, flow, shortcutCalls } = setup();
 
-    await flow.start({ name: "Battle.net", lang: "deDE" });
+    await flow.start({ branding: BATTLE_NET, lang: "deDE" });
 
     expect(shortcutCalls).toEqual(["create Battle.net"]);
-    expect(fake.paramsOf("install.setupBattleNet")).toEqual([{ appId: APP_ID, lang: "deDE" }]);
+    expect(fake.paramsOf("install.setupBattleNet")).toEqual([
+      { appId: APP_ID, lang: "deDE", branding: BATTLE_NET },
+    ]);
     expect(flow.get()).toEqual({ phase: "running", step: "shortcut" });
   });
 
@@ -54,7 +58,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
       seen.push(view.phase === "running" ? view.step : view.phase);
     });
 
-    await flow.start({ name: "Battle.net" });
+    await flow.start({ branding: BATTLE_NET });
     for (const step of ["shortcut", "prefix", "installer", "setup", "stop"] as const) {
       progress(step, "running");
       progress(step, "done");
@@ -75,7 +79,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
   test("events for another shortcut don't move it", async () => {
     const { fake, flow } = setup();
 
-    await flow.start({ name: "Battle.net" });
+    await flow.start({ branding: BATTLE_NET });
     fake.emit({
       event: "install.progress",
       params: { appId: 1, step: "setup", status: "running" },
@@ -88,7 +92,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
   test("a failed step says what went wrong in plain words and removes the new shortcut", async () => {
     const { flow, shortcutCalls, progress, complete } = setup();
 
-    await flow.start({ name: "Battle.net" });
+    await flow.start({ branding: BATTLE_NET });
     progress("installer", "running");
     progress("installer", "failed");
     complete({
@@ -117,7 +121,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
   ])("%s reads as a reason a player can act on", async (code, reason) => {
     const { flow, complete } = setup();
 
-    await flow.start({ name: "Battle.net" });
+    await flow.start({ branding: BATTLE_NET });
     complete({ code, message: "engine words" });
 
     expect(flow.get()).toEqual({ phase: "failed", reason });
@@ -129,7 +133,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
       { ok: false, error: "Couldn't create the Battle.net shortcut" },
     );
 
-    await flow.start({ name: "Battle.net" });
+    await flow.start({ branding: BATTLE_NET });
 
     expect(flow.get()).toEqual({
       phase: "failed",
@@ -146,7 +150,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
       },
     });
 
-    await flow.start({ name: "Battle.net" });
+    await flow.start({ branding: BATTLE_NET });
 
     expect(flow.get()).toEqual({
       phase: "failed",
@@ -160,7 +164,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
       "install.setupBattleNet": new Error("Traceback (most recent call last):\nfetch failed"),
     });
 
-    await flow.start({ name: "Battle.net" });
+    await flow.start({ branding: BATTLE_NET });
 
     expect(flow.get()).toEqual({
       phase: "failed",
@@ -171,14 +175,14 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
   test("Try again starts over with the same request", async () => {
     const { fake, flow, shortcutCalls, complete } = setup();
 
-    await flow.start({ name: "Battle.net", lang: "frFR" });
+    await flow.start({ branding: BATTLE_NET, lang: "frFR" });
     complete({ code: "setup_failed", message: "x" });
     await flow.retry();
 
     expect(shortcutCalls).toEqual(["create Battle.net", `remove ${APP_ID}`, "create Battle.net"]);
     expect(fake.paramsOf("install.setupBattleNet")).toEqual([
-      { appId: APP_ID, lang: "frFR" },
-      { appId: APP_ID, lang: "frFR" },
+      { appId: APP_ID, lang: "frFR", branding: BATTLE_NET },
+      { appId: APP_ID, lang: "frFR", branding: BATTLE_NET },
     ]);
     expect(flow.get()).toEqual({ phase: "running", step: "shortcut" });
   });
@@ -186,8 +190,8 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
   test("a second start while one runs is ignored", async () => {
     const { fake, flow } = setup();
 
-    await flow.start({ name: "Battle.net" });
-    await flow.start({ name: "Battle.net" });
+    await flow.start({ branding: BATTLE_NET });
+    await flow.start({ branding: BATTLE_NET });
 
     expect(fake.paramsOf("install.setupBattleNet")).toHaveLength(1);
   });
@@ -195,7 +199,14 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
   test("a reopened view re-attaches to the engine's running setup", async () => {
     const { flow, complete } = setup({
       "install.setupJob": {
-        job: { appId: APP_ID, step: "setup", lang: "enUS", region: null, download: null },
+        job: {
+          appId: APP_ID,
+          step: "setup",
+          lang: "enUS",
+          region: null,
+          download: null,
+          branding: null,
+        },
       },
     });
 
@@ -214,7 +225,14 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
     await settle();
     complete(null);
     await fake.next("install.setupJob").resolve({
-      job: { appId: APP_ID, step: "stop", lang: "enUS", region: null, download: null },
+      job: {
+        appId: APP_ID,
+        step: "stop",
+        lang: "enUS",
+        region: null,
+        download: null,
+        branding: null,
+      },
     });
     await attached;
 
@@ -224,7 +242,14 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
   test("a re-attached setup that fails can be tried again with its language", async () => {
     const { fake, flow, shortcutCalls, complete } = setup({
       "install.setupJob": {
-        job: { appId: APP_ID, step: "setup", lang: "frFR", region: null, download: null },
+        job: {
+          appId: APP_ID,
+          step: "setup",
+          lang: "frFR",
+          region: null,
+          download: null,
+          branding: null,
+        },
       },
     });
 
@@ -233,14 +258,17 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
     await flow.retry();
 
     expect(shortcutCalls).toEqual([`remove ${APP_ID}`, "create Battle.net"]);
-    expect(fake.paramsOf("install.setupBattleNet")).toEqual([{ appId: APP_ID, lang: "frFR" }]);
+    // A job with no branding: the one its client preselects, Battle.net for none.
+    expect(fake.paramsOf("install.setupBattleNet")).toEqual([
+      { appId: APP_ID, lang: "frFR", branding: BATTLE_NET },
+    ]);
     expect(flow.get()).toEqual({ phase: "running", step: "shortcut" });
   });
 
   test("reset goes back to idle", async () => {
     const { flow, complete } = setup();
 
-    await flow.start({ name: "Battle.net" });
+    await flow.start({ branding: BATTLE_NET });
     complete(null);
     flow.reset();
 

@@ -278,6 +278,37 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
     await e.done;
   });
 
+  test("the job carries the branding the shortcut was created under, so Try again and a re-attached view keep its name and set", async () => {
+    const e = engine();
+    const branding = { branding: "world-of-warcraft-classic", set: "horde" };
+
+    await e.setup({ appId: APPID, branding });
+    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, branding } });
+    await e.done;
+  });
+
+  test("a setup started without a branding carries none", async () => {
+    const e = engine();
+
+    await e.setup({ appId: APPID });
+    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, branding: null } });
+    await e.done;
+  });
+
+  test("a branding or set the catalogue doesn't have is refused before anything starts", async () => {
+    const e = engine();
+
+    for (const branding of [
+      { branding: "world-of-warcraft", set: "horde" },
+      { branding: "starcraft", set: "main" },
+      "battle-net",
+    ]) {
+      const answer = await e.setup({ appId: APPID, branding });
+      expect(answer.result).toMatchObject({ error: { code: "invalid_request" } });
+    }
+    expect((await e.job()).result).toEqual({ job: null });
+  });
+
   test("a download that isn't a version UID and an absolute folder is refused before anything starts", async () => {
     const e = engine();
 

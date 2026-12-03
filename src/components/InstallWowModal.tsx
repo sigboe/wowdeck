@@ -14,7 +14,12 @@ import {
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { InstallRunView } from "../installRun";
 import { FaCheck } from "react-icons/fa";
-import type { ExistingBattleNet, WowFolderChoice } from "../../backend/src/api/contracts";
+import type {
+  ExistingBattleNet,
+  ShortcutBranding,
+  WowFolderChoice,
+} from "../../backend/src/api/contracts";
+import { brandingChoices } from "../../backend/src/wow/install/Brandings";
 import { localeName } from "../blizzardLocale";
 import { registerFocusElement, rememberFocus, requestFocus } from "../focusMemory";
 import {
@@ -628,20 +633,93 @@ function RunPage({ wizard, run }: { wizard: InstallWowStore; run: InstallRunView
   return <StepRows steps={steps} current={Math.max(current, 0)} focusView={RUN_ROWS} />;
 }
 
+/** The branding page's rows' focus memory, by branding and set (`brandingKey`). */
+export const BRANDING_ROWS = "installWow.branding";
+
+const brandingKey = (choice: ShortcutBranding) => `${choice.branding}/${choice.set}`;
+
+/**
+ * The branding page, while the download already runs: one row per branding
+ * and artwork set from the catalogue (Brandings.ts), the preselected one
+ * checked and focused. A on a row settles on it (renaming the shortcut
+ * when the name changes); B keeps the preselection (the modal's B).
+ */
+function BrandingPage({
+  wizard,
+  view,
+}: {
+  wizard: InstallWowStore;
+  view: Extract<InstallRunView, { phase: "branding" }>;
+}) {
+  const client = useClientName(wizard, view.versionUid);
+  const preselected = brandingKey(view.preselected);
+  // The run page's rows are gone: focus the preselection (S21).
+  useEffect(() => {
+    if (!view.renaming) requestFocus(BRANDING_ROWS, preselected);
+  }, [view.renaming]);
+  if (view.renaming) {
+    return (
+      <DialogControlsSection>
+        <Field label="Renaming the shortcut…" focusable>
+          <RowGlyph>
+            <Spinner style={{ width: "1em" }} />
+          </RowGlyph>
+        </Field>
+      </DialogControlsSection>
+    );
+  }
+  return (
+    <DialogControlsSection>
+      <Field
+        label={`${client} is downloading`}
+        focusable
+        description={
+          <span style={descriptionStyle}>Choose its name and artwork in your library</span>
+        }
+      />
+      <DialogControlsSectionHeader>Library name and artwork</DialogControlsSectionHeader>
+      {brandingChoices().map(({ branding, label }) => {
+        const key = brandingKey(branding);
+        return (
+          <div key={key} data-branding={key}>
+            <Field
+              label={label}
+              focusable
+              highlightOnFocus
+              ref={(el: HTMLDivElement | null) => registerFocusElement(BRANDING_ROWS, key, el)}
+              onClick={() => void wizard.run.chooseBranding(branding)}
+              onOKActionDescription="Choose"
+            >
+              {key === preselected && (
+                <RowGlyph>
+                  <FaCheck style={checkStyle} />
+                </RowGlyph>
+              )}
+            </Field>
+          </div>
+        );
+      })}
+    </DialogControlsSection>
+  );
+}
+
 /** The last page's row; A on it closes the wizard. */
 const FIRST_PLAY_ROW = { view: "installWow.firstPlay", key: "firstPlay" } as const;
 
 /**
  * The last page, once the engine took the download: how Battle.net's
  * first Play goes. WoWDeck's patched Play (ADR 0016) is unchanged.
+ * `keptName`: Steam didn't rename the shortcut, which kept this name.
  */
 function FirstPlayPage({
   wizard,
   versionUid,
+  keptName,
   close,
 }: {
   wizard: InstallWowStore;
   versionUid: string;
+  keptName: string | null;
   close: () => void;
 }) {
   const client = useClientName(wizard, versionUid);
@@ -650,6 +728,13 @@ function FirstPlayPage({
   }, []);
   return (
     <DialogControlsSection>
+      {keptName !== null && (
+        <Field
+          focusable
+          label="Couldn't rename the shortcut"
+          description={<span style={descriptionStyle}>It keeps the name {keptName}.</span>}
+        />
+      )}
       <Field
         label={`${client} is downloading`}
         description={
@@ -723,15 +808,26 @@ export function InstallWowModal({
   const back = () => {
     if (!wizard.back()) closeModal();
   };
+  // On the branding page B keeps the preselection and goes on (#408).
   const backOnB =
-    at > 0 && !afterStart
-      ? { onCancelButton: back, onCancelActionDescription: "Back" }
-      : ({} as const);
+    run.phase === "branding"
+      ? { onCancelButton: () => wizard.run.keepBranding(), onCancelActionDescription: "Keep" }
+      : at > 0 && !afterStart
+        ? { onCancelButton: back, onCancelActionDescription: "Back" }
+        : ({} as const);
   const Page = PAGES[step];
   let body: ReactNode;
   if (run.phase === "checking") body = <CheckingPage />;
+  else if (run.phase === "branding") body = <BrandingPage wizard={wizard} view={run} />;
   else if (run.phase === "started")
-    body = <FirstPlayPage wizard={wizard} versionUid={run.versionUid} close={closeModal} />;
+    body = (
+      <FirstPlayPage
+        wizard={wizard}
+        versionUid={run.versionUid}
+        keptName={run.keptName}
+        close={closeModal}
+      />
+    );
   else if (run.phase === "setupFailed")
     body = <SetupFailedPage wizard={wizard} reason={run.reason} />;
   else if (run.phase === "handoff")

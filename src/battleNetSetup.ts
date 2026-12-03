@@ -14,7 +14,9 @@ import type {
   InstallSetupJob,
   InstallStep,
   SetupDownload,
+  ShortcutBranding,
 } from "../backend/src/api/contracts";
+import { brandingName, preselectedBranding } from "../backend/src/wow/install/Brandings";
 import { battleNetShortcut, type ShortcutRequest, type ShortcutResult } from "./battleNetShortcut";
 import { engine, type EventRouter } from "./engineLink";
 import { backendErrorMessage } from "./errors";
@@ -26,14 +28,13 @@ export type BattleNetSetupView =
   | { phase: "failed"; reason: string }
   | { phase: "ready"; appId: number };
 
-/**
- * The new shortcut's name until the player picks a branding (#372). A
- * re-attached setup's Try again uses it too; #372 must carry the branding's
- * name through the engine's job (InstallSetupJob) when it adds branding.
- */
-export const NEW_SHORTCUT_NAME = "Battle.net";
-
-export interface BattleNetSetupRequest extends ShortcutRequest {
+export interface BattleNetSetupRequest {
+  /**
+   * The branding the shortcut is created under: it takes the branding's
+   * name. The engine keeps it on its setup job, so a re-attached view's Try
+   * again creates the shortcut under the same one.
+   */
+  branding: ShortcutBranding;
   /** Blizzard's locale for the installer (`enUS`); the engine's default when absent. */
   lang?: string;
   /** Blizzard's region for the installer; Blizzard's default when absent. */
@@ -133,7 +134,7 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
       if (view.phase === "running") return;
       last = request;
       set({ phase: "running", step: "shortcut" });
-      const created = await shortcut.create({ name: request.name });
+      const created = await shortcut.create({ name: brandingName(request.branding) });
       if (!created.ok) {
         fail(REASONS.shortcut_missing!);
         return;
@@ -145,6 +146,7 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
           ...(request.lang ? { lang: request.lang } : {}),
           ...(request.region ? { region: request.region } : {}),
           ...(request.download ? { download: request.download } : {}),
+          branding: request.branding,
         });
         if (error) fail(reasonFor(error));
       } catch (e) {
@@ -170,7 +172,8 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
         if (!job || (view as BattleNetSetupView).phase === "running") return null;
         appId = job.appId;
         last = {
-          name: NEW_SHORTCUT_NAME,
+          // A job started without one: the branding its client preselects.
+          branding: job.branding ?? preselectedBranding(job.download?.versionUid ?? null),
           lang: job.lang,
           ...(job.region ? { region: job.region } : {}),
           ...(job.download ? { download: job.download } : {}),

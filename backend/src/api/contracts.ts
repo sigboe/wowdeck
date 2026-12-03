@@ -1114,13 +1114,42 @@ export type SetupDownload = {
 };
 
 /**
+ * A branding (GLOSSARY: Branding), by the id the branding catalogue
+ * (wow/install/Brandings.ts) keys it by. Stable: setup jobs carry it.
+ */
+export type BrandingId =
+  | "world-of-warcraft"
+  | "mists-of-pandaria-classic"
+  | "world-of-warcraft-classic"
+  | "burning-crusade-anniversary"
+  | "world-of-warcraft-forever"
+  | "battle-net";
+
+/**
+ * One of a branding's artwork sets: "alliance" and "horde" where it has
+ * both, else its one set, "main".
+ */
+export type ArtworkSetId = "main" | "alliance" | "horde";
+
+/**
+ * The branding a shortcut Install WoW creates gets: the shortcut takes the
+ * branding's name, and its artwork comes from `set`.
+ */
+export type ShortcutBranding = {
+  branding: BrandingId;
+  set: ArtworkSetId;
+};
+
+/**
  * The Battle.net setup that is running (install.setupJob): its shortcut,
  * the step it is on, and the installer language and region it was started
  * with (`region` null: none given), so a re-attached view can try the same
  * setup again and download in them. `download` is the client
  * download Start goes on with once Battle.net is ready, so a view that
  * re-attaches after a plugin reload carries the run on; null when the
- * setup was started without one.
+ * setup was started without one. `branding`: the branding the shortcut was
+ * created under, so Try again creates it under the same name and the run
+ * keeps the set; null when none was given.
  */
 export type InstallSetupJob = {
   appId: number;
@@ -1128,6 +1157,7 @@ export type InstallSetupJob = {
   lang: string;
   region: BlizzardRegion | null;
   download: SetupDownload | null;
+  branding: ShortcutBranding | null;
 };
 
 /** How a Battle.net setup ended (`install.setupCompleted`); `error` is null when Battle.net is ready. */
@@ -1535,6 +1565,8 @@ export interface MethodMap {
    * `download`: the client download Start goes on with once Battle.net is
    * ready; the engine only keeps it on the job (install.setupJob) and
    * starts nothing with it.
+   * `branding`: the branding the frontend created the shortcut under; the
+   * engine only keeps it on the job, like `download`.
    * Refused at once with `error.code` "invalid_request", "not_on_droiddeck",
    * "busy" (a setup or prefix is running), "steam_missing" or
    * "prefix_exists". A failed step ends with "shortcut_missing",
@@ -1543,7 +1575,13 @@ export interface MethodMap {
    * "setup_failed", "setup_timeout" or "stop_failed".
    */
   "install.setupBattleNet": {
-    params: { appId: number; lang?: string; region?: BlizzardRegion; download?: SetupDownload };
+    params: {
+      appId: number;
+      lang?: string;
+      region?: BlizzardRegion;
+      download?: SetupDownload;
+      branding?: ShortcutBranding;
+    };
     result: Settled<{ appId: number }>;
   };
 
