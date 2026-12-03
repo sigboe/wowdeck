@@ -323,20 +323,35 @@ const SD_WOW: WowFolderChoice = {
   freeBytes: 58 * GB,
 };
 
+/** What install.clientSize answers: Classic Era's figure from the recorded patch data, Retail's too. */
+const NEEDS: Record<string, number> = { wow: 144_363_088_115, wow_classic_era: 5_502_694_804 };
+
 const offering = (choices: WowFolderChoice[], clients = [RETAIL, CLASSIC_ERA]): Answers => ({
   ...live(clients),
   "install.wowFolders": { result: { choices }, error: null },
+  "install.clientSize": ({ versionUid }) => ({
+    result: { size: { versionUid, needsUpTo: NEEDS[versionUid] ?? 5 * GB } },
+    error: null,
+  }),
 });
+
+/** A row's description; a line of facts (FactLine) reads with its "·" separators. */
+const description = (row: Element) => {
+  const facts = [...row.querySelectorAll("i .wowdeck-facts > span > span")];
+  return facts.length
+    ? facts.map((fact) => fact.textContent).join(" · ")
+    : row.querySelector("i")?.textContent;
+};
 
 /** The location page's rows: label, description, and whether it carries the check. */
 const folderRows = () =>
   [...modalContainer.querySelectorAll("div[data-wow-folder]")].map(
     (row) =>
-      `${row.querySelector("b")?.textContent} · ${row.querySelector("i")?.textContent}${row.querySelector("svg") ? " ✓" : ""}`,
+      `${row.querySelector("b")?.textContent} · ${description(row)}${row.querySelector("svg") ? " ✓" : ""}`,
   );
 
 /** Open the wizard and choose `client` to reach the location page. */
-async function toLocation(wizard: ReturnType<typeof createInstallWow>, client = "Retail") {
+async function toLocation(wizard: ReturnType<typeof createInstallWow>, client = "Classic Era") {
   await openFromWidget(wizard);
   await press(client);
 }
@@ -348,15 +363,15 @@ describe("Install WoW's location page", () => {
 
     expect(modal()!.textContent).toContain("2 of 3");
     expect(folderRows()).toEqual([
-      "/home/deck/Games/World of Warcraft · 120 GB free ✓",
-      "/run/media/deck/SD/World of Warcraft · 58 GB free",
+      "/home/deck/Games/World of Warcraft · Needs up to 5.6 GB · 120 GB free ✓",
+      "/run/media/deck/SD/World of Warcraft · Needs up to 5.6 GB · 58 GB free",
       "Custom · Choose a folder",
     ]);
   });
 
   test("says the choices are loading, and a failed read says why with Try again", async () => {
     const { wizard, fake } = wizardOn(live([RETAIL]));
-    await toLocation(wizard);
+    await toLocation(wizard, "Retail");
     expect(modal()!.textContent).toContain("Loading");
 
     await act(() => fake.next("install.wowFolders").reject("internal", "disk on fire"));
@@ -365,6 +380,7 @@ describe("Install WoW's location page", () => {
     await act(() =>
       fake.next("install.wowFolders").resolve({ result: { choices: [HOME_WOW] }, error: null }),
     );
+    // The room Retail needs is still being read.
     expect(folderRows()).toEqual([
       "/home/deck/Games/World of Warcraft · 120 GB free ✓",
       "Custom · Choose a folder",
@@ -401,8 +417,8 @@ describe("Install WoW's location page", () => {
     expect(opened).toEqual([1]); // FileSelectionType.FOLDER, as Add WoW folder opens it
     expect(fake.paramsOf("install.checkWowFolder")).toEqual([{ folder: "/home/deck/Wow" }]);
     expect(folderRows()).toEqual([
-      "/home/deck/Games/World of Warcraft · 120 GB free",
-      "/home/deck/Wow · 9.5 GB free ✓",
+      "/home/deck/Games/World of Warcraft · Needs up to 5.6 GB · 120 GB free",
+      "/home/deck/Wow · Needs up to 5.6 GB · 9.5 GB free ✓",
       "Custom · Choose a folder",
     ]);
     expect(modal()!.textContent).toContain("2 of 3");
@@ -438,8 +454,8 @@ describe("Install WoW's location page", () => {
     picker = async () => ({ path: "/home/deck/.steam/steam/steamapps/compatdata/1/pfx/drive_c" });
     await press("Custom");
     expect(folderRows()).toEqual([
-      "/home/deck/Games/World of Warcraft · 120 GB free",
-      "/run/media/deck/SD/World of Warcraft · 58 GB free ✓",
+      "/home/deck/Games/World of Warcraft · Needs up to 5.6 GB · 120 GB free",
+      "/run/media/deck/SD/World of Warcraft · Needs up to 5.6 GB · 58 GB free ✓",
       "Custom · That folder belongs to a game in Steam. Choose another one.",
     ]);
 
@@ -461,7 +477,7 @@ describe("Install WoW's location page", () => {
     expect(fake.paramsOf("install.checkWowFolder")).toEqual([]);
     expect(rememberedFocus(FOLDER_ROWS)).toBe("custom");
     expect(folderRows()).toEqual([
-      "/home/deck/Games/World of Warcraft · 120 GB free ✓",
+      "/home/deck/Games/World of Warcraft · Needs up to 5.6 GB · 120 GB free ✓",
       "Custom · Choose a folder",
     ]);
   });
@@ -473,14 +489,18 @@ describe("Install WoW's location page", () => {
 
     await pressB();
     expect(modal()!.textContent).toContain("2 of 3");
-    expect(folderRows()[1]).toBe("/run/media/deck/SD/World of Warcraft · 58 GB free ✓");
+    expect(folderRows()[1]).toBe(
+      "/run/media/deck/SD/World of Warcraft · Needs up to 5.6 GB · 58 GB free ✓",
+    );
 
     await pressB();
     expect(modal()!.textContent).toContain("1 of 3");
     expect(clientRows()).toEqual(["Retail", "Classic Era ✓"]);
 
     await press("Classic Era");
-    expect(folderRows()[1]).toBe("/run/media/deck/SD/World of Warcraft · 58 GB free ✓");
+    expect(folderRows()[1]).toBe(
+      "/run/media/deck/SD/World of Warcraft · Needs up to 5.6 GB · 58 GB free ✓",
+    );
   });
 
   test("a wizard opened again forgets the folder and reads the choices again", async () => {
@@ -493,7 +513,120 @@ describe("Install WoW's location page", () => {
 
     await toLocation(wizard);
 
-    expect(folderRows()[0]).toBe("/home/deck/Games/World of Warcraft · 120 GB free ✓");
+    expect(folderRows()[0]).toBe(
+      "/home/deck/Games/World of Warcraft · Needs up to 5.6 GB · 120 GB free ✓",
+    );
     expect(fake.paramsOf("install.wowFolders")).toHaveLength(2);
+  });
+});
+
+/** The folder rows greyed out because they lack room. */
+const greyedRows = () =>
+  [...modalContainer.querySelectorAll("div[data-wow-folder][data-room=short]")].map(
+    (row) => row.querySelector("b")?.textContent,
+  );
+
+describe("the room the client needs, on the location page", () => {
+  test("reads the chosen client's figure and shows it beside each choice's free space", async () => {
+    const { wizard, fake } = wizardOn(offering([HOME_WOW, SD_WOW]));
+    await toLocation(wizard, "Classic Era");
+
+    expect(fake.paramsOf("install.clientSize")).toEqual([{ versionUid: "wow_classic_era" }]);
+    // 5,502,694,804 bytes, rounded up: the figure never reads lower than it is.
+    expect(folderRows()[0]).toBe(
+      "/home/deck/Games/World of Warcraft · Needs up to 5.6 GB · 120 GB free ✓",
+    );
+    expect(greyedRows()).toEqual([]);
+  });
+
+  test("a choice without room is greyed out, says why, and A on it stays on the page", async () => {
+    const { wizard } = wizardOn(offering([HOME_WOW, SD_WOW]));
+    await toLocation(wizard, "Retail");
+
+    expect(folderRows()).toEqual([
+      "/home/deck/Games/World of Warcraft · Needs up to 145 GB · Only 120 GB free ✓",
+      "/run/media/deck/SD/World of Warcraft · Needs up to 145 GB · Only 58 GB free",
+      "Custom · Choose a folder",
+    ]);
+    expect(greyedRows()).toEqual([HOME_WOW.folder, SD_WOW.folder]);
+
+    await press(SD_WOW.folder);
+    expect(modal()!.textContent).toContain("2 of 3");
+    await press(HOME_WOW.folder);
+    expect(modal()!.textContent).toContain("2 of 3");
+  });
+
+  test("a Custom folder with room is taken while the drives without room stay greyed out", async () => {
+    const { wizard } = wizardOn({
+      ...offering([SD_WOW]),
+      "install.checkWowFolder": ({ folder }) => ({
+        result: { choice: { folder, kind: "custom", exists: true, freeBytes: 300 * GB } },
+        error: null,
+      }),
+    });
+    picker = async () => ({ path: "/home/deck/Big" });
+    await toLocation(wizard, "Retail");
+
+    await press("Custom");
+    expect(folderRows()[1]).toBe("/home/deck/Big · Needs up to 145 GB · 300 GB free ✓");
+    expect(greyedRows()).toEqual([SD_WOW.folder]);
+
+    await press("/home/deck/Big");
+    expect(modal()!.textContent).toContain("3 of 3");
+  });
+
+  test("while the figure is read the page says so, and A on a choice stays on the page", async () => {
+    const { wizard, fake } = wizardOn({
+      ...offering([HOME_WOW]),
+      "install.clientSize": undefined,
+    });
+    await toLocation(wizard, "Classic Era");
+
+    expect(modal()!.textContent).toContain("Reading how much room Classic Era needs");
+    expect(folderRows()[0]).toBe("/home/deck/Games/World of Warcraft · 120 GB free ✓");
+    await press(HOME_WOW.folder);
+    expect(modal()!.textContent).toContain("2 of 3");
+
+    await act(() =>
+      fake.next("install.clientSize").resolve({
+        result: { size: { versionUid: "wow_classic_era", needsUpTo: NEEDS.wow_classic_era! } },
+        error: null,
+      }),
+    );
+    expect(modal()!.textContent).not.toContain("Reading how much room");
+    await press(HOME_WOW.folder);
+    expect(modal()!.textContent).toContain("3 of 3");
+  });
+
+  test("a failed read says why with Try again, and no choice moves on until a read succeeds", async () => {
+    const { wizard, fake } = wizardOn({
+      ...offering([HOME_WOW]),
+      "install.clientSize": undefined,
+    });
+    await toLocation(wizard, "Classic Era");
+    await act(() =>
+      fake.next("install.clientSize").resolve({
+        result: null,
+        error: { code: "patch_unreachable", message: "Couldn't reach Blizzard" },
+      }),
+    );
+
+    expect(modal()!.textContent).toContain("Couldn't read how much room Classic Era needs");
+    expect(modal()!.textContent).toContain(
+      "Blizzard's servers didn't answer. Check your connection and try again.",
+    );
+    await press(HOME_WOW.folder);
+    expect(modal()!.textContent).toContain("2 of 3");
+
+    await press("Try again");
+    await act(() =>
+      fake.next("install.clientSize").resolve({
+        result: { size: { versionUid: "wow_classic_era", needsUpTo: NEEDS.wow_classic_era! } },
+        error: null,
+      }),
+    );
+    expect(modal()!.textContent).not.toContain("Couldn't read how much room");
+    await press(HOME_WOW.folder);
+    expect(modal()!.textContent).toContain("3 of 3");
   });
 });

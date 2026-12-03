@@ -48,6 +48,20 @@ const CLIENT_LIST_REASONS: Record<string, string> = {
   versions_unreachable: "Blizzard's servers didn't answer. Check your connection and try again.",
 };
 
+/** Why the room a client needs couldn't be read, in a player's words (C05, C06). */
+const CLIENT_SIZE_REASONS: Record<string, string> = {
+  patch_unreachable: "Blizzard's servers didn't answer. Check your connection and try again.",
+  patch_unexpected: "Blizzard's answer wasn't what WoWDeck expects. Try again later.",
+};
+
+/**
+ * Whether a WoW folder has room for the chosen client: "reading" while the
+ * figure isn't known (also after a failed read), "short" when its drive has
+ * less free space than the client needs up to, else "enough" (also when the
+ * free space can't be read: the Agent checks again).
+ */
+export type Room = "reading" | "short" | "enough";
+
 /** A failed engine answer: its code picks the player's words. */
 class EngineRefusal extends Error {
   constructor(
@@ -101,6 +115,20 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
     revalidateOnReturn: false,
   });
 
+  /** The room each client needs up to, in bytes (ClientSize), by version UID. */
+  const clientSize: KeyedResource<number> = createKeyedResource<number>({
+    async read(versionUid) {
+      const { result, error } = await rpc("install.clientSize", { versionUid });
+      if (error) throw new EngineRefusal(error.code, error.message);
+      if (!result) throw new Error("No answer");
+      return result.size.needsUpTo;
+    },
+    errorText: (e) =>
+      (e instanceof EngineRefusal && CLIENT_SIZE_REASONS[e.code]) || backendErrorMessage(e),
+    clock,
+    revalidateOnReturn: false,
+  });
+
   let state: WizardState = FIRST_PAGE;
   const listeners = new Set<() => void>();
   function set(next: WizardState): void {
@@ -108,10 +136,30 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
     listeners.forEach((listener) => listener());
   }
 
+  /**
+   * The client the wizard goes on with: the player's choice, or the first
+   * listed (also when the chosen one left the list). Null while the list
+   * isn't known or is empty.
+   */
+  function chosenClient(): InstallableClient | null {
+    const listed = clients.get(MACHINE_KEY).data;
+    if (!listed?.length) return null;
+    return listed.find((c) => c.versionUid === state.client) ?? listed[0]!;
+  }
+
+  /** Whether `choice` has room for the chosen client (Room). */
+  function room(choice: WowFolderChoice): Room {
+    const needs = clientSize.get(chosenClient()?.versionUid ?? null).data;
+    if (needs === null) return "reading";
+    return choice.freeBytes !== null && choice.freeBytes < needs ? "short" : "enough";
+  }
+
   return {
     availability,
     clients,
     wowFolders,
+    clientSize,
+    room,
 
     /** Where the player is (`useSyncExternalStore`). */
     get: (): WizardState => state,
@@ -121,16 +169,7 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
       return () => listeners.delete(listener);
     },
 
-    /**
-     * The client the wizard goes on with: the player's choice, or the
-     * first listed (also when the chosen one left the list). Null while
-     * the list isn't known or is empty.
-     */
-    client(): InstallableClient | null {
-      const listed = clients.get(MACHINE_KEY).data;
-      if (!listed?.length) return null;
-      return listed.find((c) => c.versionUid === state.client) ?? listed[0]!;
-    },
+    client: chosenClient,
 
     /** A on a client: choose it and go on to the next page. */
     chooseClient(versionUid: string): void {
@@ -148,8 +187,13 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
       return offered?.find((c) => c.kind === "default") ?? offered?.[0] ?? null;
     },
 
-    /** A on a WoW folder: choose it and go on to the next page. */
+    /**
+     * A on a WoW folder: choose it and go on to the next page, once the
+     * room the client needs is known and the folder has it; otherwise
+     * nothing happens.
+     */
     chooseWowFolder(choice: WowFolderChoice): void {
+      if (room(choice) !== "enough") return;
       set({ ...state, step: WIZARD_STEPS[2], wowFolder: choice, refusal: null });
     },
 
@@ -185,10 +229,11 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
       return true;
     },
 
-    /** Leave the wizard: the next one starts on the first page and reads the list again. */
+    /** Leave the wizard: the next one starts on the first page and reads everything again. */
     reset(): void {
       clients.forget(MACHINE_KEY);
       wowFolders.forget(MACHINE_KEY);
+      clientSize.retainOnly([]);
       set(FIRST_PAGE);
     },
   };

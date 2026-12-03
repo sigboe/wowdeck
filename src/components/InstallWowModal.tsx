@@ -20,14 +20,16 @@ import {
   MACHINE_KEY,
   WIZARD_STEPS,
   type InstallWowStore,
+  type Room,
   type WizardStep,
 } from "../installWow";
 import { QAM_VIEW } from "../qamState";
-import { wowupModalStyleCss } from "../sharedStyles";
+import { wowdeckSharedStyleCss } from "../sharedStyles";
 import { STEAM, STEAM_FONT, descriptionStyle } from "../steamTheme";
 import { formatBytes } from "../text";
 import { useResource } from "../useResource";
 import { openFolderPicker } from "./addWowFolderUi";
+import { FactLine } from "./FactLine";
 import { RowGlyph } from "./RowGlyph";
 import { ScrollBuffer } from "./ScrollBuffer";
 
@@ -130,9 +132,48 @@ function ClientPage({ wizard }: { wizard: InstallWowStore }) {
 export const FOLDER_ROWS = "installWow.wowFolder";
 const CUSTOM_ROW = "custom";
 
-/** What a WoW folder row says under its path: the free space on its drive. */
-function spaceLine(choice: WowFolderChoice): string {
-  return choice.freeBytes === null ? "Free space unknown" : `${formatBytes(choice.freeBytes)} free`;
+/**
+ * What a WoW folder row says under its path: the room the client needs up
+ * to (rounded up, so it never reads lower) once known, and the free space
+ * on its drive; "Only" when that is too little.
+ */
+function spaceFacts(choice: WowFolderChoice, needs: number | null, room: Room): string[] {
+  const free =
+    choice.freeBytes === null
+      ? "Free space unknown"
+      : `${room === "short" ? "Only " : ""}${formatBytes(choice.freeBytes)} free`;
+  return needs === null ? [free] : [`Needs up to ${formatBytes(needs, "up")}`, free];
+}
+
+const greyStyle = { color: STEAM.textDisabled };
+
+/**
+ * Above the folders: the room the client needs is still being read, or its
+ * read failed (why, and Try again). No folder can be chosen meanwhile.
+ */
+function ClientSizeStatus({ wizard }: { wizard: InstallWowStore }) {
+  const client = wizard.client();
+  const { data, error, refresh } = useResource(wizard.clientSize, client?.versionUid ?? null);
+  if (!client || data !== null) return null;
+  if (error) {
+    return (
+      <>
+        <Field
+          focusable
+          label={`Couldn't read how much room ${client.name} needs`}
+          description={<span style={descriptionStyle}>{error}</span>}
+        />
+        <Field label="Try again" focusable highlightOnFocus onClick={() => void refresh()} />
+      </>
+    );
+  }
+  return (
+    <Field label={`Reading how much room ${client.name} needs…`} focusable>
+      <RowGlyph>
+        <Spinner style={{ width: "1em" }} />
+      </RowGlyph>
+    </Field>
+  );
 }
 
 /**
@@ -144,6 +185,7 @@ function spaceLine(choice: WowFolderChoice): string {
  */
 function LocationPage({ wizard }: { wizard: InstallWowStore }) {
   const { data, error, refresh } = useResource(wizard.wowFolders, MACHINE_KEY);
+  const needs = useResource(wizard.clientSize, wizard.client()?.versionUid ?? null).data;
   const { refusal } = useSyncExternalStore(wizard.subscribe, wizard.get);
   const chosen = wizard.wowFolder();
   const chosenFolder = chosen?.folder;
@@ -169,6 +211,7 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
   return (
     <DialogControlsSection>
       <DialogControlsSectionHeader>WoW folder</DialogControlsSectionHeader>
+      <ClientSizeStatus wizard={wizard} />
       {!data && error && (
         <>
           <Field
@@ -186,28 +229,39 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
           </RowGlyph>
         </Field>
       )}
-      {rows.map((choice) => (
-        <div key={choice.folder} data-wow-folder={choice.folder}>
-          <Field
-            label={choice.folder}
-            description={<span style={descriptionStyle}>{spaceLine(choice)}</span>}
-            focusable
-            highlightOnFocus
-            preferredFocus={choice.folder === chosenFolder}
-            ref={(el: HTMLDivElement | null) =>
-              registerFocusElement(FOLDER_ROWS, choice.folder, el)
-            }
-            onClick={() => wizard.chooseWowFolder(choice)}
-            onOKActionDescription="Next"
-          >
-            {choice.folder === chosenFolder && (
-              <RowGlyph>
-                <FaCheck style={checkStyle} />
-              </RowGlyph>
-            )}
-          </Field>
-        </div>
-      ))}
+      {rows.map((choice) => {
+        const room = wizard.room(choice);
+        // Greyed out like a switched-off row (S23), but still focusable so
+        // its reason can be reached (G3); A does nothing on it.
+        const grey = room === "short";
+        return (
+          <div key={choice.folder} data-wow-folder={choice.folder} data-room={room}>
+            <Field
+              label={grey ? <span style={greyStyle}>{choice.folder}</span> : choice.folder}
+              description={
+                <FactLine
+                  facts={spaceFacts(choice, needs, room)}
+                  style={grey ? { ...descriptionStyle, ...greyStyle } : descriptionStyle}
+                />
+              }
+              focusable
+              highlightOnFocus
+              preferredFocus={choice.folder === chosenFolder}
+              ref={(el: HTMLDivElement | null) =>
+                registerFocusElement(FOLDER_ROWS, choice.folder, el)
+              }
+              onClick={() => wizard.chooseWowFolder(choice)}
+              {...(room === "enough" ? { onOKActionDescription: "Next" } : {})}
+            >
+              {choice.folder === chosenFolder && (
+                <RowGlyph>
+                  <FaCheck style={checkStyle} />
+                </RowGlyph>
+              )}
+            </Field>
+          </div>
+        );
+      })}
       <div data-wow-folder={CUSTOM_ROW}>
         <Field
           label="Custom"
@@ -292,7 +346,8 @@ export function InstallWowModal({
         </div>
       </DialogHeader>
       <DialogBody>
-        <style>{wowupModalStyleCss()}</style>
+        {/* The shared CSS: the scroll buffer and FactLine's wrapping (S33). */}
+        <style>{wowdeckSharedStyleCss()}</style>
         <ScrollBuffer>
           <Focusable {...backOnB}>{Page && <Page wizard={wizard} />}</Focusable>
         </ScrollBuffer>
