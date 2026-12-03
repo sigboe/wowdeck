@@ -5,6 +5,9 @@ import type { AddonSession } from "../addonSession";
 import type { AddWowFolderDeps } from "../addWowFolder";
 import { focusTarget, useRestoreFocus } from "./FocusSlot";
 import { runAddWowFolder } from "./addWowFolderUi";
+import { installWow as defaultInstallWow, MACHINE_KEY, type InstallWowStore } from "../installWow";
+import { INSTALL_WOW_ROW, openInstallWowModal } from "./InstallWowModal";
+import { useResource } from "../useResource";
 
 interface Props {
   installationCount: number;
@@ -16,6 +19,8 @@ interface Props {
   restoreRows?: boolean;
   /** Swaps Add WoW folder's collaborators (tests). */
   addFolderDeps?: Partial<AddWowFolderDeps>;
+  /** Install WoW's wizard store and the modal's show; the plugin's own unless a test passes them. */
+  installWow?: Parameters<typeof openInstallWowModal>[0] & { wizard: InstallWowStore };
 }
 
 /** Setup where a player first lands: detection, or Add WoW folder (the same flow as Options). */
@@ -27,8 +32,13 @@ export function FindWowWidget({
   session,
   restoreRows = true,
   addFolderDeps,
+  installWow = { wizard: defaultInstallWow },
 }: Props) {
   useRestoreFocus(QAM_VIEW.installed, restoreRows && installationCount === 0);
+  const offered = useResource(
+    installWow.wizard.availability,
+    installationCount > 0 ? null : MACHINE_KEY,
+  ).data;
   if (installationCount > 0) {
     return null;
   }
@@ -73,6 +83,16 @@ export function FindWowWidget({
           Add WoW folder
         </DialogButton>
       </PanelSectionRow>
+      {offered === true && (
+        <PanelSectionRow>
+          <DialogButton
+            onClick={() => openInstallWowModal(installWow)}
+            {...focusTarget(INSTALL_WOW_ROW.view, INSTALL_WOW_ROW.key)}
+          >
+            Install WoW
+          </DialogButton>
+        </PanelSectionRow>
+      )}
     </PanelSection>
   );
 }
