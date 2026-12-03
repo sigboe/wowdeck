@@ -5,7 +5,7 @@ import { battleNetSetup as defaultSetup, type BattleNetSetup } from "../battleNe
 import { descriptionStyle } from "../steamTheme";
 
 /** The steps in the order they run, as the player reads them (C05: no internal words). */
-const STEPS: [InstallStep, string][] = [
+export const SETUP_STEPS: [InstallStep, string][] = [
   ["shortcut", "Create the Battle.net shortcut"],
   ["prefix", "Prepare Windows files"],
   ["installer", "Download Blizzard's installer"],
@@ -14,6 +14,29 @@ const STEPS: [InstallStep, string][] = [
 ];
 
 const spinnerStyle = { width: "1em", display: "inline-block" };
+
+/**
+ * Steps in the order they run: done ones say so, the current one works
+ * with a spinner, later ones are blank. Install WoW's run (#372) shows the
+ * setup's steps and its own this way.
+ */
+export function StepRows({ steps, current }: { steps: [string, string][]; current: number }) {
+  return (
+    <DialogControlsSection>
+      {steps.map(([step, label], index) => (
+        <div key={step} data-step={step}>
+          <Field
+            label={label}
+            focusable
+            description={index < current ? "Done" : index === current ? "Working…" : ""}
+          >
+            {index === current && <Spinner style={spinnerStyle} />}
+          </Field>
+        </div>
+      ))}
+    </DialogControlsSection>
+  );
+}
 
 interface Props {
   /** The setup store; the plugin's own unless a test passes one. */
@@ -58,20 +81,6 @@ export function BattleNetSetupView({ setup = defaultSetup }: Props) {
     );
   }
 
-  const current = STEPS.findIndex(([step]) => step === view.step);
-  return (
-    <DialogControlsSection>
-      {STEPS.map(([step, label], index) => (
-        <div key={step} data-step={step}>
-          <Field
-            label={label}
-            focusable
-            description={index < current ? "Done" : index === current ? "Working…" : ""}
-          >
-            {index === current && <Spinner style={spinnerStyle} />}
-          </Field>
-        </div>
-      ))}
-    </DialogControlsSection>
-  );
+  const current = SETUP_STEPS.findIndex(([step]) => step === view.step);
+  return <StepRows steps={SETUP_STEPS} current={current} />;
 }

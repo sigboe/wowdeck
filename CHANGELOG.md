@@ -6,6 +6,10 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- With no WoW yet, Install WoW in Find WoW sets up Battle.net and downloads the WoW client you pick, without signing in.
+
 ### Fixed
 
 - A WoW installation on an SD card that's out shows Not inserted, keeps its addons and comes back with the card.

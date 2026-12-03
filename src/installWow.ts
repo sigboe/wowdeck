@@ -6,11 +6,17 @@
  * under the modal (G4, P6); the modal and the Find WoW widget read it.
  */
 
-import type { InstallableClient, WowFolderChoice } from "../backend/src/api/contracts";
+import type {
+  ExistingBattleNet,
+  InstallableClient,
+  WowFolderChoice,
+} from "../backend/src/api/contracts";
 import { readInstallWowAvailable } from "./battleNetChoice";
+import { battleNetSetup, type BattleNetSetup } from "./battleNetSetup";
 import { systemClock, type Clock } from "./clock";
 import { engine } from "./engineLink";
 import { backendErrorMessage } from "./errors";
+import { createInstallRun } from "./installRun";
 import { createKeyedResource, type KeyedResource } from "./keyedResource";
 import type { Rpc } from "./services/envelope";
 
@@ -19,8 +25,8 @@ export const MACHINE_KEY = "machine";
 
 /**
  * The wizard's pages before Start, in order; the step counter ("1 of 3")
- * counts these. Pages after Start (branding, first Play) come after them
- * and aren't counted.
+ * counts these. Pages after Start (the run, branding, first Play) follow
+ * the run (installRun.ts) and aren't counted.
  */
 export const WIZARD_STEPS = ["client", "location", "start"] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
@@ -75,9 +81,11 @@ class EngineRefusal extends Error {
 export interface InstallWowDeps {
   rpc: Rpc;
   clock: Clock;
+  /** Battle.net's setup, which Start runs first. */
+  setup: BattleNetSetup;
 }
 
-export function createInstallWow({ rpc, clock }: InstallWowDeps) {
+export function createInstallWow({ rpc, clock, setup }: InstallWowDeps) {
   /** Never on DroidDeck; a failed read reads as not offered. */
   const availability: KeyedResource<boolean> = createKeyedResource<boolean>({
     read: () => readInstallWowAvailable(rpc),
@@ -129,6 +137,26 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
     revalidateOnReturn: false,
   });
 
+  /**
+   * The Battle.nets already on this machine: Start's Battle.net path is
+   * known once they are. With none, Start sets up a new one (#407 offers
+   * the ones found).
+   */
+  const battleNets: KeyedResource<ExistingBattleNet[]> = createKeyedResource<ExistingBattleNet[]>({
+    async read() {
+      const { result, error } = await rpc("install.battleNets", {});
+      if (error) throw new EngineRefusal(error.code, error.message);
+      if (!result) throw new Error("No answer");
+      return result.battleNets;
+    },
+    errorText: backendErrorMessage,
+    clock,
+    revalidateOnReturn: false,
+  });
+
+  /** What Start does; it outlives the modal and the wizard's reset. */
+  const run = createInstallRun({ rpc, setup });
+
   let state: WizardState = FIRST_PAGE;
   const listeners = new Set<() => void>();
   function set(next: WizardState): void {
@@ -154,12 +182,48 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
     return choice.freeBytes !== null && choice.freeBytes < needs ? "short" : "enough";
   }
 
+  /** The folder Start would use, once it has room for the chosen client. */
+  function startFolder(): WowFolderChoice | null {
+    const choice = state.wowFolder ?? defaultWowFolder();
+    return choice && room(choice) === "enough" ? choice : null;
+  }
+
+  function defaultWowFolder(): WowFolderChoice | null {
+    const offered = wowFolders.get(MACHINE_KEY).data;
+    return offered?.find((c) => c.kind === "default") ?? offered?.[0] ?? null;
+  }
+
+  /** Start can run: the client, a WoW folder with room, and the Battle.net path are known. */
+  function canStart(): boolean {
+    return (
+      state.step === "start" &&
+      chosenClient() !== null &&
+      startFolder() !== null &&
+      battleNets.get(MACHINE_KEY).data !== null
+    );
+  }
+
   return {
     availability,
     clients,
     wowFolders,
     clientSize,
+    battleNets,
+    setup,
+    run,
     room,
+    canStart,
+
+    /**
+     * Start: set up Battle.net and start the client download (installRun).
+     * Does nothing until `canStart`.
+     */
+    async start(): Promise<void> {
+      const client = chosenClient();
+      const folder = startFolder();
+      if (!canStart() || !client || !folder) return;
+      await run.start({ versionUid: client.versionUid, folder: folder.folder });
+    },
 
     /** Where the player is (`useSyncExternalStore`). */
     get: (): WizardState => state,
@@ -182,9 +246,7 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
      * aren't known and the player chose none.
      */
     wowFolder(): WowFolderChoice | null {
-      if (state.wowFolder) return state.wowFolder;
-      const offered = wowFolders.get(MACHINE_KEY).data;
-      return offered?.find((c) => c.kind === "default") ?? offered?.[0] ?? null;
+      return state.wowFolder ?? defaultWowFolder();
     },
 
     /**
@@ -229,11 +291,16 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
       return true;
     },
 
-    /** Leave the wizard: the next one starts on the first page and reads everything again. */
+    /**
+     * Leave the wizard: the next one starts on the first page and reads
+     * everything again. A run under way carries on (G4).
+     */
     reset(): void {
       clients.forget(MACHINE_KEY);
       wowFolders.forget(MACHINE_KEY);
+      battleNets.forget(MACHINE_KEY);
       clientSize.retainOnly([]);
+      run.reset();
       set(FIRST_PAGE);
     },
   };
@@ -241,4 +308,8 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
 
 export type InstallWowStore = ReturnType<typeof createInstallWow>;
 
-export const installWow = createInstallWow({ rpc: engine.rpc, clock: systemClock });
+export const installWow = createInstallWow({
+  rpc: engine.rpc,
+  clock: systemClock,
+  setup: battleNetSetup,
+});

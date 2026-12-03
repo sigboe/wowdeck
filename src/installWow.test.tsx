@@ -4,7 +4,12 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { deckyUiStub } from "./deckyUiStub";
-import type { InstallableClient, WowFolderChoice } from "../backend/src/api/contracts";
+import type {
+  InstallableClient,
+  InstallDownload,
+  InstallStep,
+  WowFolderChoice,
+} from "../backend/src/api/contracts";
 import { createFakeEngine, engineFailure, type Answers } from "./testSupport/fakeEngine";
 import { createManualClock } from "./testSupport/manualClock";
 
@@ -57,6 +62,8 @@ mock.module("@decky/ui", () => ({
 
 const { FindWowWidget } = await import("./components/FindWowWidget");
 const { createInstallWow } = await import("./installWow");
+const { createBattleNetSetup } = await import("./battleNetSetup");
+const { createEventRouter } = await import("./engineLink");
 const { rememberedFocus, forgetFocus } = await import("./focusMemory");
 const { QAM_VIEW } = await import("./qamState");
 const { CLIENT_ROWS, FOLDER_ROWS } = await import("./components/InstallWowModal");
@@ -92,10 +99,31 @@ afterEach(async () => {
   dom.window.close();
 });
 
+const APP_ID = 3434826859;
+
+/**
+ * A wizard on a fake engine and a fake shortcut module (battleNetShortcut's
+ * seam). `log` holds every engine call and every shortcut made or removed,
+ * in the order they happened.
+ */
 function wizardOn(answers: Answers) {
-  const fake = createFakeEngine(answers);
-  const wizard = createInstallWow({ rpc: fake.rpc, clock: createManualClock() });
-  return { fake, wizard };
+  const log: string[] = [];
+  const fake = createFakeEngine(answers, {}, log);
+  const router = createEventRouter();
+  fake.subscribe(router.dispatch);
+  const setup = createBattleNetSetup({
+    rpc: fake.rpc,
+    events: router,
+    shortcut: {
+      async create({ name }) {
+        log.push(`shortcut.create ${name}`);
+        return { ok: true, shortcut: { appId: APP_ID, name, exe: '"x"', startDir: '"y"' } };
+      },
+      remove: (appId) => void log.push(`shortcut.remove ${appId}`),
+    },
+  });
+  const wizard = createInstallWow({ rpc: fake.rpc, clock: createManualClock(), setup });
+  return { fake, wizard, log };
 }
 
 const buttons = () => [...container.querySelectorAll("button")].map((b) => b.textContent);
@@ -629,5 +657,241 @@ describe("the room the client needs, on the location page", () => {
     expect(modal()!.textContent).not.toContain("Couldn't read how much room");
     await press(HOME_WOW.folder);
     expect(modal()!.textContent).toContain("3 of 3");
+  });
+});
+
+/** Every answer the start page needs, with no Battle.net on the machine. */
+const ready = (choices: WowFolderChoice[] = [HOME_WOW, SD_WOW]): Answers => ({
+  ...offering(choices),
+  "install.battleNets": { result: { battleNets: [] }, error: null },
+});
+
+/** The start page's row labelled `label`. */
+const startRow = (label: string) =>
+  [...modalContainer.querySelectorAll("div")].find(
+    (d) => d.querySelector(":scope > b")?.textContent === label,
+  );
+
+/** Open the wizard and choose `client` and `folder` to reach the start page. */
+async function toStart(
+  wizard: ReturnType<typeof createInstallWow>,
+  client = "Classic Era",
+  folder = HOME_WOW.folder,
+) {
+  await toLocation(wizard, client);
+  await press(folder);
+}
+
+describe("Install WoW's start page", () => {
+  test("sums up the client and the WoW folder under step 3 of 3", async () => {
+    const { wizard } = wizardOn(ready());
+    await toStart(wizard, "Classic Era", SD_WOW.folder);
+
+    expect(modal()!.textContent).toContain("3 of 3");
+    expect(startRow("Classic Era")).toBeDefined();
+    expect(description(startRow(SD_WOW.folder)!)).toBe("Needs up to 5.6 GB · 58 GB free");
+    expect(description(startRow("Battle.net")!)).toBe("WoWDeck sets up a new Battle.net");
+  });
+
+  test("Start is disabled until WoWDeck knows whether there is a Battle.net, and pressing it meanwhile does nothing", async () => {
+    const { wizard, fake, log } = wizardOn({ ...ready(), "install.battleNets": undefined });
+    await toStart(wizard);
+
+    expect(startRow("Start")!.dataset.disabled).toBe("true");
+    expect(description(startRow("Battle.net")!)).toBe("Checking for Battle.net…");
+    await press("Start");
+    expect(log.filter((line) => line.startsWith("shortcut"))).toEqual([]);
+
+    await act(() =>
+      fake.next("install.battleNets").resolve({ result: { battleNets: [] }, error: null }),
+    );
+    expect(startRow("Start")!.dataset.disabled).toBeUndefined();
+  });
+
+  test("a failed Battle.net check says why with Try again, and Start stays disabled until it succeeds", async () => {
+    const { wizard, fake } = wizardOn({ ...ready(), "install.battleNets": undefined });
+    await toStart(wizard);
+    await act(() =>
+      fake.next("install.battleNets").resolve({
+        result: null,
+        error: { code: "steam_missing", message: "no Steam" },
+      }),
+    );
+
+    expect(startRow("Couldn't check for Battle.net")).toBeDefined();
+    expect(startRow("Start")!.dataset.disabled).toBe("true");
+
+    await press("Try again");
+    await act(() =>
+      fake.next("install.battleNets").resolve({ result: { battleNets: [] }, error: null }),
+    );
+    expect(startRow("Start")!.dataset.disabled).toBeUndefined();
+  });
+});
+
+/** The last page's words, as subspec #372 has them. */
+const FIRST_PLAY =
+  "Tick Keep me logged in when Battle.net asks you to sign in, then press Play in Battle.net.";
+
+const PREPARING: InstallDownload = {
+  appId: APP_ID,
+  versionUid: "wow_classic_era",
+  folder: HOME_WOW.folder,
+  phase: "preparing",
+  percent: 0,
+  bytes: null,
+  bytesPerSecond: 0,
+  secondsLeft: null,
+  playable: false,
+  error: null,
+  installationId: null,
+  pausedBy: null,
+};
+
+/** install.form's answer for a client and folder, as kaptan's Agent gave Classic Era's. */
+const formFor = (versionUid: string, folder: string) => ({
+  result: {
+    form: {
+      versionUid,
+      folder,
+      needsUpTo: 4_800_000_000,
+      estimating: false,
+      languages: ["enUS"],
+      minSpec: { os: "Windows 7", ramMb: 2048, cpuMhz: 2600, requires64bit: true },
+    },
+  },
+  error: null,
+});
+const FORM: Answers["install.form"] = ({ versionUid, folder }) => formFor(versionUid, folder);
+
+/** Every call of the run answered at once, except those `pending` names, which wait for the test. */
+const running = (...pending: ("install.agentStart" | "install.form" | "install.download")[]) => {
+  const answers: Answers = {
+    ...ready(),
+    "install.setupBattleNet": { result: { appId: APP_ID }, error: null },
+    "install.agentStart": { result: { appId: APP_ID }, error: null },
+    "install.form": FORM,
+    "install.download": { result: { download: PREPARING }, error: null },
+  };
+  for (const method of pending) delete answers[method];
+  return answers;
+};
+
+/** The run page's step rows: label and what it says ("Done", "Working…" or nothing). */
+const runSteps = () =>
+  [...modalContainer.querySelectorAll("div[data-step]")].map(
+    (row) => `${row.querySelector("b")?.textContent}: ${row.querySelector("i")?.textContent ?? ""}`,
+  );
+
+/** The engine's setup job moves on to `step`, or ends. */
+function setupEvents(fake: ReturnType<typeof wizardOn>["fake"]) {
+  return {
+    step: (step: InstallStep) =>
+      act(async () =>
+        fake.emit({
+          event: "install.progress",
+          params: { appId: APP_ID, step, status: "running" },
+        }),
+      ),
+    done: (error: { code: string; message: string } | null = null) =>
+      act(async () =>
+        fake.emit({ event: "install.setupCompleted", params: { appId: APP_ID, error } }),
+      ),
+  };
+}
+
+/** The run's own engine calls and shortcut changes, in order. */
+const runLog = (log: string[]) =>
+  log.filter((line) =>
+    /^(shortcut\.|install\.(setupBattleNet|agent|form|download|cancel|pause))/.test(line),
+  );
+
+const RUN_IN_ORDER = [
+  "shortcut.create Battle.net",
+  `install.setupBattleNet {"appId":${APP_ID},"lang":"enUS"}`,
+  `install.agentStart {"appId":${APP_ID}}`,
+  `install.form {"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}"}`,
+  `install.download {"versionUid":"wow_classic_era","folder":"${HOME_WOW.folder}","language":"enUS"}`,
+];
+
+describe("Start: Battle.net, then the download", () => {
+  test("sets up a new Battle.net, starts the Agent, reads the form and starts the download, in that order", async () => {
+    const { wizard, fake, log } = wizardOn(
+      running("install.agentStart", "install.form", "install.download"),
+    );
+    await toStart(wizard, "Classic Era", HOME_WOW.folder);
+
+    await press("Start");
+    const setup = setupEvents(fake);
+    await setup.step("prefix");
+    expect(runSteps().slice(0, 3)).toEqual([
+      "Create the Battle.net shortcut: Done",
+      "Prepare Windows files: Working…",
+      "Download Blizzard's installer: ",
+    ]);
+    expect(modal()!.textContent).not.toContain("3 of 3");
+    await setup.step("stop");
+    await setup.done();
+
+    expect(runSteps()[runSteps().length - 2]).toBe("Start Blizzard's downloader: Working…");
+    await act(() =>
+      fake.next("install.agentStart").resolve({ result: { appId: APP_ID }, error: null }),
+    );
+    await act(() => fake.next("install.form").resolve(formFor("wow_classic_era", HOME_WOW.folder)));
+    expect(runSteps()[runSteps().length - 1]).toBe("Start downloading Classic Era: Working…");
+    expect(modal()!.textContent).not.toContain(FIRST_PLAY);
+
+    await act(() =>
+      fake.next("install.download").resolve({ result: { download: PREPARING }, error: null }),
+    );
+
+    expect(runLog(log)).toEqual(RUN_IN_ORDER);
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(runSteps()).toEqual([]);
+  });
+
+  test("B during the run closes the wizard and cancels nothing: the run goes on to the download", async () => {
+    const { wizard, fake, log } = wizardOn(running("install.download"));
+    await toStart(wizard);
+    await press("Start");
+    const setup = setupEvents(fake);
+    await setup.step("setup");
+
+    await pressB();
+    expect(modal()).toBeNull();
+
+    await setup.done();
+    await act(() =>
+      fake.next("install.download").resolve({ result: { download: PREPARING }, error: null }),
+    );
+    expect(runLog(log)).toEqual(RUN_IN_ORDER);
+    expect(wizard.run.get().phase).toBe("started");
+  });
+
+  test("on the last page B closes the wizard, focus goes back to Install WoW, and the next one starts on page 1", async () => {
+    const { wizard, fake } = wizardOn(running());
+    forgetFocus(QAM_VIEW.installed);
+    await toStart(wizard);
+    await press("Start");
+    await setupEvents(fake).done();
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+
+    await pressB();
+    expect(modal()).toBeNull();
+    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow");
+
+    await openFromWidget(wizard);
+    expect(modal()!.textContent).toContain("1 of 3");
+  });
+
+  test("A on the last page closes the wizard too", async () => {
+    const { wizard, fake } = wizardOn(running());
+    await toStart(wizard);
+    await press("Start");
+    await setupEvents(fake).done();
+
+    await press("Classic Era is downloading");
+
+    expect(modal()).toBeNull();
   });
 });

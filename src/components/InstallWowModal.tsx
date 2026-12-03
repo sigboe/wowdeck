@@ -12,6 +12,7 @@ import {
   Spinner,
 } from "@decky/ui";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import type { InstallRunView } from "../installRun";
 import { FaCheck } from "react-icons/fa";
 import type { WowFolderChoice } from "../../backend/src/api/contracts";
 import { registerFocusElement, rememberFocus, requestFocus } from "../focusMemory";
@@ -29,6 +30,7 @@ import { STEAM, STEAM_FONT, descriptionStyle } from "../steamTheme";
 import { formatBytes } from "../text";
 import { useResource } from "../useResource";
 import { openFolderPicker } from "./addWowFolderUi";
+import { SETUP_STEPS, StepRows } from "./BattleNetSetupView";
 import { FactLine } from "./FactLine";
 import { RowGlyph } from "./RowGlyph";
 import { ScrollBuffer } from "./ScrollBuffer";
@@ -279,19 +281,164 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
   );
 }
 
-/** Stands in for the start page until it is built (#403, #404). */
+/** The start page's Start row, focused when the page opens (S21). */
+const START_ROW = { view: "installWow.start", key: "start" } as const;
+
+/**
+ * The Battle.net row: whether WoWDeck is still checking for a Battle.net,
+ * couldn't (why, and Try again), or sets up a new one.
+ */
+function BattleNetRow({ wizard }: { wizard: InstallWowStore }) {
+  const { data, error, refresh } = useResource(wizard.battleNets, MACHINE_KEY);
+  if (!data && error) {
+    return (
+      <>
+        <Field
+          focusable
+          label="Couldn't check for Battle.net"
+          description={<span style={descriptionStyle}>{error}</span>}
+        />
+        <Field label="Try again" focusable highlightOnFocus onClick={() => void refresh()} />
+      </>
+    );
+  }
+  return (
+    <Field
+      label="Battle.net"
+      focusable
+      description={
+        <span style={descriptionStyle}>
+          {data ? "WoWDeck sets up a new Battle.net" : "Checking for Battle.net…"}
+        </span>
+      }
+    >
+      {!data && (
+        <RowGlyph>
+          <Spinner style={{ width: "1em" }} />
+        </RowGlyph>
+      )}
+    </Field>
+  );
+}
+
+/**
+ * The start page: the client and the WoW folder the player chose, the
+ * Battle.net path, and Start, which stays disabled until all three are
+ * known and the folder has room.
+ */
 function StartPage({ wizard }: { wizard: InstallWowStore }) {
+  useSyncExternalStore(wizard.subscribe, wizard.get);
+  const client = wizard.client();
+  const folder = wizard.wowFolder();
+  const needs = useResource(wizard.clientSize, client?.versionUid ?? null).data;
+  // Re-render as the Battle.net check answers: it decides whether Start can run.
+  useResource(wizard.battleNets, MACHINE_KEY);
+  const canStart = wizard.canStart();
+  useEffect(() => {
+    requestFocus(START_ROW.view, START_ROW.key);
+  }, []);
+
   return (
     <DialogControlsSection>
-      <DialogControlsSectionHeader>Start</DialogControlsSectionHeader>
+      <DialogControlsSectionHeader>Ready to install</DialogControlsSectionHeader>
+      {client && (
+        <Field
+          label={client.name}
+          focusable
+          description={<span style={descriptionStyle}>WoW client</span>}
+        />
+      )}
+      {folder && (
+        <Field
+          label={folder.folder}
+          focusable
+          description={
+            <FactLine
+              facts={spaceFacts(folder, needs, wizard.room(folder))}
+              style={descriptionStyle}
+            />
+          }
+        />
+      )}
+      <BattleNetRow wizard={wizard} />
       <Field
+        label="Start"
+        description={
+          <span style={descriptionStyle}>Sets up Battle.net, then starts the download</span>
+        }
         focusable
-        label={wizard.client()?.name ?? "WoW"}
+        highlightOnFocus
+        disabled={!canStart}
+        preferredFocus
+        ref={(el: HTMLDivElement | null) => registerFocusElement(START_ROW.view, START_ROW.key, el)}
+        onClick={() => void wizard.start()}
+        {...(canStart ? { onOKActionDescription: "Start" } : {})}
+      />
+    </DialogControlsSection>
+  );
+}
+
+/**
+ * The run after Start: Battle.net's setup steps, then the run's own, the
+ * current one working. A failed step says why (#405 adds Try again and the
+ * handoff).
+ */
+function RunPage({ wizard, run }: { wizard: InstallWowStore; run: InstallRunView }) {
+  const setupView = useSyncExternalStore(wizard.setup.subscribe, wizard.setup.get);
+  if (run.phase === "failed") {
+    return (
+      <DialogControlsSection>
+        <Field
+          focusable
+          label={run.title}
+          description={<span style={descriptionStyle}>{run.reason}</span>}
+        />
+      </DialogControlsSection>
+    );
+  }
+  const client = wizard.client()?.name ?? "WoW";
+  const steps: [string, string][] = [
+    ...SETUP_STEPS,
+    ["agent", "Start Blizzard's downloader"],
+    ["download", `Start downloading ${client}`],
+  ];
+  const step = run.phase === "running" ? run.step : "download";
+  const current =
+    step === "battleNet"
+      ? SETUP_STEPS.findIndex(([s]) => setupView.phase === "running" && s === setupView.step)
+      : steps.findIndex(([s]) => s === (step === "form" ? "download" : step));
+  return <StepRows steps={steps} current={Math.max(current, 0)} />;
+}
+
+/** The last page's row; A on it closes the wizard. */
+const FIRST_PLAY_ROW = { view: "installWow.firstPlay", key: "firstPlay" } as const;
+
+/**
+ * The last page, once the engine took the download: how Battle.net's
+ * first Play goes. WoWDeck's patched Play (ADR 0016) is unchanged.
+ */
+function FirstPlayPage({ wizard, close }: { wizard: InstallWowStore; close: () => void }) {
+  useEffect(() => {
+    requestFocus(FIRST_PLAY_ROW.view, FIRST_PLAY_ROW.key);
+  }, []);
+  return (
+    <DialogControlsSection>
+      <Field
+        label={`${wizard.client()?.name ?? "WoW"} is downloading`}
         description={
           <span style={descriptionStyle}>
-            {wizard.wowFolder()?.folder ?? ""}. Starting the download isn't ready yet
+            Tick Keep me logged in when Battle.net asks you to sign in, then press Play in
+            Battle.net.
           </span>
         }
+        focusable
+        highlightOnFocus
+        preferredFocus
+        ref={(el: HTMLDivElement | null) =>
+          registerFocusElement(FIRST_PLAY_ROW.view, FIRST_PLAY_ROW.key, el)
+        }
+        onClick={close}
+        onOKActionDescription="Close"
       />
     </DialogControlsSection>
   );
@@ -322,13 +469,23 @@ export function InstallWowModal({
   closeModal: () => void;
 }) {
   const { step } = useSyncExternalStore(wizard.subscribe, wizard.get);
+  const run = useSyncExternalStore(wizard.run.subscribe, wizard.run.get);
+  // After Start the run owns the modal: no counter, no Back, and B closes
+  // it without stopping the run (G4).
+  const afterStart = run.phase !== "idle";
   const at = WIZARD_STEPS.indexOf(step);
   const back = () => {
     if (!wizard.back()) closeModal();
   };
   const backOnB =
-    at > 0 ? { onCancelButton: back, onCancelActionDescription: "Back" } : ({} as const);
+    at > 0 && !afterStart
+      ? { onCancelButton: back, onCancelActionDescription: "Back" }
+      : ({} as const);
   const Page = PAGES[step];
+  let body: ReactNode;
+  if (run.phase === "started") body = <FirstPlayPage wizard={wizard} close={closeModal} />;
+  else if (afterStart) body = <RunPage wizard={wizard} run={run} />;
+  else body = Page && <Page wizard={wizard} />;
 
   return (
     <ModalRoot onCancel={closeModal} closeModal={closeModal} bAllowFullSize>
@@ -342,21 +499,23 @@ export function InstallWowModal({
           }}
         >
           <span>Install WoW</span>
-          <span style={counterStyle}>
-            {at + 1} of {WIZARD_STEPS.length}
-          </span>
+          {!afterStart && (
+            <span style={counterStyle}>
+              {at + 1} of {WIZARD_STEPS.length}
+            </span>
+          )}
         </div>
       </DialogHeader>
       <DialogBody>
         {/* The shared CSS: the scroll buffer and FactLine's wrapping (S33). */}
         <style>{wowdeckSharedStyleCss()}</style>
         <ScrollBuffer>
-          <Focusable {...backOnB}>{Page && <Page wizard={wizard} />}</Focusable>
+          <Focusable {...backOnB}>{body}</Focusable>
         </ScrollBuffer>
       </DialogBody>
       <DialogFooter>
-        <DialogButton {...backOnB} onClick={back}>
-          {at === 0 ? "Cancel" : "Back"}
+        <DialogButton {...backOnB} onClick={afterStart ? closeModal : back}>
+          {afterStart ? "Close" : at === 0 ? "Cancel" : "Back"}
         </DialogButton>
       </DialogFooter>
     </ModalRoot>
