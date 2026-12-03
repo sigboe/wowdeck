@@ -238,6 +238,20 @@ describe("the client download's transitions", () => {
       expect(resuming).toMatchObject({ phase: "resuming", percent: 25, bytes: { done: 1_100_000_000, total: 4_401_709_011 }, bytesPerSecond: 0 });
     });
 
+    test("a resumed Agent that sizes only what is left (E-30): the place it stopped at stays, and the bytes count on from there", () => {
+      // E-30 on kaptan: after a kill at 10.27 % (452,267,862 of 4,401,709,011), GET /update read 9,108,382 of 3,934,516,530, progress 0.0023.
+      const lost = nextDownload(run({ type: "accepted" }, { type: "progress", progress: working(0.1027, 452_267_862) }), { type: "lost" });
+      const left = (current: number, progress: number): AgentProgress => ({ ...working(progress, current, 3_934_516_530) });
+      const again = nextDownload(lost, { type: "progress", progress: left(9_108_382, 0.0023) });
+      const later = nextDownload(again, { type: "progress", progress: left(1_967_258_265, 0.5) });
+      const finished = nextDownload(later, { type: "progress", progress: done });
+
+      // 4,401,709,011 − 3,934,516,530 = 467,192,481 were on disk.
+      expect(again).toMatchObject({ phase: "downloading", percent: 10.82, bytes: { done: 476_300_863, total: 4_401_709_011 } });
+      expect(later).toMatchObject({ phase: "downloading", percent: 55.31, bytes: { done: 2_434_450_746, total: 4_401_709_011 } });
+      expect(finished).toMatchObject({ phase: "checking", percent: 100, bytes: { done: 4_401_709_011, total: 4_401_709_011 } });
+    });
+
     test("a resumed download the Agent reports done goes on to the playable check", () => {
       expect(nextDownload(nextDownload(paused(), { type: "resumed" }), { type: "progress", progress: done })).toMatchObject({ phase: "checking", percent: 100 });
     });

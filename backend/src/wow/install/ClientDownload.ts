@@ -465,6 +465,21 @@ function progressed(download: InstallDownload, progress: AgentProgress): Install
     // A stage after the download (E-28: a resumed client's last seconds) is no "preparing" again: the bytes it had stay.
     return { ...download, percent: percentOf(progress.progress), bytesPerSecond: progress.downloadRate, secondsLeft: null, playable: progress.playable };
   }
+  const known = download.bytes?.total ?? 0;
+  if (downloading && stage.total > 0 && stage.total < known) {
+    // E-30 on kaptan: a recovered Agent's update sized only what was left (3.9 of 4.4 GB) and counted from 0 %.
+    // What was on disk before counts too, so the place it stopped at stays.
+    const done = known - stage.total + Math.min(stage.current, stage.total);
+    return {
+      ...download,
+      phase: "downloading",
+      percent: percentOf(done / known),
+      bytes: { done, total: known },
+      bytesPerSecond: progress.downloadRate,
+      secondsLeft: progress.downloadRate > 0 ? progress.secondsLeft : null,
+      playable: progress.playable,
+    };
+  }
   return {
     ...download,
     phase: downloading ? "downloading" : "preparing",
