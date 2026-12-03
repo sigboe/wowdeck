@@ -1141,6 +1141,25 @@ export type ShortcutBranding = {
 };
 
 /**
+ * A library slot whose art Install WoW sets through Steam's
+ * `SetCustomArtworkForApp`: the portrait grid, the wide grid, the hero and
+ * the logo. The icon goes in another way (`SetShortcutIcon`), so it isn't one.
+ */
+export const CUSTOM_ARTWORK_SLOTS = ["grid", "wideGrid", "hero", "logo"] as const;
+export type CustomArtworkSlot = (typeof CUSTOM_ARTWORK_SLOTS)[number];
+
+/**
+ * One artwork image as install.artwork hands it over: the file's bytes in
+ * base64, and its format as `SetCustomArtworkForApp` takes it. Data only,
+ * never run (AGENTS.md rule 6).
+ */
+export type ArtworkImage = {
+  slot: CustomArtworkSlot;
+  format: "png" | "jpg";
+  base64: string;
+};
+
+/**
  * The Battle.net setup that is running (install.setupJob): its shortcut,
  * the step it is on, and the installer language and region it was started
  * with (`region` null: none given), so a re-attached view can try the same
@@ -1839,6 +1858,24 @@ export interface MethodMap {
   "install.cancel": {
     params: Record<string, never>;
     result: Settled<{ download: InstallDownload }>;
+  };
+
+  /**
+   * Install WoW: the image of `slot` in `branding`'s artwork set, from its
+   * pinned full-size file on `cdn2.steamgriddb.com` (ArtworkCatalogue.ts).
+   * Only the catalogue's URLs are fetched, with no API key. The bytes must
+   * be an image of the type the catalogue pins (PNG or JPEG, by its magic
+   * bytes) and at most 10 MiB; they come back as data for the frontend to
+   * hand to Steam, never run. Nothing is kept: each call downloads again.
+   * `error.code`: "invalid_request" (a set the branding doesn't have, or not
+   * a CustomArtworkSlot), "not_on_droiddeck", "artwork_vanished" (the CDN
+   * answered 4xx: the file is gone; `make check-artwork` reports it),
+   * "artwork_unreachable" (no answer, a 5xx or 429, after retries) or
+   * "artwork_unexpected" (not an image of the pinned type, or too large).
+   */
+  "install.artwork": {
+    params: { branding: ShortcutBranding; slot: CustomArtworkSlot };
+    result: Settled<{ image: ArtworkImage }>;
   };
 
   /** The Battle.net setup running now, so a reopened view re-attaches; null when none runs. */

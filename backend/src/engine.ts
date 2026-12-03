@@ -25,6 +25,7 @@ import { JsonlServer } from "./bridge/jsonl";
 import { createStateStore, type SettingsChange } from "./wow/storage/StateStore";
 import type { StageFs } from "./wow/fs/StageFs";
 import { NetworkClient } from "./wow/net/network";
+import { ArtworkDownloads } from "./wow/install/ArtworkDownload";
 import { ClientSizes } from "./wow/install/ClientSize";
 import { patchStatus } from "./wow/install/PatchVersions";
 import { ProviderRegistry } from "./wow/providers/provider-registry";
@@ -451,10 +452,12 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     statfs,
   });
   const clientSizes = new ClientSizes({ network, playOwner });
+  const artwork = new ArtworkDownloads({ network, playOwner });
   const deps: HandlerDeps = {
     installWow,
     wowFolders,
     clientSizes,
+    artwork,
     launch,
     shortcutReadBack,
     linkedGames,
