@@ -544,7 +544,8 @@ describe("the room the client needs, on the location page", () => {
     await toLocation(wizard, "Retail");
 
     expect(folderRows()).toEqual([
-      "/home/deck/Games/World of Warcraft · Needs up to 145 GB · Only 120 GB free ✓",
+      // The default stays the choice, but a greyed-out row carries no check.
+      "/home/deck/Games/World of Warcraft · Needs up to 145 GB · Only 120 GB free",
       "/run/media/deck/SD/World of Warcraft · Needs up to 145 GB · Only 58 GB free",
       "Custom · Choose a folder",
     ]);

@@ -232,7 +232,9 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
       {rows.map((choice) => {
         const room = wizard.room(choice);
         // Greyed out like a switched-off row (S23), but still focusable so
-        // its reason can be reached (G3); A does nothing on it.
+        // its reason can be reached (G3); A does nothing on it, and it
+        // carries no check even when it is the default (DEVICE kaptan
+        // 2026-12-03: a checked grey row read as chosen).
         const grey = room === "short";
         return (
           <div key={choice.folder} data-wow-folder={choice.folder} data-room={room}>
@@ -253,7 +255,7 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
               onClick={() => wizard.chooseWowFolder(choice)}
               {...(room === "enough" ? { onOKActionDescription: "Next" } : {})}
             >
-              {choice.folder === chosenFolder && (
+              {choice.folder === chosenFolder && !grey && (
                 <RowGlyph>
                   <FaCheck style={checkStyle} />
                 </RowGlyph>
