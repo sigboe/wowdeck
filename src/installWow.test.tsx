@@ -953,6 +953,8 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
 
     expect(modal()!.textContent).not.toContain("1 of 3");
     expect(runSteps()[3]).toBe("Install Battle.net: Working…");
+    // Named from the run, not from the wizard that opened afresh (DEVICE kaptan 2026-12-03: "WoW").
+    expect(runSteps()[runSteps().length - 1]).toBe("Start downloading Classic Era: ");
     await setup.done();
     expect(runLog(log)).toEqual(RUN_IN_ORDER);
     expect(modal()!.textContent).toContain(FIRST_PLAY);
@@ -975,6 +977,7 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
     await openFromWidget(wizard);
 
     expect(runSteps()[3]).toBe("Install Battle.net: Working…");
+    expect(runSteps()[runSteps().length - 1]).toBe("Start downloading Classic Era: ");
     await setupEvents(fake).done();
     expect(runLog(log)).toEqual(RUN_IN_ORDER.slice(2));
     expect(modal()!.textContent).toContain(FIRST_PLAY);

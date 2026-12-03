@@ -33,7 +33,8 @@ export type InstallRunView =
   | { phase: "idle" }
   /** Reading the engine's state as the wizard opens: a run or a download may be under way. */
   | { phase: "checking" }
-  | { phase: "running"; step: RunStep }
+  /** The run is on `step`, for the client `versionUid` (null: a re-attached setup with no download to go on with). */
+  | { phase: "running"; step: RunStep; versionUid: string | null }
   /** The engine downloads `versionUid` and follows it now. */
   | { phase: "started"; versionUid: string }
   /**
@@ -147,12 +148,12 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
     let helperStarted = false;
     let downloadAsked = false;
     try {
-      set({ phase: "running", step: "agent" });
+      set({ phase: "running", step: "agent", versionUid });
       settled(await rpc("install.agentStart", { appId }));
       helperStarted = true;
-      set({ phase: "running", step: "form" });
+      set({ phase: "running", step: "form", versionUid });
       settled(await rpc("install.form", { versionUid, folder }));
-      set({ phase: "running", step: "download" });
+      set({ phase: "running", step: "download", versionUid });
       downloadAsked = true;
       const { download } = settled(
         await rpc("install.download", { versionUid, folder, language: RUN_LANGUAGE }),
@@ -178,7 +179,7 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
 
   async function run(request: RunRequest): Promise<void> {
     last = request;
-    set({ phase: "running", step: "battleNet" });
+    set({ phase: "running", step: "battleNet", versionUid: request.versionUid });
     // One WoWDeck download at a time: with one under way, Start starts nothing.
     const other = await runningDownload();
     if (other) {
@@ -230,7 +231,7 @@ export function createInstallRun({ rpc, setup }: InstallRunDeps) {
         return;
       }
       last = job.download;
-      set({ phase: "running", step: "battleNet" });
+      set({ phase: "running", step: "battleNet", versionUid: job.download?.versionUid ?? null });
       await afterSetup(job.download);
     },
 

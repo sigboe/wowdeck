@@ -403,7 +403,7 @@ export const RUN_ROWS = "installWow.run";
 const RUN_ACTION = { view: "installWow.runAction", key: "action" } as const;
 
 /** The name of the client `versionUid`, once the client list is known; "WoW" until then. */
-function useClientName(wizard: InstallWowStore, versionUid: string): string {
+function useClientName(wizard: InstallWowStore, versionUid: string | null): string {
   const { data } = useResource(wizard.clients, MACHINE_KEY);
   return data?.find((c) => c.versionUid === versionUid)?.name ?? "WoW";
 }
@@ -505,7 +505,8 @@ function RunPage({ wizard, run }: { wizard: InstallWowStore; run: InstallRunView
   useEffect(() => {
     requestFocus(RUN_ROWS, SETUP_STEPS[0]![0]);
   }, []);
-  const client = wizard.client()?.name ?? "WoW";
+  // The run's own client: a reopened wizard starts afresh, with no choice of its own.
+  const client = useClientName(wizard, run.phase === "running" ? run.versionUid : null);
   const steps: [string, string][] = [
     ...SETUP_STEPS,
     ["agent", "Start Blizzard's downloader"],
