@@ -43,3 +43,13 @@ the folder is missing, or an engine start finds it missing, Install WoW
 stops the Agent and pauses the download, removing nothing. It checks the
 folder at each gameplay report from the frontend and resumes once the
 folder is back. A missing Battle.net still ends in the handoff.
+
+A second handoff keeps the files (#393, 2026-12-03). On kaptan, a USB stick
+stood in for the SD card. After the stick was forced out while the Agent
+wrote and then mounted again, the fresh Agent refused to carry the download
+on, answering `POST /update` with error 2421, three runs out of three. A
+clean unmount or a pause doesn't cause it. Install WoW then hands off with
+`wow_folder_lost` and leaves the partial client in the WoW folder, so
+Battle.net can reuse what was downloaded instead of starting over. This
+applies only until the Agent reports progress again after the folder comes
+back; a later failure removes the files as before.

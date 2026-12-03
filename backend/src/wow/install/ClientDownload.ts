@@ -296,6 +296,8 @@ export interface SavedDownload {
   error: { code: string; message: string } | null;
   /** Who paused it, in "paused" only; a record saved before #394 has none, and a pause in it reads as the player's. */
   pausedBy: DownloadPauser | null;
+  /** The WoW folder went away while the Agent wrote, and the Agent hasn't carried on since (ClientDownloadRunner's DownloadTarget); a record saved before this field has none, read as false. */
+  folderLost: boolean;
 }
 
 const PAUSERS: readonly DownloadPauser[] = ["player", "gameplay", "agent", "wow_folder"];
@@ -303,6 +305,18 @@ const PAUSERS: readonly DownloadPauser[] = ["player", "gameplay", "agent", "wow_
 /** Why a download waits paused for its WoW folder (`pausedBy` "wow_folder"): an SD card out, or not mounted yet. */
 export function wowFolderUnavailable(): EngineError {
   return new EngineError("wow_folder_unavailable", "Waiting for the WoW folder. Is the SD card inserted?");
+}
+
+/**
+ * The handoff after the WoW folder went away while the Agent wrote (E-33,
+ * kaptan: the Agent answered `POST /update` with error 2421 after a forced
+ * eject, every time). Its files stay, so Battle.net can reuse what it can.
+ */
+export function wowFolderLost(): EngineError {
+  return new EngineError(
+    "wow_folder_lost",
+    "The download couldn't carry on after the WoW folder was gone. What it downloaded stays there: open Battle.net and install World of Warcraft into the same folder.",
+  );
 }
 
 /** The player's resume refused while the WoW folder is still missing. */
@@ -313,10 +327,28 @@ export function wowFolderStillMissing(): EngineError {
 const PHASES: readonly InstallDownloadPhase[] = [...RUNNING, "finished", "handoff", "cancelled"];
 
 /** The record to save for `download`; null once it ended, since nothing is left to carry on. */
-export function savedDownload(download: InstallDownload, existed: boolean, sharedExisted: readonly string[]): SavedDownload | null {
+export function savedDownload(
+  download: InstallDownload,
+  existed: boolean,
+  sharedExisted: readonly string[],
+  folderLost = false,
+): SavedDownload | null {
   if (!RUNNING.includes(download.phase)) return null;
   const { appId, versionUid, folder, phase, percent, bytes, playable, error, pausedBy } = download;
-  return { appId, versionUid, folder, existed, sharedExisted: [...sharedExisted], phase, percent, bytes: bytes && { ...bytes }, playable, error: error && { ...error }, pausedBy };
+  return {
+    appId,
+    versionUid,
+    folder,
+    existed,
+    sharedExisted: [...sharedExisted],
+    phase,
+    percent,
+    bytes: bytes && { ...bytes },
+    playable,
+    error: error && { ...error },
+    pausedBy,
+    folderLost,
+  };
 }
 
 /**
@@ -359,7 +391,7 @@ export function restoreDownload(saved: SavedDownload, gone: EngineError | null, 
 /** A stored record as saved, or null when anything in it is off: it names no installable client, or isn't one. */
 export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (!isRecord(stored)) return null;
-  const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy } = stored;
+  const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy, folderLost } = stored;
   if (!isShortcutAppId(appId)) return null;
   if (!installableWowClient(versionUid)) return null;
   if (!isFolder(folder)) return null;
@@ -372,6 +404,7 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
     return null;
   }
   if (pausedBy !== undefined && pausedBy !== null && !PAUSERS.includes(pausedBy as DownloadPauser)) return null;
+  if (folderLost !== undefined && typeof folderLost !== "boolean") return null;
   return {
     appId: appId as number,
     versionUid: versionUid as string,
@@ -384,6 +417,7 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
     playable,
     error: error === null ? null : { code: error.code as string, message: error.message as string },
     pausedBy: phase !== "paused" ? null : ((pausedBy as DownloadPauser | null | undefined) ?? "player"),
+    folderLost: folderLost ?? false,
   };
 }
 

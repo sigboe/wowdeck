@@ -36,6 +36,7 @@ import {
   updateNeverStarted,
   updateRequest,
   updateStarting,
+  wowFolderLost,
   wowFolderStillMissing,
   wowFolderUnavailable,
 } from "./ClientDownload";
@@ -172,13 +173,18 @@ type Restart =
  * the client's folder in it (`_classic_era_`), and whether that client
  * folder was there before the download started, so it isn't WoWDeck's to
  * remove, and which of Battle.net's shared root entries were (PartialClient
- * keeps those).
+ * keeps those). `folderLost`: the WoW folder went away while the Agent
+ * wrote (an SD card pulled), and no progress read has answered since. A
+ * handoff then keeps the files (E-33, kaptan: after a forced eject the
+ * Agent refused `POST /update` with error 2421 every time), so Battle.net
+ * can reuse what was downloaded.
  */
 export interface DownloadTarget {
   wowFolder: string;
   clientFolder: string;
   existed: boolean;
   sharedExisted: readonly string[];
+  folderLost: boolean;
 }
 
 export class ClientDownloadRunner {
@@ -255,7 +261,9 @@ export class ClientDownloadRunner {
       log({ restore: "cleared", phase: saved.phase });
       return;
     }
-    const target = { wowFolder: saved.folder, clientFolder: client!.folder, existed: saved.existed, sharedExisted: saved.sharedExisted };
+    // A folder found missing under a download the Agent worked on went away while it wrote.
+    const folderLost = saved.folderLost || (saved.phase !== "paused" && download.pausedBy === "wow_folder");
+    const target = { wowFolder: saved.folder, clientFolder: client!.folder, existed: saved.existed, sharedExisted: saved.sharedExisted, folderLost };
     this.#recoveries = 0;
     this.#publish(download, target);
     log({ restore: download.phase, client: download.versionUid, code: download.error?.code });
@@ -289,6 +297,8 @@ export class ClientDownloadRunner {
     if (superseded()) return "superseded";
     if (there) return "there";
     log({ wowFolder: "waiting", client: this.#download!.versionUid });
+    // Before the pause, so the pause's save holds it.
+    this.#current!.target.folderLost = true;
     await this.#pause({ type: "paused", by: "wow_folder", error: wowFolderUnavailable() });
     return "waiting";
   }
@@ -408,7 +418,7 @@ export class ClientDownloadRunner {
       () => true,
       () => false,
     );
-    return { wowFolder, clientFolder, existed, sharedExisted: await existingSharedEntries(wowFolder) };
+    return { wowFolder, clientFolder, existed, sharedExisted: await existingSharedEntries(wowFolder), folderLost: false };
   }
 
   /**
@@ -809,6 +819,11 @@ export class ClientDownloadRunner {
         starting = 0;
         this.#apply({ type: "progress", progress: readAgentProgress(answer) });
         this.#recoveries = 0;
+        if (this.#current!.target.folderLost) {
+          // The Agent carried on after the WoW folder came back: a later handoff removes the partial client again.
+          this.#current!.target.folderLost = false;
+          this.#save();
+        }
       }
       if (this.#download?.phase === "checking") await this.#checkPlayable(agent, versionUid);
     } catch (err) {
@@ -872,9 +887,16 @@ export class ClientDownloadRunner {
    * ADR 0022: the Agent answered something unexpected. Stop, clean up and
    * end in the handoff, which names Battle.net's shortcut (the download's
    * appId) for the player to install from, or to repair the client in
-   * after "not_playable". Battle.net and its shortcut stay.
+   * after "not_playable". Battle.net and its shortcut stay. After the WoW
+   * folder went away while the Agent wrote (DownloadTarget `folderLost`),
+   * it is "wow_folder_lost" whatever the Agent answered, which keeps the
+   * files; the Agent's own error goes to the log.
    */
   async #handOff(agent: RunningAgent | null, error: EngineError): Promise<void> {
+    if (this.#current!.target.folderLost) {
+      log({ handoff: "wow_folder_lost", lost: error.code });
+      error = wowFolderLost();
+    }
     this.#apply({ type: "failed", error });
     await this.#stopAndRemove(agent);
     this.#apply({ type: "cleaned" });
@@ -889,15 +911,17 @@ export class ClientDownloadRunner {
    * in the prefix), or when the client folder was there before the download.
    * A "not_playable" handoff keeps them too (#388): the client is fully
    * downloaded, so Battle.net's Scan and Repair reuses the files rather
-   * than downloading it all again. PartialClient holds the rule for
+   * than downloading it all again. So does a "wow_folder_lost" one (#393,
+   * E-33), so Battle.net can reuse what was downloaded. PartialClient holds the rule for
    * Battle.net's shared root files. Never throws: the download ends either
    * way. With no helper (a resume whose helper didn't start), everything in
    * the download's prefix is ended.
    */
   async #stopAndRemove(agent: RunningAgent | null): Promise<void> {
     const compatData = await this.#stopAgent(this.#download!.appId, agent, "cleanup");
-    if (this.#download!.error?.code === "not_playable") {
-      log({ cleanup: "kept", reason: "not_playable" });
+    const code = this.#download!.error?.code;
+    if (code === "not_playable" || code === "wow_folder_lost") {
+      log({ cleanup: "kept", reason: code });
       return;
     }
     await this.#removeIfStopped(compatData);
@@ -968,9 +992,15 @@ export class ClientDownloadRunner {
       before?.bytes?.total !== download.bytes?.total ||
       download.percent - this.#savedPercent >= SAVE_EVERY_PERCENT
     ) {
-      this.deps.saved.save(savedDownload(download, target.existed, target.sharedExisted));
-      this.#savedPercent = download.percent;
+      this.#save();
     }
     this.deps.download({ ...download });
+  }
+
+  /** Save the current download for an engine restart. */
+  #save(): void {
+    const { download, target } = this.#current!;
+    this.deps.saved.save(savedDownload(download, target.existed, target.sharedExisted, target.folderLost));
+    this.#savedPercent = download.percent;
   }
 }

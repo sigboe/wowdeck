@@ -423,6 +423,7 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
       playable: true,
       error: null,
       pausedBy: null,
+      folderLost: false,
     });
     for (const phase of ["finished", "handoff", "cancelled"] as const) {
       expect(savedDownload({ ...downloading, phase }, false, [])).toBeNull();
@@ -497,6 +498,15 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
     expect(readSavedDownload(older)!.sharedExisted).toEqual([...SHARED_ROOT_ENTRIES]);
   });
 
+  test("the record keeps whether the WoW folder went away while the Agent wrote (E-33); an older record without it reads as false", () => {
+    const saved = savedDownload(downloading, false, [], true)!;
+    expect(saved.folderLost).toBe(true);
+    expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+
+    const { folderLost: _, ...older } = saved;
+    expect(readSavedDownload(older)!.folderLost).toBe(false);
+  });
+
   test("reading a stored record keeps only a well-formed one of an installable client", () => {
     const saved = savedDownload(downloading, true, [])!;
     expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
@@ -513,6 +523,7 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
       { ...saved, playable: 1 },
       { ...saved, error: { code: 7 } },
       { ...saved, pausedBy: "steam" },
+      { ...saved, folderLost: "yes" },
       { ...saved, sharedExisted: "Data" },
       { ...saved, sharedExisted: ["Interface"] },
     ]) {

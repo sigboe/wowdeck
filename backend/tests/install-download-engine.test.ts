@@ -1568,6 +1568,7 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
       playable: false,
       error: null,
       pausedBy: null,
+      folderLost: false,
     });
     expect(e.saved.record).toBeNull();
   });
@@ -1825,7 +1826,7 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
 
   test("an ended download saved by an older engine is cleared, and the state is null", async () => {
     const e = engine();
-    e.saved.record = { appId: APPID, versionUid: "wow_classic_era", folder: FOLDER, existed: false, sharedExisted: [], phase: "finished", percent: 100, bytes: null, playable: true, error: null, pausedBy: null };
+    e.saved.record = { appId: APPID, versionUid: "wow_classic_era", folder: FOLDER, existed: false, sharedExisted: [], phase: "finished", percent: 100, bytes: null, playable: true, error: null, pausedBy: null, folderLost: false };
 
     await e.restore();
 
@@ -2225,5 +2226,89 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
     await e.download("wow_classic_era");
 
     expect(await e.until(ended)).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+  });
+
+  describe("the Agent refusing to carry on once the folder is back (E-33: error 2421 after a forced eject): the handoff keeps the files", () => {
+    /** As failsWithoutFolder, and the Agent answers every `POST /update` with E-33's refusal. */
+    const refusesAfterEject = (): FakeAgentOptions => {
+      const options = failsWithoutFolder();
+      const fails = options.answer!;
+      options.answer = (request) =>
+        request.method === "POST" && request.path === "/update" ? { status: 200, text: '{"error": 2421}' } : fails(request);
+      return options;
+    };
+    const kept = (last: InstallDownload) => {
+      expect(last).toMatchObject({ phase: "handoff", appId: APPID, error: { code: "wow_folder_lost" } });
+      expect(AGENT_HANDOFF_CODES).toContain("wow_folder_lost");
+      expect(last.error!.message).toContain("Battle.net");
+      expect(readdirSync(FOLDER)).toContain("_classic_era_");
+      expect(existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"))).toBe(true);
+      expect(logged.join("\n")).toContain('"cleanup":"kept","reason":"wow_folder_lost"');
+      expect(logged.join("\n")).toContain('"lost":"agent_unexpected"');
+    };
+
+    test("resumed by the folder coming back: Agent stopped, the partial client stays for Battle.net to carry on", async () => {
+      const { e } = await cardPulled(refusesAfterEject());
+      renameSync(AWAY, FOLDER);
+
+      await e.gameplay(false, false);
+      const last = await e.until(ended);
+
+      kept(last);
+      expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+      expect(e.agent.started).toHaveLength(2);
+    });
+
+    test("resumed by the player after taking the wait over: kept too", async () => {
+      const { e } = await cardPulled(refusesAfterEject());
+      await e.pause();
+      renameSync(AWAY, FOLDER);
+
+      await e.resume();
+
+      kept(await e.until(ended));
+    });
+
+    test("across an engine restart while it waits for the folder: kept too", async () => {
+      const options = refusesAfterEject();
+      const { e } = await cardPulled(options);
+      await e.pause();
+      e.exit();
+      const r = engine({ agent: e.agent, saved: e.saved });
+      await r.restore();
+      renameSync(AWAY, FOLDER);
+
+      await r.resume();
+
+      kept(await r.until(ended));
+    });
+
+    test("once the Agent carried on after the folder came back, a later unexpected answer removes the partial client as before", async () => {
+      const options = failsWithoutFolder();
+      const { e } = await cardPulled(options);
+      renameSync(AWAY, FOLDER);
+      options.update = { wow_classic_era: [unsized, classicEra.at(-4)!, { status: 500, body: "{}" }] };
+
+      await e.gameplay(false, false);
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+      expect(readdirSync(FOLDER)).not.toContain("_classic_era_");
+    });
+
+    test("a plain pause and resume the Agent refuses still removes the partial client: only a folder that went away keeps it", async () => {
+      const e = await readyFor("wow_classic_era", {
+        writesClient: true,
+        answer: (request) => (request.method === "POST" && request.path === "/update" ? { status: 200, text: '{"error": 2421}' } : undefined),
+      });
+      await e.download("wow_classic_era");
+      await e.until((event) => event.phase === "downloading" && event.percent > 20);
+      await e.pause();
+
+      await e.resume();
+
+      expect(await e.until(ended)).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+      expect(readdirSync(FOLDER)).not.toContain("_classic_era_");
+    });
   });
 });

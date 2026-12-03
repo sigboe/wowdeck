@@ -1207,7 +1207,8 @@ export type InstallForm = {
  * When the Agent answers
  * something WoWDeck doesn't expect (`error`, one of AGENT_HANDOFF_CODES),
  * the download goes "stopping" while the engine stops the Agent and
- * removes the partial client (except after "not_playable"), then ends in "handoff" (ADR 0022): the
+ * removes the partial client (except after "not_playable" and
+ * "wow_folder_lost"), then ends in "handoff" (ADR 0022): the
  * player opens Battle.net and installs World of Warcraft there. Battle.net
  * and its shortcut stay; `appId` is that shortcut, so a surface offers a
  * button that starts it. Never retried, with one exception: when the Agent
@@ -1336,6 +1337,11 @@ export interface GameplayReport {
  * didn't keep it running. "battle_net_gone": at an engine start, the
  * saved download's Battle.net was gone. A missing WoW folder is no
  * handoff: the download waits paused for it (DownloadPauser "wow_folder").
+ * "wow_folder_lost": the folder went away while the Agent wrote (an SD
+ * card pulled) and, once it was back, the Agent didn't carry the download
+ * on (E-33, kaptan: error 2421 to `POST /update` after a forced eject);
+ * whatever it answered, the handoff keeps the files, so Battle.net can
+ * reuse what was downloaded.
  */
 export const AGENT_HANDOFF_CODES = [
   "agent_unexpected",
@@ -1347,6 +1353,7 @@ export const AGENT_HANDOFF_CODES = [
   "not_playable",
   "agent_lost",
   "battle_net_gone",
+  "wow_folder_lost",
 ] as const;
 export type AgentHandoffCode = (typeof AGENT_HANDOFF_CODES)[number];
 

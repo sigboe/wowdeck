@@ -529,7 +529,9 @@ finds its folder missing when the engine starts waits the same way, with no
 Agent started. Each time the frontend reports gameplay, about every 30
 seconds, WoWDeck checks the folder and resumes the download once it is back.
 If a game holds downloads by then, it becomes a gameplay pause. The player
-can pause or cancel it. Resume is refused until the folder is back.
+can pause or cancel it. Resume is refused until the folder is back. If the
+Agent won't carry the download on once the folder is back, it ends in the
+handoff with its files kept.
 _Avoid_: SD card error, missing folder handoff
 
 **Cancel**:
@@ -559,7 +561,10 @@ doesn't expect. WoWDeck stops the Agent, removes the partial client from the
 WoW folder and keeps Battle.net and its shortcut. It then tells the player to
 open Battle.net and install World of Warcraft there, with a button that
 starts the shortcut. A client that is fully downloaded but stays unplayable
-keeps its files, and the player repairs it in Battle.net with Scan and Repair. WoWDeck never retries the download, and it doesn't drive
+keeps its files, and the player repairs it in Battle.net with Scan and Repair. So
+does a download whose SD card was pulled while the Agent wrote, when the Agent
+won't carry it on after the card is back: Battle.net can reuse what was
+downloaded. WoWDeck never retries the download, and it doesn't drive
 Battle.net's window instead. An Agent that stops while it downloads gets an
 Agent recovery first, and only a recovery that keeps failing ends in the
 handoff. A saved download whose Battle.net is gone when the engine starts

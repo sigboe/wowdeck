@@ -324,6 +324,7 @@ describe("StateStore keeps Install WoW's running download (#393)", () => {
     playable: true,
     error: null,
     pausedBy: null,
+    folderLost: false,
   };
 
   test("a saved download survives a restart; clearing it leaves none", () => {
