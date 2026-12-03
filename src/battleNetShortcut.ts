@@ -16,6 +16,17 @@ export interface ShortcutApps {
   SetShortcutStartDir(appId: number, startDir: string): void;
   SpecifyCompatTool(appId: number, tool: string): void;
   RemoveShortcut(appId: number): void;
+  /** Start an app by its game ID, as Steam's Play does; optional, since only the handoff needs it. */
+  RunGame?(gameId: string, launchOptions: string, show: number, flags: number): unknown;
+}
+
+/**
+ * The game ID Steam starts a shortcut by: its appid in the high 32 bits,
+ * the shortcut type in the low ones, as a decimal string (DEVICE
+ * 2026-11-18, docs/hardware/2026-11-18-steam-launch-delivery).
+ */
+function shortcutGameId(appId: number): string {
+  return ((BigInt(appId) << 32n) | 0x02000000n).toString();
 }
 
 export interface ShortcutRequest {
@@ -129,6 +140,23 @@ export function createBattleNetShortcut({ apps, rpc, wait }: BattleNetShortcutDe
       return FAILED;
     },
     remove,
+
+    /**
+     * Start the shortcut through Steam, as its Play does: Battle.net opens
+     * in its own window (the handoff, ADR 0022). False when Steam can't
+     * start it.
+     */
+    start(appId: number): boolean {
+      const steam = apps();
+      if (typeof steam?.RunGame !== "function") return false;
+      try {
+        void Promise.resolve(steam.RunGame(shortcutGameId(appId), "", -1, 0)).catch(() => {});
+        return true;
+      } catch {
+        console.warn("wowdeck: Steam refused to start the Battle.net shortcut");
+        return false;
+      }
+    },
   };
 }
 
@@ -138,7 +166,10 @@ export function createBattleNetShortcut({ apps, rpc, wait }: BattleNetShortcutDe
  * (spike #366, 2026-12-01): AddShortcut resolved the appid in 385 ms, the
  * setters ran synchronously, `SpecifyCompatTool(appid, "proton_experimental")`
  * reached `config.vdf`, and RemoveShortcut removed the wiped shortcut.
- * Any of them missing: creating fails and says so.
+ * Any of them missing: creating fails and says so. `RunGame(gameId, "",
+ * -1, 0)` is what WoWDeck's Play already calls for a shortcut (DEVICE
+ * 2026-11-18, steamLaunchActions.ts); missing, Open Battle.net says it
+ * couldn't.
  */
 function steamShortcutApps(): ShortcutApps | undefined {
   const apps = window.SteamClient?.Apps as Partial<ShortcutApps> | undefined;

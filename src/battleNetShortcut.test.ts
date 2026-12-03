@@ -194,3 +194,36 @@ describe("removing the Battle.net shortcut", () => {
     expect(() => shortcut.remove(APP_ID)).not.toThrow();
   });
 });
+
+describe("starting the Battle.net shortcut (the handoff's Open Battle.net)", () => {
+  const withRunGame = (RunGame: ShortcutApps["RunGame"]) => {
+    const steam = fakeSteam({ RunGame });
+    return {
+      steam,
+      shortcut: createBattleNetShortcut({
+        apps: () => steam.apps,
+        rpc: createFakeEngine().rpc,
+        wait: fakeWait().wait,
+      }),
+    };
+  };
+
+  test("asks Steam to run it by its game ID, as Steam's own Play does for a shortcut", () => {
+    const { steam, shortcut } = withRunGame(
+      (...args) => void steam.calls.push(["RunGame", ...args]),
+    );
+
+    expect(shortcut.start(APP_ID)).toBe(true);
+
+    // (3434826859 << 32) | 0x02000000: the decimal game ID Steam launches a shortcut by.
+    expect(steam.calls).toEqual([["RunGame", "14752469026860957696", "", -1, 0]]);
+  });
+
+  test("says it couldn't when Steam has no RunGame or refuses", () => {
+    expect(withRunGame(undefined).shortcut.start(APP_ID)).toBe(false);
+    const refusing = withRunGame(() => {
+      throw new Error("no");
+    });
+    expect(refusing.shortcut.start(APP_ID)).toBe(false);
+  });
+});
