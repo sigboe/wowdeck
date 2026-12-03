@@ -32,7 +32,10 @@ import {
   type SavedDownload,
   savedDownload,
   startDownload,
+  UPDATE_STARTING_READS,
+  updateNeverStarted,
   updateRequest,
+  updateStarting,
   wowFolderStillMissing,
   wowFolderUnavailable,
 } from "./ClientDownload";
@@ -775,6 +778,8 @@ export class ClientDownloadRunner {
   async #follow(agent: RunningAgent, versionUid: string, operation: string): Promise<void> {
     const helper = agent.helper!;
     const superseded = this.#superseded();
+    /** GET /update answers in a row that said the update is still starting (state 1008). */
+    let starting = 0;
     try {
       while (downloadProgressing(this.#download)) {
         if (this.#gameplayPauses()) {
@@ -787,6 +792,11 @@ export class ClientDownloadRunner {
         if (superseded()) return;
         const answer = await this.agents.through(agent, () => helper.call("GET", operation));
         if (superseded()) return;
+        if (operation.startsWith("/update/") && updateStarting(answer)) {
+          if (++starting > UPDATE_STARTING_READS) throw updateNeverStarted();
+          continue;
+        }
+        starting = 0;
         this.#apply({ type: "progress", progress: readAgentProgress(answer) });
         this.#recoveries = 0;
       }

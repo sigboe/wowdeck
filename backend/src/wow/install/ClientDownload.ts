@@ -481,6 +481,30 @@ const unexpected = (detail: string) => unexpectedAnswer("download", detail);
 
 const count = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
+/**
+ * DEVICE: an update operation that is still starting answers state 1008.
+ * Spike #366 read it once in an Agent's first second; on kaptan
+ * (2026-12-03, E-30) GET /update answered it 2 s after a recovery's POST
+ * /update. Read while following an update, it is no answer yet: the
+ * download stays as it is, for at most UPDATE_STARTING_READS reads in a
+ * row (updateNeverStarted after that). Its body was never exported, so
+ * only the state is read.
+ */
+const UPDATE_STARTING = 1008;
+export const UPDATE_STARTING_READS = 30;
+
+export function updateStarting(answer: AgentAnswer): boolean {
+  if (answer.status !== 200) return false;
+  try {
+    const body: unknown = JSON.parse(answer.body);
+    return isRecord(body) && body.state === UPDATE_STARTING;
+  } catch {
+    return false;
+  }
+}
+
+export const updateNeverStarted = (): EngineError => unexpected(`progress state ${UPDATE_STARTING}`);
+
 /** The Agent's answer to `GET /install/<uid>` or `GET /update/<uid>`; throws "operation_lost", "agent_unexpected" or "unauthorized". */
 export function readAgentProgress(answer: AgentAnswer): AgentProgress {
   if (answer.status === 401) throw new EngineError("unauthorized", "The Agent refused the helper");

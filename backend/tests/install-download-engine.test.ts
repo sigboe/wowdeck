@@ -1117,6 +1117,57 @@ describe("recovery: an Agent lost while it downloads is started again and asked 
     expect(logged.join("\n")).toContain('"recover":"resumed"');
   });
 
+  describe("an update still starting (state 1008) is not yet an answer", () => {
+    // E-30 on kaptan (2026-12-03): GET /update 2 s after a recovery's POST /update answered state 1008, and the engine handed off.
+    const starting = (() => {
+      const body = JSON.parse(unsized.body);
+      body.state = 1008;
+      return { status: 200, body: JSON.stringify(body) };
+    })();
+    const bare = { status: 200, body: JSON.stringify({ state: 1008 }) };
+
+    test.each([
+      ["the recorded answer's shape", starting],
+      ["a body with nothing but the state", bare],
+    ])("after a kill: it stays resuming through 1008 (%s) and finishes", async (_, answer) => {
+      const options: FakeAgentOptions = { writesClient: true };
+      const e = await readyFor("wow_classic_era", options);
+      await e.download("wow_classic_era");
+      await e.until((event) => event.phase === "downloading" && event.percent > 20);
+
+      options.update = { wow_classic_era: [answer, answer, unsized, ...classicEra.slice(installReads(e.agent, "wow_classic_era").length)] };
+      e.agent.killAgent();
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "finished", error: null });
+      expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "resuming", "downloading", "checking", "registering", "finished"]);
+    });
+
+    test("an update that never gets past 1008: after a minute the download hands off (agent_unexpected)", async () => {
+      const options: FakeAgentOptions = { writesClient: true };
+      const e = await readyFor("wow_classic_era", options);
+      await e.download("wow_classic_era");
+      await e.until((event) => event.phase === "downloading" && event.percent > 20);
+
+      options.update = { wow_classic_era: [starting] };
+      e.agent.killAgent();
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+      const reads = e.agent.requests.filter((r) => r.method === "GET" && r.path === "/update/wow_classic_era");
+      expect(reads).toHaveLength(31);
+    });
+
+    test("1008 from the install operation (no update asked) is still unexpected", async () => {
+      const e = await readyFor("wow_classic_era", {
+        progress: { wow_classic_era: [...classicEra.slice(0, 3), { status: 200, body: starting.body }, ...classicEra.slice(3)] },
+      });
+      await e.download("wow_classic_era");
+
+      expect(await e.until(ended)).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+    });
+  });
+
   test("Retail's recorded 404 after the kill: the engine sends POST /update, never the install call, and follows the recorded resume to 924 MB of 126 GB", async () => {
     const e = await readyFor("wow");
     await e.download("wow");
