@@ -13,6 +13,7 @@ import {
 } from "@decky/ui";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { FaCheck } from "react-icons/fa";
+import type { WowFolderChoice } from "../../backend/src/api/contracts";
 import { registerFocusElement, rememberFocus, requestFocus } from "../focusMemory";
 import {
   installWow as defaultWizard,
@@ -24,7 +25,9 @@ import {
 import { QAM_VIEW } from "../qamState";
 import { wowupModalStyleCss } from "../sharedStyles";
 import { STEAM, STEAM_FONT, descriptionStyle } from "../steamTheme";
+import { formatBytes } from "../text";
 import { useResource } from "../useResource";
+import { openFolderPicker } from "./addWowFolderUi";
 import { RowGlyph } from "./RowGlyph";
 import { ScrollBuffer } from "./ScrollBuffer";
 
@@ -123,15 +126,116 @@ function ClientPage({ wizard }: { wizard: InstallWowStore }) {
   );
 }
 
-/** Stands in for the location page until it is built (#402). */
+/** The location page's rows' focus memory, by WoW folder (and CUSTOM_ROW). */
+export const FOLDER_ROWS = "installWow.wowFolder";
+const CUSTOM_ROW = "custom";
+
+/** What a WoW folder row says under its path: the free space on its drive. */
+function spaceLine(choice: WowFolderChoice): string {
+  return choice.freeBytes === null ? "Free space unknown" : `${formatBytes(choice.freeBytes)} free`;
+}
+
+/**
+ * The location page: the WoW folders the engine offers (the default
+ * preselected, then Linux-formatted cards), the player's own pick, and
+ * Custom, which opens Add WoW folder's picker. Each row shows its drive's
+ * free space. A on a folder chooses it and moves on; a refused pick says
+ * why on the Custom row and keeps the earlier choice.
+ */
 function LocationPage({ wizard }: { wizard: InstallWowStore }) {
+  const { data, error, refresh } = useResource(wizard.wowFolders, MACHINE_KEY);
+  const { refusal } = useSyncExternalStore(wizard.subscribe, wizard.get);
+  const chosen = wizard.wowFolder();
+  const chosenFolder = chosen?.folder;
+  // As on the client page: B from the next page brings this one back.
+  useEffect(() => {
+    if (chosenFolder) requestFocus(FOLDER_ROWS, chosenFolder);
+  }, [chosenFolder !== undefined]);
+
+  const pickCustom = async () => {
+    const picked = await openFolderPicker();
+    if (picked !== null) await wizard.pickWowFolder(picked);
+    const now = wizard.get();
+    requestFocus(
+      FOLDER_ROWS,
+      picked !== null && !now.refusal && now.wowFolder ? now.wowFolder.folder : CUSTOM_ROW,
+    );
+  };
+
+  const offered = data ?? [];
+  const rows =
+    chosen && !offered.some((c) => c.folder === chosen.folder) ? [...offered, chosen] : offered;
+
   return (
     <DialogControlsSection>
-      <DialogControlsSectionHeader>Location</DialogControlsSectionHeader>
+      <DialogControlsSectionHeader>WoW folder</DialogControlsSectionHeader>
+      {!data && error && (
+        <>
+          <Field
+            focusable
+            label="Couldn't read where WoW can go"
+            description={<span style={descriptionStyle}>{error}</span>}
+          />
+          <Field label="Try again" focusable highlightOnFocus onClick={() => void refresh()} />
+        </>
+      )}
+      {!data && !error && (
+        <Field label="Loading where WoW can go…" focusable>
+          <RowGlyph>
+            <Spinner style={{ width: "1em" }} />
+          </RowGlyph>
+        </Field>
+      )}
+      {rows.map((choice) => (
+        <div key={choice.folder} data-wow-folder={choice.folder}>
+          <Field
+            label={choice.folder}
+            description={<span style={descriptionStyle}>{spaceLine(choice)}</span>}
+            focusable
+            highlightOnFocus
+            preferredFocus={choice.folder === chosenFolder}
+            ref={(el: HTMLDivElement | null) =>
+              registerFocusElement(FOLDER_ROWS, choice.folder, el)
+            }
+            onClick={() => wizard.chooseWowFolder(choice)}
+            onOKActionDescription="Next"
+          >
+            {choice.folder === chosenFolder && (
+              <RowGlyph>
+                <FaCheck style={checkStyle} />
+              </RowGlyph>
+            )}
+          </Field>
+        </div>
+      ))}
+      <div data-wow-folder={CUSTOM_ROW}>
+        <Field
+          label="Custom"
+          description={<span style={descriptionStyle}>{refusal ?? "Choose a folder"}</span>}
+          focusable
+          highlightOnFocus
+          ref={(el: HTMLDivElement | null) => registerFocusElement(FOLDER_ROWS, CUSTOM_ROW, el)}
+          onClick={() => void pickCustom()}
+          onOKActionDescription="Choose"
+        />
+      </div>
+    </DialogControlsSection>
+  );
+}
+
+/** Stands in for the start page until it is built (#403, #404). */
+function StartPage({ wizard }: { wizard: InstallWowStore }) {
+  return (
+    <DialogControlsSection>
+      <DialogControlsSectionHeader>Start</DialogControlsSectionHeader>
       <Field
         focusable
         label={wizard.client()?.name ?? "WoW"}
-        description={<span style={descriptionStyle}>Choosing where it goes isn't ready yet</span>}
+        description={
+          <span style={descriptionStyle}>
+            {wizard.wowFolder()?.folder ?? ""}. Starting the download isn't ready yet
+          </span>
+        }
       />
     </DialogControlsSection>
   );
@@ -140,6 +244,7 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
 const PAGES: Partial<Record<WizardStep, (p: { wizard: InstallWowStore }) => ReactNode>> = {
   client: ClientPage,
   location: LocationPage,
+  start: StartPage,
 };
 
 /**

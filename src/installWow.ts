@@ -6,7 +6,7 @@
  * under the modal (G4, P6); the modal and the Find WoW widget read it.
  */
 
-import type { InstallableClient } from "../backend/src/api/contracts";
+import type { InstallableClient, WowFolderChoice } from "../backend/src/api/contracts";
 import { readInstallWowAvailable } from "./battleNetChoice";
 import { systemClock, type Clock } from "./clock";
 import { engine } from "./engineLink";
@@ -29,16 +29,27 @@ export interface WizardState {
   step: WizardStep;
   /** The client the player chose (its version UID); null keeps the first listed. */
   client: string | null;
+  /** The WoW folder the player chose; null keeps the default. */
+  wowFolder: WowFolderChoice | null;
+  /** Why the player's last Custom pick was refused, in a player's words; null when it wasn't. */
+  refusal: string | null;
 }
 
-const FIRST_PAGE: WizardState = { step: "client", client: null };
+const FIRST_PAGE: WizardState = { step: "client", client: null, wowFolder: null, refusal: null };
+
+/** Why the engine refused a Custom pick (install.checkWowFolder), in a player's words (C05). */
+const FOLDER_REFUSALS: Record<string, string> = {
+  in_prefix: "That folder belongs to a game in Steam. Choose another one.",
+  not_a_folder: "That's a link or a file. Choose a folder.",
+};
 
 /** Why the client list couldn't be read, in a player's words (C05, C06). */
 const CLIENT_LIST_REASONS: Record<string, string> = {
   versions_unreachable: "Blizzard's servers didn't answer. Check your connection and try again.",
 };
 
-class ClientListError extends Error {
+/** A failed engine answer: its code picks the player's words. */
+class EngineRefusal extends Error {
   constructor(
     readonly code: string,
     message: string,
@@ -66,14 +77,27 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
   const clients: KeyedResource<InstallableClient[]> = createKeyedResource<InstallableClient[]>({
     async read() {
       const { result, error } = await rpc("install.clients", {});
-      if (error) throw new ClientListError(error.code, error.message);
+      if (error) throw new EngineRefusal(error.code, error.message);
       if (!result) throw new Error("No answer");
       return result.clients;
     },
     errorText: (e) =>
-      (e instanceof ClientListError && CLIENT_LIST_REASONS[e.code]) || backendErrorMessage(e),
+      (e instanceof EngineRefusal && CLIENT_LIST_REASONS[e.code]) || backendErrorMessage(e),
     clock,
     // Read once per wizard: `reset` forgets the list, so the next one reads it again.
+    revalidateOnReturn: false,
+  });
+
+  /** The WoW folders the location page offers, in the engine's order. */
+  const wowFolders: KeyedResource<WowFolderChoice[]> = createKeyedResource<WowFolderChoice[]>({
+    async read() {
+      const { result, error } = await rpc("install.wowFolders", {});
+      if (error) throw new EngineRefusal(error.code, error.message);
+      if (!result) throw new Error("No answer");
+      return result.choices;
+    },
+    errorText: backendErrorMessage,
+    clock,
     revalidateOnReturn: false,
   });
 
@@ -87,6 +111,7 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
   return {
     availability,
     clients,
+    wowFolders,
 
     /** Where the player is (`useSyncExternalStore`). */
     get: (): WizardState => state,
@@ -109,7 +134,44 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
 
     /** A on a client: choose it and go on to the next page. */
     chooseClient(versionUid: string): void {
-      set({ step: WIZARD_STEPS[1], client: versionUid });
+      set({ ...state, step: WIZARD_STEPS[1], client: versionUid });
+    },
+
+    /**
+     * The WoW folder the wizard goes on with: the player's choice, or the
+     * default folder (else the first offered). Null while the choices
+     * aren't known and the player chose none.
+     */
+    wowFolder(): WowFolderChoice | null {
+      if (state.wowFolder) return state.wowFolder;
+      const offered = wowFolders.get(MACHINE_KEY).data;
+      return offered?.find((c) => c.kind === "default") ?? offered?.[0] ?? null;
+    },
+
+    /** A on a WoW folder: choose it and go on to the next page. */
+    chooseWowFolder(choice: WowFolderChoice): void {
+      set({ ...state, step: WIZARD_STEPS[2], wowFolder: choice, refusal: null });
+    },
+
+    /**
+     * Custom: check the folder the player picked. One the engine accepts
+     * becomes the choice (the page stays, showing its free space); a
+     * refused one keeps the earlier choice and says why.
+     */
+    async pickWowFolder(folder: string): Promise<void> {
+      let choice: WowFolderChoice;
+      try {
+        const { result, error } = await rpc("install.checkWowFolder", { folder });
+        if (error) throw new EngineRefusal(error.code, error.message);
+        if (!result) throw new Error("No answer");
+        choice = result.choice;
+      } catch (e) {
+        const reason =
+          (e instanceof EngineRefusal && FOLDER_REFUSALS[e.code]) || "Couldn't check that folder";
+        set({ ...state, refusal: reason });
+        return;
+      }
+      set({ ...state, wowFolder: choice, refusal: null });
     },
 
     /**
@@ -126,6 +188,7 @@ export function createInstallWow({ rpc, clock }: InstallWowDeps) {
     /** Leave the wizard: the next one starts on the first page and reads the list again. */
     reset(): void {
       clients.forget(MACHINE_KEY);
+      wowFolders.forget(MACHINE_KEY);
       set(FIRST_PAGE);
     },
   };

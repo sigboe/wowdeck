@@ -4,14 +4,17 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { deckyUiStub } from "./deckyUiStub";
-import type { InstallableClient } from "../backend/src/api/contracts";
+import type { InstallableClient, WowFolderChoice } from "../backend/src/api/contracts";
 import { createFakeEngine, engineFailure, type Answers } from "./testSupport/fakeEngine";
 import { createManualClock } from "./testSupport/manualClock";
 
+/** What Steam's folder picker answers next: a folder, or a rejection when the player backs out. */
+let picker: (type: number, start: string) => Promise<{ path: string }> = () =>
+  Promise.reject(new Error("no picker in this test"));
 mock.module("@decky/api", () => ({
   toaster: { toast: () => {} },
   FileSelectionType: { FOLDER: 1 },
-  openFilePicker: () => {},
+  openFilePicker: (type: number, start: string) => picker(type, start),
 }));
 type CancelProps = { children?: ReactNode; onCancelButton?: () => void };
 // B is Escape (recipe R8). It goes up Steam's nav tree from the focused row:
@@ -56,7 +59,7 @@ const { FindWowWidget } = await import("./components/FindWowWidget");
 const { createInstallWow } = await import("./installWow");
 const { rememberedFocus, forgetFocus } = await import("./focusMemory");
 const { QAM_VIEW } = await import("./qamState");
-const { CLIENT_ROWS } = await import("./components/InstallWowModal");
+const { CLIENT_ROWS, FOLDER_ROWS } = await import("./components/InstallWowModal");
 
 let dom: JSDOM;
 let root: Root;
@@ -302,5 +305,195 @@ describe("moving through Install WoW", () => {
     expect(modal()!.textContent).toContain("1 of 3");
     expect(clientRows()).toEqual(["Retail ✓", "Classic Era"]);
     expect(fake.paramsOf("install.clients")).toHaveLength(2);
+  });
+});
+
+const GB = 1_000_000_000;
+const HOME_WOW: WowFolderChoice = {
+  folder: "/home/deck/Games/World of Warcraft",
+  kind: "default",
+  exists: false,
+  freeBytes: 120 * GB,
+};
+const SD_WOW: WowFolderChoice = {
+  folder: "/run/media/deck/SD/World of Warcraft",
+  kind: "card",
+  card: "SD",
+  exists: false,
+  freeBytes: 58 * GB,
+};
+
+const offering = (choices: WowFolderChoice[], clients = [RETAIL, CLASSIC_ERA]): Answers => ({
+  ...live(clients),
+  "install.wowFolders": { result: { choices }, error: null },
+});
+
+/** The location page's rows: label, description, and whether it carries the check. */
+const folderRows = () =>
+  [...modalContainer.querySelectorAll("div[data-wow-folder]")].map(
+    (row) =>
+      `${row.querySelector("b")?.textContent} · ${row.querySelector("i")?.textContent}${row.querySelector("svg") ? " ✓" : ""}`,
+  );
+
+/** Open the wizard and choose `client` to reach the location page. */
+async function toLocation(wizard: ReturnType<typeof createInstallWow>, client = "Retail") {
+  await openFromWidget(wizard);
+  await press(client);
+}
+
+describe("Install WoW's location page", () => {
+  test("preselects ~/Games/World of Warcraft and shows each choice's free space, cards included", async () => {
+    const { wizard } = wizardOn(offering([HOME_WOW, SD_WOW]));
+    await toLocation(wizard);
+
+    expect(modal()!.textContent).toContain("2 of 3");
+    expect(folderRows()).toEqual([
+      "/home/deck/Games/World of Warcraft · 120 GB free ✓",
+      "/run/media/deck/SD/World of Warcraft · 58 GB free",
+      "Custom · Choose a folder",
+    ]);
+  });
+
+  test("says the choices are loading, and a failed read says why with Try again", async () => {
+    const { wizard, fake } = wizardOn(live([RETAIL]));
+    await toLocation(wizard);
+    expect(modal()!.textContent).toContain("Loading");
+
+    await act(() => fake.next("install.wowFolders").reject("internal", "disk on fire"));
+    expect(modal()!.textContent).toContain("Couldn't read where WoW can go");
+    await press("Try again");
+    await act(() =>
+      fake.next("install.wowFolders").resolve({ result: { choices: [HOME_WOW] }, error: null }),
+    );
+    expect(folderRows()).toEqual([
+      "/home/deck/Games/World of Warcraft · 120 GB free ✓",
+      "Custom · Choose a folder",
+    ]);
+  });
+
+  test("A on a choice takes it and moves on to step 3", async () => {
+    const { wizard } = wizardOn(offering([HOME_WOW, SD_WOW]));
+    await toLocation(wizard);
+
+    await press(SD_WOW.folder);
+
+    expect(modal()!.textContent).toContain("3 of 3");
+    expect(wizard.wowFolder()).toEqual(SD_WOW);
+  });
+
+  test("Custom opens the folder picker and takes a folder the engine accepts, with its free space", async () => {
+    const { wizard, fake } = wizardOn({
+      ...offering([HOME_WOW]),
+      "install.checkWowFolder": ({ folder }) => ({
+        result: { choice: { folder, kind: "custom", exists: true, freeBytes: 9.5 * GB } },
+        error: null,
+      }),
+    });
+    const opened: number[] = [];
+    picker = async (type) => {
+      opened.push(type);
+      return { path: "/home/deck/Wow" };
+    };
+    await toLocation(wizard);
+
+    await press("Custom");
+
+    expect(opened).toEqual([1]); // FileSelectionType.FOLDER, as Add WoW folder opens it
+    expect(fake.paramsOf("install.checkWowFolder")).toEqual([{ folder: "/home/deck/Wow" }]);
+    expect(folderRows()).toEqual([
+      "/home/deck/Games/World of Warcraft · 120 GB free",
+      "/home/deck/Wow · 9.5 GB free ✓",
+      "Custom · Choose a folder",
+    ]);
+    expect(modal()!.textContent).toContain("2 of 3");
+    // Focus lands on the folder just picked (S36).
+    expect(rememberedFocus(FOLDER_ROWS)).toBe("/home/deck/Wow");
+
+    await press("/home/deck/Wow");
+    expect(modal()!.textContent).toContain("3 of 3");
+  });
+
+  test("a refused pick says why and leaves the earlier choice selected", async () => {
+    const { wizard } = wizardOn({
+      ...offering([HOME_WOW, SD_WOW]),
+      "install.checkWowFolder": ({ folder }) =>
+        folder.includes("pfx")
+          ? {
+              result: null,
+              error: { code: "in_prefix", message: "The folder is inside a Proton prefix" },
+            }
+          : {
+              result: null,
+              error: {
+                code: "not_a_folder",
+                message: "The WoW folder is a link or a file, not a folder",
+              },
+            },
+    });
+    await toLocation(wizard);
+    // The earlier choice: the card, then B back to this page.
+    await press(SD_WOW.folder);
+    await pressB();
+
+    picker = async () => ({ path: "/home/deck/.steam/steam/steamapps/compatdata/1/pfx/drive_c" });
+    await press("Custom");
+    expect(folderRows()).toEqual([
+      "/home/deck/Games/World of Warcraft · 120 GB free",
+      "/run/media/deck/SD/World of Warcraft · 58 GB free ✓",
+      "Custom · That folder belongs to a game in Steam. Choose another one.",
+    ]);
+
+    picker = async () => ({ path: "/home/deck/Linked" });
+    await press("Custom");
+    expect(folderRows()[2]).toBe("Custom · That's a link or a file. Choose a folder.");
+    expect(wizard.wowFolder()).toEqual(SD_WOW);
+    // Focus goes back to Custom, where the reason is (S36).
+    expect(rememberedFocus(FOLDER_ROWS)).toBe("custom");
+  });
+
+  test("backing out of the picker changes nothing and checks nothing", async () => {
+    const { wizard, fake } = wizardOn(offering([HOME_WOW]));
+    picker = () => Promise.reject(new Error("cancelled"));
+    await toLocation(wizard);
+
+    await press("Custom");
+
+    expect(fake.paramsOf("install.checkWowFolder")).toEqual([]);
+    expect(rememberedFocus(FOLDER_ROWS)).toBe("custom");
+    expect(folderRows()).toEqual([
+      "/home/deck/Games/World of Warcraft · 120 GB free ✓",
+      "Custom · Choose a folder",
+    ]);
+  });
+
+  test("B goes back to the client page with the client kept, and from step 3 back to the folder kept", async () => {
+    const { wizard } = wizardOn(offering([HOME_WOW, SD_WOW]));
+    await toLocation(wizard, "Classic Era");
+    await press(SD_WOW.folder);
+
+    await pressB();
+    expect(modal()!.textContent).toContain("2 of 3");
+    expect(folderRows()[1]).toBe("/run/media/deck/SD/World of Warcraft · 58 GB free ✓");
+
+    await pressB();
+    expect(modal()!.textContent).toContain("1 of 3");
+    expect(clientRows()).toEqual(["Retail", "Classic Era ✓"]);
+
+    await press("Classic Era");
+    expect(folderRows()[1]).toBe("/run/media/deck/SD/World of Warcraft · 58 GB free ✓");
+  });
+
+  test("a wizard opened again forgets the folder and reads the choices again", async () => {
+    const { wizard, fake } = wizardOn(offering([HOME_WOW, SD_WOW]));
+    await toLocation(wizard);
+    await press(SD_WOW.folder);
+    await pressB();
+    await pressB();
+    await pressB();
+
+    await toLocation(wizard);
+
+    expect(folderRows()[0]).toBe("/home/deck/Games/World of Warcraft · 120 GB free ✓");
+    expect(fake.paramsOf("install.wowFolders")).toHaveLength(2);
   });
 });
