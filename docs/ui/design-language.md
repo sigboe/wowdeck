@@ -591,7 +591,11 @@ exception: the client download's box (#413) also shows on the page of the
 Battle.net shortcut the download runs in, which has nothing linked until
 the download finishes (`gamePageSection` in `steamGamePage.tsx`). Its
 buttons keep their places in every phase, faded when they do nothing, so
-focus never falls off a button that went.
+focus never falls off a button that went. When the whole box goes on a
+linked page, focus in it moves to the addons box's first button
+(`WowGameSection`). DEVICE (kaptan, 2026-12-04): without that, focus fell
+to nothing and Down skipped the addons box; a DOM `.focus()` on the button
+gave it Steam's focus ring and Down went on from there.
 Why: it lives on Steam's React internals; a Steam update can move them
 (protondb-decky, which used the same patch, is archived). How:
 `steamGamePage.tsx` patches `/library/app/:appid` like protondb-decky and
