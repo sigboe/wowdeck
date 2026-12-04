@@ -17,6 +17,14 @@ import type { ArtworkImage, ArtworkSetId, BrandingId, ShortcutBranding } from ".
 /** A Steam library slot a shortcut's artwork fills. */
 export type ArtworkSlot = "grid" | "wideGrid" | "hero" | "logo" | "icon";
 
+/**
+ * The largest file Install WoW downloads; a larger one is artwork_unexpected
+ * and `make check-artwork` lists it. The catalogue's largest file is 9.6 MB
+ * (2026-12-03). Its base64 has to fit the bridge's 16 MiB line (main.py
+ * ENGINE_LINE_LIMIT) with room to spare.
+ */
+export const ARTWORK_MAX_BYTES = 10 * 1024 * 1024;
+
 /** Width over height of Steam's wide capsule: 920×430 and the older 460×215. */
 const WIDE_GRID_RATIO = 920 / 430;
 const WIDE_GRID_TOLERANCE = 0.05;

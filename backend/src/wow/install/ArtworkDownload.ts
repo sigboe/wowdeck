@@ -23,17 +23,12 @@ import { CUSTOM_ARTWORK_SLOTS, type ArtworkImage, type CustomArtworkSlot, type P
 import { EngineError } from "../../bridge/jsonl";
 import { writeFileAtomic } from "../fs/safe-fs";
 import { NetworkError, ResponseTooLargeError, type NetworkClient } from "../net/network";
-import { type ArtworkSlot, artworkFor, looksLike, pinnedFormat } from "./ArtworkCatalogue";
+import { ARTWORK_MAX_BYTES, type ArtworkSlot, artworkFor, looksLike, pinnedFormat } from "./ArtworkCatalogue";
 import { isShortcutBranding } from "./Brandings";
 import { log, refuseOnDroidDeck } from "./InstallCommon";
 import { isShortcutAppId } from "./Shapes";
 import type { ShortcutReadBack } from "./ShortcutReadBack";
 
-/**
- * The catalogue's largest file is 9.6 MB (2026-12-03). Its base64 has to
- * fit the bridge's 16 MiB line (main.py ENGINE_LINE_LIMIT) with room to spare.
- */
-const MAX_BYTES = 10 * 1024 * 1024;
 const TIMEOUT_MS = 60_000;
 
 function isCustomArtworkSlot(value: unknown): value is CustomArtworkSlot {
@@ -96,7 +91,7 @@ export class ArtworkDownloads {
     if (!format) throw new EngineError("invalid_request", "The catalogue pins no PNG or JPEG here");
     let bytes: Uint8Array;
     try {
-      bytes = await this.deps.network.getBytes(url, { maxBytes: MAX_BYTES, timeoutMs: TIMEOUT_MS });
+      bytes = await this.deps.network.getBytes(url, { maxBytes: ARTWORK_MAX_BYTES, timeoutMs: TIMEOUT_MS });
     } catch (err) {
       if (!(err instanceof NetworkError)) throw err;
       const outcome =

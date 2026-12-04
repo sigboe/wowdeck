@@ -7,7 +7,8 @@
  *   bun tools/check-artwork.ts [--markdown FILE] [--record FILE]
  *
  * Per entry it fetches the pinned file and checks it starts as the PNG or
- * JPEG its URL names, and reads SteamGridDB's own asset endpoint
+ * JPEG its URL names and is no larger than the engine downloads
+ * (ARTWORK_MAX_BYTES), and reads SteamGridDB's own asset endpoint
  * (`/api/public/asset/<type>/<id>`, no key, not documented). An entry is
  * listed when either fails, the asset is gone or deleted, or its URL or size
  * differs from the pin. Each file and id is asked once, however many sets
@@ -22,6 +23,7 @@
 import type { ArtworkSetId, BrandingId } from "../backend/src/api/contracts";
 import {
   ARTWORK_CATALOGUE,
+  ARTWORK_MAX_BYTES,
   type ArtworkSlot,
   gridSlotFor,
   looksLike,
@@ -35,6 +37,8 @@ export type AskKind = "image" | "asset";
 export interface HttpAnswer {
   status: number;
   body: Uint8Array;
+  /** A pinned file's size in bytes, when known: its Content-Length, or the bytes read. */
+  size?: number;
 }
 
 /** The network the check reads through. `get` throws when no answer came at all. */
@@ -43,11 +47,13 @@ export interface ArtworkHttp {
 }
 
 /**
- * One recorded answer: an image's first bytes as base64 (`head`), an asset
- * lookup's JSON (`json`, or `text` when it wasn't JSON), or the error when
- * no answer came.
+ * One recorded answer: an image's first bytes as base64 (`head`) and its
+ * `size`, an asset lookup's JSON (`json`, or `text` when it wasn't JSON),
+ * or the error when no answer came.
  */
-export type Answer = { status: number; head?: string; json?: unknown; text?: string } | { error: string };
+export type Answer =
+  | { status: number; head?: string; size?: number; json?: unknown; text?: string }
+  | { error: string };
 
 export interface Recording {
   recordedAt: string;
@@ -93,6 +99,9 @@ async function imageProblem(http: ArtworkHttp, url: string): Promise<string | nu
   }
   if (answer.status !== 200) return `the pinned file answers HTTP ${answer.status}`;
   if (!looksLike(answer.body, format)) return `the pinned file is not a ${format === "png" ? "PNG" : "JPEG"} image`;
+  if (answer.size !== undefined && answer.size > ARTWORK_MAX_BYTES) {
+    return `the pinned file is ${answer.size} bytes, over the ${ARTWORK_MAX_BYTES} Install WoW downloads`;
+  }
   return null;
 }
 
@@ -235,7 +244,7 @@ export function replaying(recording: Recording): ArtworkHttp {
         answer.head !== undefined
           ? new Uint8Array(Buffer.from(answer.head, "base64"))
           : new TextEncoder().encode(answer.json !== undefined ? JSON.stringify(answer.json) : (answer.text ?? ""));
-      return { status: answer.status, body };
+      return { status: answer.status, body, ...(answer.size !== undefined ? { size: answer.size } : {}) };
     },
   };
 }
@@ -250,7 +259,7 @@ export const liveHttp: ArtworkHttp = {
         const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
         const transient = res.status >= 500 || res.status === 429;
         if (!transient || attempt === 2) {
-          return { status: res.status, body: kind === "image" ? await head(res) : new Uint8Array(await res.arrayBuffer()) };
+          return kind === "image" ? await imageAnswer(res) : { status: res.status, body: new Uint8Array(await res.arrayBuffer()) };
         }
         await res.body?.cancel();
       } catch (err) {
@@ -261,20 +270,30 @@ export const liveHttp: ArtworkHttp = {
   },
 };
 
-/** The first HEAD_BYTES of a body, without downloading the rest. */
-async function head(res: Response): Promise<Uint8Array> {
+/**
+ * A pinned file's answer: its first HEAD_BYTES, and its size. The size is
+ * the Content-Length, and then nothing more is read; without one, the body
+ * is read until it ends or passes ARTWORK_MAX_BYTES.
+ */
+export async function imageAnswer(res: Response): Promise<HttpAnswer> {
+  const declared = Number(res.headers.get("content-length") ?? Number.NaN);
+  const known = Number.isInteger(declared) && declared >= 0;
   const reader = res.body?.getReader();
-  if (!reader) return new Uint8Array();
+  if (!reader) return { status: res.status, body: new Uint8Array(), size: known ? declared : 0 };
   const chunks: Uint8Array[] = [];
   let length = 0;
-  while (length < HEAD_BYTES) {
+  let read = 0;
+  while (known ? length < HEAD_BYTES : read <= ARTWORK_MAX_BYTES) {
     const { done, value } = await reader.read();
     if (done) break;
-    chunks.push(value);
-    length += value.length;
+    read += value.length;
+    if (length < HEAD_BYTES) {
+      chunks.push(value.subarray(0, HEAD_BYTES - length));
+      length += Math.min(value.length, HEAD_BYTES - length);
+    }
   }
   await reader.cancel();
-  return Buffer.concat(chunks).subarray(0, HEAD_BYTES);
+  return { status: res.status, body: Buffer.concat(chunks).subarray(0, HEAD_BYTES), size: known ? declared : read };
 }
 
 /** `http`, saving every answer into `recording` as `replaying` reads it. */
@@ -284,7 +303,11 @@ function recordingInto(http: ArtworkHttp, recording: Recording): ArtworkHttp {
       try {
         const answer = await http.get(url, kind);
         if (kind === "image") {
-          recording.answers[url] = { status: answer.status, head: Buffer.from(answer.body).toString("base64") };
+          recording.answers[url] = {
+            status: answer.status,
+            head: Buffer.from(answer.body).toString("base64"),
+            ...(answer.size !== undefined ? { size: answer.size } : {}),
+          };
         } else {
           const text = new TextDecoder().decode(answer.body);
           try {

@@ -372,7 +372,8 @@ make check-artwork
 The check needs the network but no API key. It fetches each pinned file and
 looks the id up on SteamGridDB. It lists an entry, with its branding, set,
 slot, id and reason, when the file or the id is gone, deleted, moved to
-another URL or resized. A grid that changed size can belong in the other
+another URL or resized. It also lists a file larger than the 10 MiB that
+Install WoW downloads. A grid that changed size can belong in the other
 grid slot now, and the reason says so. The target exits non-zero when it
 lists anything. `make test` never runs it. Instead,
 `tools/check-artwork.test.ts` replays the answers that
@@ -386,7 +387,7 @@ blocks a merge or a release. To deal with the issue:
 
 1. For each listed entry, pick a replacement on SteamGridDB for the same
    slot. A grid must be taller than wide for the grid slot, or about
-   2.14:1 for the wide grid slot.
+   2.14:1 for the wide grid slot, and the file must be 10 MiB or smaller.
 2. Update the pin in `ArtworkCatalogue.ts`: id, full-size URL, width and
    height.
 3. Run `make check-artwork RECORD=tools/fixtures/check-artwork.json`
