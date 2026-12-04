@@ -51,6 +51,14 @@ describe("the client download on its shortcut's library tile", () => {
     });
   });
 
+  test("resuming, the ring keeps where the download stopped", () => {
+    expect(downloadTileMark(at({ phase: "resuming", percent: 36.68 }))).toEqual({
+      state: "downloading",
+      percent: 36,
+      label: "Classic Era · Resuming",
+    });
+  });
+
   test("paused, the tile shows the pause and where it stopped, whoever paused it", () => {
     expect(downloadTileMark(at({ phase: "paused", pausedBy: "player" }))).toEqual({
       state: "paused",

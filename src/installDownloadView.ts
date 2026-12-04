@@ -209,9 +209,13 @@ export function downloadTileMark(download: InstallDownload | null): DownloadTile
   }
   if (!downloadInProgress(download)) return null;
   const view = downloadProgressView(download);
+  // Resuming keeps the ring where the download stopped (DEVICE kaptan: it
+  // fell to empty for a few seconds, then jumped back).
+  const percent =
+    download.phase === "resuming" ? Math.min(100, Math.max(0, download.percent)) : view.percent;
   return {
     state: download.phase === "paused" ? "paused" : "downloading",
-    percent: view.percent === null ? null : Math.floor(view.percent),
+    percent: percent === null ? null : Math.floor(percent),
     label: `${view.client} · ${view.status}`,
   };
 }
