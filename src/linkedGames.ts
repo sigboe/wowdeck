@@ -1,6 +1,12 @@
-import type { LinkedGame, LinkedGames, SteamGameLink } from "../backend/src/api/contracts";
+import type {
+  InstallDownload,
+  LinkedGame,
+  LinkedGames,
+  SteamGameLink,
+} from "../backend/src/api/contracts";
 import { engine } from "./engineLink";
 import { errorText } from "./errors";
+import { downloadInProgress } from "./installRun";
 import type { Rpc } from "./services/envelope";
 import { settingsStore } from "./settings";
 import type { SettingsState } from "./settingsStore";
@@ -128,6 +134,20 @@ export function shownLinkedGames(
 /** Steam's pages show WoWDeck at all: both stores have loaded and Show in Steam is on. */
 export function steamPagesShown(settings: SettingsState, linked: LinkedGamesState): boolean {
   return settings.loaded && linked.loaded && linked.enabled;
+}
+
+/**
+ * The client download as Steam's pages show it (#413–#415): while it runs
+ * or ended in the handoff, with Steam's pages showing WoWDeck. Null
+ * otherwise. Its `appId` is the shortcut whose page, Play and tile show it.
+ */
+export function steamPagesDownload(
+  settings: SettingsState,
+  linked: LinkedGamesState,
+  download: InstallDownload | null,
+): InstallDownload | null {
+  if (!steamPagesShown(settings, linked)) return null;
+  return download?.phase === "handoff" || downloadInProgress(download) ? download : null;
 }
 
 /** Steam's pages show WoWDeck on this app right now (`shownLinkedGames`). */

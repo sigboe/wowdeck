@@ -9,7 +9,7 @@ import type { SettingsState } from "../settingsStore";
 import {
   isShownLinkedGame,
   linkedGamesStore,
-  steamPagesShown,
+  steamPagesDownload,
   type LinkedGamesState,
 } from "../linkedGames";
 import { INSTALLING, launchControl, playButtonView } from "../steamLaunch";
@@ -115,9 +115,9 @@ export function installingIn(
   linked: LinkedGamesState,
   download: InstallDownload | null,
 ): boolean {
-  return (
-    steamPagesShown(settings, linked) && download?.appId === appId && downloadInProgress(download)
-  );
+  const shown = steamPagesDownload(settings, linked, download);
+  // The handoff shows on the page and the tile, not on Play.
+  return shown?.appId === appId && downloadInProgress(shown);
 }
 
 /**

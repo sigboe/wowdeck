@@ -13,7 +13,7 @@
 import { findSP } from "@decky/ui";
 import { STEAM } from "../steamTheme";
 import { badgeState, type BadgeState } from "../steamLibrary";
-import { linkedGamesStore, shownLinkedGames, steamPagesShown } from "../linkedGames";
+import { linkedGamesStore, shownLinkedGames, steamPagesDownload } from "../linkedGames";
 import { settingsStore } from "../settings";
 import { steamUpdates } from "../steamUpdates";
 import { installDownload, type InstallDownloadStore } from "../installDownload";
@@ -57,9 +57,14 @@ const GLYPH: Record<BadgeState, string> = {
   current: '<path d="M3.5 8.5 6.5 11.5 12.5 4.5"/>',
   checking: '<path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"/>',
 };
+/** Steam's dark dialog background (#0e141b), at `alpha`: the badges' dark fill and glyph. */
+function dark(alpha = 1): string {
+  return `rgba(14, 20, 27, ${alpha})`;
+}
+
 const LOOK: Record<BadgeState, { bg: string; fg: string; label: string }> = {
   updates: { bg: STEAM.positive, fg: "#ffffff", label: "WoW addon updates available" },
-  current: { bg: "rgba(14, 20, 27, 0.85)", fg: STEAM.textMuted, label: "WoW addons up to date" },
+  current: { bg: dark(0.85), fg: STEAM.textMuted, label: "WoW addons up to date" },
   checking: { bg: STEAM.primary, fg: "#ffffff", label: "Checking WoW addons for updates" },
 };
 
@@ -96,7 +101,7 @@ const DOWNLOAD_GLYPH = {
   handoff: '<path d="M8 3.5v5.5M8 12v.5"/>',
 } as const;
 const RING_TRACK = "rgba(255, 255, 255, 0.25)";
-const DISC = "rgba(14, 20, 27, 0.9)";
+const DISC = dark(0.9);
 
 function downloadLook(mark: DownloadTileMark): Look {
   if (mark.state === "handoff") {
@@ -104,7 +109,7 @@ function downloadLook(mark: DownloadTileMark): Look {
       key: "handoff",
       bg: STEAM.warning,
       inner: null,
-      fg: "#0e141b",
+      fg: dark(),
       glyph: DOWNLOAD_GLYPH.handoff,
       label: mark.label,
     };
@@ -247,11 +252,10 @@ export function startHomeBadge({ download = installDownload }: HomeBadgeDeps = {
       }
       // The download's shortcut, linked or not, shows the download in place
       // of the addons badge while it runs (S34's #413 exception).
-      const current = download.get().download;
-      const mark =
-        badgeOn && steamPagesShown(settings, linkedGamesStore.get())
-          ? downloadTileMark(current)
-          : null;
+      const current = badgeOn
+        ? steamPagesDownload(settings, linkedGamesStore.get(), download.get().download)
+        : null;
+      const mark = downloadTileMark(current);
       if (mark && current) {
         const downloadTiles = findTiles(doc, current.appId);
         for (const tile of downloadTiles) looks.set(tile, downloadLook(mark));

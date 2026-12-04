@@ -5,11 +5,10 @@ import type { InstallDownload } from "../backend/src/api/contracts";
 import { InstallProgressBox, type DownloadControlProps } from "./components/InstallProgress";
 import { WowGameSection } from "./components/WowGameSection";
 import { installDownload } from "./installDownload";
-import { downloadInProgress } from "./installRun";
 import {
   isShownLinkedGame,
   linkedGamesStore,
-  steamPagesShown,
+  steamPagesDownload,
   type LinkedGamesState,
 } from "./linkedGames";
 import { settingsStore } from "./settings";
@@ -30,11 +29,9 @@ export function gamePageSection(
   linked: LinkedGamesState,
   download: InstallDownload | null,
 ): { addons: boolean; download: boolean } {
-  const downloadHere =
-    download?.appId === appId && (download.phase === "handoff" || downloadInProgress(download));
   return {
     addons: isShownLinkedGame(appId, settings, linked),
-    download: steamPagesShown(settings, linked) && downloadHere,
+    download: steamPagesDownload(settings, linked, download)?.appId === appId,
   };
 }
 
