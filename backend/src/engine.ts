@@ -25,7 +25,7 @@ import { JsonlServer } from "./bridge/jsonl";
 import { createStateStore, type SettingsChange } from "./wow/storage/StateStore";
 import type { StageFs } from "./wow/fs/StageFs";
 import { NetworkClient } from "./wow/net/network";
-import { ArtworkDownloads } from "./wow/install/ArtworkDownload";
+import { ArtworkDownloads } from "./wow/install/ArtworkDownloads";
 import { ClientSizes } from "./wow/install/ClientSize";
 import { patchStatus } from "./wow/install/PatchVersions";
 import { ProviderRegistry } from "./wow/providers/provider-registry";

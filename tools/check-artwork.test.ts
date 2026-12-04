@@ -125,7 +125,7 @@ test("a pinned file that isn't the image its URL names is listed", async () => {
   expect(out).toEndWith("battle-net main hero 136576: the pinned file is not a PNG image\n");
 });
 
-/** The engine's download cap (ArtworkDownloads.ts): 10 MiB. */
+/** The engine's download cap (ARTWORK_MAX_BYTES): 10 MiB. */
 const CAP = 10 * 1024 * 1024;
 
 test("a pinned file larger than the engine downloads is listed; one at the cap is not", async () => {
