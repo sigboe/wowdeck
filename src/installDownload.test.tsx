@@ -323,6 +323,24 @@ describe("Pause, Resume and Cancel in the widget", () => {
     expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Resume", "Cancel"]);
   });
 
+  test("once the engine reports paused, the button says Resume while the call still answers", async () => {
+    const widget = widgetOn(DOWNLOADING);
+    await widget.render();
+
+    await press("Pause");
+    // The engine emits the phase before its answer (ClientDownloadRunner).
+    await widget.emit(at({ phase: "paused", pausedBy: "player" }));
+    expect(text()).toContain("Paused · 42%");
+    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Resume", "Cancel"]);
+    expect(button("Resume").disabled).toBe(false);
+
+    await widget.fake.next("install.pause").resolve({
+      result: { download: at({ phase: "paused", pausedBy: "player" }) },
+      error: null,
+    });
+    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Resume", "Cancel"]);
+  });
+
   test("Resume asks the engine and shows resuming", async () => {
     const widget = widgetOn(at({ phase: "paused", pausedBy: "gameplay" }), {
       "install.resume": { result: { download: at({ phase: "resuming" }) }, error: null },

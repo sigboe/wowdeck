@@ -24,7 +24,10 @@ export interface InstallDownloadState {
   readError: string | null;
   /** The download the engine holds; null when none ever started (or before the read). */
   download: InstallDownload | null;
-  /** The action whose call is out, if any. */
+  /**
+   * The action whose call is out, until the engine reports a new phase: the
+   * engine emits it before it answers, and the surfaces follow the phase.
+   */
   busy: DownloadAction | null;
   /** The last action the engine refused, and why in a player's words, until the phase moves on. */
   refusal: { action: DownloadAction; reason: string } | null;
@@ -63,6 +66,8 @@ export function createInstallDownload({ rpc, events }: InstallDownloadDeps) {
   let state = INITIAL;
   /** Counts `install.download` events: an answer that went out before one is older than it. */
   let heard = 0;
+  /** The action whose call is out, even once `busy` gave way to the phase: one call at a time. */
+  let calling: DownloadAction | null = null;
   const listeners = new Set<() => void>();
 
   function set(next: Partial<InstallDownloadState>): void {
@@ -70,10 +75,10 @@ export function createInstallDownload({ rpc, events }: InstallDownloadDeps) {
     listeners.forEach((listener) => listener());
   }
 
-  /** The engine's download now; a refusal about an earlier phase goes. */
+  /** The engine's download now; a refusal or a pending action about an earlier phase goes. */
   function take(download: InstallDownload | null): void {
     const moved = download?.phase !== state.download?.phase;
-    set({ download, ...(moved ? { refusal: null } : {}) });
+    set({ download, ...(moved ? { refusal: null, busy: null } : {}) });
   }
 
   events.on("install.download", (download) => {
@@ -83,7 +88,8 @@ export function createInstallDownload({ rpc, events }: InstallDownloadDeps) {
   });
 
   async function act(action: DownloadAction): Promise<void> {
-    if (state.busy) return;
+    if (calling) return;
+    calling = action;
     set({ busy: action, refusal: null });
     const before = heard;
     try {
@@ -95,7 +101,8 @@ export function createInstallDownload({ rpc, events }: InstallDownloadDeps) {
     } catch (e) {
       set({ refusal: { action, reason: backendErrorMessage(e) } });
     } finally {
-      set({ busy: null });
+      calling = null;
+      if (state.busy) set({ busy: null });
     }
   }
 
