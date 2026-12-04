@@ -27,5 +27,14 @@ than one user's has it, it saves nothing and the shortcut keeps Steam's
 default icon. The frontend still sets the icon through `SetShortcutIcon`, never
 by editing `shortcuts.vdf`, and waits until `shortcuts.vdf` holds the path.
 
+The icon shows only after Steam next restarts. Steam loads a shortcut's
+icon when it starts, and `SetShortcutIcon` on a shortcut created in the
+running session saves the path but doesn't load the file. A same-name
+rename, as decky-steamgriddb uses, doesn't load it either. Kaptan and a
+SteamOS Deck behave the same (E-43, 2026-12-04). Install WoW says nothing
+about it and never offers a restart: restarting Steam would stop the
+Battle.net download, which runs as a Steam shortcut. The other four images
+show at once, and the icon follows at the next Steam restart or reboot.
+
 This is the one file WoWDeck writes into Steam's userdata. Everything else
 there stays read-only.
