@@ -589,9 +589,10 @@ games (GLOSSARY: Linked game) and only while Show in Steam is on. Until the
 settings and the linked games have both loaded, they show nothing. One
 exception: the client download's box (#413) also shows on the page of the
 Battle.net shortcut the download runs in, which has nothing linked until
-the download finishes (`gamePageSection` in `steamGamePage.tsx`), and the
-download's mark shows on that shortcut's tile (#415, `homeBadge.ts`). Its
-buttons keep their places in every phase, faded when they do nothing, so
+the download finishes. The download's mark shows on that shortcut's tile
+(#415, `homeBadge.ts`), and, with Play starts WoW on, its Play reads
+"Installing…" and does nothing while the download runs (#414, ADR 0016). All three ask
+`steamPagesDownload` in `linkedGames.ts`. The box's buttons keep their places in every phase, faded when they do nothing, so
 focus never falls off a button that went. When the whole box goes on a
 linked page, focus in it moves to the addons box's first button
 (`WowGameSection`). DEVICE (kaptan, 2026-12-04): without that, focus fell
