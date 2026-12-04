@@ -589,7 +589,8 @@ games (GLOSSARY: Linked game) and only while Show in Steam is on. Until the
 settings and the linked games have both loaded, they show nothing. One
 exception: the client download's box (#413) also shows on the page of the
 Battle.net shortcut the download runs in, which has nothing linked until
-the download finishes (`gamePageSection` in `steamGamePage.tsx`). Its
+the download finishes (`gamePageSection` in `steamGamePage.tsx`), and the
+download's mark shows on that shortcut's tile (#415, `homeBadge.ts`). Its
 buttons keep their places in every phase, faded when they do nothing, so
 focus never falls off a button that went. When the whole box goes on a
 linked page, focus in it moves to the addons box's first button
@@ -629,6 +630,14 @@ toast gate had last run the day before); the game page within 15 min
 showed the counts without a new check; the toggle off removed the badge, on
 restored it. Verified on the device by the owner (2026-10-16: user testing,
 BEYOND-05 accepted).
+The client download's mark (#415) takes the badge's place on the tile of
+the Battle.net shortcut the download runs in, linked or not: a blue ring
+that fills with the percent around a dark disc with a download arrow, a
+grey ring with two bars while paused, amber with "!" in the handoff
+(`downloadTileMark` in `installDownloadView.ts`). Finished or cancelled,
+the tile goes back to the usual badge. "Tile badge" and Show in Steam turn
+it off too. A shortcut with no tile of its own art (Steam's default art
+shows) gets nothing, and `homeBadge.ts` logs that once.
 
 **S35 [PROJECT] SHOULD** put every way of choosing which release of an addon
 is installed in one place, the row's Options menu, next to each other:

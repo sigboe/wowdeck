@@ -188,3 +188,30 @@ export function downloadBoxView({
     ],
   };
 }
+
+/** What the download's shortcut tile shows in Steam's library (#415). */
+export interface DownloadTileMark {
+  state: "downloading" | "paused" | "handoff";
+  /** Whole percent for the ring; null when there is nothing to measure. */
+  percent: number | null;
+  /** The mark in words, for the badge's aria-label. */
+  label: string;
+}
+
+/**
+ * The client download as a mark on its Battle.net shortcut's library tile
+ * (home and grid; steamDom/homeBadge.ts draws it). Null: the tile shows its
+ * usual badge, if any.
+ */
+export function downloadTileMark(download: InstallDownload | null): DownloadTileMark | null {
+  if (download?.phase === "handoff") {
+    return { state: "handoff", percent: null, label: HANDOFF_TITLE };
+  }
+  if (!downloadInProgress(download)) return null;
+  const view = downloadProgressView(download);
+  return {
+    state: download.phase === "paused" ? "paused" : "downloading",
+    percent: view.percent === null ? null : Math.floor(view.percent),
+    label: `${view.client} · ${view.status}`,
+  };
+}
