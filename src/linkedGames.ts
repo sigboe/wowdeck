@@ -122,7 +122,12 @@ export function shownLinkedGames(
   settings: SettingsState = settingsStore.get(),
   linked: LinkedGamesState = linkedGamesStore.get(),
 ): LinkedGame[] {
-  return settings.loaded && linked.loaded && linked.enabled ? linked.games : [];
+  return steamPagesShown(settings, linked) ? linked.games : [];
+}
+
+/** Steam's pages show WoWDeck at all: both stores have loaded and Show in Steam is on. */
+export function steamPagesShown(settings: SettingsState, linked: LinkedGamesState): boolean {
+  return settings.loaded && linked.loaded && linked.enabled;
 }
 
 /** Steam's pages show WoWDeck on this app right now (`shownLinkedGames`). */

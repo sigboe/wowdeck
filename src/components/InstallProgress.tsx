@@ -1,20 +1,22 @@
 import { ConfirmModal, DialogButton, Field, PanelSectionRow, showModal, Spinner } from "@decky/ui";
-import {
-  useEffect,
-  useState,
-  useSyncExternalStore,
-  type ComponentType,
-  type ReactNode,
-} from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { battleNetShortcut } from "../battleNetShortcut";
 import { installDownload as defaultStore, type InstallDownloadStore } from "../installDownload";
-import { downloadProgressView, type DownloadProgressView } from "../installDownloadView";
+import {
+  downloadBoxView,
+  downloadProgressView,
+  HANDOFF_TEXT,
+  HANDOFF_TITLE,
+  OPEN_REFUSED,
+  type DownloadProgressView,
+} from "../installDownloadView";
 import { downloadInProgress } from "../installRun";
 import { rememberedFocus, rememberFocus } from "../focusMemory";
 import { descriptionStyle, STEAM } from "../steamTheme";
 import { FactLine } from "./FactLine";
 import { FocusSlot, focusTarget } from "./FocusSlot";
 import { ProgressRow } from "./ProgressRow";
+import { BoxLine, SteamPageBox } from "./SteamPageBox";
 
 /** What Cancel's confirmation says (A8: it deletes the partial client). */
 export interface CancelConfirmText {
@@ -39,24 +41,57 @@ const confirmWithSteam: ConfirmCancel = ({ title, description }, onOK) => {
   );
 };
 
-/** ADR 0022's handoff, in the words the wizard's handoff page uses. */
-export const HANDOFF_TITLE = "Couldn't start the download";
-export const HANDOFF_TEXT = "Open Battle.net and install World of Warcraft there.";
-
-export interface InstallProgressProps {
+export interface DownloadControlProps {
   /** The download store; the plugin's own unless a test passes one. */
   store?: InstallDownloadStore;
   /** Start Battle.net's shortcut through Steam (the handoff's button); false when Steam couldn't. */
   openBattleNet?: (appId: number) => boolean;
   confirmCancel?: ConfirmCancel;
+}
+
+/**
+ * What every surface of the download does with it: the store's state, and
+ * Pause, Resume, a confirmed Cancel (A8: it deletes the partial client)
+ * and the handoff's Open Battle.net. The only state of its own is whether
+ * Steam refused to open Battle.net.
+ */
+function useDownloadControls({
+  store = defaultStore,
+  openBattleNet = (appId) => battleNetShortcut.start(appId),
+  confirmCancel = confirmWithSteam,
+}: DownloadControlProps) {
+  const state = useSyncExternalStore(store.subscribe, store.get, store.get);
+  const [openRefused, setOpenRefused] = useState(false);
+  const { download } = state;
+  return {
+    ...state,
+    openRefused,
+    openBattleNet() {
+      if (download) setOpenRefused(!openBattleNet(download.appId));
+    },
+    toggle() {
+      if (download?.phase === "paused") void store.resume();
+      else void store.pause();
+    },
+    cancel(client: string) {
+      confirmCancel(
+        {
+          title: "Cancel the download?",
+          description: `WoWDeck stops downloading ${client} and deletes what it downloaded. Battle.net stays installed.`,
+        },
+        () => void store.cancel(),
+      );
+    },
+  };
+}
+
+export interface InstallProgressProps extends DownloadControlProps {
   /**
    * Focus memory (S21): the block's first row takes `key` in `view`, so focus
    * that was on the row the block replaces lands on it; the buttons take
    * `key` with a suffix. None: no focus memory (a surface outside the QAM).
    */
   focus?: { view: string; key: string };
-  /** The row each part sits in: Steam's QAM row unless the surface has its own. */
-  Row?: ComponentType<{ children?: ReactNode }>;
 }
 
 const statusStyle = {
@@ -81,15 +116,9 @@ const statusStyle = {
  * the one download store (installDownload.ts) and keeps no state of its
  * own beyond whether Steam refused to open Battle.net.
  */
-export function InstallProgress({
-  store = defaultStore,
-  openBattleNet = (appId) => battleNetShortcut.start(appId),
-  confirmCancel = confirmWithSteam,
-  focus,
-  Row = PanelSectionRow,
-}: InstallProgressProps) {
-  const { download, busy, refusal } = useSyncExternalStore(store.subscribe, store.get, store.get);
-  const [openRefused, setOpenRefused] = useState(false);
+export function InstallProgress({ focus, ...props }: InstallProgressProps) {
+  const controls = useDownloadControls(props);
+  const { download, busy, refusal, openRefused } = controls;
   const handoff = download?.phase === "handoff";
   const view = downloadInProgress(download) ? downloadProgressView(download) : null;
   // A button that goes with the phase takes focus memory with it: the row
@@ -116,27 +145,24 @@ export function InstallProgress({
   if (handoff) {
     return (
       <>
-        <Row>
+        <PanelSectionRow>
           <div role="status" style={descriptionStyle}>
             <b>{HANDOFF_TITLE}</b>
             <br />
             {HANDOFF_TEXT}
           </div>
-        </Row>
-        <Row>
-          <DialogButton
-            onClick={() => setOpenRefused(!openBattleNet(download.appId))}
-            {...target(".openBattleNet")}
-          >
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <DialogButton onClick={controls.openBattleNet} {...target(".openBattleNet")}>
             Open Battle.net
           </DialogButton>
-        </Row>
+        </PanelSectionRow>
         {openRefused && (
-          <Row>
+          <PanelSectionRow>
             <div role="alert" style={descriptionStyle}>
-              Couldn't open Battle.net. Start it from your library.
+              {OPEN_REFUSED}
             </div>
-          </Row>
+          </PanelSectionRow>
         )}
       </>
     );
@@ -151,18 +177,12 @@ export function InstallProgress({
   const toggle = view.canResume ? "resume" : view.canPause ? "pause" : "resuming";
   const cancel = () => {
     if (focus) rememberFocus(focus.view, focus.key);
-    confirmCancel(
-      {
-        title: "Cancel the download?",
-        description: `WoWDeck stops downloading ${view.client} and deletes what it downloaded. Battle.net stays installed.`,
-      },
-      () => void store.cancel(),
-    );
+    controls.cancel(view.client);
   };
 
   return (
     <>
-      <Row>
+      <PanelSectionRow>
         {slot(
           view.percent !== null ? (
             <ProgressRow
@@ -189,36 +209,35 @@ export function InstallProgress({
             </Field>
           ),
         )}
-      </Row>
+      </PanelSectionRow>
       {shownKeys.includes(".toggle") && (
-        <Row>
+        <PanelSectionRow>
           <DialogButton
             disabled={busy !== null || toggle === "resuming"}
             onClick={() => {
-              if (toggle === "resume") void store.resume();
-              else if (toggle === "pause") void store.pause();
+              if (toggle !== "resuming") controls.toggle();
             }}
             {...target(".toggle")}
           >
             {busy === "pause" ? "Pausing…" : busy === "resume" ? "Resuming…" : TOGGLE[toggle]}
           </DialogButton>
-        </Row>
+        </PanelSectionRow>
       )}
       {shownKeys.includes(".cancel") && (
-        <Row>
+        <PanelSectionRow>
           <DialogButton disabled={busy !== null} onClick={cancel} {...target(".cancel")}>
             {busy === "cancel" ? "Cancelling…" : "Cancel"}
           </DialogButton>
-        </Row>
+        </PanelSectionRow>
       )}
       {refusal && (
-        <Row>
+        <PanelSectionRow>
           <div role="alert" style={descriptionStyle}>
             <b>Couldn't {refusal.action} the download</b>
             <br />
             {refusal.reason}
           </div>
-        </Row>
+        </PanelSectionRow>
       )}
     </>
   );
@@ -236,4 +255,31 @@ function buttonKeys(view: DownloadProgressView): string[] {
     ...(view.canPause || view.canResume || view.resuming ? [".toggle"] : []),
     ...(view.canCancel ? [".cancel"] : []),
   ];
+}
+
+/**
+ * The download as a box on Steam's game page (#413), beside the WoW addons
+ * box and in its look (downloadBoxView): the same store and actions as
+ * InstallProgress, drawn for the page. Nothing when there is nothing to show.
+ */
+export function InstallProgressBox(props: DownloadControlProps) {
+  const controls = useDownloadControls(props);
+  const view = downloadBoxView(controls);
+  if (!view) return null;
+  const client = controls.download ? downloadProgressView(controls.download).client : "WoW";
+  const run = {
+    toggle: controls.toggle,
+    cancel: () => controls.cancel(client),
+    openBattleNet: controls.openBattleNet,
+  };
+  return (
+    <SteamPageBox
+      className="wowdeck-download-box"
+      spinner={view.spinner}
+      line1={<BoxLine parts={view.line1} />}
+      line2={view.line2}
+      percent={view.percent}
+      buttons={view.buttons.map((b) => ({ ...b, onActivate: run[b.action] }))}
+    />
+  );
 }

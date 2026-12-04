@@ -586,7 +586,12 @@ puts its own Deck feedback box, in that box's measured look (device-notes
 §8.4h). It starts unfocused (Play keeps the page's first focus; Down
 reaches our buttons) and keeps one height in every state. The box, the tile badge and our Play button show only on linked
 games (GLOSSARY: Linked game) and only while Show in Steam is on. Until the
-settings and the linked games have both loaded, they show nothing.
+settings and the linked games have both loaded, they show nothing. One
+exception: the client download's box (#413) also shows on the page of the
+Battle.net shortcut the download runs in, which has nothing linked until
+the download finishes (`gamePageSection` in `steamGamePage.tsx`). Its
+buttons keep their places in every phase, faded when they do nothing, so
+focus never falls off a button that went.
 Why: it lives on Steam's React internals; a Steam update can move them
 (protondb-decky, which used the same patch, is archived). How:
 `steamGamePage.tsx` patches `/library/app/:appid` like protondb-decky and

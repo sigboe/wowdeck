@@ -5,7 +5,9 @@
 
 import type { InstallDownload, InstallDownloadPhase } from "../backend/src/api/contracts";
 import { installableWowClient } from "../backend/src/wow/clients";
-import { downloadReason } from "./installDownload";
+import type { BoxText } from "./gamePageBox";
+import { downloadReason, type DownloadAction } from "./installDownload";
+import { downloadInProgress } from "./installRun";
 import { formatBytes, plural } from "./text";
 
 export interface DownloadProgressView {
@@ -97,5 +99,92 @@ export function downloadProgressView(download: InstallDownload): DownloadProgres
       phase === "downloading" ||
       phase === "paused" ||
       phase === "resuming",
+  };
+}
+
+/** ADR 0022's handoff, in the words the wizard's handoff page uses. */
+export const HANDOFF_TITLE = "Couldn't start the download";
+export const HANDOFF_TEXT = "Open Battle.net and install World of Warcraft there.";
+export const OPEN_REFUSED = "Couldn't open Battle.net. Start it from your library.";
+
+/** A button of the game page's download box, by what it does. */
+export interface DownloadBoxButton {
+  action: "toggle" | "cancel" | "openBattleNet";
+  label: string;
+  primary: boolean;
+  /** Shown faded, still a focus stop; A does nothing. */
+  inert: boolean;
+}
+
+export interface DownloadBoxView {
+  spinner: boolean;
+  line1: BoxText[];
+  line2: string;
+  percent: number | null;
+  buttons: DownloadBoxButton[];
+}
+
+export interface DownloadBoxInput {
+  download: InstallDownload | null;
+  busy: DownloadAction | null;
+  refusal: { action: DownloadAction; reason: string } | null;
+  /** Steam refused to start the handoff's Battle.net. */
+  openRefused: boolean;
+}
+
+/**
+ * The download as a box on Steam's game page (#413), in the look of the
+ * WoW addons box (gamePageBox.ts): line 1 the client and its phase, line 2
+ * the facts or who paused it, the bar while it downloads or is paused.
+ * Its buttons keep their places in every phase, faded when they do
+ * nothing, so focus never falls off a button that went (S34). The handoff
+ * shows ADR 0022's message with Open Battle.net. Null: nothing to show.
+ */
+export function downloadBoxView({
+  download,
+  busy,
+  refusal,
+  openRefused,
+}: DownloadBoxInput): DownloadBoxView | null {
+  if (download?.phase === "handoff") {
+    return {
+      spinner: false,
+      line1: [{ text: HANDOFF_TITLE, tone: "strong" }],
+      line2: openRefused ? OPEN_REFUSED : HANDOFF_TEXT,
+      percent: null,
+      buttons: [{ action: "openBattleNet", label: "Open Battle.net", primary: true, inert: false }],
+    };
+  }
+  if (!downloadInProgress(download)) return null;
+  const view = downloadProgressView(download);
+  const toggleLabel =
+    busy === "pause"
+      ? "Pausing…"
+      : busy === "resume" || view.resuming
+        ? "Resuming…"
+        : view.canResume
+          ? "Resume"
+          : "Pause";
+  return {
+    spinner: view.percent === null,
+    line1: refusal
+      ? [{ text: `Couldn't ${refusal.action} the download`, tone: "error" }]
+      : [{ text: view.client, tone: "strong" }, { text: ` · ${view.status}` }],
+    line2: refusal?.reason ?? view.note ?? view.facts.join(" · "),
+    percent: view.percent,
+    buttons: [
+      {
+        action: "toggle",
+        label: toggleLabel,
+        primary: view.canResume,
+        inert: busy !== null || !(view.canPause || view.canResume),
+      },
+      {
+        action: "cancel",
+        label: busy === "cancel" ? "Cancelling…" : "Cancel",
+        primary: false,
+        inert: busy !== null || !view.canCancel,
+      },
+    ],
   };
 }
