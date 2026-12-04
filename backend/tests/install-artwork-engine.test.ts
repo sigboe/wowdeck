@@ -10,7 +10,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ShortcutBranding } from "../src/api/contracts";
 import { configFromEnv, startEngine } from "../src/engine";
-import { ARTWORK_CATALOGUE } from "../src/wow/install/ArtworkCatalogue";
+import { ARTWORK_CATALOGUE, type ArtworkSlots } from "../src/wow/install/ArtworkCatalogue";
+import { ArtworkDownloads } from "../src/wow/install/ArtworkDownloads";
 import { NetworkError, type RequestOptions } from "../src/wow/net/network";
 import { PRESENT, VANISHED } from "./fixtures/install/artwork/record";
 import { type Cassette, type Interaction, ReplayNetwork } from "./providers/cassette";
@@ -185,5 +186,26 @@ test("never on DroidDeck", async () => {
   const answered = await engine.call("install.artwork", { branding: BATTLE_NET, slot: "logo" });
 
   expect(answered.error?.code).toBe("not_on_droiddeck");
+  expect(network.asked).toEqual([]);
+});
+
+/** Battle.net's set with `slot` pinned to `url`: a catalogue entry that is neither PNG nor JPEG. */
+function misPinned(slot: keyof ArtworkSlots, url: string): ArtworkSlots {
+  const set = ARTWORK_CATALOGUE["battle-net"].main!;
+  return { ...set, [slot]: { ...set[slot], url } };
+}
+
+test("a catalogue entry pinned to neither a PNG nor a JPEG is artwork_unexpected, and nothing is fetched", async () => {
+  const network = new CountingNetwork(await recorded());
+  const artwork = new ArtworkDownloads({
+    network,
+    playOwner: "wowdeck",
+    shortcuts: { owner: async () => null },
+    catalogue: () => misPinned("grid", "https://cdn2.steamgriddb.com/grid/0123456789abcdef.webp"),
+  });
+
+  const refused = await artwork.image(BATTLE_NET, "grid").catch((err: unknown) => err);
+
+  expect(refused).toMatchObject({ code: "artwork_unexpected" });
   expect(network.asked).toEqual([]);
 });

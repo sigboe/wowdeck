@@ -1875,7 +1875,9 @@ export interface MethodMap {
    * a CustomArtworkSlot), "not_on_droiddeck", "artwork_vanished" (the CDN
    * answered 4xx: the file is gone; `make check-artwork` reports it),
    * "artwork_unreachable" (no answer, a 5xx or 429, after retries) or
-   * "artwork_unexpected" (not an image of the pinned type, or too large).
+   * "artwork_unexpected" (not an image of the pinned type, or too large;
+   * or the catalogue pins a file that is neither PNG nor JPEG, a catalogue
+   * defect, and nothing is fetched).
    */
   "install.artwork": {
     params: { branding: ShortcutBranding; slot: CustomArtworkSlot };
@@ -1897,7 +1899,9 @@ export interface MethodMap {
    * branding doesn't have), "not_on_droiddeck", "no_shortcut" (no Steam
    * user's `shortcuts.vdf` has the appid; nothing is fetched),
    * "artwork_vanished", "artwork_unreachable" or "artwork_unexpected" (as
-   * install.artwork), or "artwork_unsaved" (the file couldn't be written).
+   * install.artwork; a pinned icon that isn't a PNG is refused before
+   * anything is fetched), or "artwork_unsaved" (the file couldn't be
+   * written).
    */
   "install.icon": {
     params: { appId: number; branding: ShortcutBranding };

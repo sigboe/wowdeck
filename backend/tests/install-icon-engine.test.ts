@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ShortcutBranding } from "../src/api/contracts";
 import { configFromEnv, startEngine } from "../src/engine";
+import { ARTWORK_CATALOGUE } from "../src/wow/install/ArtworkCatalogue";
+import { ArtworkDownloads } from "../src/wow/install/ArtworkDownloads";
 import { NetworkError, type RequestOptions } from "../src/wow/net/network";
 import { ICON, VANISHED } from "./fixtures/install/artwork/record";
 import { writeShortcuts } from "./helpers/steamShortcuts";
@@ -198,4 +200,27 @@ test("never on DroidDeck", async () => {
 
   expect(answered.error?.code).toBe("not_on_droiddeck");
   expect(network.asked).toEqual([]);
+});
+
+test("an icon the catalogue pins as anything but a PNG is artwork_unexpected before any download", async () => {
+  const { network, grid } = await engineWith(await recorded());
+  const set = ARTWORK_CATALOGUE["battle-net"].main!;
+  const asked: number[] = [];
+  const artwork = new ArtworkDownloads({
+    network,
+    playOwner: "wowdeck",
+    shortcuts: {
+      owner: async (appId) => {
+        asked.push(appId);
+        return null;
+      },
+    },
+    catalogue: () => ({ ...set, icon: { ...set.icon, url: "https://cdn2.steamgriddb.com/icon/0123456789abcdef.jpg" } }),
+  });
+
+  const refused = await artwork.icon(APP_ID, BATTLE_NET).catch((err: unknown) => err);
+
+  expect(refused).toMatchObject({ code: "artwork_unexpected" });
+  expect(network.asked).toEqual([]);
+  expect(existsSync(grid)).toBe(false);
 });

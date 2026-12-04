@@ -19,11 +19,25 @@
  */
 
 import { join } from "node:path";
-import { CUSTOM_ARTWORK_SLOTS, type ArtworkImage, type CustomArtworkSlot, type PlayOwner } from "../../api/contracts";
+import {
+  CUSTOM_ARTWORK_SLOTS,
+  type ArtworkImage,
+  type CustomArtworkSlot,
+  type PlayOwner,
+  type ShortcutBranding,
+} from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { writeFileAtomic } from "../fs/safe-fs";
 import { NetworkError, ResponseTooLargeError, type NetworkClient } from "../net/network";
-import { ARTWORK_MAX_BYTES, type ArtworkSlot, artworkFor, looksLike, pinnedFormat } from "./ArtworkCatalogue";
+import {
+  ARTWORK_MAX_BYTES,
+  type ArtworkSlot,
+  type ArtworkSlots,
+  artworkFor,
+  looksLike,
+  type PinnedArtwork,
+  pinnedFormat,
+} from "./ArtworkCatalogue";
 import { isShortcutBranding } from "./Brandings";
 import { log, refuseOnDroidDeck } from "./InstallCommon";
 import { isShortcutAppId } from "./Shapes";
@@ -40,6 +54,8 @@ export interface ArtworkDownloadsDeps {
   playOwner: PlayOwner;
   /** Finds the Steam user who has a shortcut, whose grid folder takes its icon. */
   shortcuts: Pick<ShortcutReadBack, "owner">;
+  /** A branding's artwork set; the catalogue's (artworkFor) unless a test names another. */
+  catalogue?: (choice: ShortcutBranding) => ArtworkSlots | null;
 }
 
 export class ArtworkDownloads {
@@ -47,12 +63,13 @@ export class ArtworkDownloads {
 
   /** install.artwork (contracts.ts). Throws an EngineError naming the failure. */
   async image(branding: unknown, slot: unknown): Promise<{ image: ArtworkImage }> {
-    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its shortcuts itself");
-    const set = isShortcutBranding(branding) ? artworkFor(branding) : null;
+    const set = this.setOf(branding);
     if (!set || !isCustomArtworkSlot(slot)) {
       throw new EngineError("invalid_request", "Not an artwork slot of a branding's set");
     }
-    const { format, bytes } = await this.download(set[slot], slot);
+    const pin = set[slot];
+    const format = pinned(pin, slot, ["png", "jpg"]);
+    const bytes = await this.download(pin, slot, format);
     return { image: { slot, format, base64: Buffer.from(bytes).toString("base64") } };
   }
 
@@ -62,15 +79,14 @@ export class ArtworkDownloads {
    * `shortcuts.vdf` has the shortcut. Throws an EngineError naming the failure.
    */
   async icon(appId: unknown, branding: unknown): Promise<{ path: string }> {
-    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its shortcuts itself");
-    const set = isShortcutBranding(branding) ? artworkFor(branding) : null;
+    const set = this.setOf(branding);
     if (!set || !isShortcutAppId(appId)) {
       throw new EngineError("invalid_request", "Not a shortcut appid and a branding's set");
     }
+    const format = pinned(set.icon, "icon", ["png"]);
     const owner = await this.deps.shortcuts.owner(appId);
     if (!owner) throw new EngineError("no_shortcut", "No Steam user has this shortcut");
-    const { format, bytes } = await this.download(set.icon, "icon");
-    if (format !== "png") throw new EngineError("invalid_request", "The catalogue pins no PNG here");
+    const bytes = await this.download(set.icon, "icon", format);
     // The appid is a checked integer, so the name can't leave the folder.
     const path = join(owner.userDir, "config", "grid", `${appId}_icon.png`);
     try {
@@ -82,13 +98,15 @@ export class ArtworkDownloads {
     return { path };
   }
 
-  /** The pinned file's bytes, checked to be the image type its URL names. */
-  private async download(
-    { id, url }: { id: number; url: string },
-    slot: ArtworkSlot,
-  ): Promise<{ format: ArtworkImage["format"]; bytes: Uint8Array }> {
-    const format = pinnedFormat(url);
-    if (!format) throw new EngineError("invalid_request", "The catalogue pins no PNG or JPEG here");
+  /** `branding`'s artwork set, or null when it names none; never on DroidDeck. */
+  private setOf(branding: unknown): ArtworkSlots | null {
+    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its shortcuts itself");
+    if (!isShortcutBranding(branding)) return null;
+    return (this.deps.catalogue ?? artworkFor)(branding);
+  }
+
+  /** The pinned file's bytes, checked to be a `format` image. */
+  private async download({ id, url }: PinnedArtwork, slot: ArtworkSlot, format: ArtworkImage["format"]): Promise<Uint8Array> {
     let bytes: Uint8Array;
     try {
       bytes = await this.deps.network.getBytes(url, { maxBytes: ARTWORK_MAX_BYTES, timeoutMs: TIMEOUT_MS });
@@ -107,8 +125,19 @@ export class ArtworkDownloads {
       log({ check: "artwork", slot, id, outcome: "artwork_unexpected", bytes: bytes.length });
       throw new EngineError("artwork_unexpected", failureText("artwork_unexpected"));
     }
-    return { format, bytes };
+    return bytes;
   }
+}
+
+/**
+ * The format `pin`'s URL names, when `slot` takes it. Any other is a
+ * catalogue defect, refused as artwork_unexpected before anything is fetched.
+ */
+function pinned<F extends ArtworkImage["format"]>(pin: PinnedArtwork, slot: ArtworkSlot, takes: readonly F[]): F {
+  const format = pinnedFormat(pin.url);
+  if (format && (takes as readonly string[]).includes(format)) return format as F;
+  log({ check: "artwork", slot, id: pin.id, outcome: "artwork_unexpected", pinned: format });
+  throw new EngineError("artwork_unexpected", failureText("artwork_unexpected"));
 }
 
 function failureText(code: "artwork_vanished" | "artwork_unreachable" | "artwork_unexpected"): string {
