@@ -13,7 +13,7 @@
  * frontend for Steam's `SetCustomArtworkForApp` and keeps nothing on disk.
  * install.icon (#411) saves the icon instead, because Steam's
  * `SetShortcutIcon` takes a file that stays there. It goes in the grid
- * folder of the Steam user who has the shortcut (ADR 0024): Steam can
+ * folder of the one Steam user who has the shortcut (ADR 0024): Steam can
  * always read its own folder, and WoWDeck's data folder may sit where
  * Steam's container can't see it.
  */
@@ -52,8 +52,8 @@ function isCustomArtworkSlot(value: unknown): value is CustomArtworkSlot {
 export interface ArtworkDownloadsDeps {
   network: NetworkClient;
   playOwner: PlayOwner;
-  /** Finds the Steam user who has a shortcut, whose grid folder takes its icon. */
-  shortcuts: Pick<ShortcutReadBack, "owner">;
+  /** Finds the Steam users who have a shortcut; the one user's grid folder takes its icon. */
+  shortcuts: Pick<ShortcutReadBack, "owners">;
   /** A branding's artwork set; the catalogue's (artworkFor) unless a test names another. */
   catalogue?: (choice: ShortcutBranding) => ArtworkSlots | null;
 }
@@ -75,7 +75,7 @@ export class ArtworkDownloads {
 
   /**
    * install.icon (contracts.ts): the set's icon, saved as
-   * `<appId>_icon.png` in the grid folder of the Steam user whose
+   * `<appId>_icon.png` in the grid folder of the one Steam user whose
    * `shortcuts.vdf` has the shortcut. Throws an EngineError naming the failure.
    */
   async icon(appId: unknown, branding: unknown): Promise<{ path: string }> {
@@ -84,8 +84,11 @@ export class ArtworkDownloads {
       throw new EngineError("invalid_request", "Not a shortcut appid and a branding's set");
     }
     const format = pinned(set.icon, "icon", ["png"]);
-    const owner = await this.deps.shortcuts.owner(appId);
+    const owners = await this.deps.shortcuts.owners(appId);
+    const owner = owners[0];
     if (!owner) throw new EngineError("no_shortcut", "No Steam user has this shortcut");
+    // With several, the engine can't tell which user's Steam made it, and never guesses (ADR 0024).
+    if (owners.length > 1) throw new EngineError("shortcut_ambiguous", "More than one Steam user has this shortcut");
     const bytes = await this.download(set.icon, "icon", format);
     // The appid is a checked integer, so the name can't leave the folder.
     const path = join(owner.userDir, "config", "grid", `${appId}_icon.png`);

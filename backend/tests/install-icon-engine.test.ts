@@ -62,16 +62,23 @@ class CountingNetwork extends ReplayNetwork {
 
 /**
  * The engine over a home whose Steam user `owner` has shortcut APP_ID, and
- * user 100 another shortcut (null owner: no user has APP_ID). `grid`: the
- * owner's grid folder, where the icon goes.
+ * user 100 another shortcut (null owner: no user has APP_ID). With `shared`,
+ * user 100 has APP_ID too. `grid`: the owner's grid folder, where the icon
+ * goes.
  */
-async function engineWith(cassette: Cassette, { droidDeck = false, owner = "54679723" as string | null } = {}) {
+async function engineWith(
+  cassette: Cassette,
+  { droidDeck = false, owner = "54679723" as string | null, shared = false } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-icon-"));
   roots.push(root);
   const home = join(root, "home");
   const steam = join(home, ".local/share/Steam");
   mkdirSync(steam, { recursive: true });
-  writeShortcuts(steam, [{ appId: 2552495226, name: "Project Ebonhold", exe: "/opt/ebonhold/Wow.exe" }]);
+  writeShortcuts(steam, [
+    { appId: 2552495226, name: "Project Ebonhold", exe: "/opt/ebonhold/Wow.exe" },
+    ...(shared ? [{ appId: APP_ID, name: "Battle.net", exe: "/bnet/Battle.net Launcher.exe" }] : []),
+  ]);
   if (owner) writeShortcuts(steam, [{ appId: APP_ID, name: "Battle.net", exe: "/bnet/Battle.net Launcher.exe" }], owner);
   const system = join(root, "system");
   mkdirSync(join(system, "usr/local/bin"), { recursive: true });
@@ -121,6 +128,18 @@ test("a shortcut no Steam user has is no_shortcut: nothing is fetched or saved",
   expect(answered.result).toBeNull();
   expect(answered.error?.code).toBe("no_shortcut");
   expect(network.asked).toEqual([]);
+  expect(existsSync(join(steam, "userdata/100/config/grid"))).toBe(false);
+});
+
+test("a shortcut two Steam users have is shortcut_ambiguous: no user is guessed, nothing is fetched or saved", async () => {
+  const { engine, network, steam, grid } = await engineWith(await recorded(), { shared: true });
+
+  const answered = await engine.call("install.icon", { appId: APP_ID, branding: BATTLE_NET });
+
+  expect(answered.result).toBeNull();
+  expect(answered.error?.code).toBe("shortcut_ambiguous");
+  expect(network.asked).toEqual([]);
+  expect(existsSync(grid)).toBe(false);
   expect(existsSync(join(steam, "userdata/100/config/grid"))).toBe(false);
 });
 
@@ -210,9 +229,9 @@ test("an icon the catalogue pins as anything but a PNG is artwork_unexpected bef
     network,
     playOwner: "wowdeck",
     shortcuts: {
-      owner: async (appId) => {
+      owners: async (appId) => {
         asked.push(appId);
-        return null;
+        return [];
       },
     },
     catalogue: () => ({ ...set, icon: { ...set.icon, url: "https://cdn2.steamgriddb.com/icon/0123456789abcdef.jpg" } }),
@@ -221,6 +240,7 @@ test("an icon the catalogue pins as anything but a PNG is artwork_unexpected bef
   const refused = await artwork.icon(APP_ID, BATTLE_NET).catch((err: unknown) => err);
 
   expect(refused).toMatchObject({ code: "artwork_unexpected" });
+  expect(asked).toEqual([]);
   expect(network.asked).toEqual([]);
   expect(existsSync(grid)).toBe(false);
 });

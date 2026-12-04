@@ -24,11 +24,16 @@ export class ShortcutReadBack {
    * holds nothing: the caller asks again.
    */
   async find(appId: number): Promise<SavedShortcut | null> {
-    return (await this.owner(appId))?.shortcut ?? null;
+    return (await this.owners(appId))[0]?.shortcut ?? null;
   }
 
-  /** As `find`, with the user folder that has the shortcut: the first Steam user whose file holds it. */
-  async owner(appId: number): Promise<OwnedShortcut | null> {
+  /**
+   * Every Steam user whose `shortcuts.vdf` holds this appid, with their
+   * user folder. Several users can each have a shortcut with the same appid;
+   * the caller decides what that means, never by picking one.
+   */
+  async owners(appId: number): Promise<OwnedShortcut[]> {
+    const owners: OwnedShortcut[] = [];
     for (const root of this.steamHomes()) {
       for (const user of await listDirectory(join(root, "userdata"))) {
         if (!user.isDirectory) continue;
@@ -46,13 +51,13 @@ export class ShortcutReadBack {
         }
         const found = shortcuts.find((shortcut) => shortcut.appId === appId);
         if (found) {
-          return {
+          owners.push({
             shortcut: { appId, name: found.name ?? "", exe: found.exe, startDir: found.startDir, icon: found.icon ?? "" },
             userDir: user.path,
-          };
+          });
         }
       }
     }
-    return null;
+    return owners;
   }
 }

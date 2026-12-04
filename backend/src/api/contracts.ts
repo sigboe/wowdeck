@@ -1891,13 +1891,15 @@ export interface MethodMap {
    * So the engine downloads the catalogue's pinned 256×256 PNG from
    * `cdn2.steamgriddb.com` (no API key), checks it is a PNG by its magic
    * bytes, and saves it as `<appId>_icon.png` in the `config/grid` folder
-   * of the Steam user whose `shortcuts.vdf` has the shortcut (ADR 0024),
+   * of the one Steam user whose `shortcuts.vdf` has the shortcut (ADR 0024),
    * one file per shortcut. Saving again replaces the file atomically; a
    * failed download leaves any earlier file as it was. The file is data,
    * never run. `path`: the saved file, for SetShortcutIcon.
    * `error.code`: "invalid_request" (not a shortcut appid, or a set the
    * branding doesn't have), "not_on_droiddeck", "no_shortcut" (no Steam
    * user's `shortcuts.vdf` has the appid; nothing is fetched),
+   * "shortcut_ambiguous" (more than one user's has it: no user is guessed,
+   * nothing is fetched, and the shortcut keeps Steam's default icon),
    * "artwork_vanished", "artwork_unreachable" or "artwork_unexpected" (as
    * install.artwork; a pinned icon that isn't a PNG is refused before
    * anything is fetched), or "artwork_unsaved" (the file couldn't be

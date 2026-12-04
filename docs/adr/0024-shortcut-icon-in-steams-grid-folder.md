@@ -1,6 +1,6 @@
 # The shortcut's icon goes in Steam's grid folder
 
-Accepted 2026-12-04.
+Accepted 2026-12-04, for Install WoW (#411).
 
 Install WoW gives each shortcut it creates the icon of the chosen
 branding's artwork set (ADR 0021). Steam refuses the icon in
@@ -22,8 +22,9 @@ shortcut, next to the art Steam itself writes for that shortcut. Steam can
 always read that folder. The decky-steamgriddb plugin (v1.8.1) saves
 shortcut icons by the same name in the same place. The engine replaces the
 file atomically and writes nothing else in Steam's userdata. It never
-guesses a user: when no user's `shortcuts.vdf` has the appid, it saves
-nothing. The frontend still sets the icon through `SetShortcutIcon`, never
+guesses a user: when no user's `shortcuts.vdf` has the appid, or more
+than one user's has it, it saves nothing and the shortcut keeps Steam's
+default icon. The frontend still sets the icon through `SetShortcutIcon`, never
 by editing `shortcuts.vdf`, and waits until `shortcuts.vdf` holds the path.
 
 This is the one file WoWDeck writes into Steam's userdata. Everything else

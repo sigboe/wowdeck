@@ -200,7 +200,7 @@ test("a catalogue entry pinned to neither a PNG nor a JPEG is artwork_unexpected
   const artwork = new ArtworkDownloads({
     network,
     playOwner: "wowdeck",
-    shortcuts: { owner: async () => null },
+    shortcuts: { owners: async () => [] },
     catalogue: () => misPinned("grid", "https://cdn2.steamgriddb.com/grid/0123456789abcdef.webp"),
   });
 
