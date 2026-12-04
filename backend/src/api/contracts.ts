@@ -2320,7 +2320,9 @@ export interface MethodMap {
   /**
    * Remove an installation from the list (never touches WoW files). A
    * recovery-required one is refused ("recovery_required"); an unavailable
-   * one is removed, its recovery information kept as it is.
+   * one is removed, its recovery information kept as it is. Fires
+   * addons.changed, and linkedGames.changed: the Steam games found for it
+   * are no longer linked.
    */
   "installations.remove": {
     params: { installationId: string };

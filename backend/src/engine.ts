@@ -233,11 +233,15 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       }
     },
   };
-  // Removing an installation is a guarded turn of the addon gate.
+  // Removing an installation is a guarded turn of the addon gate. Its
+  // found Steam games go with it, so Steam's pages hear the linked games too.
   const installationService: InstallationService = new InstallationService(
     store,
     (installationId, removeEntry): Promise<void> => service.removeInstallation(installationId, removeEntry),
-    () => addonEvents.addonsChanged([]),
+    () => {
+      addonEvents.addonsChanged([]);
+      server.emit("linkedGames.changed", linkedGames.get());
+    },
     // The one place the removable media folder reaches: Find WoW reads it back from the probe.
     availabilityProbe({ ...config.availability, removableMedia: config.removableMedia?.root }),
   );
