@@ -1150,6 +1150,9 @@ export type ShortcutBranding = {
 export const CUSTOM_ARTWORK_SLOTS = ["grid", "wideGrid", "hero", "logo"] as const;
 export type CustomArtworkSlot = (typeof CUSTOM_ARTWORK_SLOTS)[number];
 
+/** A Steam library slot a shortcut's artwork fills: the custom artwork slots and the icon. */
+export type ArtworkSlot = CustomArtworkSlot | "icon";
+
 /**
  * One artwork image as install.artwork hands it over: the file's bytes in
  * base64, and its format as `SetCustomArtworkForApp` takes it. Data only,

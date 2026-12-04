@@ -15,7 +15,9 @@
 
 import {
   CUSTOM_ARTWORK_SLOTS,
+  type ArtworkSlot,
   type CustomArtworkSlot,
+  type Settled,
   type ShortcutBranding,
 } from "../backend/src/api/contracts";
 import { engine } from "./engineLink";
@@ -47,7 +49,7 @@ const ASSET_TYPE: Readonly<Record<CustomArtworkSlot, number>> = {
 
 /** What became of a slot: the chosen set's image is set, or Steam's default stays. */
 export type SlotOutcome = "set" | "default";
-export type FilledSlots = Record<CustomArtworkSlot | "icon", SlotOutcome>;
+export type FilledSlots = Record<ArtworkSlot, SlotOutcome>;
 
 export interface ShortcutArtworkDeps {
   /** Steam's client API, or undefined when this Steam build lacks it. */
@@ -70,6 +72,21 @@ function refused(answer: unknown): boolean {
   return (answer as { result: unknown }).result !== 1;
 }
 
+/**
+ * The engine's answer for `what` (a slot's artwork, or the icon); null,
+ * after a warning, when it failed or never came. Never throws.
+ */
+async function fromEngine<T>(what: string, call: () => Promise<Settled<T>>): Promise<T | null> {
+  try {
+    const { result, error } = await call();
+    if (!error && result) return result;
+    console.warn(`wowdeck: no ${what} for the shortcut (${error?.code ?? "no answer"})`);
+  } catch {
+    console.warn(`wowdeck: no ${what} for the shortcut (engine call failed)`);
+  }
+  return null;
+}
+
 export function createShortcutArtwork({ apps, rpc, wait }: ShortcutArtworkDeps) {
   /** One slot: the engine's image, then Steam. Never throws. */
   async function fillSlot(
@@ -78,20 +95,11 @@ export function createShortcutArtwork({ apps, rpc, wait }: ShortcutArtworkDeps) 
     branding: ShortcutBranding,
     slot: CustomArtworkSlot,
   ): Promise<SlotOutcome> {
-    let image;
-    try {
-      const { result, error } = await rpc("install.artwork", { branding, slot });
-      if (error || !result) {
-        console.warn(
-          `wowdeck: no ${slot} artwork for the shortcut (${error?.code ?? "no answer"})`,
-        );
-        return "default";
-      }
-      image = result.image;
-    } catch {
-      console.warn(`wowdeck: no ${slot} artwork for the shortcut (engine call failed)`);
-      return "default";
-    }
+    const downloaded = await fromEngine(`${slot} artwork`, () =>
+      rpc("install.artwork", { branding, slot }),
+    );
+    if (!downloaded) return "default";
+    const { image } = downloaded;
     try {
       const answer = await steam.SetCustomArtworkForApp(
         appId,
@@ -125,18 +133,9 @@ export function createShortcutArtwork({ apps, rpc, wait }: ShortcutArtworkDeps) 
     appId: number,
     branding: ShortcutBranding,
   ): Promise<SlotOutcome> {
-    let path;
-    try {
-      const { result, error } = await rpc("install.icon", { appId, branding });
-      if (error || !result) {
-        console.warn(`wowdeck: no icon for the shortcut (${error?.code ?? "no answer"})`);
-        return "default";
-      }
-      path = result.path;
-    } catch {
-      console.warn("wowdeck: no icon for the shortcut (engine call failed)");
-      return "default";
-    }
+    const saved = await fromEngine("icon", () => rpc("install.icon", { appId, branding }));
+    if (!saved) return "default";
+    const { path } = saved;
     try {
       setIcon(appId, path);
     } catch {

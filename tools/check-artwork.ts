@@ -20,11 +20,10 @@
  * saves every answer as tools/check-artwork.test.ts replays it.
  */
 
-import type { ArtworkSetId, BrandingId } from "../backend/src/api/contracts";
+import type { ArtworkSetId, ArtworkSlot, BrandingId } from "../backend/src/api/contracts";
 import {
   ARTWORK_CATALOGUE,
   ARTWORK_MAX_BYTES,
-  type ArtworkSlot,
   gridSlotFor,
   looksLike,
   type PinnedArtwork,

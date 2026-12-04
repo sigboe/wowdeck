@@ -5,7 +5,8 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { ARTWORK_CATALOGUE, type ArtworkSlot, artworkFor, gridSlotFor } from "../src/wow/install/ArtworkCatalogue";
+import type { ArtworkSlot } from "../src/api/contracts";
+import { ARTWORK_CATALOGUE, artworkFor, gridSlotFor } from "../src/wow/install/ArtworkCatalogue";
 import { BRANDINGS } from "../src/wow/install/Brandings";
 
 const SLOTS: readonly ArtworkSlot[] = ["grid", "wideGrid", "hero", "logo", "icon"];

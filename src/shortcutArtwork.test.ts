@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type {
   ArtworkImage,
+  ArtworkSlot,
   CustomArtworkSlot,
   ShortcutBranding,
 } from "../backend/src/api/contracts";
@@ -30,7 +31,7 @@ const iconPath = (appId: number) =>
  * reads `steam`'s saved icon back, as the engine reads `shortcuts.vdf`.
  */
 function engineWith(
-  failing: Partial<Record<CustomArtworkSlot | "icon", string>> = {},
+  failing: Partial<Record<ArtworkSlot, string>> = {},
   steam: { savedIcons: Map<number, string> } = { savedIcons: new Map() },
 ) {
   const answers: Answers = {

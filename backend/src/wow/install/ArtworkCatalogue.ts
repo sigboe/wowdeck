@@ -12,10 +12,7 @@
  * Pure data and pure functions: the frontend imports it as it is.
  */
 
-import type { ArtworkImage, ArtworkSetId, BrandingId, ShortcutBranding } from "../../api/contracts";
-
-/** A Steam library slot a shortcut's artwork fills. */
-export type ArtworkSlot = "grid" | "wideGrid" | "hero" | "logo" | "icon";
+import type { ArtworkImage, ArtworkSetId, ArtworkSlot, BrandingId, ShortcutBranding } from "../../api/contracts";
 
 /**
  * The largest file Install WoW downloads; a larger one is artwork_unexpected

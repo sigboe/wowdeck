@@ -22,6 +22,7 @@ import { join } from "node:path";
 import {
   CUSTOM_ARTWORK_SLOTS,
   type ArtworkImage,
+  type ArtworkSlot,
   type CustomArtworkSlot,
   type PlayOwner,
   type ShortcutBranding,
@@ -31,7 +32,6 @@ import { writeFileAtomic } from "../fs/safe-fs";
 import { NetworkError, ResponseTooLargeError, type NetworkClient } from "../net/network";
 import {
   ARTWORK_MAX_BYTES,
-  type ArtworkSlot,
   type ArtworkSlots,
   artworkFor,
   looksLike,
