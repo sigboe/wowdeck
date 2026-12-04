@@ -6,7 +6,17 @@
  */
 
 import { afterEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ShortcutBranding } from "../src/api/contracts";
@@ -63,12 +73,13 @@ class CountingNetwork extends ReplayNetwork {
 /**
  * The engine over a home whose Steam user `owner` has shortcut APP_ID, and
  * user 100 another shortcut (null owner: no user has APP_ID). With `shared`,
- * user 100 has APP_ID too. `grid`: the owner's grid folder, where the icon
- * goes.
+ * user 100 has APP_ID too. With `linkedHome`, `~/.steam/steam` is a symlink
+ * to `~/.local/share/Steam`, as SteamOS and Jovian set it up. `grid`: the
+ * owner's grid folder, where the icon goes.
  */
 async function engineWith(
   cassette: Cassette,
-  { droidDeck = false, owner = "54679723" as string | null, shared = false } = {},
+  { droidDeck = false, owner = "54679723" as string | null, shared = false, linkedHome = false } = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-icon-"));
   roots.push(root);
@@ -80,6 +91,10 @@ async function engineWith(
     ...(shared ? [{ appId: APP_ID, name: "Battle.net", exe: "/bnet/Battle.net Launcher.exe" }] : []),
   ]);
   if (owner) writeShortcuts(steam, [{ appId: APP_ID, name: "Battle.net", exe: "/bnet/Battle.net Launcher.exe" }], owner);
+  if (linkedHome) {
+    mkdirSync(join(home, ".steam"), { recursive: true });
+    symlinkSync(steam, join(home, ".steam/steam"));
+  }
   const system = join(root, "system");
   mkdirSync(join(system, "usr/local/bin"), { recursive: true });
   if (droidDeck) {
@@ -118,6 +133,15 @@ test("the set's icon is saved as <appid>_icon.png in the grid folder of the Stea
   expect(existsSync(join(steam, "userdata/100/config/grid"))).toBe(false);
   expect(existsSync(join(data, "shortcut-icons"))).toBe(false);
   expect(network.asked).toEqual([ICON]);
+});
+
+test("a user reached through both Steam homes (~/.steam/steam links to ~/.local/share/Steam) is one owner, not two", async () => {
+  const { engine, grid } = await engineWith(await recorded(), { linkedHome: true });
+
+  const answered = await engine.call("install.icon", { appId: APP_ID, branding: BATTLE_NET });
+
+  expect(answered).toEqual({ result: { path: join(grid, ICON_FILE) }, error: null });
+  expect(readdirSync(grid)).toEqual([ICON_FILE]);
 });
 
 test("a shortcut no Steam user has is no_shortcut: nothing is fetched or saved", async () => {

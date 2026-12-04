@@ -4,6 +4,7 @@
  * Steam has written it to a user's `shortcuts.vdf`.
  */
 
+import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import type { SavedShortcut } from "../../api/contracts";
 import { listDirectory } from "../fs/safe-fs";
@@ -30,13 +31,19 @@ export class ShortcutReadBack {
   /**
    * Every Steam user whose `shortcuts.vdf` holds this appid, with their
    * user folder. Several users can each have a shortcut with the same appid;
-   * the caller decides what that means, never by picking one.
+   * the caller decides what that means, never by picking one. A user
+   * folder reached through two Steam homes (`~/.steam/steam` links to
+   * `~/.local/share/Steam` on SteamOS and Jovian) counts once.
    */
   async owners(appId: number): Promise<OwnedShortcut[]> {
     const owners: OwnedShortcut[] = [];
+    const seen = new Set<string>();
     for (const root of this.steamHomes()) {
       for (const user of await listDirectory(join(root, "userdata"))) {
         if (!user.isDirectory) continue;
+        const real = await realpath(user.path).catch(() => user.path);
+        if (seen.has(real)) continue;
+        seen.add(real);
         let bytes: Uint8Array;
         try {
           bytes = await Bun.file(join(user.path, "config/shortcuts.vdf")).bytes();
