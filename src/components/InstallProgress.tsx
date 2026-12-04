@@ -27,6 +27,15 @@ export interface CancelConfirmText {
 /** Show Cancel's confirmation; `onOK` cancels. Steam's ConfirmModal unless a test passes one. */
 export type ConfirmCancel = (text: CancelConfirmText, onOK: () => void) => void;
 
+/**
+ * Steam's footer focuses the button `focusButton` names: "secondary" is
+ * Keep download, so a stray A deletes nothing (S12). @decky/ui doesn't
+ * type it (DEVICE kaptan 2026-12-04: read from Steam's ConfirmModal, and
+ * the dialog opened on Keep download). Missing in a later Steam: the
+ * dialog opens on Cancel download, as before.
+ */
+const FOCUS_KEEP = { focusButton: "secondary" } as Record<string, unknown>;
+
 const confirmWithSteam: ConfirmCancel = ({ title, description }, onOK) => {
   showModal(
     <ConfirmModal
@@ -34,6 +43,8 @@ const confirmWithSteam: ConfirmCancel = ({ title, description }, onOK) => {
       strDescription={description}
       strOKButtonText="Cancel download"
       strCancelButtonText="Keep download"
+      bDestructiveWarning
+      {...FOCUS_KEEP}
       onOK={onOK}
     />,
     window,
@@ -73,13 +84,17 @@ function useDownloadControls({
       if (download?.phase === "paused") void store.resume();
       else void store.pause();
     },
-    cancel(client: string) {
+    /** Confirm, then cancel; `onConfirmed` runs first (Keep download runs nothing). */
+    cancel(client: string, onConfirmed?: () => void) {
       confirmCancel(
         {
           title: "Cancel the download?",
           description: `WoWDeck stops downloading ${client} and deletes what it downloaded. Battle.net stays installed.`,
         },
-        () => void store.cancel(),
+        () => {
+          onConfirmed?.();
+          void store.cancel();
+        },
       );
     },
   };
@@ -175,10 +190,12 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
     <FactLine facts={view.facts} style={descriptionStyle} />
   ) : undefined;
   const toggle = view.canResume ? "resume" : view.canPause ? "pause" : "resuming";
-  const cancel = () => {
-    if (focus) rememberFocus(focus.view, focus.key);
-    controls.cancel(view.client);
-  };
+  // Keep download returns focus to Cancel (S36): focus memory still names
+  // it. A confirmed cancel takes Cancel away, so focus goes to the row.
+  const cancel = () =>
+    controls.cancel(view.client, () => {
+      if (focus) rememberFocus(focus.view, focus.key);
+    });
 
   return (
     <>

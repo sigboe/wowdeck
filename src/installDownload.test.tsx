@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { act } from "react";
+import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { deckyUiStub } from "./deckyUiStub";
@@ -12,7 +12,15 @@ mock.module("@decky/api", () => ({
   FileSelectionType: { FOLDER: 1 },
   openFilePicker: () => Promise.reject(new Error("no picker in this test")),
 }));
-mock.module("@decky/ui", () => deckyUiStub);
+/** Modals the widget showed through Steam's showModal (its own Cancel confirmation). */
+const modals: ReactElement[] = [];
+mock.module("@decky/ui", () => ({
+  ...deckyUiStub,
+  showModal: (element: ReactElement) => {
+    modals.push(element);
+    return { Close: () => {} };
+  },
+}));
 
 const { FindWowWidget } = await import("./components/FindWowWidget");
 const { createInstallWow } = await import("./installWow");
@@ -38,6 +46,7 @@ beforeEach(() => {
   container = dom.window.document.getElementById("root")!;
   root = createRoot(container);
   forgetFocus(QAM_VIEW.installed);
+  modals.length = 0;
 });
 
 afterEach(async () => {
@@ -72,7 +81,11 @@ const at = (changes: Partial<InstallDownload>): InstallDownload => ({ ...DOWNLOA
  * Battle.net shortcut the handoff's button starts; `confirms` each Cancel
  * confirmation shown, whose OK the test runs.
  */
-function widgetOn(download: InstallDownload | null, answers: Answers = {}) {
+function widgetOn(
+  download: InstallDownload | null,
+  answers: Answers = {},
+  { steamConfirm = false }: { steamConfirm?: boolean } = {},
+) {
   const fake = createFakeEngine({
     "install.available": { available: true },
     "install.downloadState": { download },
@@ -118,7 +131,9 @@ function widgetOn(download: InstallDownload | null, answers: Answers = {}) {
               opened.push(appId);
               return steamStarts;
             },
-            confirmCancel: (text, ok) => confirms.push({ ...text, ok }),
+            ...(!steamConfirm && {
+              confirmCancel: (text, ok) => confirms.push({ ...text, ok }),
+            }),
           }}
         />,
       ),
@@ -357,6 +372,7 @@ describe("Pause, Resume and Cancel in the widget", () => {
       "install.cancel": { result: { download: at({ phase: "cancelled" }) }, error: null },
     });
     await widget.render();
+    rememberFocus(QAM_VIEW.installed, "installWow.cancel");
 
     await press("Cancel");
     expect(widget.confirms.map(({ title, description }) => ({ title, description }))).toEqual([
@@ -367,13 +383,27 @@ describe("Pause, Resume and Cancel in the widget", () => {
       },
     ]);
     expect(widget.fake.log).not.toContain("install.cancel {}");
-    // The modal unmounted the panel (G4): focus comes back where the progress was.
-    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow");
+    // The modal unmounted the panel (G4): Keep download brings focus back to Cancel (S36).
+    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow.cancel");
 
     await act(async () => widget.confirms[0]!.ok());
+    // Confirmed, Cancel goes with the download: focus lands where the progress was.
+    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow");
     expect(widget.fake.log).toContain("install.cancel {}");
     expect(text()).not.toContain("Classic Era");
     expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Install WoW"]);
+  });
+
+  test("Steam's confirmation opens on Keep download, so a stray A deletes nothing (S12)", async () => {
+    const widget = widgetOn(DOWNLOADING, {}, { steamConfirm: true });
+    await widget.render();
+
+    await press("Cancel");
+    const props = modals[0]!.props as Record<string, unknown>;
+    expect(props.strOKButtonText).toBe("Cancel download");
+    expect(props.strCancelButtonText).toBe("Keep download");
+    expect(props.focusButton).toBe("secondary");
+    expect(props.bDestructiveWarning).toBe(true);
   });
 
   test("a refused cancel says why", async () => {
