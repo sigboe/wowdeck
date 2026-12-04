@@ -12,7 +12,7 @@ import {
 } from "../installDownloadView";
 import { downloadInProgress } from "../installRun";
 import { rememberedFocus, rememberFocus } from "../focusMemory";
-import { descriptionStyle, STEAM } from "../steamTheme";
+import { descriptionStyle, STEAM, STEAM_FONT } from "../steamTheme";
 import { FactLine } from "./FactLine";
 import { FocusSlot, focusTarget } from "./FocusSlot";
 import { ProgressRow } from "./ProgressRow";
@@ -109,6 +109,7 @@ export interface InstallProgressProps extends DownloadControlProps {
   focus?: { view: string; key: string };
 }
 
+/** The phase beside the spinner, in the look of the bar's own status line, on Steam's type scale (S20). */
 const statusStyle = {
   display: "flex",
   justifyContent: "flex-end",
@@ -116,7 +117,7 @@ const statusStyle = {
   gap: "6px",
   height: "22px",
   color: STEAM.primary,
-  fontSize: "13px",
+  fontSize: STEAM_FONT.small,
   fontWeight: 700,
   textTransform: "uppercase",
 } as const;
