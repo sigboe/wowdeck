@@ -384,12 +384,6 @@ stays removed. Restoring keeps its Auto updates, Hide and display name. A name
 supplied when adding its folder replaces the saved name. No files are deleted.
 _Avoid_: blacklist, ignored installation, deleted installation
 
-**Unavailable installation**:
-An installation whose folder can't be reached right now, such as one on an SD
-card that's out. WoWDeck keeps it and pauses its addon work until the folder
-returns. It is never removed for being unavailable.
-_Avoid_: missing, broken, offline installation
-
 **Linked game**:
 A Steam library game WoWDeck adds addon updates and Play to: the section on
 its game page, the badge on its tile and the WoW version choice on Play.
@@ -603,10 +597,20 @@ while the download already runs, and another branding renames the shortcut.
 A shortcut the player made keeps its name.
 _Avoid_: theme, skin, art pack
 
+**Card**:
+An SD card or USB drive that holds a WoW folder. A card that Install WoW set up
+also holds its own Battle.net and WoWDeck's marker, which names the card with
+an id of its own. WoWDeck shows a card by its label, or as "SD card" or "USB
+drive" when it has none.
+_Avoid_: removable drive, external drive, SD (in UI text)
+
 **Adopt**:
-WoWDeck creating the Steam shortcut for a WoW it installed on an SD card or
-drive that was set up on another machine, with the branding chosen there.
-It happens by itself when the card is inserted.
+WoWDeck creating the Steam shortcut for the Battle.net on a card that was set
+up on another machine, with the branding chosen there. It happens by itself
+when the card is inserted, and WoWDeck gets the card's Battle.net ready in the
+background. A machine adopts a card once: the shortcut stays while the card
+is out, follows the card to a new path, and isn't adopted again after the
+player removes it, until they run Find WoW installations.
 _Avoid_: import, restore, re-add
 
 ## Addon archives
