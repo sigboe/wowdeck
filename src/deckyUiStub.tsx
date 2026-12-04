@@ -136,18 +136,25 @@ export const deckyUiStub = {
   // Steam's ProgressBarWithInfo is itself a Field row: its label and B action.
   ProgressBarWithInfo: ({
     label,
+    description,
     sOperationText,
+    nProgress,
     onCancelButton,
     onCancelActionDescription,
   }: {
     label?: ReactNode;
+    description?: ReactNode;
     sOperationText?: ReactNode;
+    nProgress?: number;
     onCancelButton?: () => void;
     onCancelActionDescription?: string;
   }) => (
     <div>
       <b>{label}</b>
-      <div role="progressbar">{sOperationText}</div>
+      <div role="progressbar" aria-valuenow={nProgress}>
+        {sOperationText}
+      </div>
+      {description && <i>{description}</i>}
       {onCancelButton && (
         <footer>
           <button onClick={onCancelButton}>B: {onCancelActionDescription}</button>

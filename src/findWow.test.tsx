@@ -260,7 +260,7 @@ describe("My Addons Find WoW widget", () => {
   test("Add WoW folder runs the shared flow: a two-version folder is added at once", async () => {
     const oldWindow = globalThis.window;
     const oldDocument = globalThis.document;
-    const dom = new JSDOM('<div id="widget-root"></div>');
+    const dom = new JSDOM('<div id="widget-root"></div>', { pretendToBeVisual: true });
     globalThis.window = dom.window as unknown as Window & typeof globalThis;
     globalThis.document = dom.window.document;
     Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {

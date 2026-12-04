@@ -68,12 +68,13 @@ mock.module("@decky/ui", () => ({
 const { FindWowWidget } = await import("./components/FindWowWidget");
 const { createInstallWow } = await import("./installWow");
 const { createBattleNetSetup } = await import("./battleNetSetup");
+const { createInstallDownload } = await import("./installDownload");
 const { createBattleNetShortcut } = await import("./battleNetShortcut");
 const { createShortcutArtwork } = await import("./shortcutArtwork");
 const { createEventRouter } = await import("./engineLink");
 const { rememberedFocus, forgetFocus } = await import("./focusMemory");
 const { QAM_VIEW } = await import("./qamState");
-const { BATTLE_NET_ROWS, BRANDING_ROWS, CLIENT_ROWS, FOLDER_ROWS, RUN_ROWS } =
+const { BATTLE_NET_ROWS, BRANDING_ROWS, CLIENT_ROWS, FOLDER_ROWS, RUN_ROWS, openInstallWowModal } =
   await import("./components/InstallWowModal");
 
 let dom: JSDOM;
@@ -86,7 +87,7 @@ const env = globalThis as { window?: unknown; document?: unknown };
 const old = { window: env.window, document: env.document };
 
 beforeEach(() => {
-  dom = new JSDOM('<div id="root"></div>');
+  dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true });
   Object.assign(globalThis, {
     window: dom.window,
     document: dom.window.document,
@@ -196,8 +197,15 @@ function wizardOn(
           void log.push(`shortcut.artwork ${appId} ${branding}/${set}`),
     steam: { read: async () => steam },
   });
+  downloads.set(wizard, createInstallDownload({ rpc: fake.rpc, events: router }));
   return { fake, wizard, log };
 }
+
+/** Each wizard's download store, on the same fake engine (the widget's progress reads it). */
+const downloads = new WeakMap<
+  ReturnType<typeof createInstallWow>,
+  ReturnType<typeof createInstallDownload>
+>();
 
 const buttons = () => [...container.querySelectorAll("button")].map((b) => b.textContent);
 
@@ -226,7 +234,7 @@ function renderWidget(
         result={null}
         onDetect={() => {}}
         session={{ addInstallation: async () => [] }}
-        installWow={{ wizard, show }}
+        installWow={{ wizard, show, download: downloads.get(wizard) }}
       />,
     ),
   );
@@ -1088,8 +1096,12 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
       ...ready(),
       "install.downloadState": { download: downloadIn("downloading") },
     });
+    // The widget shows the download's progress in Install WoW's place (#416);
+    // opened anyway (a reload mid-run), the wizard shows the run it finds.
+    await renderWidget(wizard);
+    expect(buttons()).not.toContain("Install WoW");
 
-    await openFromWidget(wizard);
+    await act(async () => openInstallWowModal({ wizard, show }));
 
     expect(modal()!.textContent).toContain(FIRST_PLAY);
     expect(modal()!.textContent).toContain("Classic Era is downloading");

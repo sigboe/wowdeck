@@ -56,6 +56,7 @@ import type { StatusInfo } from "./types";
 import { rememberEngineHome } from "./pickerStart";
 import { readGameplay, type SteamGameplayReach, startGameplayReport } from "./gameplayReport";
 import { systemClock } from "./clock";
+import { installDownload } from "./installDownload";
 
 type Tab = QamTab;
 
@@ -396,6 +397,8 @@ export default definePlugin(() => {
   });
   void settingsStore.load();
   void linkedGamesStore.load();
+  // Install WoW's client download, which every surface of it reads (#373).
+  void installDownload.load();
   void addonSession.reloadInstallations();
 
   // Both notifications also run on wake: an engine session can last weeks on
