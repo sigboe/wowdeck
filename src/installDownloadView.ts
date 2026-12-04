@@ -73,10 +73,15 @@ function pausedNote(download: InstallDownload): string {
   }
 }
 
+/** The engine's percent, kept within 0–100. */
+function boundedPercent(download: InstallDownload): number {
+  return Math.min(100, Math.max(0, download.percent));
+}
+
 export function downloadProgressView(download: InstallDownload): DownloadProgressView {
   const { phase } = download;
   const measured = phase === "downloading" || phase === "paused";
-  const percent = Math.min(100, Math.max(0, download.percent));
+  const percent = boundedPercent(download);
   const facts: string[] = [];
   if (measured && download.bytes) {
     facts.push(`${formatBytes(download.bytes.done)} of ${formatBytes(download.bytes.total)}`);
@@ -100,6 +105,21 @@ export function downloadProgressView(download: InstallDownload): DownloadProgres
       phase === "paused" ||
       phase === "resuming",
   };
+}
+
+/**
+ * Pause or Resume's label on every surface: the call that is out, then the
+ * phase. Resuming reads "Resuming…" until the download runs again.
+ */
+export function toggleLabel(view: DownloadProgressView, busy: DownloadAction | null): string {
+  if (busy === "pause") return "Pausing…";
+  if (busy === "resume" || view.resuming) return "Resuming…";
+  return view.canResume ? "Resume" : "Pause";
+}
+
+/** The heading of an action the engine refused (C01). */
+export function refusalTitle(action: DownloadAction): string {
+  return `Couldn't ${action} the download`;
 }
 
 /** ADR 0022's handoff, in the words the wizard's handoff page uses. */
@@ -157,25 +177,17 @@ export function downloadBoxView({
   }
   if (!downloadInProgress(download)) return null;
   const view = downloadProgressView(download);
-  const toggleLabel =
-    busy === "pause"
-      ? "Pausing…"
-      : busy === "resume" || view.resuming
-        ? "Resuming…"
-        : view.canResume
-          ? "Resume"
-          : "Pause";
   return {
     spinner: view.percent === null,
     line1: refusal
-      ? [{ text: `Couldn't ${refusal.action} the download`, tone: "error" }]
+      ? [{ text: refusalTitle(refusal.action), tone: "error" }]
       : [{ text: view.client, tone: "strong" }, { text: ` · ${view.status}` }],
     line2: refusal?.reason ?? view.note ?? view.facts.join(" · "),
     percent: view.percent,
     buttons: [
       {
         action: "toggle",
-        label: toggleLabel,
+        label: toggleLabel(view, busy),
         primary: view.canResume,
         inert: busy !== null || !(view.canPause || view.canResume),
       },
@@ -211,8 +223,7 @@ export function downloadTileMark(download: InstallDownload | null): DownloadTile
   const view = downloadProgressView(download);
   // Resuming keeps the ring where the download stopped (DEVICE kaptan: it
   // fell to empty for a few seconds, then jumped back).
-  const percent =
-    download.phase === "resuming" ? Math.min(100, Math.max(0, download.percent)) : view.percent;
+  const percent = download.phase === "resuming" ? boundedPercent(download) : view.percent;
   return {
     state: download.phase === "paused" ? "paused" : "downloading",
     percent: percent === null ? null : Math.floor(percent),

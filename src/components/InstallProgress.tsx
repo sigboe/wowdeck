@@ -8,6 +8,8 @@ import {
   HANDOFF_TEXT,
   HANDOFF_TITLE,
   OPEN_REFUSED,
+  refusalTitle,
+  toggleLabel,
   type DownloadProgressView,
 } from "../installDownloadView";
 import { downloadInProgress } from "../installRun";
@@ -190,7 +192,8 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
   ) : view.facts.length > 0 ? (
     <FactLine facts={view.facts} style={descriptionStyle} />
   ) : undefined;
-  const toggle = view.canResume ? "resume" : view.canPause ? "pause" : "resuming";
+  // Resuming keeps the toggle, greyed (buttonKeys).
+  const toggleInert = busy !== null || !(view.canPause || view.canResume);
   // Keep download returns focus to Cancel (S36): focus memory still names
   // it. A confirmed cancel takes Cancel away, so focus goes to the row.
   const cancel = () =>
@@ -231,13 +234,13 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
       {shownKeys.includes(".toggle") && (
         <PanelSectionRow>
           <DialogButton
-            disabled={busy !== null || toggle === "resuming"}
+            disabled={toggleInert}
             onClick={() => {
-              if (toggle !== "resuming") controls.toggle();
+              if (!toggleInert) controls.toggle();
             }}
             {...target(".toggle")}
           >
-            {busy === "pause" ? "Pausing…" : busy === "resume" ? "Resuming…" : TOGGLE[toggle]}
+            {toggleLabel(view, busy)}
           </DialogButton>
         </PanelSectionRow>
       )}
@@ -251,7 +254,7 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
       {refusal && (
         <PanelSectionRow>
           <div role="alert" style={descriptionStyle}>
-            <b>Couldn't {refusal.action} the download</b>
+            <b>{refusalTitle(refusal.action)}</b>
             <br />
             {refusal.reason}
           </div>
@@ -260,8 +263,6 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
     </>
   );
 }
-
-const TOGGLE = { pause: "Pause", resume: "Resume", resuming: "Resuming…" } as const;
 
 /**
  * The buttons a phase shows, by focus key suffix. Resuming keeps the
@@ -285,7 +286,7 @@ export function InstallProgressBox(props: DownloadControlProps) {
   const view = downloadBoxView(controls);
   if (!view) return null;
   const client = controls.download ? downloadProgressView(controls.download).client : "WoW";
-  const run = {
+  const onActivate = {
     toggle: controls.toggle,
     cancel: () => controls.cancel(client),
     openBattleNet: controls.openBattleNet,
@@ -297,7 +298,7 @@ export function InstallProgressBox(props: DownloadControlProps) {
       line1={<BoxLine parts={view.line1} />}
       line2={view.line2}
       percent={view.percent}
-      buttons={view.buttons.map((b) => ({ ...b, onActivate: run[b.action] }))}
+      buttons={view.buttons.map((b) => ({ ...b, onActivate: onActivate[b.action] }))}
     />
   );
 }

@@ -41,36 +41,38 @@ export function WowGameSection({
   children?: ReactNode;
 }) {
   const anchor = useRef<HTMLDivElement>(null);
-  const above = Boolean(children);
+  const hasBoxAbove = Boolean(children);
   useEffect(() => {
     // WoWDeck's Play is a linked game's, and the download's shortcut's
     // while it runs (#414): the switch redraws Play as either appears.
-    return (addons || above) && anchor.current ? attachLaunch(anchor.current, appId) : undefined;
-  }, [appId, attachLaunch, addons, above]);
+    return (addons || hasBoxAbove) && anchor.current
+      ? attachLaunch(anchor.current, appId)
+      : undefined;
+  }, [appId, attachLaunch, addons, hasBoxAbove]);
 
   // Focus on the download's box when it goes falls to nothing, and Down
   // then skips the addons box (DEVICE kaptan 2026-12-04): hand it to the
   // addons box's first button, where the download's box was. Removing the
   // focused element doesn't always fire focusout (FocusSlot.tsx), so focus
   // counts as inside until it moves to an element outside.
-  const focusAbove = useRef(false);
+  const focusInBoxAbove = useRef(false);
   useEffect(() => {
-    if (above || !focusAbove.current) return;
-    focusAbove.current = false;
+    if (hasBoxAbove || !focusInBoxAbove.current) return;
+    focusInBoxAbove.current = false;
     const doc = anchor.current?.ownerDocument;
     const lost = !doc?.activeElement || doc.activeElement === doc.body;
     if (lost) anchor.current?.querySelector<HTMLElement>(".wowdeck-page-box-button")?.focus();
-  }, [above]);
+  }, [hasBoxAbove]);
 
   return (
     <div ref={anchor} className="wowdeck-game-section">
       <style>{STEAM_PAGE_BOX_CSS}</style>
       <div
-        onFocus={() => (focusAbove.current = true)}
+        onFocus={() => (focusInBoxAbove.current = true)}
         onBlur={(e) => {
           // No instanceof: Steam's windows each have their own Node (G7).
           const to = e.relatedTarget as Node | null;
-          if (to && !e.currentTarget.contains(to)) focusAbove.current = false;
+          if (to && !e.currentTarget.contains(to)) focusInBoxAbove.current = false;
         }}
       >
         {children}
