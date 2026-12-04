@@ -46,10 +46,34 @@ export function WowGameSection({
     return addons && anchor.current ? attachLaunch(anchor.current, appId) : undefined;
   }, [appId, attachLaunch, addons]);
 
+  // Focus on the download's box when it goes falls to nothing, and Down
+  // then skips the addons box (DEVICE kaptan 2026-12-04): hand it to the
+  // addons box's first button, where the download's box was. Removing the
+  // focused element doesn't always fire focusout (FocusSlot.tsx), so focus
+  // counts as inside until it moves to an element outside.
+  const above = Boolean(children);
+  const focusAbove = useRef(false);
+  useEffect(() => {
+    if (above || !focusAbove.current) return;
+    focusAbove.current = false;
+    const doc = anchor.current?.ownerDocument;
+    const lost = !doc?.activeElement || doc.activeElement === doc.body;
+    if (lost) anchor.current?.querySelector<HTMLElement>(".wowdeck-page-box-button")?.focus();
+  }, [above]);
+
   return (
     <div ref={anchor} className="wowdeck-game-section">
       <style>{STEAM_PAGE_BOX_CSS}</style>
-      {children}
+      <div
+        onFocus={() => (focusAbove.current = true)}
+        onBlur={(e) => {
+          // No instanceof: Steam's windows each have their own Node (G7).
+          const to = e.relatedTarget as Node | null;
+          if (to && !e.currentTarget.contains(to)) focusAbove.current = false;
+        }}
+      >
+        {children}
+      </div>
       {addons && <AddonBoxes appId={appId} />}
     </div>
   );

@@ -355,3 +355,26 @@ describe("Pause, Resume and Cancel on the game page", () => {
     expect(confirms).toHaveLength(0);
   });
 });
+
+describe("focus as the download's box goes", () => {
+  test("on a linked page, focus on the box moves to the addons box when the download finishes", async () => {
+    const linkedDownload = at({ appId: LINKED });
+    const { emit } = await pageOf(LINKED, { download: linkedDownload, linked: linkedTo(LINKED) });
+    await act(async () => button("Pause").focus());
+    expect(doc().activeElement?.textContent).toBe("Pause");
+
+    await emit({ ...linkedDownload, phase: "finished", installationId: "ea10c2ff0f95" });
+    expect(boxes()).toHaveLength(1);
+    expect(doc().activeElement?.textContent).toBe("Check for updates");
+  });
+
+  test("focus elsewhere on the page stays where it is", async () => {
+    const linkedDownload = at({ appId: LINKED });
+    const { emit } = await pageOf(LINKED, { download: linkedDownload, linked: linkedTo(LINKED) });
+    await act(async () => button("Pause").focus());
+    await act(async () => button("My Addons").focus());
+
+    await emit({ ...linkedDownload, phase: "finished", installationId: "ea10c2ff0f95" });
+    expect(doc().activeElement?.textContent).toBe("My Addons");
+  });
+});
