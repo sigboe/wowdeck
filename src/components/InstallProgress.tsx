@@ -1,10 +1,16 @@
 import { ConfirmModal, DialogButton, Field, PanelSectionRow, showModal, Spinner } from "@decky/ui";
-import { useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import { battleNetShortcut } from "../battleNetShortcut";
 import { installDownload as defaultStore, type InstallDownloadStore } from "../installDownload";
-import { downloadProgressView } from "../installDownloadView";
+import { downloadProgressView, type DownloadProgressView } from "../installDownloadView";
 import { downloadInProgress } from "../installRun";
-import { rememberFocus } from "../focusMemory";
+import { rememberedFocus, rememberFocus } from "../focusMemory";
 import { descriptionStyle, STEAM } from "../steamTheme";
 import { FactLine } from "./FactLine";
 import { FocusSlot, focusTarget } from "./FocusSlot";
@@ -84,6 +90,19 @@ export function InstallProgress({
 }: InstallProgressProps) {
   const { download, busy, refusal } = useSyncExternalStore(store.subscribe, store.get, store.get);
   const [openRefused, setOpenRefused] = useState(false);
+  const handoff = download?.phase === "handoff";
+  const view = downloadInProgress(download) ? downloadProgressView(download) : null;
+  // A button that goes with the phase takes focus memory with it: the row
+  // left in its place takes it, so focus doesn't fall to nothing (S21).
+  const shownKeys = handoff ? [".openBattleNet"] : view ? buttonKeys(view) : [];
+  useEffect(() => {
+    if (!focus) return;
+    const remembered = rememberedFocus(focus.view);
+    const prefix = `${focus.key}.`;
+    if (!remembered?.startsWith(prefix)) return;
+    if (shownKeys.includes(remembered.slice(focus.key.length))) return;
+    rememberFocus(focus.view, handoff ? `${focus.key}.openBattleNet` : focus.key);
+  }, [focus?.view, focus?.key, shownKeys.join()]);
   const target = (suffix: string) => (focus ? focusTarget(focus.view, focus.key + suffix) : {});
   const slot = (children: ReactNode) =>
     focus ? (
@@ -94,7 +113,7 @@ export function InstallProgress({
       children
     );
 
-  if (download?.phase === "handoff") {
+  if (handoff) {
     return (
       <>
         <Row>
@@ -122,15 +141,14 @@ export function InstallProgress({
       </>
     );
   }
-  if (!downloadInProgress(download)) return null;
+  if (!view) return null;
 
-  const view = downloadProgressView(download);
   const description = view.note ? (
     <span style={descriptionStyle}>{view.note}</span>
   ) : view.facts.length > 0 ? (
     <FactLine facts={view.facts} style={descriptionStyle} />
   ) : undefined;
-  const toggle = view.canResume ? "resume" : "pause";
+  const toggle = view.canResume ? "resume" : view.canPause ? "pause" : "resuming";
   const cancel = () => {
     if (focus) rememberFocus(focus.view, focus.key);
     confirmCancel(
@@ -172,18 +190,21 @@ export function InstallProgress({
           ),
         )}
       </Row>
-      {(view.canPause || view.canResume) && (
+      {shownKeys.includes(".toggle") && (
         <Row>
           <DialogButton
-            disabled={busy !== null}
-            onClick={() => void (toggle === "resume" ? store.resume() : store.pause())}
+            disabled={busy !== null || toggle === "resuming"}
+            onClick={() => {
+              if (toggle === "resume") void store.resume();
+              else if (toggle === "pause") void store.pause();
+            }}
             {...target(".toggle")}
           >
             {busy === "pause" ? "Pausing…" : busy === "resume" ? "Resuming…" : TOGGLE[toggle]}
           </DialogButton>
         </Row>
       )}
-      {view.canCancel && (
+      {shownKeys.includes(".cancel") && (
         <Row>
           <DialogButton disabled={busy !== null} onClick={cancel} {...target(".cancel")}>
             {busy === "cancel" ? "Cancelling…" : "Cancel"}
@@ -203,4 +224,16 @@ export function InstallProgress({
   );
 }
 
-const TOGGLE = { pause: "Pause", resume: "Resume" } as const;
+const TOGGLE = { pause: "Pause", resume: "Resume", resuming: "Resuming…" } as const;
+
+/**
+ * The buttons a phase shows, by focus key suffix. Resuming keeps the
+ * toggle, greyed: the player just pressed it, and focus stays on it
+ * (DEVICE kaptan 2026-12-04: it vanished and focus fell to nothing).
+ */
+function buttonKeys(view: DownloadProgressView): string[] {
+  return [
+    ...(view.canPause || view.canResume || view.resuming ? [".toggle"] : []),
+    ...(view.canCancel ? [".cancel"] : []),
+  ];
+}

@@ -19,7 +19,7 @@ const { createInstallWow } = await import("./installWow");
 const { createInstallDownload } = await import("./installDownload");
 const { createBattleNetSetup } = await import("./battleNetSetup");
 const { createEventRouter } = await import("./engineLink");
-const { rememberedFocus, forgetFocus } = await import("./focusMemory");
+const { rememberFocus, rememberedFocus, forgetFocus } = await import("./focusMemory");
 const { QAM_VIEW } = await import("./qamState");
 
 let dom: JSDOM;
@@ -166,10 +166,12 @@ describe("each phase of the client download in the widget", () => {
     expect(bar()).toBeUndefined();
     expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Pause", "Cancel"]);
 
+    // Resume's button stays, greyed, so focus on it stays too (DEVICE kaptan 2026-12-04).
     await emit(at({ phase: "resuming" }));
     expect(text()).toContain("Resuming");
     expect(text()).not.toContain("1.9 GB");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Cancel"]);
+    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Resuming…", "Cancel"]);
+    expect(button("Resuming…").disabled).toBe(true);
 
     for (const [phase, words] of [
       ["checking", "Checking"],
@@ -384,6 +386,26 @@ describe("Pause, Resume and Cancel in the widget", () => {
 
     expect(text()).toContain("Couldn't cancel the download");
     expect(text()).toContain("Downloading · 42%");
+  });
+});
+
+describe("focus as the download moves on", () => {
+  test("focus on a button that goes with the phase falls back to the progress row", async () => {
+    const widget = widgetOn(DOWNLOADING);
+    await widget.render();
+    rememberFocus(QAM_VIEW.installed, "installWow.toggle");
+
+    await widget.emit(at({ phase: "checking" }));
+    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow");
+  });
+
+  test("focus on a button that stays is left where it is", async () => {
+    const widget = widgetOn(DOWNLOADING);
+    await widget.render();
+    rememberFocus(QAM_VIEW.installed, "installWow.cancel");
+
+    await widget.emit(at({ phase: "paused", pausedBy: "gameplay" }));
+    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow.cancel");
   });
 });
 

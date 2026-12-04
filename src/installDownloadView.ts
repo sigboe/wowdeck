@@ -21,6 +21,8 @@ export interface DownloadProgressView {
   note: string | null;
   canPause: boolean;
   canResume: boolean;
+  /** Resume was pressed and the engine is starting the download again. */
+  resuming: boolean;
   canCancel: boolean;
 }
 
@@ -89,6 +91,7 @@ export function downloadProgressView(download: InstallDownload): DownloadProgres
     note: phase === "paused" ? pausedNote(download) : null,
     canPause: phase === "preparing" || phase === "downloading",
     canResume: phase === "paused",
+    resuming: phase === "resuming",
     canCancel:
       phase === "preparing" ||
       phase === "downloading" ||

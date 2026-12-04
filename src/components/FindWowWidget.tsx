@@ -119,7 +119,7 @@ export function FindWowWidget({
           store={downloads}
           openBattleNet={installWow.openBattleNet}
           confirmCancel={installWow.confirmCancel}
-          focus={running ? INSTALL_WOW_ROW : { ...INSTALL_WOW_ROW, key: "installWow.handoff" }}
+          focus={INSTALL_WOW_ROW}
         />
         {read === "failed" && (
           <PanelSectionRow>
