@@ -9,6 +9,7 @@
 - [Branches and worktrees](#branches-and-worktrees)
 - [Testing on a real Steam Deck](#testing-on-a-real-steam-deck)
 - [Fixture installations](#fixture-installations)
+- [Pinned artwork](#pinned-artwork)
 - [Checklists](#checklists)
   - [Add an RPC method](#add-an-rpc-method)
   - [Add a setting](#add-a-setting)
@@ -100,6 +101,7 @@ make test      # frontend, engine and packaging tests
 make lint      # eslint + prettier + tsc
 make package   # build distributable plugin zip in build/
 make tidy      # list merged branches, worktrees and stashes; APPLY=1 removes them
+make check-artwork  # whether every pinned SteamGridDB image is still there (network)
 make clean
 ```
 
@@ -354,6 +356,43 @@ inside the plugin's data directory:
 `ssh <host> 'bash -s -- --root ~/homebrew/data/wowdeck/fixtures' < tools/wow-fixtures.sh`.
 A new client folder goes into the script's `CLIENTS` list too; the test
 `backend/tests/wow-fixtures-script.test.ts` fails until it does.
+
+## Pinned artwork
+
+Install WoW gives each shortcut five SteamGridDB images. The catalogue in
+`backend/src/wow/install/ArtworkCatalogue.ts` pins every one by its id, its
+file on `cdn2.steamgriddb.com` and its size. If an image disappears, players
+who pick that set get Steam's default image in that slot. To check every
+pin:
+
+```sh
+make check-artwork
+```
+
+The check needs the network but no API key. It fetches each pinned file and
+looks the id up on SteamGridDB. It lists an entry, with its branding, set,
+slot, id and reason, when the file or the id is gone, deleted, moved to
+another URL or resized. A grid that changed size can belong in the other
+grid slot now, and the reason says so. The target exits non-zero when it
+lists anything. `make test` never runs it. Instead,
+`tools/check-artwork.test.ts` replays the answers that
+`make check-artwork RECORD=tools/fixtures/check-artwork.json` saved.
+
+The `Check artwork` workflow runs the same check every Monday. When it
+finds something, it opens an issue titled "Install WoW: pinned artwork
+vanished or changed". Later runs rewrite the list in that issue instead of
+opening another, and comment when the list changes. The workflow never
+blocks a merge or a release. To deal with the issue:
+
+1. For each listed entry, pick a replacement on SteamGridDB for the same
+   slot. A grid must be taller than wide for the grid slot, or about
+   2.14:1 for the wide grid slot.
+2. Update the pin in `ArtworkCatalogue.ts`: id, full-size URL, width and
+   height.
+3. Run `make check-artwork RECORD=tools/fixtures/check-artwork.json`
+   until it passes. The tests replay those answers and fail on a pin they
+   have no answer for.
+4. Close the issue from the commit or the PR.
 
 ## Checklists
 
