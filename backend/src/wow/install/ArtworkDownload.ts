@@ -23,7 +23,7 @@ import { CUSTOM_ARTWORK_SLOTS, type ArtworkImage, type CustomArtworkSlot, type P
 import { EngineError } from "../../bridge/jsonl";
 import { writeFileAtomic } from "../fs/safe-fs";
 import { NetworkError, ResponseTooLargeError, type NetworkClient } from "../net/network";
-import { type ArtworkSlot, artworkFor } from "./ArtworkCatalogue";
+import { type ArtworkSlot, artworkFor, looksLike, pinnedFormat } from "./ArtworkCatalogue";
 import { isShortcutBranding } from "./Brandings";
 import { log, refuseOnDroidDeck } from "./InstallCommon";
 import { isShortcutAppId } from "./Shapes";
@@ -35,23 +35,6 @@ import type { ShortcutReadBack } from "./ShortcutReadBack";
  */
 const MAX_BYTES = 10 * 1024 * 1024;
 const TIMEOUT_MS = 60_000;
-
-const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const JPEG = [0xff, 0xd8, 0xff];
-
-/** The format a pinned URL's file has, by its extension; null for any other. */
-function pinnedFormat(url: string): ArtworkImage["format"] | null {
-  const path = new URL(url).pathname.toLowerCase();
-  if (path.endsWith(".png")) return "png";
-  if (path.endsWith(".jpg") || path.endsWith(".jpeg")) return "jpg";
-  return null;
-}
-
-/** Whether `bytes` start as a file of `format` does. */
-function looksLike(bytes: Uint8Array, format: ArtworkImage["format"]): boolean {
-  const magic = format === "png" ? PNG : JPEG;
-  return bytes.length > magic.length && magic.every((byte, i) => bytes[i] === byte);
-}
 
 function isCustomArtworkSlot(value: unknown): value is CustomArtworkSlot {
   return (CUSTOM_ARTWORK_SLOTS as readonly unknown[]).includes(value);

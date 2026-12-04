@@ -12,7 +12,7 @@
  * Pure data and pure functions: the frontend imports it as it is.
  */
 
-import type { ArtworkSetId, BrandingId, ShortcutBranding } from "../../api/contracts";
+import type { ArtworkImage, ArtworkSetId, BrandingId, ShortcutBranding } from "../../api/contracts";
 
 /** A Steam library slot a shortcut's artwork fills. */
 export type ArtworkSlot = "grid" | "wideGrid" | "hero" | "logo" | "icon";
@@ -128,4 +128,21 @@ export const ARTWORK_CATALOGUE: Readonly<Record<BrandingId, Partial<Record<Artwo
 /** The five images of `choice`'s set; null for a set its branding doesn't have. */
 export function artworkFor(choice: ShortcutBranding): ArtworkSlots | null {
   return ARTWORK_CATALOGUE[choice.branding]?.[choice.set] ?? null;
+}
+
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const JPEG = [0xff, 0xd8, 0xff];
+
+/** The format a pinned URL's file has, by its extension; null for any other. */
+export function pinnedFormat(url: string): ArtworkImage["format"] | null {
+  const path = new URL(url).pathname.toLowerCase();
+  if (path.endsWith(".png")) return "png";
+  if (path.endsWith(".jpg") || path.endsWith(".jpeg")) return "jpg";
+  return null;
+}
+
+/** Whether `bytes` start as a file of `format` does, by its magic bytes. */
+export function looksLike(bytes: Uint8Array, format: ArtworkImage["format"]): boolean {
+  const magic = format === "png" ? PNG : JPEG;
+  return bytes.length > magic.length && magic.every((byte, i) => bytes[i] === byte);
 }
