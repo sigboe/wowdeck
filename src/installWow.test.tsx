@@ -1830,7 +1830,7 @@ const ARTWORK: Answers = {
     error: null,
   }),
   "install.icon": ({ appId, branding }) => ({
-    result: { path: `/data/shortcut-icons/${appId}.png#${branding.branding}/${branding.set}` },
+    result: { path: `/grid/${appId}_icon.png#${branding.branding}/${branding.set}` },
     error: null,
   }),
 };
@@ -1857,7 +1857,7 @@ describe("Install WoW fills the shortcut's art from its branding's set (#410)", 
       { appId: APP_ID, branding: { branding: "world-of-warcraft-classic", set: "alliance" } },
     ]);
     expect(steam.saved.get(APP_ID)?.icon).toBe(
-      `/data/shortcut-icons/${APP_ID}.png#world-of-warcraft-classic/alliance`,
+      `/grid/${APP_ID}_icon.png#world-of-warcraft-classic/alliance`,
     );
   });
 

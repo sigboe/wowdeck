@@ -3,8 +3,9 @@
  * is settled, its grid, wide grid, hero, logo and icon get the images of
  * the chosen artwork set (ArtworkCatalogue.ts). The engine downloads each
  * image (install.artwork) and this module hands it to Steam. Steam refuses
- * the icon in SetCustomArtworkForApp, so the engine saves it in WoWDeck's
- * data folder (install.icon) and Steam's SetShortcutIcon takes its path.
+ * the icon in SetCustomArtworkForApp, so the engine saves it in the
+ * shortcut owner's Steam grid folder (install.icon, ADR 0024) and Steam's
+ * SetShortcutIcon takes its path.
  * Every Steam client call for the artwork sits behind this module.
  *
  * There are no backup sets: a slot whose image fails, or that Steam

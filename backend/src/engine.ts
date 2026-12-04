@@ -452,7 +452,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     statfs,
   });
   const clientSizes = new ClientSizes({ network, playOwner });
-  const artwork = new ArtworkDownloads({ network, playOwner, dataDir });
+  const artwork = new ArtworkDownloads({ network, playOwner, shortcuts: shortcutReadBack });
   const deps: HandlerDeps = {
     installWow,
     wowFolders,

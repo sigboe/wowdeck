@@ -20,8 +20,9 @@ function imageOf({ branding, set }: ShortcutBranding, slot: CustomArtworkSlot): 
   return { slot, format: slot === "hero" ? "jpg" : "png", base64: `${branding}/${set}/${slot}` };
 }
 
-/** Where the fake engine saves a shortcut's icon (install.icon). */
-const iconPath = (appId: number) => `/data/shortcut-icons/${appId}.png`;
+/** Where the fake engine saves a shortcut's icon (install.icon): its owner's grid folder. */
+const iconPath = (appId: number) =>
+  `/home/deck/.local/share/Steam/userdata/54679723/config/grid/${appId}_icon.png`;
 
 /**
  * install.artwork answering every slot of every set and install.icon saving

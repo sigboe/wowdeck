@@ -14,8 +14,8 @@ export interface ShortcutFixture {
   icon?: string;
 }
 
-/** Write `shortcuts` as Steam user 100's shortcuts under the Steam root `steam`. */
-export function writeShortcuts(steam: string, shortcuts: ShortcutFixture[]): void {
+/** Write `shortcuts` as Steam user `user`'s shortcuts (100 unless named) under the Steam root `steam`. */
+export function writeShortcuts(steam: string, shortcuts: ShortcutFixture[], user = "100"): void {
   const string = (key: string, value: string) => Buffer.from(`\x01${key}\0${value}\0`);
   const records = shortcuts.map((shortcut, index) => {
     const appid = Buffer.alloc(4);
@@ -31,7 +31,7 @@ export function writeShortcuts(steam: string, shortcuts: ShortcutFixture[]): voi
       Buffer.from([8]),
     ]);
   });
-  const config = join(steam, "userdata/100/config");
+  const config = join(steam, "userdata", user, "config");
   mkdirSync(config, { recursive: true });
   writeFileSync(
     join(config, "shortcuts.vdf"),

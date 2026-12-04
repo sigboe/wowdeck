@@ -9,6 +9,12 @@ import type { SavedShortcut } from "../../api/contracts";
 import { listDirectory } from "../fs/safe-fs";
 import { readSteamShortcuts } from "../installation/SteamShortcuts";
 
+/** A saved shortcut, and the Steam user folder (`userdata/<id>`) whose `shortcuts.vdf` holds it. */
+export interface OwnedShortcut {
+  shortcut: SavedShortcut;
+  userDir: string;
+}
+
 export class ShortcutReadBack {
   constructor(private readonly steamHomes: () => string[]) {}
 
@@ -18,6 +24,11 @@ export class ShortcutReadBack {
    * holds nothing: the caller asks again.
    */
   async find(appId: number): Promise<SavedShortcut | null> {
+    return (await this.owner(appId))?.shortcut ?? null;
+  }
+
+  /** As `find`, with the user folder that has the shortcut: the first Steam user whose file holds it. */
+  async owner(appId: number): Promise<OwnedShortcut | null> {
     for (const root of this.steamHomes()) {
       for (const user of await listDirectory(join(root, "userdata"))) {
         if (!user.isDirectory) continue;
@@ -35,7 +46,10 @@ export class ShortcutReadBack {
         }
         const found = shortcuts.find((shortcut) => shortcut.appId === appId);
         if (found) {
-          return { appId, name: found.name ?? "", exe: found.exe, startDir: found.startDir, icon: found.icon ?? "" };
+          return {
+            shortcut: { appId, name: found.name ?? "", exe: found.exe, startDir: found.startDir, icon: found.icon ?? "" },
+            userDir: user.path,
+          };
         }
       }
     }

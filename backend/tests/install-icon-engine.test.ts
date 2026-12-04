@@ -1,7 +1,8 @@
 /**
- * Install WoW's shortcut icon, on the real engine (install.icon, #411):
- * replayed from SteamGridDB's CDN as recorded on 2026-12-03
- * (fixtures/install/artwork/record.ts).
+ * Install WoW's shortcut icon, on the real engine (install.icon, #411,
+ * ADR 0024): saved in the grid folder of the Steam user whose
+ * `shortcuts.vdf` holds the shortcut, replayed from SteamGridDB's CDN as
+ * recorded on 2026-12-03 (fixtures/install/artwork/record.ts).
  */
 
 import { afterEach, expect, test } from "bun:test";
@@ -12,6 +13,7 @@ import type { ShortcutBranding } from "../src/api/contracts";
 import { configFromEnv, startEngine } from "../src/engine";
 import { NetworkError, type RequestOptions } from "../src/wow/net/network";
 import { ICON, VANISHED } from "./fixtures/install/artwork/record";
+import { writeShortcuts } from "./helpers/steamShortcuts";
 import { type Cassette, type Interaction, ReplayNetwork } from "./providers/cassette";
 
 const BATTLE_NET: ShortcutBranding = { branding: "battle-net", set: "main" };
@@ -56,11 +58,19 @@ class CountingNetwork extends ReplayNetwork {
   }
 }
 
-async function engineWith(cassette: Cassette, { droidDeck = false } = {}) {
+/**
+ * The engine over a home whose Steam user `owner` has shortcut APP_ID, and
+ * user 100 another shortcut (null owner: no user has APP_ID). `grid`: the
+ * owner's grid folder, where the icon goes.
+ */
+async function engineWith(cassette: Cassette, { droidDeck = false, owner = "54679723" as string | null } = {}) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-icon-"));
   roots.push(root);
   const home = join(root, "home");
-  mkdirSync(join(home, ".local/share/Steam"), { recursive: true });
+  const steam = join(home, ".local/share/Steam");
+  mkdirSync(steam, { recursive: true });
+  writeShortcuts(steam, [{ appId: 2552495226, name: "Project Ebonhold", exe: "/opt/ebonhold/Wow.exe" }]);
+  if (owner) writeShortcuts(steam, [{ appId: APP_ID, name: "Battle.net", exe: "/bnet/Battle.net Launcher.exe" }], owner);
   const system = join(root, "system");
   mkdirSync(join(system, "usr/local/bin"), { recursive: true });
   if (droidDeck) {
@@ -77,40 +87,56 @@ async function engineWith(cassette: Cassette, { droidDeck = false } = {}) {
     now: () => Date.UTC(2026, 11, 3),
     out: () => {},
   });
-  return { engine, network, icons: join(data, "shortcut-icons") };
+  return { engine, network, steam, data, grid: join(steam, "userdata", owner ?? "54679723", "config/grid") };
 }
 
-test("the set's icon is saved in WoWDeck's data folder, one file per shortcut, and its path comes back", async () => {
+const ICON_FILE = `${APP_ID}_icon.png`;
+
+test("the set's icon is saved as <appid>_icon.png in the grid folder of the Steam user who has the shortcut", async () => {
   const cassette = await recorded();
-  const { engine, network, icons } = await engineWith(cassette);
+  const { engine, network, steam, data, grid } = await engineWith(cassette);
 
   const answered = await engine.call("install.icon", { appId: APP_ID, branding: BATTLE_NET });
 
-  const path = join(icons, `${APP_ID}.png`);
+  const path = join(grid, ICON_FILE);
   expect(answered).toEqual({ result: { path }, error: null });
   // The recorded file byte for byte: the catalogue's 256×256 PNG.
   const saved = readFileSync(path);
   expect(saved.toString("base64")).toBe(answer(cassette, ICON).response as string);
   expect([saved.readUInt32BE(16), saved.readUInt32BE(20)]).toEqual([256, 256]);
-  expect(readdirSync(icons)).toEqual([`${APP_ID}.png`]);
+  expect(readdirSync(grid)).toEqual([ICON_FILE]);
+  // Never another user's folder, and nothing in WoWDeck's data folder.
+  expect(existsSync(join(steam, "userdata/100/config/grid"))).toBe(false);
+  expect(existsSync(join(data, "shortcut-icons"))).toBe(false);
   expect(network.asked).toEqual([ICON]);
+});
+
+test("a shortcut no Steam user has is no_shortcut: nothing is fetched or saved", async () => {
+  const { engine, network, steam } = await engineWith(await recorded(), { owner: null });
+
+  const answered = await engine.call("install.icon", { appId: APP_ID, branding: BATTLE_NET });
+
+  expect(answered.result).toBeNull();
+  expect(answered.error?.code).toBe("no_shortcut");
+  expect(network.asked).toEqual([]);
+  expect(existsSync(join(steam, "userdata/100/config/grid"))).toBe(false);
 });
 
 test("saving again replaces the file; a failed download leaves the earlier one as it was", async () => {
   const cassette = await recorded();
   const first = await engineWith(cassette);
-  const path = join(first.icons, `${APP_ID}.png`);
+  const path = join(first.grid, ICON_FILE);
   await first.engine.call("install.icon", { appId: APP_ID, branding: BATTLE_NET });
   const original = readFileSync(path);
 
   // Another PNG under the same pinned URL: the file is replaced whole.
   const other = Buffer.concat([original.subarray(0, 8), Buffer.from("another icon")]);
   const replacing = await engineWith(answering(cassette, ICON, { status: 200, response: other.toString("base64") }));
-  mkdirSync(replacing.icons, { recursive: true });
-  writeFileSync(join(replacing.icons, `${APP_ID}.png`), original);
+  mkdirSync(replacing.grid, { recursive: true });
+  writeFileSync(join(replacing.grid, ICON_FILE), original);
   expect((await replacing.engine.call("install.icon", { appId: APP_ID, branding: BATTLE_NET })).error).toBeNull();
-  expect(readFileSync(join(replacing.icons, `${APP_ID}.png`))).toEqual(other);
-  expect(readdirSync(replacing.icons)).toEqual([`${APP_ID}.png`]);
+  expect(readFileSync(join(replacing.grid, ICON_FILE))).toEqual(other);
+  expect(readdirSync(replacing.grid)).toEqual([ICON_FILE]);
 
   // A vanished file, an unreachable CDN and bytes that aren't a PNG each keep the earlier icon.
   const failing: [Cassette, string[], string][] = [
@@ -119,34 +145,34 @@ test("saving again replaces the file; a failed download leaves the earlier one a
     [answering(cassette, ICON, { status: 200, response: Buffer.from("<html>").toString("base64") }), [], "artwork_unexpected"],
   ];
   for (const [answers, unreachable, code] of failing) {
-    const { engine, network, icons } = await engineWith(answers);
+    const { engine, network, grid } = await engineWith(answers);
     network.unreachable = unreachable;
-    mkdirSync(icons, { recursive: true });
-    writeFileSync(join(icons, `${APP_ID}.png`), original);
+    mkdirSync(grid, { recursive: true });
+    writeFileSync(join(grid, ICON_FILE), original);
 
     const answered = await engine.call("install.icon", { appId: APP_ID, branding: BATTLE_NET });
 
     expect(answered.result).toBeNull();
     expect(answered.error?.code).toBe(code);
-    expect(readFileSync(join(icons, `${APP_ID}.png`))).toEqual(original);
-    expect(readdirSync(icons)).toEqual([`${APP_ID}.png`]);
+    expect(readFileSync(join(grid, ICON_FILE))).toEqual(original);
+    expect(readdirSync(grid)).toEqual([ICON_FILE]);
   }
 });
 
 test("a file that can't be written is artwork_unsaved, and leaves nothing behind", async () => {
-  const { engine, icons } = await engineWith(await recorded());
+  const { engine, grid } = await engineWith(await recorded());
   // A folder where the icon goes: the rename onto it fails.
-  mkdirSync(join(icons, `${APP_ID}.png`), { recursive: true });
+  mkdirSync(join(grid, ICON_FILE), { recursive: true });
 
   const answered = await engine.call("install.icon", { appId: APP_ID, branding: BATTLE_NET });
 
   expect(answered.result).toBeNull();
   expect(answered.error?.code).toBe("artwork_unsaved");
-  expect(readdirSync(icons)).toEqual([`${APP_ID}.png`]);
+  expect(readdirSync(grid)).toEqual([ICON_FILE]);
 });
 
 test("only a shortcut appid and a branding's set are taken; nothing is fetched or saved otherwise", async () => {
-  const { engine, network, icons } = await engineWith(await recorded());
+  const { engine, network, grid } = await engineWith(await recorded());
   const refused = [
     { appId: 0, branding: BATTLE_NET },
     { appId: -1, branding: BATTLE_NET },
@@ -162,7 +188,7 @@ test("only a shortcut appid and a branding's set are taken; nothing is fetched o
     expect(answered.error?.code).toBe("invalid_request");
   }
   expect(network.asked).toEqual([]);
-  expect(existsSync(icons)).toBe(false);
+  expect(existsSync(grid)).toBe(false);
 });
 
 test("never on DroidDeck", async () => {

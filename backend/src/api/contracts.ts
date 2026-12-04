@@ -1888,14 +1888,16 @@ export interface MethodMap {
    * `SetShortcutIcon(appId, path)` takes a file that has to stay on disk.
    * So the engine downloads the catalogue's pinned 256×256 PNG from
    * `cdn2.steamgriddb.com` (no API key), checks it is a PNG by its magic
-   * bytes, and saves it as `shortcut-icons/<appId>.png` in WoWDeck's data
-   * folder, one file per shortcut. Saving again replaces the file
-   * atomically; a failed download leaves any earlier file as it was. The
-   * file is data, never run. `path`: the saved file, for SetShortcutIcon.
+   * bytes, and saves it as `<appId>_icon.png` in the `config/grid` folder
+   * of the Steam user whose `shortcuts.vdf` has the shortcut (ADR 0024),
+   * one file per shortcut. Saving again replaces the file atomically; a
+   * failed download leaves any earlier file as it was. The file is data,
+   * never run. `path`: the saved file, for SetShortcutIcon.
    * `error.code`: "invalid_request" (not a shortcut appid, or a set the
-   * branding doesn't have), "not_on_droiddeck", "artwork_vanished",
-   * "artwork_unreachable" or "artwork_unexpected" (as install.artwork), or
-   * "artwork_unsaved" (the file couldn't be written).
+   * branding doesn't have), "not_on_droiddeck", "no_shortcut" (no Steam
+   * user's `shortcuts.vdf` has the appid; nothing is fetched),
+   * "artwork_vanished", "artwork_unreachable" or "artwork_unexpected" (as
+   * install.artwork), or "artwork_unsaved" (the file couldn't be written).
    */
   "install.icon": {
     params: { appId: number; branding: ShortcutBranding };

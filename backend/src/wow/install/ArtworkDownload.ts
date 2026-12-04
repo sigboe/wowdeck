@@ -11,8 +11,11 @@
  *
  * install.artwork (#410) hands a grid, wide grid, hero or logo to the
  * frontend for Steam's `SetCustomArtworkForApp` and keeps nothing on disk.
- * install.icon (#411) saves the icon in WoWDeck's data folder instead,
- * because Steam's `SetShortcutIcon` takes a file that stays there.
+ * install.icon (#411) saves the icon instead, because Steam's
+ * `SetShortcutIcon` takes a file that stays there. It goes in the grid
+ * folder of the Steam user who has the shortcut (ADR 0024): Steam can
+ * always read its own folder, and WoWDeck's data folder may sit where
+ * Steam's container can't see it.
  */
 
 import { join } from "node:path";
@@ -24,6 +27,7 @@ import { type ArtworkSlot, artworkFor } from "./ArtworkCatalogue";
 import { isShortcutBranding } from "./Brandings";
 import { log, refuseOnDroidDeck } from "./InstallCommon";
 import { isShortcutAppId } from "./Shapes";
+import type { ShortcutReadBack } from "./ShortcutReadBack";
 
 /**
  * The catalogue's largest file is 9.6 MB (2026-12-03). Its base64 has to
@@ -56,8 +60,8 @@ function isCustomArtworkSlot(value: unknown): value is CustomArtworkSlot {
 export interface ArtworkDownloadsDeps {
   network: NetworkClient;
   playOwner: PlayOwner;
-  /** WoWDeck's data folder: the icons live in its `shortcut-icons`. */
-  dataDir: string;
+  /** Finds the Steam user who has a shortcut, whose grid folder takes its icon. */
+  shortcuts: Pick<ShortcutReadBack, "owner">;
 }
 
 export class ArtworkDownloads {
@@ -76,7 +80,8 @@ export class ArtworkDownloads {
 
   /**
    * install.icon (contracts.ts): the set's icon, saved as
-   * `shortcut-icons/<appId>.png`. Throws an EngineError naming the failure.
+   * `<appId>_icon.png` in the grid folder of the Steam user whose
+   * `shortcuts.vdf` has the shortcut. Throws an EngineError naming the failure.
    */
   async icon(appId: unknown, branding: unknown): Promise<{ path: string }> {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its shortcuts itself");
@@ -84,10 +89,12 @@ export class ArtworkDownloads {
     if (!set || !isShortcutAppId(appId)) {
       throw new EngineError("invalid_request", "Not a shortcut appid and a branding's set");
     }
+    const owner = await this.deps.shortcuts.owner(appId);
+    if (!owner) throw new EngineError("no_shortcut", "No Steam user has this shortcut");
     const { format, bytes } = await this.download(set.icon, "icon");
     if (format !== "png") throw new EngineError("invalid_request", "The catalogue pins no PNG here");
     // The appid is a checked integer, so the name can't leave the folder.
-    const path = join(this.deps.dataDir, "shortcut-icons", `${appId}.png`);
+    const path = join(owner.userDir, "config", "grid", `${appId}_icon.png`);
     try {
       await writeFileAtomic(path, bytes);
     } catch {
