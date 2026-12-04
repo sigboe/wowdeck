@@ -106,13 +106,17 @@ async function pageOf(
   await linkedGamesStore.load();
   await store.load();
   const opened: number[] = [];
+  const attached: number[] = [];
   const confirms: { title: string; description: string; ok: () => void }[] = [];
   root = createRoot(dom.window.document.getElementById("root")!);
   await act(async () =>
     root.render(
       <WowGamePageSection
         appId={appId}
-        attachLaunch={() => () => {}}
+        attachLaunch={(_anchor, id) => {
+          attached.push(id);
+          return () => {};
+        }}
         download={store}
         openBattleNet={(id) => {
           opened.push(id);
@@ -125,6 +129,7 @@ async function pageOf(
   return {
     store,
     opened,
+    attached,
     confirms,
     emit: (next: InstallDownload) =>
       act(async () => fake.emit({ event: "install.download", params: next })),
@@ -156,6 +161,16 @@ describe("the download on a new Battle.net shortcut with nothing linked", () => 
     expect(bar()).toBe("42");
     expect(buttons()).toEqual(["Pause", "Cancel"]);
     expect(text()).not.toContain("WoW addons");
+  });
+});
+
+describe("Play on the download's page (#414)", () => {
+  test("a new shortcut's page hands its Play to the launch switch while the download runs", async () => {
+    const { attached } = await pageOf(SHORTCUT, {
+      download: DOWNLOADING,
+      linked: linkedTo(LINKED),
+    });
+    expect(attached).toEqual([SHORTCUT]);
   });
 });
 

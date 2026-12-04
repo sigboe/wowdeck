@@ -1,10 +1,18 @@
 import { Focusable, MenuItem } from "@decky/ui";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { FaBoxOpen, FaChevronDown } from "react-icons/fa";
-import type { LaunchClient, LaunchState } from "../../backend/src/api/contracts";
+import type { InstallDownload, LaunchClient, LaunchState } from "../../backend/src/api/contracts";
+import type { InstallDownloadStore } from "../installDownload";
+import { downloadInProgress } from "../installRun";
 import { settingsStore, steamLaunchMenuOn } from "../settings";
-import { isShownLinkedGame, linkedGamesStore } from "../linkedGames";
-import { launchControl, playButtonView } from "../steamLaunch";
+import type { SettingsState } from "../settingsStore";
+import {
+  isShownLinkedGame,
+  linkedGamesStore,
+  steamPagesShown,
+  type LinkedGamesState,
+} from "../linkedGames";
+import { INSTALLING, launchControl, playButtonView } from "../steamLaunch";
 import {
   launchIconKey,
   setSteamStreamingClient,
@@ -13,6 +21,7 @@ import {
   steamLaunchState,
 } from "../steamLaunchActions";
 import {
+  inertPlayButton,
   patchPlayButton,
   replaceLocalPlayRow,
   steamEvent,
@@ -91,9 +100,43 @@ function TargetImage({ src }: { src: string | null }) {
   );
 }
 
-/** The app is a linked game right now: only its Play button is wrapped. */
-export function isLinkedApp(appId: number): boolean {
-  return isShownLinkedGame(appId);
+/** The download store as Play reads it: the plugin's one, or a test's. */
+export type PlayDownload = Pick<InstallDownloadStore, "get" | "subscribe">;
+
+/**
+ * Install WoW's client download runs in app `appId`'s shortcut and Steam's
+ * pages show WoWDeck (#414): from its start until it finishes, is
+ * cancelled or ends in the handoff, linked or not. A new Battle.net
+ * shortcut is linked only once its download finishes.
+ */
+export function installingIn(
+  appId: number,
+  settings: SettingsState,
+  linked: LinkedGamesState,
+  download: InstallDownload | null,
+): boolean {
+  return (
+    steamPagesShown(settings, linked) && download?.appId === appId && downloadInProgress(download)
+  );
+}
+
+/**
+ * Play on app `appId`'s page is WoWDeck's right now: a linked game, or the
+ * shortcut a client download runs in (`installingIn`).
+ */
+export function isPlayPatched(appId: number, download: PlayDownload): boolean {
+  return (
+    isShownLinkedGame(appId) ||
+    installingIn(appId, settingsStore.get(), linkedGamesStore.get(), download.get().download)
+  );
+}
+
+/** A client download runs in this shortcut while Options' "Play starts WoW" is on. */
+function useInstalling(appId: number, download: PlayDownload): boolean {
+  const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.get);
+  const linked = useSyncExternalStore(linkedGamesStore.subscribe, linkedGamesStore.get);
+  const current = useSyncExternalStore(download.subscribe, () => download.get().download);
+  return steamLaunchMenuOn(settings) && installingIn(appId, settings, linked, current);
 }
 
 /**
@@ -111,18 +154,23 @@ function useLaunchState(appId: number) {
 /**
  * Steam's Play button (`tree`, its own render output) on a page with
  * launch state: the chevron always shows, and Play names and starts the
- * selected target (patchPlayButton). Any other page, a failed read or an
- * unexpected shape gets Steam's button untouched.
+ * selected target (patchPlayButton). While a client download runs in the
+ * shortcut, Play reads "Installing…" and does nothing; without launch
+ * state (a new shortcut, not linked yet) that is Steam's own button
+ * (inertPlayButton). Any other page, a failed read or an unexpected shape
+ * gets Steam's button untouched.
  */
 export function WowPlayButton({
   appId,
   tree,
+  download,
   remote,
   steamEntryRunning,
   openMenu,
 }: {
   appId: number;
   tree: ReactNode;
+  download: PlayDownload;
   /** A stream target is selected. */
   remote: boolean;
   /** Steam is starting or running the entry (Battle.net), not necessarily WoW. */
@@ -130,9 +178,16 @@ export function WowPlayButton({
   /** Opens Steam's "Play from…" menu with our rows, fixed to this launch state. */
   openMenu: (event: unknown, state: LaunchState) => void;
 }) {
+  const installing = useInstalling(appId, download);
   const { data } = useLaunchState(appId);
   const css = steamPlayClasses();
-  if (!data || !css) return tree;
+  if (!css) return tree;
+  if (!data) {
+    if (!installing) return tree;
+    const inert = inertPlayButton(tree, buttonClasses(css), INSTALLING);
+    if (!inert) warnPlayButton("unexpected Play button");
+    return inert ?? tree;
+  }
   const { target } = data;
 
   const start = async () => {
@@ -152,7 +207,7 @@ export function WowPlayButton({
 
   const patched = patchPlayButton(tree, {
     classes: buttonClasses(css),
-    ...playButtonView(data, { remote, steamEntryRunning }),
+    ...playButtonView(data, { remote, steamEntryRunning, installing }),
     icon: <TargetIcon key={target.id} appId={appId} targetId={target.id} />,
     shortName: target.shortName,
     // Steam's own chevron markup, for a page where Steam draws none.

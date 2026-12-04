@@ -41,17 +41,18 @@ export function WowGameSection({
   children?: ReactNode;
 }) {
   const anchor = useRef<HTMLDivElement>(null);
+  const above = Boolean(children);
   useEffect(() => {
-    // WoWDeck's Play is a linked game's only.
-    return addons && anchor.current ? attachLaunch(anchor.current, appId) : undefined;
-  }, [appId, attachLaunch, addons]);
+    // WoWDeck's Play is a linked game's, and the download's shortcut's
+    // while it runs (#414): the switch redraws Play as either appears.
+    return (addons || above) && anchor.current ? attachLaunch(anchor.current, appId) : undefined;
+  }, [appId, attachLaunch, addons, above]);
 
   // Focus on the download's box when it goes falls to nothing, and Down
   // then skips the addons box (DEVICE kaptan 2026-12-04): hand it to the
   // addons box's first button, where the download's box was. Removing the
   // focused element doesn't always fire focusout (FocusSlot.tsx), so focus
   // counts as inside until it moves to an element outside.
-  const above = Boolean(children);
   const focusAbove = useRef(false);
   useEffect(() => {
     if (above || !focusAbove.current) return;

@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { patchPlayButton, replaceLocalPlayRow, type PlayButtonPatch } from "./steamPlayButton";
+import {
+  inertPlayButton,
+  patchPlayButton,
+  replaceLocalPlayRow,
+  type PlayButtonPatch,
+} from "./steamPlayButton";
 
 // Stand-ins for Steam's private pieces, shaped like the Deck's Play button
 // render output (see docs/ui/device-notes.md §8.4e).
@@ -182,6 +187,67 @@ test("Battle.net keeps Steam's own Play while showing its icon and name", () => 
   expect((propsOf(patched, "PlayButton") as { onClick?: unknown }).onClick).toBe(steamPlay);
 });
 
+/** Presses Play through the handler the patched tree gives it; whether Steam saw the press. */
+function pressPlay(tree: unknown) {
+  const stopped: string[] = [];
+  const { onClick } = propsOf(tree, "PlayButton") as { onClick: (event: unknown) => void };
+  onClick({
+    stopPropagation: () => stopped.push("propagation"),
+    preventDefault: () => stopped.push("default"),
+  });
+  return stopped;
+}
+
+test("a download in the shortcut: Installing… over the client's name, Play inert, the chevron still ours", () => {
+  const patched = patchPlayButton(
+    steamTree({ clients: 2 }),
+    patch({ playText: "Installing…", inert: true }),
+  );
+  const markup = html(patched);
+
+  expect(markup).toContain(
+    '<div class="ButtonText">Installing…<div class="ButtonText ButtonRemoteText">Forever</div></div>',
+  );
+  expect(markup).toContain('data-icon="forever"');
+  const play = (propsOf(patched, "PlayButton") as { onClick?: unknown }).onClick;
+  expect(play).not.toBe(steamPlay);
+  expect(play).not.toBe(ourPlay);
+  expect(pressPlay(patched)).toEqual(["propagation", "default"]);
+  expect(selectorProps(patched)?.onClick).toBe(ourMenu);
+});
+
+test("a download in a Battle.net-target shortcut replaces Steam's own Play too", () => {
+  const patched = patchPlayButton(
+    steamTree({ running: true }),
+    patch({ shortName: "Battle.net", onPlay: undefined, playText: "Installing…", inert: true }),
+  );
+
+  expect(html(patched)).not.toContain("Resume");
+  expect((propsOf(patched, "PlayButton") as { onClick?: unknown }).onClick).not.toBe(steamPlay);
+  expect(pressPlay(patched)).toEqual(["propagation", "default"]);
+  expect(propsOf(patched, "ShutdownAppButton")).toBeDefined();
+});
+
+test("a download's new shortcut, with no client choice: Steam's button reads Installing… and Play is inert", () => {
+  const patched = inertPlayButton(steamTree(), patch().classes, "Installing…");
+  const markup = html(patched);
+
+  expect(markup).toContain('<div class="ButtonText">Installing…</div>');
+  expect(markup).not.toContain(">Play<");
+  expect(markup).toContain('data-icon="play"');
+  expect(markup).not.toContain("StreamingSelector");
+  expect(propsOf(patched, "PlayButtonContainer")?.className).not.toContain("ShowingStreaming");
+  expect(propsOf(patched, "PlayButton")?.className).not.toContain("HasRemoteText");
+  expect(pressPlay(patched)).toEqual(["propagation", "default"]);
+});
+
+test("Steam's own chevron and menu stay Steam's on a download's new shortcut", () => {
+  const patched = inertPlayButton(steamTree({ clients: 2 }), patch().classes, "Installing…");
+
+  expect(selectorProps(patched)?.onClick).toBe(steamMenu);
+  expect(html(patched)).toContain("Installing…");
+});
+
 test("a tree not shaped like Steam's Play button is left alone", () => {
   expect(patchPlayButton(<div className="PlayButtonContainer" />, patch())).toBeUndefined();
   expect(
@@ -191,6 +257,10 @@ test("a tree not shaped like Steam's Play button is left alone", () => {
     ),
   ).toBeUndefined();
   expect(patchPlayButton(null, patch())).toBeUndefined();
+  expect(inertPlayButton(null, patch().classes, "Installing…")).toBeUndefined();
+  expect(
+    inertPlayButton(<div className="PlayButtonContainer" />, patch().classes, "Installing…"),
+  ).toBeUndefined();
 });
 
 // Steam's "Play from…" menu: one row per per-client entry (shaped like the Deck's).
