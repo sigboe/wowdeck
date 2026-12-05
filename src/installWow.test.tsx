@@ -1113,6 +1113,96 @@ describe("Install WoW onto a card: the card gets its own Battle.net (ADR 0025)",
   });
 });
 
+/** The SD card's own Battle.net, set up on this machine by an earlier Install WoW (#419), holding Retail. */
+const CARD_BATTLE_NET: ExistingBattleNet = {
+  appId: 2833419657,
+  name: "World of Warcraft",
+  clients: ["wow"],
+  cardFolder: SD_WOW.folder,
+};
+
+/** The location page's rows greyed out because the card's Battle.net already has the client. */
+const takenRows = () =>
+  [...modalContainer.querySelectorAll("div[data-wow-folder][data-taken=true]")].map(
+    (row) => row.querySelector("b")?.textContent,
+  );
+
+describe("A second Install WoW onto a card uses the card's Battle.net (#419)", () => {
+  test("Start registers the card's Battle.net and downloads through it: no shortcut, no setup", async () => {
+    const { wizard, fake, log } = wizardOn(runningWith([OWN, CARD_BATTLE_NET]));
+    await toStart(wizard, "Classic Era", "SD card");
+
+    expect(modal()!.textContent).toContain("3 of 3");
+    expect(startRow("World of Warcraft")).toBeDefined();
+    expect(description(startRow("World of Warcraft")!)).toBe("Use the Battle.net on SD card");
+    await press("Start");
+
+    expect(runLog(log)).toEqual([
+      `install.useBattleNet {"appId":${CARD_BATTLE_NET.appId}}`,
+      `install.agentStart {"appId":${CARD_BATTLE_NET.appId}}`,
+      `install.form {"versionUid":"wow_classic_era","folder":"${SD_WOW.folder}","region":"us"}`,
+      `install.download {"versionUid":"wow_classic_era","folder":"${SD_WOW.folder}","language":"enUS"}`,
+    ]);
+    expect(fake.paramsOf("install.setupBattleNet")).toEqual([]);
+    // The card still carries Battle.net's "Keep me logged in".
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()!.textContent).toContain(LEND);
+  });
+
+  test("a card whose Battle.net already has the client is greyed out, says so, and A on it stays on the page", async () => {
+    const holder = { ...CARD_BATTLE_NET, clients: ["wow_classic_era"] };
+    const { wizard } = wizardOn(withBattleNets([holder]));
+    await toLocation(wizard, "Classic Era");
+
+    expect(folderRows()).toContain("SD card · Already has Classic Era");
+    expect(takenRows()).toEqual(["SD card"]);
+    await press("SD card");
+    expect(modal()!.textContent).toContain("2 of 3");
+  });
+
+  test("a card's Battle.net is never offered for a WoW folder elsewhere: alone, there is no Battle.net page", async () => {
+    const { wizard } = wizardOn(withBattleNets([CARD_BATTLE_NET]));
+    await toStart(wizard);
+
+    expect(modal()!.textContent).toContain("3 of 3");
+    expect(description(startRow("Battle.net")!)).toBe("WoWDeck sets up a new Battle.net");
+  });
+
+  test("a card's Battle.net is never offered for a WoW folder elsewhere: beside another, the page leaves it out", async () => {
+    const { wizard } = wizardOn(withBattleNets([CARD_BATTLE_NET, OWN]));
+    await toBattleNetPage(wizard);
+
+    expect(battleNetRows()).toEqual([
+      "Battle.net · Use the Battle.net you have ✓",
+      "Set up a new Battle.net · Installs another Battle.net from Blizzard",
+    ]);
+  });
+
+  test("the branding the player settles on for a card's shortcut goes into the card's marker", async () => {
+    const card = wizardOn(running());
+    await toStart(card.wizard, "Classic Era", "SD card");
+    await press("Start");
+    await setupEvents(card.fake).done();
+
+    await press("Battle.net");
+
+    expect(card.fake.paramsOf("install.cardBranding")).toEqual([
+      { appId: APP_ID, branding: { branding: "battle-net", set: "main" } },
+    ]);
+  });
+
+  test("a shortcut on internal storage has no marker to write", async () => {
+    const internal = wizardOn(running());
+    await toStart(internal.wizard);
+    await press("Start");
+    await setupEvents(internal.fake).done();
+
+    await press("Battle.net");
+
+    expect(internal.fake.paramsOf("install.cardBranding")).toEqual([]);
+  });
+});
+
 describe("Start: the language and region follow Steam (#406)", () => {
   test("the start page shows the language Steam's maps to, as plain text", async () => {
     const { wizard } = wizardOn(ready(), { language: "german", country: "NO" });

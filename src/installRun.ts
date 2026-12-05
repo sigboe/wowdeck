@@ -11,7 +11,8 @@
  * preselects (Brandings.ts). Once the engine took the download, the
  * branding page lets the player pick another branding or set; that pick
  * settles the shortcut's branding (`settle`), and the shortcut gets that
- * set's art (shortcutArtwork). An existing Battle.net gets none.
+ * set's art (shortcutArtwork); on a card, the card's marker records it. An
+ * existing Battle.net, a card's own included, gets none.
  *
  * The run lives in module scope, outside the modal, so closing the modal
  * doesn't stop it (G4, P6). Each step is one engine call or job; nothing
@@ -67,9 +68,9 @@ export type InstallRunView =
    * none (an existing Battle.net, or a download the wizard found running).
    * `keptName`: the name the shortcut kept because Steam didn't rename it,
    * said once on the last page; null when nothing went wrong. `card`: the
-   * card the run set Battle.net up on (ADR 0025), so the last page warns
-   * about lending it; null for internal storage, an existing Battle.net or
-   * a download the wizard found running.
+   * card whose own Battle.net the run set up or used (ADR 0025), so the
+   * last page warns about lending it; null for internal storage, another
+   * existing Battle.net or a download the wizard found running.
    */
   | {
       phase: "started";
@@ -107,7 +108,11 @@ export interface RunRequest {
   lang: string;
   region: BlizzardRegion | null;
   battleNet: number | null;
-  /** The card a new Battle.net goes on (ADR 0025); null for internal storage. */
+  /**
+   * The card the WoW folder is on (ADR 0025): a new Battle.net goes on it,
+   * and `battleNet` is then the card's own when it has one; null for
+   * internal storage.
+   */
   card: SetupCard | null;
 }
 
@@ -263,7 +268,8 @@ export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps
               versionUid: downloading,
               branded: null,
               keptName: null,
-              card: null,
+              // A card's own Battle.net (#419) carries its sign-in as a new one does.
+              card: request.card,
             },
       );
     } catch (e) {
@@ -323,8 +329,10 @@ export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps
 
   /**
    * The new shortcut's branding is settled: the last page, while the
-   * shortcut gets its set's art (#410) in the background. Art that fails
-   * keeps Steam's default and never touches the download or the page.
+   * shortcut gets its set's art (#410) in the background, and a card's
+   * marker gets the branding (#419), so a machine that adopts the card
+   * gives it the same look. Neither touches the download or the page when
+   * it fails: the art keeps Steam's default, the marker its earlier pick.
    */
   function settle(
     versionUid: string,
@@ -334,6 +342,11 @@ export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps
   ): void {
     set({ phase: "started", versionUid, branded, keptName, card });
     void artwork(branded.appId, branded.branding).catch(() => undefined);
+    if (card) {
+      void rpc("install.cardBranding", { appId: branded.appId, branding: branded.branding }).catch(
+        () => undefined,
+      );
+    }
   }
 
   return {

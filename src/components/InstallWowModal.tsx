@@ -247,22 +247,33 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
       )}
       {rows.map((choice) => {
         const room = wizard.room(choice);
+        // A card whose own Battle.net already has the client (#419).
+        const taken = wizard.taken(choice);
         // Greyed out like a switched-off row (S23), but still focusable so
         // its reason can be reached (G3); A does nothing on it, and it
         // carries no check even when it is the default (DEVICE kaptan
         // 2026-12-03: a checked grey row read as chosen).
-        const grey = room === "short";
+        const grey = room === "short" || taken;
+        const factStyle = grey ? { ...descriptionStyle, ...greyStyle } : descriptionStyle;
         return (
-          <div key={choice.folder} data-wow-folder={choice.folder} data-room={room}>
+          <div
+            key={choice.folder}
+            data-wow-folder={choice.folder}
+            data-room={room}
+            data-taken={taken}
+          >
             <Field
               label={
                 grey ? <span style={greyStyle}>{folderLabel(choice)}</span> : folderLabel(choice)
               }
               description={
-                <FactLine
-                  facts={spaceFacts(choice, needs, room)}
-                  style={grey ? { ...descriptionStyle, ...greyStyle } : descriptionStyle}
-                />
+                taken ? (
+                  <span style={factStyle}>
+                    Already has {wizard.client()?.name ?? "this WoW client"}
+                  </span>
+                ) : (
+                  <FactLine facts={spaceFacts(choice, needs, room)} style={factStyle} />
+                )
               }
               focusable
               highlightOnFocus
@@ -271,7 +282,7 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
                 registerFocusElement(FOLDER_ROWS, choice.folder, el)
               }
               onClick={() => wizard.chooseWowFolder(choice)}
-              {...(room === "enough" ? { onOKActionDescription: "Next" } : {})}
+              {...(grey || room !== "enough" ? {} : { onOKActionDescription: "Next" })}
             >
               {choice.folder === chosenFolder && !grey && (
                 <RowGlyph>
@@ -316,7 +327,9 @@ function battleNetFacts(wizard: InstallWowStore, battleNet: ExistingBattleNet): 
  * chosen client is greyed out: its Agent can't download a second copy.
  */
 function BattleNetPage({ wizard }: { wizard: InstallWowStore }) {
-  const { data } = useResource(wizard.battleNets, MACHINE_KEY);
+  // Subscribed for its updates; a card's own Battle.net is never offered here.
+  useResource(wizard.battleNets, MACHINE_KEY);
+  const data = wizard.machineBattleNets();
   useSyncExternalStore(wizard.subscribe, wizard.get);
   const choice = wizard.battleNet();
   const chosen =
@@ -385,25 +398,13 @@ const START_ROW = { view: "installWow.start", key: "start" } as const;
 
 /**
  * The Battle.net row: whether WoWDeck is still checking for a Battle.net,
- * couldn't (why, and Try again), uses the player's own, or sets up a new one,
- * on the card when the location is one.
+ * couldn't (why, and Try again), uses the player's own (on a card, the
+ * card's own), or sets up a new one, on the card when the location is one.
  */
 function BattleNetRow({ wizard }: { wizard: InstallWowStore }) {
   const { data, error, refresh } = useResource(wizard.battleNets, MACHINE_KEY);
   const choice = wizard.battleNet();
   const card = wizard.card();
-  if (card) {
-    // A card always gets its own Battle.net (ADR 0025): no check to wait for.
-    return (
-      <Field
-        label="Battle.net"
-        focusable
-        description={
-          <span style={descriptionStyle}>WoWDeck sets up a new Battle.net on {card.name}</span>
-        }
-      />
-    );
-  }
   if (!data && error) {
     return (
       <>
@@ -417,22 +418,28 @@ function BattleNetRow({ wizard }: { wizard: InstallWowStore }) {
     );
   }
   if (choice?.kind === "existing") {
+    // On a card it is the card's own (ADR 0025, #419).
     return (
       <Field
         label={choice.battleNet.name || "Battle.net"}
         focusable
-        description={<span style={descriptionStyle}>Use the Battle.net you have</span>}
+        description={
+          <span style={descriptionStyle}>
+            {card ? `Use the Battle.net on ${card.name}` : "Use the Battle.net you have"}
+          </span>
+        }
       />
     );
   }
+  const fresh = card
+    ? `WoWDeck sets up a new Battle.net on ${card.name}`
+    : "WoWDeck sets up a new Battle.net";
   return (
     <Field
       label="Battle.net"
       focusable
       description={
-        <span style={descriptionStyle}>
-          {data ? "WoWDeck sets up a new Battle.net" : "Checking for Battle.net…"}
-        </span>
+        <span style={descriptionStyle}>{data ? fresh : "Checking for Battle.net…"}</span>
       }
     >
       {!data && (
