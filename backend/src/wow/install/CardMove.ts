@@ -23,7 +23,7 @@ import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import type { MovedCard, SavedShortcut } from "../../api/contracts";
 import { cardLauncher, readCardMarker, withCardPrefix } from "./CardMarker";
-import { log } from "./InstallCommon";
+import { log, type Serial } from "./InstallCommon";
 import { mediaMounts } from "./WowFolders";
 
 /** The WoW folder at the top of a card (WowFolders). */
@@ -52,23 +52,22 @@ export interface CardMoveDeps {
   installations: { move(moves: FolderMove[]): void };
   /** The shortcut read-back (ShortcutReadBack). */
   shortcuts: { find(appId: number): Promise<SavedShortcut | null> };
+  /** Card record changes, one at a time; shared with CardAdopt. */
+  serial: Serial;
 }
 
 export class CardMove {
-  /** The follow going on now; a later one waits for it, then reads the records again. */
-  #following: Promise<unknown> = Promise.resolve();
-
   constructor(private deps: CardMoveDeps) {}
 
   /**
    * Move what this machine keeps about each recorded card that is in now at
-   * another mount path. Answers whether anything moved. One at a time: an
-   * unmount and a mount that settle together move a card once.
+   * another mount path. Answers whether anything moved. One at a time, also
+   * with adopt's record changes: an unmount and a mount that settle
+   * together move a card once, and a record adopt replaced meanwhile isn't
+   * written back.
    */
   follow(): Promise<boolean> {
-    const next = this.#following.then(() => this.#follow(), () => this.#follow());
-    this.#following = next.catch(() => undefined);
-    return next;
+    return this.deps.serial.run(() => this.#follow());
   }
 
   async #follow(): Promise<boolean> {

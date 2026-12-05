@@ -56,3 +56,19 @@ export function installableClient(versionUid: unknown): InstallableWowClient {
   if (!client) throw new EngineError("not_installable", "Not a WoW client Install WoW can download");
   return client;
 }
+
+/**
+ * Work that runs one at a time, in the order it was asked for: a later
+ * run waits for the one before it, whether that one succeeded or failed.
+ * CardMove and CardAdopt share one, so neither writes card records the
+ * other read before a change (ADR 0025).
+ */
+export class Serial {
+  #tail: Promise<unknown> = Promise.resolve();
+
+  run<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.#tail.then(work, work);
+    this.#tail = next.catch(() => undefined);
+    return next;
+  }
+}

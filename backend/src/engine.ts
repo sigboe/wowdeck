@@ -55,6 +55,7 @@ import { watchMounts, type MountWatchOptions } from "./wow/installation/MountWat
 import { CardAdopt } from "./wow/install/CardAdopt";
 import { CardReady } from "./wow/install/CardReady";
 import { CardMove } from "./wow/install/CardMove";
+import { Serial } from "./wow/install/InstallCommon";
 import { Catalogue } from "./wow/catalogue/Catalogue";
 import { getGameTypeForClientType } from "./wow/utils/gametype";
 import { RecentErrorsBuffer } from "./diagnostics/RecentErrors";
@@ -456,6 +457,8 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     reachable: async (path) => (await availability(path)) === "available",
     changed: (cards) => server.emit("install.cardsGettingReady", { cards }),
   });
+  // Card records change one at a time: a card's move and an adopt never undo each other's.
+  const cardRecords = new Serial();
   // Adopt (ADR 0021, 0025): a card set up on another machine gets its shortcut here.
   const cardAdopt = new CardAdopt({
     playOwner,
@@ -474,6 +477,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     },
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId) },
     ready: cardReady,
+    serial: cardRecords,
   });
   // A card at a new mount path (ADR 0025, #423): its record, folder and installations follow it.
   const cardMove = new CardMove({
@@ -487,6 +491,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     folders: { move: (moves) => store.moveInstallWowFolders(moves) },
     installations: { move: (moves) => installationService.move(moves) },
     shortcuts: shortcutReadBack,
+    serial: cardRecords,
   });
   const installWow = new InstallWow({
     runner: prefixRunner,
