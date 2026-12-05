@@ -14,6 +14,12 @@
  * Install WoW or an earlier adopt, is never adopted again. DroidDeck never
  * adopts. WoWDeck never changes a card's file ownership: a prefix the user
  * can't write gets no shortcut.
+ *
+ * A card whose shortcut the player removed in Steam stays removed: its
+ * record stays, so it isn't adoptable again. Find WoW installations asks
+ * with `findWow`, and then such a card is adoptable again; its new shortcut
+ * replaces the removed one's record (#424). WoWDeck never removes or hides
+ * a shortcut itself.
  */
 
 import { constants } from "node:fs";
@@ -40,6 +46,8 @@ export interface CardAdoptDeps {
   cards: {
     list(): { appId: number; mount: string; cardId?: string }[];
     add(appId: number, mount: string, cardId: string, name: string): void;
+    /** Forget shortcut `appId`'s record: the player removed it, and Find WoW made a new one. */
+    remove(appId: number): void;
   };
   /** The shortcut read-back (ShortcutReadBack). */
   shortcuts: { find(appId: number): Promise<SavedShortcut | null> };
@@ -57,9 +65,9 @@ type Found = AdoptableCard & { mount: string };
 export class CardAdopt {
   constructor(private deps: CardAdoptDeps) {}
 
-  /** install.adoptable (contracts.ts). */
-  async adoptable(): Promise<{ cards: AdoptableCard[] }> {
-    const found = await this.#found();
+  /** install.adoptable (contracts.ts); `findWow`: a card whose shortcut the player removed counts too. */
+  async adoptable(findWow = false): Promise<{ cards: AdoptableCard[] }> {
+    const found = await this.#found(findWow);
     return { cards: found.map(({ mount: _mount, ...card }) => card) };
   }
 
@@ -69,16 +77,17 @@ export class CardAdopt {
    * prefix. Null for any other folder.
    */
   async card(folder: string): Promise<{ mount: string; name: string } | null> {
-    const card = (await this.#found()).find((found) => found.folder === folder && found.writable);
+    // A card whose shortcut the player removed too: Find WoW gives it a new one.
+    const card = (await this.#found(true)).find((found) => found.folder === folder && found.writable);
     return card ? { mount: card.mount, name: card.name } : null;
   }
 
   /** install.adopt (contracts.ts). */
-  async adopt(appId: unknown, folder: unknown): Promise<{ appId: number }> {
+  async adopt(appId: unknown, folder: unknown, findWow = false): Promise<{ appId: number }> {
     if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
     if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck adds its games itself");
-    const card = (await this.#found()).find((found) => found.folder === folder);
+    const card = (await this.#found(findWow)).find((found) => found.folder === folder);
     if (!card || !card.writable) {
       log({ adopt: "refused", reason: card ? "not_writable" : "not_adoptable" });
       throw new EngineError("not_adoptable", "No card WoWDeck can adopt holds this WoW folder");
@@ -89,19 +98,31 @@ export class CardAdopt {
       log({ adopt: "refused", reason: "shortcut_missing" });
       throw new EngineError("shortcut_missing", "Steam didn't save the card's shortcut with its launch option");
     }
+    // A card adopted here before, whose shortcut the player removed: the new shortcut takes its place.
+    const removed = this.deps.cards.list().filter((record) => record.cardId === card.cardId && record.appId !== appId);
+    for (const record of removed) this.deps.cards.remove(record.appId);
     this.deps.cards.add(appId, card.mount, card.cardId, card.name);
     this.deps.prefixes.add(appId);
-    log({ adopt: "adopted", appId, branding: card.branding.branding, set: card.branding.set });
-    // Before the link's scan, so the first Play already finds the card getting ready.
-    this.deps.ready.start(appId, card.mount, card.name);
+    log({ adopt: removed.length ? "readopted" : "adopted", appId, branding: card.branding.branding, set: card.branding.set });
+    // Before the link's scan, so the first Play already finds the card getting ready. A card
+    // adopted here before was made ready here already.
+    if (!removed.length) this.deps.ready.start(appId, card.mount, card.name);
     await this.deps.link(appId, card.folder);
     return { appId };
   }
 
-  /** The adoptable cards in now, by mount path; none on DroidDeck. */
-  async #found(): Promise<Found[]> {
+  /**
+   * The adoptable cards in now, by mount path; none on DroidDeck. With
+   * `findWow`, a recorded card whose every recorded shortcut is gone from
+   * Steam is adoptable too.
+   */
+  async #found(findWow: boolean): Promise<Found[]> {
     if (this.deps.playOwner === "droiddeck") return [];
-    const known = new Set(this.deps.cards.list().map((record) => record.cardId).filter((id) => id !== undefined));
+    const known = new Set<string>();
+    for (const record of this.deps.cards.list()) {
+      if (record.cardId === undefined || known.has(record.cardId)) continue;
+      if (!findWow || (await this.deps.shortcuts.find(record.appId))) known.add(record.cardId);
+    }
     const found: Found[] = [];
     for (const mount of await mediaMounts(this.deps.mediaRoot, this.deps.homeDir)) {
       const folder = join(mount, WOW_FOLDER);

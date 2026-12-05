@@ -609,3 +609,85 @@ describe("an adopted card at a new mount path", () => {
     await f.stop();
   });
 });
+
+describe("an adopted shortcut the player removed", () => {
+  type Fixture = Awaited<ReturnType<typeof cardFixture>>;
+  /** The shortcut Find WoW recreates: Steam hands out a new app id. */
+  const NEW_APP_ID = 3971243381;
+  /** The card adopted here, its Battle.net ready, then its shortcut removed in Steam. */
+  async function removedHere(): Promise<Fixture> {
+    const f = await cardFixture();
+    f.saveShortcut();
+    expect((await f.engine.call("install.adopt", { appId: APP_ID, card: f.wowFolder })).error).toBeNull();
+    await f.finishRun();
+    writeShortcuts(f.steam, []);
+    return f;
+  }
+  /** Steam saved the shortcut the frontend created again for the card, under `appId`. */
+  const saveAgain = (f: Fixture, appId = NEW_APP_ID) => {
+    const battleNet = join(f.prefix, "pfx/drive_c/Program Files (x86)/Battle.net");
+    writeShortcuts(f.steam, [{ appId, name: "World of Warcraft", exe: join(battleNet, "Battle.net Launcher.exe"), startDir: battleNet, launchOptions: f.launchOptions }]);
+  };
+
+  test("stays removed across reinserts and engine restarts: nothing adoptable is listed or announced", async () => {
+    const f = await removedHere();
+
+    f.pull();
+    await f.insert();
+    await f.restart();
+    await f.insert();
+
+    expect(await f.engine.call("install.adoptable", {})).toEqual({ cards: [] });
+    expect(f.events.some((event) => event.event === "install.adoptable")).toBe(false);
+    await f.stop();
+  });
+
+  test("Find WoW installations lists it, and only while its shortcut is gone", async () => {
+    const f = await removedHere();
+    await f.restart();
+
+    expect(await f.engine.call("install.adoptable", { findWow: true })).toEqual({ cards: [adoptable(f)] });
+    f.saveShortcut();
+    expect(await f.engine.call("install.adoptable", { findWow: true })).toEqual({ cards: [] });
+    await f.stop();
+  });
+
+  test("install.launcher points Find WoW's new shortcut into the card's prefix", async () => {
+    const f = await removedHere();
+
+    expect((await f.engine.call("install.launcher", { appId: NEW_APP_ID, card: f.wowFolder })).result?.launchOptions).toBe(f.launchOptions);
+    await f.stop();
+  });
+
+  test("install.adopt takes it back only for Find WoW", async () => {
+    const f = await removedHere();
+    saveAgain(f);
+
+    expect((await f.engine.call("install.adopt", { appId: NEW_APP_ID, card: f.wowFolder })).error?.code).toBe("not_adoptable");
+    expect(f.state().installWowCards).toEqual([{ appId: APP_ID, mount: f.card, cardId: CARD_ID, name: NAME }]);
+    await f.stop();
+  });
+
+  test("with Find WoW, the new shortcut replaces the removed one's record and link, with no second prefix setup", async () => {
+    const f = await removedHere();
+    saveAgain(f);
+
+    expect(await f.engine.call("install.adopt", { appId: NEW_APP_ID, card: f.wowFolder, findWow: true })).toEqual({
+      result: { appId: NEW_APP_ID },
+      error: null,
+    });
+
+    expect(f.state().installWowCards).toEqual([{ appId: NEW_APP_ID, mount: f.card, cardId: CARD_ID, name: NAME }]);
+    expect((await f.engine.call("linkedGames.get", {})).games).toEqual([{ appId: NEW_APP_ID, name: "World of Warcraft", source: "found" }]);
+    // Made ready here when it was first adopted.
+    expect(f.runs.length).toBe(1);
+    expect(await f.engine.call("install.cardsGettingReady", {})).toEqual({ cards: [] });
+    expect((await f.engine.call("install.agentStart", { appId: NEW_APP_ID })).error?.code).not.toBe("unknown_prefix");
+    // Back in the library: not offered again, by Find WoW or an insert.
+    expect(await f.engine.call("install.adoptable", { findWow: true })).toEqual({ cards: [] });
+    await f.restart();
+    expect(await f.engine.call("install.adoptable", { findWow: true })).toEqual({ cards: [] });
+    expect(await f.engine.call("install.cardsMoved", {})).toEqual({ cards: [] });
+    await f.stop();
+  });
+});
