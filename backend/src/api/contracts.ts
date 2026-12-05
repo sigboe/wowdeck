@@ -1079,7 +1079,9 @@ export type CardGettingReady = { appId: number; name: string };
  * A card shortcut whose card is in at a new mount path (ADR 0025, #423):
  * its saved exe, start folder or launch option still points into the card's
  * prefix at the old path. `exe`, `startDir` and `launchOptions` are what
- * they should be (install.launcher's answer for the card, unquoted). `name`:
+ * they should be (install.launcher's answer for the card, unquoted). The
+ * launch option is the saved one with only its `STEAM_COMPAT_DATA_PATH`
+ * part pointing at the card's prefix: options the player added stay. `name`:
  * the name WoWDeck shows for the card (GLOSSARY: Card).
  */
 export type MovedCard = {

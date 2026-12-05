@@ -32,6 +32,21 @@ export function cardLaunchOptions(mount: string): string {
   return `STEAM_COMPAT_DATA_PATH="${cardPrefix(mount)}" %command%`;
 }
 
+/** The prefix part of a launch option: `STEAM_COMPAT_DATA_PATH="…"`, or unquoted. */
+const COMPAT_DATA_PATH = /STEAM_COMPAT_DATA_PATH=(?:"[^"]*"|\S*)/;
+
+/**
+ * The launch option `saved` with its prefix part set to the card mounted
+ * at `mount` (ADR 0025), whatever else the player added kept as it is.
+ * Without a prefix part, the card's goes in front of Steam's command.
+ */
+export function withCardPrefix(saved: string, mount: string): string {
+  const part = `STEAM_COMPAT_DATA_PATH="${cardPrefix(mount)}"`;
+  if (COMPAT_DATA_PATH.test(saved)) return saved.replace(COMPAT_DATA_PATH, () => part);
+  if (saved.includes("%command%")) return `${part} ${saved}`;
+  return saved.trim() ? `${cardLaunchOptions(mount)} ${saved.trim()}` : cardLaunchOptions(mount);
+}
+
 /**
  * What the shortcut of the card mounted at `mount` starts (install.launcher):
  * Battle.net's launcher in the card's prefix, its folder, and the launch

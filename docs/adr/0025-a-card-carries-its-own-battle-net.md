@@ -32,7 +32,8 @@ created:
   puts a shortcut's prefix on a card by itself.
 - WoWDeck remembers which shortcut it made for which card, by a card id in
   the card's marker. When the card turns up at a new mount path, it
-  rewrites that shortcut's exe, start folder and launch option. Without
+  rewrites that shortcut's exe, start folder and the prefix in its launch
+  option; anything else the player put in the launch option stays. Without
   this, a relabel would leave a broken shortcut, and adopt would add a
   duplicate. The card's installations move to the new path too and keep
   their ids, so an installation's id no longer always derives from its

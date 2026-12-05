@@ -10,7 +10,9 @@
  * The shortcut is the frontend's to rewrite (Steam's client API): this
  * module lists each card shortcut whose saved exe, start folder or launch
  * option doesn't point into its card's prefix at the card's mount, with
- * what they should be. A card moved back to a machine that already adopted
+ * what they should be. Of the launch option only the prefix part
+ * (`STEAM_COMPAT_DATA_PATH="…"`) is compared and rewritten: options the
+ * player added stay. A card moved back to a machine that already adopted
  * it takes the same path.
  *
  * Only cards with WoWDeck's marker move, and only by their card id. A card
@@ -20,7 +22,7 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import type { MovedCard, SavedShortcut } from "../../api/contracts";
-import { cardLauncher, readCardMarker } from "./CardMarker";
+import { cardLauncher, readCardMarker, withCardPrefix } from "./CardMarker";
 import { log } from "./InstallCommon";
 import { mediaMounts } from "./WowFolders";
 
@@ -104,7 +106,8 @@ export class CardMove {
       const saved = await this.deps.shortcuts.find(record.appId);
       // A shortcut the player removed stays removed.
       if (!saved) continue;
-      const target = cardLauncher(record.mount);
+      // Only the prefix part of the launch option follows the card; what the player added stays.
+      const target = { ...cardLauncher(record.mount), launchOptions: withCardPrefix(saved.launchOptions, record.mount) };
       if (unquoted(saved.exe) === target.exe && unquoted(saved.startDir) === target.startDir && saved.launchOptions === target.launchOptions) continue;
       cards.push({ appId: record.appId, name: record.name ?? (await this.deps.cardName(record.mount)), ...target });
     }

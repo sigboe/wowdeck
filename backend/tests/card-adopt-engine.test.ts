@@ -559,6 +559,27 @@ describe("an adopted card at a new mount path", () => {
     await f.stop();
   });
 
+  test("launch options the player added stay: only the card's prefix in them follows the card", async () => {
+    const f = await adoptedHere();
+    const own = (prefix: string) => `DXVK_HUD=1 STEAM_COMPAT_DATA_PATH="${prefix}" gamemoderun %command% -console`;
+    const saveWith = (mount: string) => {
+      const { exe, startDir } = movedCard(mount);
+      writeShortcuts(f.steam, [{ appId: APP_ID, name: "World of Warcraft", exe, startDir, launchOptions: own(join(mount, "WoWDeck/prefix")) }]);
+    };
+    saveWith(f.card);
+    // Still at its path: the player's own options aren't a move.
+    expect(await f.engine.call("install.cardsMoved", {})).toEqual({ cards: [] });
+
+    const moved = await f.relabel("Relabelled");
+
+    expect(await f.engine.call("install.cardsMoved", {})).toEqual({
+      cards: [{ ...movedCard(moved), launchOptions: own(join(moved, "WoWDeck/prefix")) }],
+    });
+    saveWith(moved);
+    expect(await f.engine.call("install.cardsMoved", {})).toEqual({ cards: [] });
+    await f.stop();
+  });
+
   test("a shortcut the player removed isn't named: it stays removed", async () => {
     const f = await adoptedHere();
     writeShortcuts(f.steam, []);
