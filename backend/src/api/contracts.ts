@@ -1234,8 +1234,10 @@ export type InstallableClient = {
 /**
  * A WoW folder Install WoW can download into (install.wowFolders,
  * install.checkWowFolder). `kind`: "default" is `~/Games/World of Warcraft`;
- * "card" is the folder at the top of a removable drive formatted for Linux
- * (`card` is the drive's mount folder name); "custom" is the player's pick.
+ * "card" is the folder at the top of a removable drive formatted for Linux,
+ * and `card` the name to show for it (GLOSSARY: Card): its label, or "SD
+ * card" or "USB drive" without one, never the mount folder's name, which is
+ * the UUID for an unlabelled card; "custom" is the player's pick.
  * `exists` is false while nothing is there yet (the Agent makes it).
  * `freeBytes` is the free space on the drive that would hold the folder,
  * read on the folder or, when it is absent, its nearest existing parent;

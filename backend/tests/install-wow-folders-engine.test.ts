@@ -4,11 +4,13 @@
  * the drive that would hold each. The folders are real ones in a temporary
  * home and media folder; only the drive each sits on is faked, by path
  * (DriveStats), since one temporary folder can't be an ext4 card and an
- * exFAT stick at once.
+ * exFAT stick at once. Which device each card is and its label come from
+ * a fixture mountinfo and /dev/disk/by-label, as udev and the kernel lay
+ * them out.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installHandlers } from "../src/api/handlers/install";
@@ -21,6 +23,8 @@ const GB = 1_000_000_000;
 let root: string;
 let home: string;
 let media: string;
+/** Where the fixture's mount table and udev's label links are. */
+let devices: { mountinfo: string; byLabel: string };
 /** The drives mounted at a path, by mount path: the deepest one holding a path is its drive. */
 let drives: Map<string, { type: number; free: number }>;
 /** Every path the free space was read on. */
@@ -39,6 +43,14 @@ beforeEach(() => {
     [join(root, "run"), { type: 0x01021994, free: 8 * GB }],
   ]);
   statted = [];
+  devices = { mountinfo: join(root, "proc/self/mountinfo"), byLabel: join(root, "dev/disk/by-label") };
+  mkdirSync(join(root, "proc/self"), { recursive: true });
+  mkdirSync(devices.byLabel, { recursive: true });
+  writeFileSync(
+    devices.mountinfo,
+    "22 1 0:21 / / rw,relatime shared:1 - btrfs /dev/nvme0n1p8 rw\n" +
+      "25 22 0:23 / /run rw,nosuid,nodev shared:5 - tmpfs tmpfs rw,mode=755\n",
+  );
 });
 
 afterEach(() => {
@@ -54,18 +66,29 @@ async function statfs(path: string): Promise<DriveStats> {
   return { type: drive.type, bavail: drive.free / 4096, bsize: 4096 };
 }
 
-/** A removable drive mounted at /run/media/deck/<name>. */
-function card(name: string, type: number, free: number): string {
-  const mount = join(media, "deck", name);
-  mkdirSync(mount, { recursive: true });
-  drives.set(mount, { type, free });
-  return mount;
+/** mountinfo's escape for a path: space, tab, newline and backslash as octal. */
+const mountinfoPath = (path: string) => path.replace(/[ \t\n\\]/g, (c) => `\\${c.charCodeAt(0).toString(8).padStart(3, "0")}`);
+
+/** udev's escape for a label link's name (by-label): unsafe bytes as \xNN. */
+const labelLink = (label: string) => label.replace(/[ /\\]/g, (c) => `\\x${c.charCodeAt(0).toString(16)}`);
+
+/**
+ * A removable drive on `device` (sda1, mmcblk0p1) mounted at
+ * /run/media/deck/<name>, or at `at`; with a label, udev links it in
+ * /dev/disk/by-label.
+ */
+function card(name: string, type: number, free: number, { device = "sda1", label = name as string | null, at = join(media, "deck", name) } = {}): string {
+  mkdirSync(at, { recursive: true });
+  drives.set(at, { type, free });
+  appendFileSync(devices.mountinfo, `98 25 8:1 / ${mountinfoPath(at)} rw,nosuid,nodev,relatime shared:60 - ext4 /dev/${device} rw\n`);
+  if (label !== null) symlinkSync(`../../${device}`, join(devices.byLabel, labelLink(label)));
+  return at;
 }
 
 type Answer = { result: Record<string, unknown> | null; error: { code: string; message: string } | null };
 
 function engine({ playOwner = "wowdeck" as "wowdeck" | "droiddeck" } = {}) {
-  const wowFolders = new WowFolders({ homeDir: home, mediaRoot: media, playOwner, statfs });
+  const wowFolders = new WowFolders({ homeDir: home, mediaRoot: media, playOwner, statfs, devices });
   const call = async (method: string, params: unknown = {}) => {
     let response: { result?: unknown } = {};
     const rpc = new JsonlServer((line) => {
@@ -105,10 +128,10 @@ describe("install.wowFolders", () => {
   });
 
   test("offers a WoW folder at the top of an ext4 card, and leaves exFAT, NTFS and FUSE drives out", async () => {
-    const sd = card("SD", FILESYSTEM.ext4, 58 * GB);
-    card("STICK", FILESYSTEM.exfat, 30 * GB);
-    card("WINDOWS", FILESYSTEM.ntfs3, 30 * GB);
-    card("FUSED", FILESYSTEM.fuseblk, 30 * GB);
+    const sd = card("SD", FILESYSTEM.ext4, 58 * GB, { device: "mmcblk0p1" });
+    card("STICK", FILESYSTEM.exfat, 30 * GB, { device: "sda1" });
+    card("WINDOWS", FILESYSTEM.ntfs3, 30 * GB, { device: "sdb1" });
+    card("FUSED", FILESYSTEM.fuseblk, 30 * GB, { device: "sdc1" });
 
     const answer = await engine().list();
 
@@ -118,6 +141,40 @@ describe("install.wowFolders", () => {
         { folder: join(sd, "World of Warcraft"), kind: "card", card: "SD", exists: false, freeBytes: 58 * GB },
       ],
     });
+  });
+});
+
+describe("naming a card (GLOSSARY: Card)", () => {
+  const cards = async () => ((await engine().list()).result!.choices as { kind: string; card?: string; folder: string }[]).filter((c) => c.kind === "card");
+
+  test("an unlabelled SD card, mounted by its UUID, shows as SD card", async () => {
+    const sd = card("3f2a9c1e-5b7d-4e08-9a61-c0d2b4e6f810", FILESYSTEM.ext4, 58 * GB, { device: "mmcblk0p1", label: null });
+
+    expect(await cards()).toEqual([{ folder: join(sd, "World of Warcraft"), kind: "card", card: "SD card", exists: false, freeBytes: 58 * GB }] as never);
+  });
+
+  test("an unlabelled USB drive, mounted by its UUID, shows as USB drive", async () => {
+    card("7c1e0b44-2f9a-4d3b-8e55-9a0f6c2d1b37", FILESYSTEM.ext4, 30 * GB, { device: "sdb1", label: null });
+
+    expect((await cards()).map((c) => c.card)).toEqual(["USB drive"]);
+  });
+
+  test("a card shows by its label, also one udev and the mount table escape", async () => {
+    card("WoWCard", FILESYSTEM.ext4, 58 * GB, { device: "mmcblk0p1" });
+    card("My WoW", FILESYSTEM.btrfs, 30 * GB, { device: "sda1" });
+
+    expect((await cards()).map((c) => c.card)).toEqual(["My WoW", "WoWCard"]);
+  });
+
+  test("on older SteamOS's /run/media/mmcblk0p1, an unlabelled SD card shows as SD card and a labelled one by its label", async () => {
+    card("", FILESYSTEM.ext4, 58 * GB, { device: "mmcblk0p1", label: null, at: join(media, "mmcblk0p1") });
+
+    expect((await cards()).map((c) => c.card)).toEqual(["SD card"]);
+
+    rmSync(devices.byLabel, { recursive: true });
+    mkdirSync(devices.byLabel);
+    symlinkSync("../../mmcblk0p1", join(devices.byLabel, "WoWCard"));
+    expect((await cards()).map((c) => c.card)).toEqual(["WoWCard"]);
   });
 });
 

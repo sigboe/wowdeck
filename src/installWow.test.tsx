@@ -424,10 +424,11 @@ const HOME_WOW: WowFolderChoice = {
   exists: false,
   freeBytes: 120 * GB,
 };
+/** A Steam-formatted SD card: no label, so it mounts by its UUID. */
 const SD_WOW: WowFolderChoice = {
-  folder: "/run/media/deck/SD/World of Warcraft",
+  folder: "/run/media/deck/3f2a9c1e-5b7d-4e08-9a61-c0d2b4e6f810/World of Warcraft",
   kind: "card",
-  card: "SD",
+  card: "SD card",
   exists: false,
   freeBytes: 58 * GB,
 };
@@ -466,6 +467,35 @@ async function toLocation(wizard: ReturnType<typeof createInstallWow>, client = 
 }
 
 describe("Install WoW's location page", () => {
+  test("names each card by its label, or as SD card or USB drive, never by the UUID it mounts at", async () => {
+    const labelled: WowFolderChoice = {
+      folder: "/run/media/deck/WoWCard/World of Warcraft",
+      kind: "card",
+      card: "WoWCard",
+      exists: true,
+      freeBytes: 30 * GB,
+    };
+    const usb: WowFolderChoice = {
+      folder: "/run/media/deck/7c1e0b44-2f9a-4d3b-8e55-9a0f6c2d1b37/World of Warcraft",
+      kind: "card",
+      card: "USB drive",
+      exists: false,
+      freeBytes: 12 * GB,
+    };
+    const { wizard } = wizardOn(offering([HOME_WOW, SD_WOW, usb, labelled]));
+    await toLocation(wizard);
+
+    expect(folderRows()).toEqual([
+      "/home/deck/Games/World of Warcraft · Needs up to 5.6 GB · 120 GB free ✓",
+      "SD card · Needs up to 5.6 GB · 58 GB free",
+      "USB drive · Needs up to 5.6 GB · 12 GB free",
+      "WoWCard · Needs up to 5.6 GB · 30 GB free",
+      "Custom · Choose a folder",
+    ]);
+    expect(modal()!.textContent).not.toContain("3f2a9c1e");
+    expect(modal()!.textContent).not.toContain("7c1e0b44");
+  });
+
   test("preselects ~/Games/World of Warcraft and shows each choice's free space, cards included", async () => {
     const { wizard } = wizardOn(offering([HOME_WOW, SD_WOW]));
     await toLocation(wizard);
@@ -473,7 +503,7 @@ describe("Install WoW's location page", () => {
     expect(modal()!.textContent).toContain("2 of 3");
     expect(folderRows()).toEqual([
       "/home/deck/Games/World of Warcraft · Needs up to 5.6 GB · 120 GB free ✓",
-      "/run/media/deck/SD/World of Warcraft · Needs up to 5.6 GB · 58 GB free",
+      "SD card · Needs up to 5.6 GB · 58 GB free",
       "Custom · Choose a folder",
     ]);
   });
@@ -500,7 +530,7 @@ describe("Install WoW's location page", () => {
     const { wizard } = wizardOn(offering([HOME_WOW, SD_WOW]));
     await toLocation(wizard);
 
-    await press(SD_WOW.folder);
+    await press("SD card");
 
     expect(modal()!.textContent).toContain("3 of 3");
     expect(wizard.wowFolder()).toEqual(SD_WOW);
@@ -557,14 +587,14 @@ describe("Install WoW's location page", () => {
     });
     await toLocation(wizard);
     // The earlier choice: the card, then B back to this page.
-    await press(SD_WOW.folder);
+    await press("SD card");
     await pressB();
 
     picker = async () => ({ path: "/home/deck/.steam/steam/steamapps/compatdata/1/pfx/drive_c" });
     await press("Custom");
     expect(folderRows()).toEqual([
       "/home/deck/Games/World of Warcraft · Needs up to 5.6 GB · 120 GB free",
-      "/run/media/deck/SD/World of Warcraft · Needs up to 5.6 GB · 58 GB free ✓",
+      "SD card · Needs up to 5.6 GB · 58 GB free ✓",
       "Custom · That folder belongs to a game in Steam. Choose another one.",
     ]);
 
@@ -594,28 +624,24 @@ describe("Install WoW's location page", () => {
   test("B goes back to the client page with the client kept, and from step 3 back to the folder kept", async () => {
     const { wizard } = wizardOn(offering([HOME_WOW, SD_WOW]));
     await toLocation(wizard, "Classic Era");
-    await press(SD_WOW.folder);
+    await press("SD card");
 
     await pressB();
     expect(modal()!.textContent).toContain("2 of 3");
-    expect(folderRows()[1]).toBe(
-      "/run/media/deck/SD/World of Warcraft · Needs up to 5.6 GB · 58 GB free ✓",
-    );
+    expect(folderRows()[1]).toBe("SD card · Needs up to 5.6 GB · 58 GB free ✓");
 
     await pressB();
     expect(modal()!.textContent).toContain("1 of 3");
     expect(clientRows()).toEqual(["Retail", "Classic Era ✓"]);
 
     await press("Classic Era");
-    expect(folderRows()[1]).toBe(
-      "/run/media/deck/SD/World of Warcraft · Needs up to 5.6 GB · 58 GB free ✓",
-    );
+    expect(folderRows()[1]).toBe("SD card · Needs up to 5.6 GB · 58 GB free ✓");
   });
 
   test("a wizard opened again forgets the folder and reads the choices again", async () => {
     const { wizard, fake } = wizardOn(offering([HOME_WOW, SD_WOW]));
     await toLocation(wizard);
-    await press(SD_WOW.folder);
+    await press("SD card");
     await pressB();
     await pressB();
     await pressB();
@@ -655,12 +681,12 @@ describe("the room the client needs, on the location page", () => {
     expect(folderRows()).toEqual([
       // The default stays the choice, but a greyed-out row carries no check.
       "/home/deck/Games/World of Warcraft · Needs up to 145 GB · Only 120 GB free",
-      "/run/media/deck/SD/World of Warcraft · Needs up to 145 GB · Only 58 GB free",
+      "SD card · Needs up to 145 GB · Only 58 GB free",
       "Custom · Choose a folder",
     ]);
-    expect(greyedRows()).toEqual([HOME_WOW.folder, SD_WOW.folder]);
+    expect(greyedRows()).toEqual([HOME_WOW.folder, "SD card"]);
 
-    await press(SD_WOW.folder);
+    await press("SD card");
     expect(modal()!.textContent).toContain("2 of 3");
     await press(HOME_WOW.folder);
     expect(modal()!.textContent).toContain("2 of 3");
@@ -679,7 +705,7 @@ describe("the room the client needs, on the location page", () => {
 
     await press("Custom");
     expect(folderRows()[1]).toBe("/home/deck/Big · Needs up to 145 GB · 300 GB free ✓");
-    expect(greyedRows()).toEqual([SD_WOW.folder]);
+    expect(greyedRows()).toEqual(["SD card"]);
 
     await press("/home/deck/Big");
     expect(modal()!.textContent).toContain("3 of 3");
@@ -766,11 +792,11 @@ async function toStart(
 describe("Install WoW's start page", () => {
   test("sums up the client and the WoW folder under step 3 of 3", async () => {
     const { wizard } = wizardOn(ready());
-    await toStart(wizard, "Classic Era", SD_WOW.folder);
+    await toStart(wizard, "Classic Era", "SD card");
 
     expect(modal()!.textContent).toContain("3 of 3");
     expect(startRow("Classic Era")).toBeDefined();
-    expect(description(startRow(SD_WOW.folder)!)).toBe("Needs up to 5.6 GB · 58 GB free");
+    expect(description(startRow("SD card")!)).toBe("Needs up to 5.6 GB · 58 GB free");
     expect(description(startRow("Battle.net")!)).toBe("WoWDeck sets up a new Battle.net");
   });
 
