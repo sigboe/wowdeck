@@ -32,6 +32,7 @@ import {
 import { brandingName, preselectedBranding } from "../backend/src/wow/install/Brandings";
 import type { BattleNetSetup, BattleNetSetupView } from "./battleNetSetup";
 import { clientLanguage, ENGLISH } from "./blizzardLocale";
+import { errorText } from "./errors";
 import type { Rpc } from "./services/envelope";
 
 /** The run's steps in order; "battleNet" is the setup job's own steps (InstallStep). */
@@ -133,6 +134,8 @@ export interface InstallRunDeps {
   rename: (appId: number, name: string, card?: SetupCard) => Promise<boolean>;
   /** Set the art of `branding`'s set on shortcut `appId` (shortcutArtwork); a slot that fails keeps Steam's default. */
   artwork: (appId: number, branding: ShortcutBranding) => Promise<unknown>;
+  /** Tell the player something the run's pages don't show (pluginToast). */
+  toast: (title: string, body?: string) => void;
 }
 
 /** The phases in which WoWDeck's client download is still under way (InstallDownloadPhase). */
@@ -168,7 +171,7 @@ function settled<T>({
   return result;
 }
 
-export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps) {
+export function createInstallRun({ rpc, setup, rename, artwork, toast }: InstallRunDeps) {
   let view: InstallRunView = { phase: "idle" };
   /** The download the last run went for, so Try again starts it over. */
   let last: RunRequest | null = null;
@@ -332,7 +335,8 @@ export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps
    * shortcut gets its set's art (#410) in the background, and a card's
    * marker gets the branding (#419), so a machine that adopts the card
    * gives it the same look. Neither touches the download or the page when
-   * it fails: the art keeps Steam's default, the marker its earlier pick.
+   * it fails: the art keeps Steam's default, the marker its earlier pick,
+   * and a toast says why the marker didn't take it.
    */
   function settle(
     versionUid: string,
@@ -343,8 +347,10 @@ export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps
     set({ phase: "started", versionUid, branded, keptName, card });
     void artwork(branded.appId, branded.branding).catch(() => undefined);
     if (card) {
-      void rpc("install.cardBranding", { appId: branded.appId, branding: branded.branding }).catch(
-        () => undefined,
+      const couldnt = (why: string) => toast(`Couldn't save the branding on ${card.name}`, why);
+      void rpc("install.cardBranding", { appId: branded.appId, branding: branded.branding }).then(
+        ({ error }) => error && couldnt(errorText(error.message)),
+        (e: unknown) => couldnt(errorText(e)),
       );
     }
   }

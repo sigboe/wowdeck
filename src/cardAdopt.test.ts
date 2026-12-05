@@ -121,7 +121,11 @@ function fixture({ cards = [card], adoptFails = false, moved = [] as MovedCard[]
       };
     },
     "install.adopt": ({ appId, card: folder, findWow }) => {
-      if (adoptFails) return { result: null, error: { code: "shortcut_missing", message: "no" } };
+      if (adoptFails) {
+        const message =
+          "[shortcut_missing] Steam didn't save the card's shortcut with its launch option";
+        return { result: null, error: { code: "shortcut_missing", message } };
+      }
       const cardId = cards.find((c) => c.folder === folder)!.cardId;
       const known = recorded.get(cardId);
       if (known !== undefined && (findWow !== true || steam.shortcuts.has(known))) {
@@ -226,7 +230,7 @@ describe("adopting a card set up on another machine", () => {
     expect(f.toasts).toHaveLength(2);
   });
 
-  test("a shortcut the engine won't record goes again, and the player is told", async () => {
+  test("a shortcut the engine won't record goes again, and the player is told why", async () => {
     const f = fixture({ adoptFails: true });
 
     await f.adopt.run();
@@ -236,7 +240,9 @@ describe("adopting a card set up on another machine", () => {
       "AddShortcut World of Warcraft Classic (WoWCard)",
       `RemoveShortcut ${APP_ID}`,
     ]);
-    expect(f.toasts).toEqual(["Couldn't add WoW from WoWCard"]);
+    expect(f.toasts).toEqual([
+      "Couldn't add WoW from WoWCard | Steam didn't save the card's shortcut with its launch option",
+    ]);
   });
 
   test("a Steam that can't create the shortcut records nothing, and the player is told", async () => {

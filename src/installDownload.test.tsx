@@ -112,6 +112,7 @@ function widgetOn(
     renameShortcut: async () => true,
     fillArtwork: async () => undefined,
     steam: { read: async () => ({ language: "english", country: "US" }) },
+    toast: () => {},
   });
   const opened: number[] = [];
   let steamStarts = true;

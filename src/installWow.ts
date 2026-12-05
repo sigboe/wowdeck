@@ -21,6 +21,7 @@ import { blizzardLocale, blizzardRegion } from "./blizzardLocale";
 import { systemClock, type Clock } from "./clock";
 import { engine } from "./engineLink";
 import { backendErrorMessage } from "./errors";
+import { pluginToast } from "./toast";
 import { createInstallRun } from "./installRun";
 import { shortcutArtwork } from "./shortcutArtwork";
 import { createKeyedResource, type KeyedResource } from "./keyedResource";
@@ -124,6 +125,8 @@ export interface InstallWowDeps {
   fillArtwork: (appId: number, branding: ShortcutBranding) => Promise<unknown>;
   /** What Steam says about the player's language and country. */
   steam: SteamLocaleSource;
+  /** Tell the player something the wizard's pages don't show (pluginToast). */
+  toast: (title: string, body?: string) => void;
 }
 
 export function createInstallWow({
@@ -134,6 +137,7 @@ export function createInstallWow({
   renameShortcut,
   fillArtwork,
   steam,
+  toast,
 }: InstallWowDeps) {
   /** Never on DroidDeck; a failed read reads as not offered. */
   const availability: KeyedResource<boolean> = createKeyedResource<boolean>({
@@ -223,6 +227,7 @@ export function createInstallWow({
     setup,
     rename: renameShortcut,
     artwork: fillArtwork,
+    toast,
   });
 
   let state: WizardState = FIRST_PAGE;
@@ -516,4 +521,5 @@ export const installWow = createInstallWow({
   renameShortcut: (appId, name, card) => battleNetShortcut.rename(appId, name, card),
   fillArtwork: (appId, branding) => shortcutArtwork.fill(appId, branding),
   steam: steamLocale,
+  toast: pluginToast,
 });

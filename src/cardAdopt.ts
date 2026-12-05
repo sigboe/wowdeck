@@ -25,6 +25,7 @@ import type { AdoptableCard, MovedCard, ShortcutBranding } from "../backend/src/
 import { brandingName } from "../backend/src/wow/install/Brandings";
 import { battleNetShortcut, type ShortcutResult } from "./battleNetShortcut";
 import { engine, type EventRouter } from "./engineLink";
+import { errorText } from "./errors";
 import type { Rpc } from "./services/envelope";
 import { shortcutArtwork } from "./shortcutArtwork";
 import { pluginToast } from "./toast";
@@ -78,17 +79,19 @@ export function createCardAdopt({ rpc, events, shortcut, artwork, toast }: CardA
       return null;
     }
     const { appId, name } = created.shortcut;
-    let recorded = false;
+    /** Why the engine didn't record it, in the player's words (A5b); null once it did. */
+    let refusal: string | null;
     try {
       const params = findWow ? { appId, card: card.folder, findWow } : { appId, card: card.folder };
-      recorded = (await rpc("install.adopt", params)).error === null;
-    } catch {
-      recorded = false;
+      const { error } = await rpc("install.adopt", params);
+      refusal = error ? errorText(error.message) : null;
+    } catch (e) {
+      refusal = errorText(e);
     }
-    if (!recorded) {
+    if (refusal !== null) {
       console.warn("wowdeck: the engine didn't record the adopted card's shortcut");
       shortcut.remove(appId);
-      couldnt(card);
+      couldnt(card, refusal);
       return null;
     }
     told.delete(card.cardId);

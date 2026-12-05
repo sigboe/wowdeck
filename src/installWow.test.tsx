@@ -15,7 +15,7 @@ import type {
 import type { ShortcutApps } from "./battleNetShortcut";
 import type { ArtworkApps } from "./shortcutArtwork";
 import type { SteamLocale } from "./steamLocale";
-import { createFakeEngine, engineFailure, type Answers } from "./testSupport/fakeEngine";
+import { createFakeEngine, engineFailure, settle, type Answers } from "./testSupport/fakeEngine";
 import { createManualClock } from "./testSupport/manualClock";
 
 /** What Steam's folder picker answers next: a folder, or a rejection when the player backs out. */
@@ -203,6 +203,7 @@ function wizardOn(
       : async (appId, { branding, set }) =>
           void log.push(`shortcut.artwork ${appId} ${branding}/${set}`),
     steam: { read: async () => steam },
+    toast: (title, body) => void log.push(`toast ${title}${body ? ` | ${body}` : ""}`),
   });
   downloads.set(wizard, createInstallDownload({ rpc: fake.rpc, events: router }));
   return { fake, wizard, log };
@@ -1220,6 +1221,31 @@ describe("A second Install WoW onto a card uses the card's Battle.net (#419)", (
     expect(card.fake.paramsOf("install.cardBranding")).toEqual([
       { appId: APP_ID, branding: { branding: "battle-net", set: "main" } },
     ]);
+  });
+
+  test("a branding the card's marker can't take is said, with why; the page stays", async () => {
+    const card = wizardOn({
+      ...running(),
+      "install.cardBranding": {
+        result: null,
+        error: {
+          code: "card_unavailable",
+          message:
+            "[card_unavailable] The card isn't in, or isn't the one this shortcut belongs to",
+        },
+      },
+    });
+    await toStart(card.wizard, "Classic Era", "SD card");
+    await press("Start");
+    await setupEvents(card.fake).done();
+
+    await press("Battle.net");
+    await settle();
+
+    expect(card.log).toContain(
+      "toast Couldn't save the branding on SD card | The card isn't in, or isn't the one this shortcut belongs to",
+    );
+    expect(modal()!.textContent).toContain(LEND);
   });
 
   test("a shortcut on internal storage has no marker to write", async () => {
