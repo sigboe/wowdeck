@@ -9,6 +9,7 @@ import { readdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import type { PlayOwner, WowFolderChoice } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
+import { type CardDevices, cardName } from "../installation/CardName";
 import { log, refuseOnDroidDeck } from "./InstallCommon";
 import { assertWowFolder, NotAFolder } from "./PartialClient";
 import { isFolder } from "./Shapes";
@@ -28,6 +29,8 @@ export interface WowFoldersDeps {
   playOwner: PlayOwner;
   /** node's statfs; throws for a path that isn't there. */
   statfs: (path: string) => Promise<DriveStats>;
+  /** Where a card's device and label are read (CARD_DEVICES). */
+  devices: CardDevices;
 }
 
 /** statfs(2) magic numbers (linux/magic.h). */
@@ -61,7 +64,7 @@ export class WowFolders {
     ];
     for (const mount of await this.#mounts()) {
       if (LINUX_FILESYSTEMS.has(await this.#filesystem(mount))) {
-        offered.push({ folder: join(mount, WOW_FOLDER), kind: "card", card: basename(mount) });
+        offered.push({ folder: join(mount, WOW_FOLDER), kind: "card", card: await cardName(mount, this.deps.devices) });
       }
     }
     const choices: WowFolderChoice[] = [];

@@ -4,6 +4,7 @@ import { LaunchService, type LaunchWorld } from "./wow/launch/LaunchService";
 import { localLaunchWorld } from "./wow/launch/LaunchProcesses";
 import { InstallWow } from "./wow/install/InstallWow";
 import { WowFolders } from "./wow/install/WowFolders";
+import { CARD_DEVICES } from "./wow/installation/CardName";
 import { localPrefixRunner, localRunnerHost, steamClientFolder, type PrefixRunner } from "./wow/install/PrefixRunner";
 import { resolveLaunchEntry } from "./wow/launch/LaunchEntries";
 import { LinkedGameList } from "./wow/installation/LinkedGames";
@@ -454,6 +455,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     mediaRoot: config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT,
     playOwner,
     statfs,
+    devices: CARD_DEVICES,
   });
   const clientSizes = new ClientSizes({ network, playOwner });
   const artwork = new ArtworkDownloads({ network, playOwner, shortcuts: shortcutReadBack });
