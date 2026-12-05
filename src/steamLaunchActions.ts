@@ -66,7 +66,7 @@ export const steamLaunch = createLaunchActions(engine.rpc, engine.events, plugin
 });
 
 export const steamLaunchState = createKeyedResource({
-  read: (key) => steamLaunch.state(Number(key)),
+  read: (key) => steamLaunch.page(Number(key)),
   errorText: () => "Couldn't check WoW launch status",
   clock: systemClock,
   pollMs: 2000,

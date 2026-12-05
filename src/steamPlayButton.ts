@@ -166,23 +166,52 @@ export function patchPlayButton(tree: unknown, patch: PlayButtonPatch): Element 
 }
 
 /**
- * Steam's own Play button with `text` in its label and Play doing nothing:
- * a client download's new shortcut, which has no client choice to show
- * yet (#414). Steam's glyph, chevron and menu stay Steam's. Returns
+ * Steam's own Play button with `text` in its label and Play starting
+ * nothing: a client download's new shortcut, which has no client choice to
+ * show yet (#414), or a card shortcut whose card is out (#420). Steam's
+ * glyph, chevron and menu stay Steam's. `secondLine` goes where Steam names
+ * the streaming PC; `onPress` hears the press after it is stopped. Returns
  * undefined when the tree isn't shaped like the Deck's Play button.
  */
 export function inertPlayButton(
   tree: unknown,
   classes: PlayButtonClasses,
   text: string,
+  { secondLine, onPress }: { secondLine?: string; onPress?: () => void } = {},
 ): Element | undefined {
   const found = playParts(tree, classes);
   if (!found) return undefined;
   const { children, playIndex, play, parts, labelIndex } = found;
-  parts[labelIndex] = cloneElement(parts[labelIndex] as Element, { text });
+  parts[labelIndex] = cloneElement(
+    parts[labelIndex] as Element,
+    secondLine === undefined
+      ? { text }
+      : {
+          text,
+          remoteText: createElement(
+            Fragment,
+            null,
+            text,
+            createElement(
+              "div",
+              { className: `${classes.buttonText} ${classes.buttonRemoteText}` },
+              secondLine,
+            ),
+          ),
+        },
+  );
+  const press = (event: unknown) => {
+    swallow(event);
+    onPress?.();
+  };
   children[playIndex] = cloneElement(
     play,
-    handlerProps(play.props, swallow),
+    {
+      ...(secondLine !== undefined && {
+        className: withClass(play.props.className, classes.hasRemoteText),
+      }),
+      ...handlerProps(play.props, press),
+    },
     ...(parts as ReactNode[]),
   );
   return cloneElement(found.tree, {}, ...(children as ReactNode[])) as Element;

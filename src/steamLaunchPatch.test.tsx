@@ -137,9 +137,10 @@ const SteamPlayWrapper = forwardRef<unknown, { overview: Overview }>(
 );
 
 /** The game page: Steam's Play block, then the addon section's anchor. */
-class GamePage extends Component<{ appId: number }> {
+class GamePage extends Component<{ appId: number; remote?: boolean }> {
   render() {
-    const overview = { appid: this.props.appId, BIsSelectedClientLocal: () => true };
+    const remote = this.props.remote === true;
+    const overview = { appid: this.props.appId, BIsSelectedClientLocal: () => !remote };
     return (
       <div className="InnerContainer">
         <SteamPlayWrapper overview={overview} />
@@ -168,12 +169,19 @@ mock.module("@decky/ui", () => ({
   findModuleExport: (filter: (candidate: unknown) => boolean) =>
     [Steam.Menu, SteamPlayWrapper].find(filter),
 }));
-mock.module("@decky/api", () => ({ toaster: { toast: () => {} } }));
+/** Every toast's title and body, in order. */
+const toasts: Array<{ title: string; body: string }> = [];
+mock.module("@decky/api", () => ({
+  toaster: {
+    toast: ({ title, body }: { title: string; body: string }) => toasts.push({ title, body }),
+  },
+}));
 
 const { createSteamLaunchPatch, createSteamLaunchSwitch } = await import("./steamLaunchPatch");
 const { settingsStore } = await import("./settings");
 const { linkedGamesStore } = await import("./linkedGames");
 const { createInstallDownload } = await import("./installDownload");
+const { steamLaunchState } = await import("./steamLaunchActions");
 
 const battlenet: LaunchClient = {
   kind: "battlenet",
@@ -221,6 +229,7 @@ beforeEach(async () => {
   console.debug = () => {};
   shownMenu = null;
   menuFails = false;
+  toasts.length = 0;
   fake = createFakeEngine({
     "addons.updateSummary": { installations: [] },
     "settings.get": {
@@ -264,8 +273,8 @@ const doc = () => dom.window.document;
 const playText = () => doc().querySelector("#root .PlayButton")?.textContent;
 const anchor = () => doc().querySelector(".wowdeck-anchor") as HTMLElement;
 
-async function showPage(appId = 42) {
-  await act(async () => root.render(<GamePage ref={page} appId={appId} />));
+async function showPage(appId = 42, { remote = false } = {}) {
+  await act(async () => root.render(<GamePage ref={page} appId={appId} remote={remote} />));
 }
 
 /** The addon section mounted: attach, then let the launch state arrive. */
@@ -677,5 +686,69 @@ describe("Play while Install WoW's client download runs (#414)", () => {
     } finally {
       launchSwitch.dispose();
     }
+  });
+});
+
+describe("Play while the card is out (#420)", () => {
+  const cardOut = { state: null, cardOut: { name: "WoWCard" } };
+
+  async function pressPlay() {
+    await act(async () => (doc().querySelector("#root .PlayButton") as HTMLElement).click());
+  }
+
+  test("a card shortcut's Play reads Insert card over the card's name, and pressing it says so and starts nothing", async () => {
+    fake.answers["launch.state"] = cardOut;
+    patch.install();
+    await showPage();
+    await attach();
+    expect(playText()).toBe("Insert cardWoWCard");
+    expect(doc().querySelector("#root .PlayButton")?.className).toContain("HasRemoteText");
+
+    await pressPlay();
+    expect(toasts).toEqual([{ title: "Insert WoWCard to play", body: "" }]);
+    expect(fake.paramsOf("launch.start")).toEqual([]);
+  });
+
+  test("with the card back in, Play is WoWDeck's usual Play again on the next read, and starts the client", async () => {
+    fake.answers["launch.state"] = cardOut;
+    fake.answers["launch.start"] = { state };
+    patch.install();
+    await showPage();
+    await attach();
+    expect(playText()).toBe("Insert cardWoWCard");
+
+    fake.answers["launch.state"] = { state };
+    // The page reads launch state every 2 s; this stands in for the next read.
+    await act(async () => steamLaunchState.invalidate());
+    await act(async () => {});
+    expect(playText()).toBe("PlayForever");
+
+    // Steam can start the shortcut: Play asks the engine to start Forever.
+    (dom.window as unknown as { SteamClient: unknown }).SteamClient = {
+      Apps: { RunGame: () => true },
+    };
+    await pressPlay();
+    await act(async () => {});
+    expect(fake.paramsOf("launch.start")).toEqual([{ appId: 42, canStartSteam: true }]);
+    expect(toasts).toEqual([]);
+  });
+
+  test("a linked shortcut on internal storage with no launch state never reads Insert card", async () => {
+    fake.answers["launch.state"] = { state: null };
+    patch.install();
+    await showPage();
+    await attach();
+    expect(playText()).toBe("Play");
+
+    await pressPlay();
+    expect(toasts).toEqual([]);
+  });
+
+  test("with a stream target selected, Play stays Steam's: the streaming PC may hold the card", async () => {
+    fake.answers["launch.state"] = cardOut;
+    patch.install();
+    await showPage(42, { remote: true });
+    await attach();
+    expect(playText()).toBe("Play");
   });
 });

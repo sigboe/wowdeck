@@ -602,7 +602,9 @@ _Avoid_: theme, skin, art pack
 An SD card or USB drive that holds a WoW folder. A card that Install WoW set up
 also holds its own Battle.net and WoWDeck's marker, which names the card with
 an id of its own. WoWDeck shows a card by its label, or as "SD card" or "USB
-drive" when it has none.
+drive" when it has none. The machine keeps that name with the card's shortcut.
+While the card is out, the shortcut stays in the library and WoWDeck's Play on
+its page reads "Insert card" with the card's name; pressing it starts nothing.
 _Avoid_: removable drive, external drive, SD (in UI text)
 
 **WoWDeck's marker**:

@@ -12,7 +12,7 @@ import {
   steamPagesDownload,
   type LinkedGamesState,
 } from "../linkedGames";
-import { INSTALLING, launchControl, playButtonView } from "../steamLaunch";
+import { INSERT_CARD, INSTALLING, launchControl, playButtonView } from "../steamLaunch";
 import {
   launchIconKey,
   setSteamStreamingClient,
@@ -157,8 +157,11 @@ function useLaunchState(appId: number) {
  * selected target (patchPlayButton). While a client download runs in the
  * shortcut, Play reads "Installing…" and does nothing; without launch
  * state (a new shortcut, not linked yet) that is Steam's own button
- * (inertPlayButton). Any other page, a failed read or an unexpected shape
- * gets Steam's button untouched.
+ * (inertPlayButton). While a card shortcut's card is out, Play reads
+ * "Insert card" over the card's name, and a press says which card to
+ * insert and starts nothing (#420); a stream target keeps Steam's Play,
+ * which streams from a PC that may hold the card. Any other page, a failed
+ * read or an unexpected shape gets Steam's button untouched.
  */
 export function WowPlayButton({
   appId,
@@ -179,9 +182,19 @@ export function WowPlayButton({
   openMenu: (event: unknown, state: LaunchState) => void;
 }) {
   const installing = useInstalling(appId, download);
-  const { data } = useLaunchState(appId);
+  const page = useLaunchState(appId).data;
+  const data = page?.state ?? null;
   const css = steamPlayClasses();
   if (!css) return tree;
+  if (!data && page?.cardOut && !remote) {
+    const { name } = page.cardOut;
+    const inert = inertPlayButton(tree, buttonClasses(css), INSERT_CARD, {
+      secondLine: name,
+      onPress: () => pluginToast(`Insert ${name} to play`),
+    });
+    if (!inert) warnPlayButton("unexpected Play button");
+    return inert ?? tree;
+  }
   if (!data) {
     if (!installing) return tree;
     const inert = inertPlayButton(tree, buttonClasses(css), INSTALLING);
@@ -251,7 +264,7 @@ function WowPlayRows({
   localSelected: boolean;
 }) {
   const { data, refresh } = useLaunchState(appId);
-  const state = data ?? initial;
+  const state = data?.state ?? initial;
   const css = steamPlayClasses();
 
   // Picking only chooses what Play starts: My Addons keeps its installation.
