@@ -33,7 +33,7 @@ import { readInstallForm } from "./InstallForm";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
 import { isShortcutBranding, preselectedBranding } from "./Brandings";
-import { cardLaunchOptions, cardPrefix, newCardId, readCardMarker, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
+import { cardLauncher, cardLaunchOptions, cardPrefix, newCardId, readCardMarker, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
 import { isBlizzardRegion, isFolder, isSetupDownload, isShortcutAppId, LOCALE } from "./Shapes";
 
 export interface InstallWowDeps extends ClientDownloadDeps {
@@ -242,10 +242,9 @@ export class InstallWow {
   /** install.launcher (contracts.ts). */
   async launcher(appId: number, card?: unknown): Promise<{ exe: string; startDir: string; launchOptions: string }> {
     if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
-    const mount = card === undefined ? null : (await this.#card(card)).mount;
-    const compatData = mount ? cardPrefix(mount) : await this.#compatData(appId);
-    const startDir = join(compatData, ...BATTLE_NET_DIR);
-    return { exe: join(startDir, LAUNCHER), startDir, launchOptions: mount ? cardLaunchOptions(mount) : "" };
+    if (card !== undefined) return cardLauncher((await this.#card(card)).mount);
+    const startDir = join(await this.#compatData(appId), ...BATTLE_NET_DIR);
+    return { exe: join(startDir, LAUNCHER), startDir, launchOptions: "" };
   }
 
   /** The card whose offered WoW folder is `folder`; throws "not_a_card" for any other. */

@@ -1075,6 +1075,21 @@ export type CardOut = { name: string };
  */
 export type CardGettingReady = { appId: number; name: string };
 
+/**
+ * A card shortcut whose card is in at a new mount path (ADR 0025, #423):
+ * its saved exe, start folder or launch option still points into the card's
+ * prefix at the old path. `exe`, `startDir` and `launchOptions` are what
+ * they should be (install.launcher's answer for the card, unquoted). `name`:
+ * the name WoWDeck shows for the card (GLOSSARY: Card).
+ */
+export type MovedCard = {
+  appId: number;
+  name: string;
+  exe: string;
+  startDir: string;
+  launchOptions: string;
+};
+
 export type LaunchCompletion = {
   appId: number;
   /**
@@ -1754,6 +1769,24 @@ export interface MethodMap {
   "install.cardsGettingReady": {
     params: Record<string, never>;
     result: { cards: CardGettingReady[] };
+  };
+
+  /**
+   * A card at a new mount path (GLOSSARY: Card; ADR 0025): the card
+   * shortcuts the frontend should point at their card's new path. When a
+   * card this machine recorded turns up at another mount path (a relabel,
+   * another mount order, or a card back from another machine), the engine
+   * has already moved its record, its WoW folder and the installations in
+   * it, which keep their ids, addon records and links. Each shortcut whose
+   * saved exe, start folder or launch option doesn't point into its card's
+   * prefix while the card is in is listed; one the player removed isn't.
+   * The frontend rewrites the three with Steam's client API, keeping the
+   * shortcut's name, artwork and app id. The list is empty once Steam has
+   * saved them. The `install.cardsMoved` event names them after a mount.
+   */
+  "install.cardsMoved": {
+    params: Record<string, never>;
+    result: { cards: MovedCard[] };
   };
 
   /**
@@ -3381,6 +3414,11 @@ export interface EventMap {
   "install.adoptable": { cards: AdoptableCard[] };
   /** The adopted cards getting ready changed: a setup started or ended (install.cardsGettingReady's answer). */
   "install.cardsGettingReady": { cards: CardGettingReady[] };
+  /**
+   * A card shortcut points at its card's old mount path, after a drive was
+   * mounted (install.cardsMoved's answer). Not sent when there are none.
+   */
+  "install.cardsMoved": { cards: MovedCard[] };
   /** WoWDeck's client download changed (InstallDownload): its phase, progress or error. */
   "install.download": InstallDownload;
   "launch.completed": LaunchCompletion;

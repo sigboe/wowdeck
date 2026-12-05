@@ -34,7 +34,9 @@ created:
   the card's marker. When the card turns up at a new mount path, it
   rewrites that shortcut's exe, start folder and launch option. Without
   this, a relabel would leave a broken shortcut, and adopt would add a
-  duplicate.
+  duplicate. The card's installations move to the new path too and keep
+  their ids, so an installation's id no longer always derives from its
+  current path: it derives from the path where WoWDeck first found it.
 - When the branding's name is already taken by another shortcut on the
   machine, the card's shortcut gets the card's name after it, for example
   "World of Warcraft (WoWCard)".

@@ -227,6 +227,48 @@ export function createBattleNetShortcut({
     },
 
     /**
+     * Point the card shortcut `appId` at its card's new mount path (ADR
+     * 0025, install.cardsMoved): its exe, start folder and launch option,
+     * then wait for Steam to save them, as `create` does. Its name, artwork
+     * and app id stay. False when Steam can't set all three or never saves
+     * them; the shortcut is then left as Steam has it.
+     */
+    async retarget(
+      appId: number,
+      target: { exe: string; startDir: string; launchOptions: string },
+    ): Promise<boolean> {
+      const steam = apps();
+      if (typeof steam?.SetShortcutLaunchOptions !== "function") return false;
+      const exe = quoted(target.exe);
+      const startDir = quoted(target.startDir);
+      try {
+        steam.SetShortcutExe(appId, exe);
+        steam.SetShortcutStartDir(appId, startDir);
+        steam.SetShortcutLaunchOptions(appId, target.launchOptions);
+      } catch {
+        console.warn("wowdeck: Steam refused to point the card's shortcut at its new path");
+        return false;
+      }
+      for (let attempt = 0; attempt < READ_BACK_ATTEMPTS; attempt++) {
+        if (attempt > 0) await wait(READ_BACK_INTERVAL_MS);
+        try {
+          const { shortcut } = await rpc("install.shortcut", { appId });
+          if (
+            shortcut?.exe === exe &&
+            shortcut.startDir === startDir &&
+            shortcut.launchOptions === target.launchOptions
+          ) {
+            return true;
+          }
+        } catch {
+          // Asked again on the next attempt.
+        }
+      }
+      console.warn("wowdeck: Steam never saved the card shortcut's new path");
+      return false;
+    },
+
+    /**
      * Start the shortcut through Steam, as its Play does: Battle.net opens
      * in its own window (the handoff, ADR 0022). False when Steam can't
      * start it.

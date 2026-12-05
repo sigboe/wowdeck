@@ -16,6 +16,7 @@ import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promis
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { ArtworkSetId, BrandingId, ShortcutBranding } from "../../api/contracts";
 import { isShortcutBranding } from "./Brandings";
+import { BATTLE_NET_DIR } from "./InstallCommon";
 import { isRecord } from "./Shapes";
 
 /** The marker's file name in the WoW folder. */
@@ -29,6 +30,16 @@ export function cardPrefix(mount: string): string {
 /** The launch option that sets a card Battle.net's shortcut's prefix (ADR 0025). */
 export function cardLaunchOptions(mount: string): string {
   return `STEAM_COMPAT_DATA_PATH="${cardPrefix(mount)}" %command%`;
+}
+
+/**
+ * What the shortcut of the card mounted at `mount` starts (install.launcher):
+ * Battle.net's launcher in the card's prefix, its folder, and the launch
+ * option that sets the prefix.
+ */
+export function cardLauncher(mount: string): { exe: string; startDir: string; launchOptions: string } {
+  const startDir = join(cardPrefix(mount), ...BATTLE_NET_DIR);
+  return { exe: join(startDir, "Battle.net Launcher.exe"), startDir, launchOptions: cardLaunchOptions(mount) };
 }
 
 /** The marker as `wowdeck.json` holds it. */

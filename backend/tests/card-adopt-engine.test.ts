@@ -9,7 +9,7 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { AdoptableCard, RpcEvent } from "../src/api/contracts";
@@ -197,13 +197,36 @@ async function cardFixture(setup: CardSetup = {}) {
       end(outcome);
       for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
     },
+    /**
+     * Unmount the card and mount it again at `<media>/deck/<label>`, as a
+     * relabel does: the watch sees the old folder go and the new one come.
+     * `tell: false` moves it with no event, as while the engine was stopped.
+     */
+    async relabel(label: string, { tell = true } = {}) {
+      const to = join(dirname(card), label);
+      renameSync(card, to);
+      if (tell) {
+        watched.get(dirname(card))?.(basename(card));
+        watched.get(dirname(card))?.(label);
+        await timers.advance(10_000);
+      }
+      return to;
+    },
     /** Take the card out, as an unmount does, without a mount watch firing. */
     pull() {
       rmSync(card, { recursive: true, force: true });
     },
-    /** Stop the engine, as a plugin reload does, and start a new one over the same folders. */
-    async restart() {
+    /**
+     * Stop the engine, as a plugin reload does, and start a new one over the
+     * same folders; `edit` changes the state file in between.
+     */
+    async restart(edit?: (state: Record<string, unknown>) => void) {
       await running.stop();
+      if (edit) {
+        const state = JSON.parse(readFileSync(join(data, "state.json"), "utf8"));
+        edit(state);
+        writeFileSync(join(data, "state.json"), JSON.stringify(state));
+      }
       running = await boot();
     },
     async stop() {
@@ -448,6 +471,141 @@ describe("the adopted card's Battle.net getting ready", () => {
     await f.engine.call("install.adopt", { appId: APP_ID, card: f.wowFolder });
 
     expect((await f.engine.call("install.agentStart", { appId: APP_ID })).error?.code).not.toBe("unknown_prefix");
+    await f.stop();
+  });
+});
+
+describe("an adopted card at a new mount path", () => {
+  type Fixture = Awaited<ReturnType<typeof cardFixture>>;
+  const ADDON_ID = "managed-retail-only";
+  /** The card adopted here, its Battle.net ready, and its RetailOnly managed from WoWUp Hub, as an install leaves it. */
+  async function adoptedHere(): Promise<Fixture & { retail: string }> {
+    const f = await cardFixture();
+    f.saveShortcut();
+    expect((await f.engine.call("install.adopt", { appId: APP_ID, card: f.wowFolder })).error).toBeNull();
+    await f.finishRun();
+    const { installations } = await f.engine.call("installations.list", {});
+    expect(installations.map((i) => i.path)).toEqual([join(f.wowFolder, "_retail_")]);
+    const retail = installations[0]!.id;
+    await f.restart((state) => {
+      (state.addons as unknown[]).push({
+        id: ADDON_ID,
+        name: "RetailOnly",
+        installationId: retail,
+        providerName: "WowUpHub",
+        externalId: "1",
+        installedVersion: "1.0.0",
+        installedFolders: "RetailOnly",
+        installedFolderList: ["RetailOnly"],
+        channelType: 0,
+        isIgnored: false,
+        isLoadOnDemand: false,
+      });
+    });
+    return Object.assign(f, { retail });
+  }
+
+  test("keeps its installations, their ids, addon records and link, at the new path, with nothing left behind", async () => {
+    const f = await adoptedHere();
+
+    const moved = await f.relabel("Relabelled");
+
+    const { installations } = await f.engine.call("installations.list", {});
+    expect(installations.map((i) => [i.id, i.path, i.availability])).toEqual([
+      [f.retail, join(moved, "World of Warcraft/_retail_"), "available"],
+    ]);
+    const { addons } = await f.engine.call("addons.list", { installationId: f.retail });
+    expect(addons.map((addon) => [addon.id, addon.providerId, addon.version])).toEqual([[ADDON_ID, "WowUpHub", "1.0.0"]]);
+    expect((await f.engine.call("linkedGames.get", {})).games).toEqual([{ appId: APP_ID, name: "World of Warcraft", source: "found" }]);
+    // Find WoW installations finds the same installation, not a second one.
+    const found = await f.engine.call("installations.detect", {});
+    expect(found.installations.map((i) => [i.id, i.path])).toEqual([[f.retail, join(moved, "World of Warcraft/_retail_")]]);
+    expect(f.state().installWowCards).toEqual([{ appId: APP_ID, mount: moved, cardId: CARD_ID, name: NAME }]);
+    expect(f.state().installWowFolders).toEqual([{ appId: APP_ID, folder: join(moved, "World of Warcraft") }]);
+    // Known here: never adopted a second time.
+    expect(await f.engine.call("install.adoptable", {})).toEqual({ cards: [] });
+    await f.stop();
+  });
+
+  const movedCard = (mount: string) => {
+    const battleNet = join(mount, "WoWDeck/prefix/pfx/drive_c/Program Files (x86)/Battle.net");
+    return {
+      appId: APP_ID,
+      name: NAME,
+      exe: join(battleNet, "Battle.net Launcher.exe"),
+      startDir: battleNet,
+      launchOptions: `STEAM_COMPAT_DATA_PATH="${join(mount, "WoWDeck/prefix")}" %command%`,
+    };
+  };
+
+  test("names its shortcut to point at the new path, after the mount and until Steam saved it; adds no shortcut", async () => {
+    const f = await adoptedHere();
+    expect(await f.engine.call("install.cardsMoved", {})).toEqual({ cards: [] });
+
+    const moved = await f.relabel("Relabelled");
+
+    expect(await f.engine.call("install.cardsMoved", {})).toEqual({ cards: [movedCard(moved)] });
+    const named = f.events.filter((event) => event.event === "install.cardsMoved").map((event) => event.params);
+    expect(named.length).toBeGreaterThan(0);
+    for (const params of named) expect(params).toEqual({ cards: [movedCard(moved)] });
+    expect(f.events.some((event) => event.event === "install.adoptable")).toBe(false);
+    // The card is in: Play doesn't ask for it.
+    expect((await f.engine.call("launch.state", { appId: APP_ID })).cardOut).toBeUndefined();
+
+    // Steam saved the rewritten shortcut: nothing more to point.
+    const { launchOptions, exe, startDir } = movedCard(moved);
+    writeShortcuts(f.steam, [{ appId: APP_ID, name: "World of Warcraft", exe, startDir, launchOptions }]);
+    expect(await f.engine.call("install.cardsMoved", {})).toEqual({ cards: [] });
+    await f.stop();
+  });
+
+  test("a shortcut the player removed isn't named: it stays removed", async () => {
+    const f = await adoptedHere();
+    writeShortcuts(f.steam, []);
+
+    await f.relabel("Relabelled");
+
+    expect(await f.engine.call("install.cardsMoved", {})).toEqual({ cards: [] });
+    await f.stop();
+  });
+
+  test("relabelled while no engine ran: the next engine moves it before its first scan", async () => {
+    const f = await adoptedHere();
+    await f.stop();
+    const moved = await f.relabel("Relabelled", { tell: false });
+
+    await f.restart();
+
+    const { installations } = await f.engine.call("installations.list", {});
+    expect(installations.map((i) => [i.id, i.path, i.availability])).toEqual([
+      [f.retail, join(moved, "World of Warcraft/_retail_"), "available"],
+    ]);
+    expect(await f.engine.call("install.cardsMoved", {})).toEqual({ cards: [movedCard(moved)] });
+    await f.stop();
+  });
+
+  test("an installation the player removed moves too: it stays removed, and Find WoW brings it back with its id", async () => {
+    const f = await adoptedHere();
+    await f.engine.call("installations.remove", { installationId: f.retail });
+
+    const moved = await f.relabel("Relabelled");
+    // The startup scan leaves it out.
+    await f.restart();
+    expect((await f.engine.call("installations.list", {})).installations).toEqual([]);
+
+    const found = await f.engine.call("installations.detect", {});
+    expect(found.installations.map((i) => [i.id, i.path])).toEqual([[f.retail, join(moved, "World of Warcraft/_retail_")]]);
+    await f.stop();
+  });
+
+  test("a card id in at two mount paths at once (a copied card) moves nothing", async () => {
+    const f = await adoptedHere();
+    cpSync(f.card, join(dirname(f.card), "Copy"), { recursive: true });
+
+    await f.relabel("Relabelled");
+
+    expect(f.state().installWowCards).toEqual([{ appId: APP_ID, mount: f.card, cardId: CARD_ID, name: NAME }]);
+    expect((await f.engine.call("installations.list", {})).installations.map((i) => i.id)).toContain(f.retail);
     await f.stop();
   });
 });
