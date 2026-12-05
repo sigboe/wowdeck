@@ -1871,7 +1871,8 @@ export interface MethodMap {
    * helper (about 15 s). In a card's prefix (ADR 0025) every Wine process
    * takes 60–70 s to start and the Agent up to about 2 minutes to answer
    * (spike #367), so the helper there waits up to 5 minutes for the Agent
-   * and the answer can take up to 7 minutes. One helper runs at a time. A failure leaves nothing
+   * and the engine up to about 7 minutes (AgentHelper CARD_START_MS) for
+   * the answer. One helper runs at a time. A failure leaves nothing
    * running and is never retried.
    * `error.code`: "invalid_request", "not_on_droiddeck", "unknown_prefix"
    * (Install WoW didn't make this prefix, nor did install.useBattleNet

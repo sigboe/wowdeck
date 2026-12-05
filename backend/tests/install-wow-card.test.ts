@@ -13,6 +13,7 @@ import type { EventMap, InstallDownload, SavedShortcut } from "../src/api/contra
 import type { SavedDownload } from "../src/wow/install/ClientDownload";
 import { installHandlers } from "../src/api/handlers/install";
 import { JsonlServer } from "../src/bridge/jsonl";
+import { AGENT_CALL_MS, CARD_START_MS } from "../src/wow/install/AgentHelper";
 import { InstallWow } from "../src/wow/install/InstallWow";
 import type { PrefixRunner, ProtonRun } from "../src/wow/install/PrefixRunner";
 import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
@@ -427,6 +428,26 @@ describe("the Agent helper in a card's Battle.net", () => {
 
     expect(e.agent.started).toHaveLength(1);
     expect(e.agent.agentRunning).toBe(true);
+  });
+});
+
+describe("how long a card's Agent start may take", () => {
+  /** main.py's deadline for install.agentStart and install.resume, in ms. */
+  const bridgeDeadlineMs = () => {
+    const main = readFileSync(join(import.meta.dir, "../../main.py"), "utf8");
+    return Number(/^AGENT_START_TIMEOUT = ([\d.]+)/m.exec(main)![1]) * 1000;
+  };
+
+  test("a helper that never comes up ends the start within the card's bound, plus the seconds its stop takes", async () => {
+    const e = agentEngine({ startsAfterMs: 3_600_000 });
+
+    expect((await e.start()).error?.code).toBe("agent_no_answer");
+
+    expect(e.agent.now).toBeLessThanOrEqual(CARD_START_MS + 5_000);
+  });
+
+  test("the bridge waits for the slowest card start plus a resume's update call, with a minute to spare", () => {
+    expect(bridgeDeadlineMs()).toBeGreaterThanOrEqual(CARD_START_MS + AGENT_CALL_MS + 60_000);
   });
 });
 
