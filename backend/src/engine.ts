@@ -505,7 +505,9 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     },
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId), has: (appId) => store.installWowPrefixes().includes(appId) },
     // A card's WoW folder Install WoW offers, or an adoptable card's: its shortcut points into the card's prefix.
-    card: async (folder) => (await wowFolders.card(folder)) ?? (await cardAdopt.card(folder)),
+    // An adoptable card whose prefix the user can't write is neither.
+    card: async (folder) =>
+      (await cardAdopt.unwritable(folder)) ? null : ((await wowFolders.card(folder)) ?? (await cardAdopt.card(folder))),
     cards: {
       add: (appId, mount, cardId, name) => store.addInstallWowCard(appId, mount, cardId, name),
       find: (appId) => store.installWowCard(appId),

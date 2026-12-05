@@ -81,6 +81,17 @@ export class CardAdopt {
     return card ? { mount: card.mount, name: card.name } : null;
   }
 
+  /**
+   * Whether an adoptable card holds `folder` but its prefix isn't writable:
+   * install.launcher refuses it whichever lookup offers the folder. Install
+   * WoW offers any folder on a Linux-formatted card (WowFolders.card), so
+   * without this a read-only adoptable card would get a shortcut into a
+   * prefix Proton can't write (CI's /tmp is a real filesystem; tmpfs hid it).
+   */
+  async unwritable(folder: string): Promise<boolean> {
+    return (await this.#found(true)).some((found) => found.folder === folder && !found.writable);
+  }
+
   /** install.adopt (contracts.ts). */
   async adopt(appId: unknown, folder: unknown, findWow = false): Promise<{ appId: number }> {
     if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
