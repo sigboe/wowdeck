@@ -57,6 +57,7 @@ import { rememberEngineHome } from "./pickerStart";
 import { readGameplay, type SteamGameplayReach, startGameplayReport } from "./gameplayReport";
 import { systemClock } from "./clock";
 import { installDownload } from "./installDownload";
+import { cardAdopt } from "./cardAdopt";
 
 type Tab = QamTab;
 
@@ -399,6 +400,9 @@ export default definePlugin(() => {
   void linkedGamesStore.load();
   // Install WoW's client download, which every surface of it reads (#373).
   void installDownload.load();
+  // Adopt (ADR 0021, 0025): a card set up on another machine gets its
+  // shortcut by itself, now and whenever such a card is inserted.
+  const stopCardAdopt = cardAdopt.start();
   void addonSession.reloadInstallations();
 
   // Both notifications also run on wake: an engine session can last weeks on
@@ -457,6 +461,7 @@ export default definePlugin(() => {
       stopQamVisibilityWatch();
       stopPluginExitWatch();
       stopGameplayReport();
+      stopCardAdopt();
       // The whole plugin is unloading (not a modal round-trip): the next
       // opening of Get Addons must land collapsed on the nav bar.
       leaveBrowseSession();

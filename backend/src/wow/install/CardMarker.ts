@@ -26,6 +26,11 @@ export function cardPrefix(mount: string): string {
   return join(mount, "WoWDeck", "prefix");
 }
 
+/** The launch option that sets a card Battle.net's shortcut's prefix (ADR 0025). */
+export function cardLaunchOptions(mount: string): string {
+  return `STEAM_COMPAT_DATA_PATH="${cardPrefix(mount)}" %command%`;
+}
+
 /** The marker as `wowdeck.json` holds it. */
 export interface CardMarker {
   branding: BrandingId;

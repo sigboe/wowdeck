@@ -28,6 +28,7 @@ export interface HandlerDeps {
   installWow: import("../../wow/install/InstallWow").InstallWow;
   /** Install WoW's location page: the WoW folders offered and the player's own pick checked. */
   wowFolders: import("../../wow/install/WowFolders").WowFolders;
+  cardAdopt: import("../../wow/install/CardAdopt").CardAdopt;
   /** Install WoW's location page: the room each client needs, from Blizzard's patch data. */
   clientSizes: import("../../wow/install/ClientSize").ClientSizes;
   /** Install WoW's shortcut artwork, from the catalogue's pinned files (install.artwork). */

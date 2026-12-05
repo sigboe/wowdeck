@@ -112,11 +112,8 @@ export class WowFolders {
    * SteamOS: /run/media/mmcblk0p1), by name. A folder there with nothing
    * mounted sits on /run's tmpfs, so the filesystem check leaves it out.
    */
-  async #mounts(): Promise<string[]> {
-    const { mediaRoot, homeDir } = this.deps;
-    const userMedia = join(mediaRoot, basename(homeDir));
-    const mounts = [...(await folders(userMedia)), ...(await folders(mediaRoot)).filter((path) => path !== userMedia)];
-    return mounts.sort();
+  #mounts(): Promise<string[]> {
+    return mediaMounts(this.deps.mediaRoot, this.deps.homeDir);
   }
 
   /** The filesystem's magic number of the drive at `path`; 0 when it can't be read. */
@@ -162,6 +159,18 @@ async function nearestExisting(path: string): Promise<string | null> {
     if (await stat(probe).then(() => true, () => false)) return probe;
     if (dirname(probe) === probe) return null;
   }
+}
+
+/**
+ * Each folder a drive may be mounted at: in the user's media folder
+ * (SteamOS: /run/media/<user>/<label>) or straight in the media folder
+ * (older SteamOS: /run/media/mmcblk0p1), sorted. Not every one holds a
+ * mounted drive: one with nothing mounted is an empty folder on /run's tmpfs.
+ */
+export async function mediaMounts(mediaRoot: string, homeDir: string): Promise<string[]> {
+  const userMedia = join(mediaRoot, basename(homeDir));
+  const mounts = [...(await folders(userMedia)), ...(await folders(mediaRoot)).filter((path) => path !== userMedia)];
+  return mounts.sort();
 }
 
 /** The folders in `path`, not following links; none when it can't be read. */
