@@ -46,6 +46,13 @@ export const STEAM_FONT = {
   small: "12px",
 } as const;
 
+/** Steam's spinner before a line's text: as tall as the text, 8 px before it. */
+export const inlineSpinnerStyle = {
+  width: "1em",
+  display: "inline-block",
+  marginRight: "8px",
+} as const;
+
 /** Description-style text: Steam's 12/16 px muted line. */
 export const descriptionStyle = {
   color: STEAM.textMuted,

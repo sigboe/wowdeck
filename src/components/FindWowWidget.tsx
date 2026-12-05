@@ -1,6 +1,6 @@
 import { DialogButton, PanelSection, PanelSectionRow, Spinner } from "@decky/ui";
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { descriptionStyle } from "../steamTheme";
+import { descriptionStyle, inlineSpinnerStyle } from "../steamTheme";
 import { QAM_VIEW } from "../qamState";
 import type { AddonSession } from "../addonSession";
 import type { AddWowFolderDeps } from "../addWowFolder";
@@ -47,7 +47,7 @@ function GettingReadyRows({ store }: { store: CardsGettingReadyStore }) {
   return cards.map((card) => (
     <PanelSectionRow key={card.appId}>
       <div role="status" style={descriptionStyle}>
-        <Spinner style={{ width: "1em", display: "inline-block", marginRight: "8px" }} />
+        <Spinner style={inlineSpinnerStyle} />
         {gettingReadyText(card.name)}
       </div>
     </PanelSectionRow>
@@ -124,7 +124,7 @@ export function FindWowWidget({
           >
             {detecting ? (
               <>
-                <Spinner style={{ width: "1em", display: "inline-block", marginRight: "8px" }} />
+                <Spinner style={inlineSpinnerStyle} />
                 Finding WoW…
               </>
             ) : (
