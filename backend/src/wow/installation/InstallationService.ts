@@ -216,6 +216,17 @@ export class InstallationService {
     return installation ? this.#wire(installation) : null;
   }
 
+  /**
+   * Adopt (GLOSSARY) gave the card's WoW folder `folder` the Battle.net
+   * shortcut `appId`: remember the folder for that shortcut, as register
+   * does, so every scan links what it holds to the shortcut, then run the
+   * automatic scan. A removed installation there stays removed.
+   */
+  async link(homeDir: string, shortcut: { appId: number; folder: string }): Promise<void> {
+    this.store.addInstallWowFolder({ appId: shortcut.appId, folder: normalizePath(shortcut.folder) });
+    await this.#scan(homeDir);
+  }
+
   /** Detect into the list; `restore` says which removed installations found come back. */
   async #scan(homeDir: string, restore: (id: string) => boolean = () => false): Promise<number> {
     const detector = new InstallationDetector({

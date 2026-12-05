@@ -1,0 +1,121 @@
+/**
+ * Adopt, engine side (GLOSSARY: Adopt; ADR 0021, amended by ADR 0025): a
+ * card Install WoW set up on another machine carries WoWDeck's marker, and
+ * a machine with no record of its card id gives it a Steam shortcut by
+ * itself. The shortcut is the frontend's to create (Steam's client API);
+ * this module says which cards are adoptable, then records a card once its
+ * shortcut is saved and links the card's WoW folder to it.
+ *
+ * Only a card with the marker is adopted: a card set up by hand or by
+ * another tool is left alone. A card id this machine recorded, through
+ * Install WoW or an earlier adopt, is never adopted again. DroidDeck never
+ * adopts. WoWDeck never changes a card's file ownership: a prefix the user
+ * can't write gets no shortcut.
+ */
+
+import { constants } from "node:fs";
+import { access, lstat } from "node:fs/promises";
+import { join } from "node:path";
+import type { AdoptableCard, PlayOwner, SavedShortcut } from "../../api/contracts";
+import { EngineError } from "../../bridge/jsonl";
+import { cardLaunchOptions, readCardMarker } from "./CardMarker";
+import { log, refuseOnDroidDeck } from "./InstallCommon";
+import { isFolder, isShortcutAppId } from "./Shapes";
+import { mediaMounts } from "./WowFolders";
+
+/** The WoW folder at the top of a card (WowFolders). */
+const WOW_FOLDER = "World of Warcraft";
+
+export interface CardAdoptDeps {
+  playOwner: PlayOwner;
+  /** Where removable drives mount (/run/media). */
+  mediaRoot: string;
+  homeDir: string;
+  /** The name WoWDeck shows for the card mounted at `mount` (CardName). */
+  cardName(mount: string): Promise<string>;
+  /** This machine's records of cards and their shortcuts (StateStore installWowCards). */
+  cards: {
+    list(): { appId: number; mount: string; cardId?: string }[];
+    add(appId: number, mount: string, cardId: string, name: string): void;
+  };
+  /** The shortcut read-back (ShortcutReadBack). */
+  shortcuts: { find(appId: number): Promise<SavedShortcut | null> };
+  /** Link the card's WoW folder to shortcut `appId` and announce the installations (InstallationService). */
+  link(appId: number, wowFolder: string): Promise<void>;
+}
+
+/** An adoptable card, with its mount. */
+type Found = AdoptableCard & { mount: string };
+
+export class CardAdopt {
+  constructor(private deps: CardAdoptDeps) {}
+
+  /** install.adoptable (contracts.ts). */
+  async adoptable(): Promise<{ cards: AdoptableCard[] }> {
+    const found = await this.#found();
+    return { cards: found.map(({ mount: _mount, ...card }) => card) };
+  }
+
+  /**
+   * The adoptable card whose WoW folder is `folder`, writable, with its
+   * mount and name: install.launcher points its shortcut into the card's
+   * prefix. Null for any other folder.
+   */
+  async card(folder: string): Promise<{ mount: string; name: string } | null> {
+    const card = (await this.#found()).find((found) => found.folder === folder && found.writable);
+    return card ? { mount: card.mount, name: card.name } : null;
+  }
+
+  /** install.adopt (contracts.ts). */
+  async adopt(appId: unknown, folder: unknown): Promise<{ appId: number }> {
+    if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
+    if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
+    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck adds its games itself");
+    const card = (await this.#found()).find((found) => found.folder === folder);
+    if (!card || !card.writable) {
+      log({ adopt: "refused", reason: card ? "not_writable" : "not_adoptable" });
+      throw new EngineError("not_adoptable", "No card WoWDeck can adopt holds this WoW folder");
+    }
+    // Without its launch option, Steam would start the card's Battle.net in a prefix of its own.
+    const shortcut = await this.deps.shortcuts.find(appId);
+    if (shortcut?.launchOptions !== cardLaunchOptions(card.mount)) {
+      log({ adopt: "refused", reason: "shortcut_missing" });
+      throw new EngineError("shortcut_missing", "Steam didn't save the card's shortcut with its launch option");
+    }
+    this.deps.cards.add(appId, card.mount, card.cardId, card.name);
+    log({ adopt: "adopted", appId, branding: card.branding.branding, set: card.branding.set });
+    await this.deps.link(appId, card.folder);
+    return { appId };
+  }
+
+  /** The adoptable cards in now, by mount path; none on DroidDeck. */
+  async #found(): Promise<Found[]> {
+    if (this.deps.playOwner === "droiddeck") return [];
+    const known = new Set(this.deps.cards.list().map((record) => record.cardId).filter((id) => id !== undefined));
+    const found: Found[] = [];
+    for (const mount of await mediaMounts(this.deps.mediaRoot, this.deps.homeDir)) {
+      const folder = join(mount, WOW_FOLDER);
+      // A link where the WoW folder would be leads off the card: not a card Install WoW set up.
+      if (!(await lstat(folder).then((s) => s.isDirectory(), () => false))) continue;
+      const marker = await readCardMarker(mount, folder);
+      if (!marker || known.has(marker.cardId)) continue;
+      found.push({
+        cardId: marker.cardId,
+        folder,
+        name: await this.deps.cardName(mount),
+        branding: { branding: marker.branding, set: marker.artworkSet },
+        writable: await writable(marker.prefixPath),
+        mount,
+      });
+    }
+    return found;
+  }
+}
+
+/** Whether the user can write to the card's prefix and its Wine prefix, as Proton must. */
+async function writable(prefix: string): Promise<boolean> {
+  for (const path of [prefix, join(prefix, "pfx")]) {
+    if (!(await access(path, constants.W_OK).then(() => true, () => false))) return false;
+  }
+  return true;
+}

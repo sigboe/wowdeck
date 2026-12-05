@@ -1208,6 +1208,23 @@ export type SetupCard = {
   name: string;
 };
 
+/**
+ * A card with WoWDeck's marker this machine hasn't adopted (install.adoptable).
+ * `folder`: the card's WoW folder, the `card` install.launcher and
+ * install.adopt take. `name`: the name WoWDeck shows for the card
+ * (GLOSSARY: Card). `branding`: the branding and artwork set the marker
+ * holds. `writable`: false when the user can't write to the card's prefix
+ * (its files belong to another user); adopt then creates no shortcut and
+ * never changes ownership.
+ */
+export type AdoptableCard = {
+  cardId: string;
+  folder: string;
+  name: string;
+  branding: ShortcutBranding;
+  writable: boolean;
+};
+
 /** How a Battle.net setup ended (`install.setupCompleted`); `error` is null when Battle.net is ready. */
 export type InstallSetupCompletion = {
   appId: number;
@@ -1679,6 +1696,39 @@ export interface MethodMap {
    */
   "install.cardBranding": {
     params: { appId: number; branding: ShortcutBranding };
+    result: Settled<{ appId: number }>;
+  };
+
+  /**
+   * Adopt (GLOSSARY): the cards in now that carry WoWDeck's marker and whose
+   * card id this machine has no record of, neither from Install WoW nor an
+   * earlier adopt (ADR 0021, 0025), by mount path. A card set up by hand or
+   * by another tool has no marker and is never listed. Always empty on
+   * DroidDeck, which never adopts. The frontend creates each writable
+   * card's shortcut (battleNetShortcut, with `folder` as the card) and then
+   * calls install.adopt; a card that isn't `writable` gets no shortcut.
+   */
+  "install.adoptable": {
+    params: Record<string, never>;
+    result: { cards: AdoptableCard[] };
+  };
+
+  /**
+   * Adopt: the frontend created shortcut `appId` for the adoptable card
+   * whose WoW folder is `card`. The engine checks that Steam saved the
+   * shortcut with the card's launch option (install.launcher), records the
+   * card id, its mount and name with the shortcut (as Install WoW does, so
+   * the card is never adopted again and Play can name it while it is out),
+   * and links the card's WoW folder to the shortcut: Find WoW's automatic
+   * scan runs, and `installations.changed` goes out. Addon records start
+   * over on this machine; the scan re-identifies the card's addons.
+   * `error.code`: "invalid_request", "not_on_droiddeck", "not_adoptable"
+   * (no card with a marker at `card`, its card id is already recorded, or
+   * its prefix isn't writable) or "shortcut_missing" (Steam didn't save
+   * the shortcut with the card's launch option). Nothing is recorded then.
+   */
+  "install.adopt": {
+    params: { appId: number; card: string };
     result: Settled<{ appId: number }>;
   };
 
@@ -3296,6 +3346,12 @@ export interface EventMap {
   "install.progress": InstallProgress;
   /** A Battle.net setup (install.setupBattleNet) ended: ready, or the failed step's error. */
   "install.setupCompleted": InstallSetupCompletion;
+  /**
+   * Cards with WoWDeck's marker this machine hasn't adopted are in, after a
+   * drive was mounted or unmounted (install.adoptable's answer). Not sent
+   * when there are none, nor on DroidDeck.
+   */
+  "install.adoptable": { cards: AdoptableCard[] };
   /** WoWDeck's client download changed (InstallDownload): its phase, progress or error. */
   "install.download": InstallDownload;
   "launch.completed": LaunchCompletion;

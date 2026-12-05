@@ -33,7 +33,7 @@ import { readInstallForm } from "./InstallForm";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
 import { isShortcutBranding, preselectedBranding } from "./Brandings";
-import { cardPrefix, newCardId, readCardMarker, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
+import { cardLaunchOptions, cardPrefix, newCardId, readCardMarker, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
 import { isBlizzardRegion, isFolder, isSetupDownload, isShortcutAppId, LOCALE } from "./Shapes";
 
 export interface InstallWowDeps extends ClientDownloadDeps {
@@ -654,11 +654,6 @@ export class InstallWow {
     const made = await stat(join(compatData, "pfx", "drive_c")).then((s) => s.isDirectory(), () => false);
     if (!made) throw new EngineError("prefix_failed", "Proton left no prefix");
   }
-}
-
-/** The launch option that sets a card Battle.net's shortcut's prefix (ADR 0025). */
-function cardLaunchOptions(mount: string): string {
-  return `STEAM_COMPAT_DATA_PATH="${cardPrefix(mount)}" %command%`;
 }
 
 /**

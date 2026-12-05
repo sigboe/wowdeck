@@ -9,7 +9,8 @@ export function installHandlers({
   wowFolders,
   clientSizes,
   artwork,
-}: Pick<HandlerDeps, "installWow" | "shortcutReadBack" | "wowFolders" | "clientSizes" | "artwork">) {
+  cardAdopt,
+}: Pick<HandlerDeps, "installWow" | "shortcutReadBack" | "wowFolders" | "clientSizes" | "artwork" | "cardAdopt">) {
   return {
     "install.available": async () => installWow.available(),
     "install.battleNets": () => settle(() => installWow.battleNets()),
@@ -20,6 +21,8 @@ export function installHandlers({
     "install.setupBattleNet": ({ appId, lang, region, download, branding, card }) =>
       settle(() => installWow.setupBattleNet(appId, lang, download, region, branding, card)),
     "install.cardBranding": ({ appId, branding }) => settle(() => installWow.cardBranding(appId, branding)),
+    "install.adoptable": () => cardAdopt.adoptable(),
+    "install.adopt": ({ appId, card }) => settle(() => cardAdopt.adopt(appId, card)),
     "install.clients": () => settle(() => installWow.clients()),
     "install.setupJob": async () => ({ job: installWow.setupJob() }),
     "install.wowFolders": () => settle(() => wowFolders.list()),

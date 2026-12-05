@@ -52,6 +52,7 @@ import { InstallationService } from "./wow/installation/InstallationService";
 import { availabilityProbe, REMOVABLE_MEDIA_ROOT, type AvailabilityProbeOptions } from "./wow/installation/availability";
 import { AvailabilityFollowUp } from "./wow/installation/AvailabilityFollowUp";
 import { watchMounts, type MountWatchOptions } from "./wow/installation/MountWatch";
+import { CardAdopt } from "./wow/install/CardAdopt";
 import { Catalogue } from "./wow/catalogue/Catalogue";
 import { getGameTypeForClientType } from "./wow/utils/gametype";
 import { RecentErrorsBuffer } from "./diagnostics/RecentErrors";
@@ -441,6 +442,22 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     devices: CARD_DEVICES,
   });
   const shortcutReadBack = new ShortcutReadBack(() => steam.steamHomes());
+  // Adopt (ADR 0021, 0025): a card set up on another machine gets its shortcut here.
+  const cardAdopt = new CardAdopt({
+    playOwner,
+    mediaRoot: config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT,
+    homeDir,
+    cardName: (mount) => cardName(mount, CARD_DEVICES),
+    cards: {
+      list: () => store.installWowCards(),
+      add: (appId, mount, cardId, name) => store.addInstallWowCard(appId, mount, cardId, name),
+    },
+    shortcuts: shortcutReadBack,
+    link: async (appId, wowFolder) => {
+      await installationService.link(homeDir, { appId, folder: wowFolder });
+      server.emit("installations.changed", { installations: await installationService.listed() });
+    },
+  });
   const installWow = new InstallWow({
     runner: config.prefixRunner ?? localPrefixRunner(localRunnerHost(homeDir, steam)),
     // Steam keeps a shortcut's prefix in its own folder's library.
@@ -449,7 +466,8 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       return client && join(client, "steamapps", "compatdata");
     },
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId), has: (appId) => store.installWowPrefixes().includes(appId) },
-    card: (folder) => wowFolders.card(folder),
+    // A card's WoW folder Install WoW offers, or an adoptable card's: its shortcut points into the card's prefix.
+    card: async (folder) => (await wowFolders.card(folder)) ?? (await cardAdopt.card(folder)),
     cards: {
       add: (appId, mount, cardId, name) => store.addInstallWowCard(appId, mount, cardId, name),
       mount: (appId) => store.installWowCards().find((card) => card.appId === appId)?.mount ?? null,
@@ -478,6 +496,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   const deps: HandlerDeps = {
     installWow,
     wowFolders,
+    cardAdopt,
     clientSizes,
     artwork,
     launch,
@@ -588,6 +607,9 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     const closeMounts = watchMounts(async () => {
       await installationService.recheck().catch(() => {});
       await availabilityFollowUp.settled();
+      // A card set up on another machine came in: the frontend adopts it (ADR 0021, 0025).
+      const { cards } = await cardAdopt.adoptable().catch(() => ({ cards: [] }));
+      if (cards.length > 0) server.emit("install.adoptable", { cards });
     }, config.removableMedia);
     try {
       watchSelection();
