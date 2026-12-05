@@ -184,6 +184,15 @@ function ClientSizeStatus({ wizard }: { wizard: InstallWowStore }) {
 }
 
 /**
+ * What a WoW folder's row reads: a card by its name from the engine (its
+ * label, or "SD card" or "USB drive"; GLOSSARY: Card), since an unlabelled
+ * card's path holds its UUID; any other folder by its path.
+ */
+function folderLabel(choice: WowFolderChoice): string {
+  return choice.kind === "card" && choice.card ? choice.card : choice.folder;
+}
+
+/**
  * The location page: the WoW folders the engine offers (the default
  * preselected, then Linux-formatted cards), the player's own pick, and
  * Custom, which opens Add WoW folder's picker. Each row shows its drive's
@@ -246,7 +255,9 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
         return (
           <div key={choice.folder} data-wow-folder={choice.folder} data-room={room}>
             <Field
-              label={grey ? <span style={greyStyle}>{choice.folder}</span> : choice.folder}
+              label={
+                grey ? <span style={greyStyle}>{folderLabel(choice)}</span> : folderLabel(choice)
+              }
               description={
                 <FactLine
                   facts={spaceFacts(choice, needs, room)}
@@ -467,7 +478,7 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
       )}
       {folder && (
         <Field
-          label={folder.folder}
+          label={folderLabel(folder)}
           focusable
           description={
             <FactLine
