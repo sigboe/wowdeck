@@ -95,22 +95,19 @@ function useOpeningFocus(enabled: boolean, notOffered: boolean): void {
 /**
  * Set up WoW's illustration (#417), the owner's WoWDeck logo: above Install
  * WoW, at the top of the section, the way Steam's game page shows its hero
- * art above Install. 300 × 97 CSS px, bleeding to both edges of the 300 px
- * QAM panel (16 px past the rows' 268 px column on each side, the inset
- * `PanelSectionRow` gives its rows); drawn at 3× (900 × 291) for sharpness.
+ * art above Install. It keeps the rows' 268 px column (the inset
+ * `PanelSectionRow` gives its rows): edge to edge it crowded the panel's
+ * sides (owner, 2026-12-05). Drawn from a 900 × 291 raster for sharpness.
  * Decorative: no alt text, never focusable.
  */
 const SETUP_WOW_ILLUSTRATION: ReactNode = (
-  <img
-    src={wowdeckLogo}
-    alt=""
-    style={{
-      display: "block",
-      width: "calc(100% + 32px)",
-      margin: "0 -16px",
-      aspectRatio: "300 / 97",
-    }}
-  />
+  <PanelSectionRow>
+    <img
+      src={wowdeckLogo}
+      alt=""
+      style={{ display: "block", width: "100%", aspectRatio: "300 / 97" }}
+    />
+  </PanelSectionRow>
 );
 
 /**
