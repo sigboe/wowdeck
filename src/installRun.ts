@@ -127,8 +127,8 @@ export interface InstallRunDeps {
   setup: BattleNetSetup;
   /**
    * Rename shortcut `appId` through Steam and wait for Steam to save it
-   * (battleNetShortcut); a card's shortcut may take the card's name after
-   * it. False when it didn't.
+   * (battleNetShortcut); a card's shortcut has the card's name after it.
+   * False when it didn't.
    */
   rename: (appId: number, name: string, card?: SetupCard) => Promise<boolean>;
   /** Set the art of `branding`'s set on shortcut `appId` (shortcutArtwork); a slot that fails keeps Steam's default. */

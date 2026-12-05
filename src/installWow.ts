@@ -116,7 +116,7 @@ export interface InstallWowDeps {
   openBattleNet: (appId: number) => boolean;
   /**
    * Rename the shortcut Install WoW made through Steam, once Steam saved it;
-   * a card's may take the card's name after it. False when it didn't (the
+   * a card's has the card's name after it. False when it didn't (the
    * branding page).
    */
   renameShortcut: (appId: number, name: string, card?: SetupCard) => Promise<boolean>;

@@ -45,9 +45,12 @@ created:
   duplicate. The card's installations move to the new path too and keep
   their ids, so an installation's id no longer always derives from its
   current path: it derives from the path where WoWDeck first found it.
-- When the branding's name is already taken by another shortcut on the
-  machine, the card's shortcut gets the card's name after it, for example
-  "World of Warcraft (WoWCard)".
+- A card's shortcut always has the card's name after the branding's, for
+  example "World of Warcraft (WoWCard)", and a shortcut on internal storage
+  keeps the branding's own name. The two never share a name, whichever was
+  made first. Adding the card's name only when the branding's name was
+  taken missed a card shortcut made before the internal one. Renaming the
+  older shortcut then would change a name the player already sees.
 
 WoWDeck still never removes or hides a shortcut. While the card is out its
 shortcut stays in the library, as Steam games on a removed SD card do, and
