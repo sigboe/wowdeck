@@ -4,12 +4,26 @@
  * with, and the refusals every request starts with.
  */
 
+import { relative } from "node:path";
 import { AGENT_HANDOFF_CODES, type PlayOwner } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { type InstallableWowClient, installableWowClient } from "../clients";
 
 /** Battle.net's own folder inside a prefix, as setup's `--installpath` names it. */
 export const BATTLE_NET_DIR = ["pfx", "drive_c", "Program Files (x86)", "Battle.net"];
+
+/**
+ * A host folder as the Agent in a Battle.net's prefix sees it. In a card's
+ * Battle.net (on the card mounted at `card`, ADR 0025), a folder on the
+ * card is on the prefix's W: drive, which links to the card's root, so
+ * `<card>/World of Warcraft` is `W:/World of Warcraft` at any mount path.
+ * Anything else is on Wine's Z: drive, the host's root.
+ */
+export function agentFolder(folder: string, card: string | null): string {
+  const onCard = card === null ? null : relative(card, folder);
+  if (onCard && !onCard.startsWith("..") && !onCard.startsWith("/")) return `W:/${onCard}`;
+  return `Z:${folder}`;
+}
 
 /** Structured, with no token and no path (AGENTS.md rule 8). */
 export function log(fields: Record<string, unknown>): void {

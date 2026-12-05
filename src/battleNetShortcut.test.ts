@@ -6,7 +6,11 @@ import { createFakeEngine, engineFailure, type Answers } from "./testSupport/fak
 const APP_ID = 3434826859;
 const BATTLE_NET =
   "/home/deck/.local/share/Steam/steamapps/compatdata/3434826859/pfx/drive_c/Program Files (x86)/Battle.net";
-const launcher = { exe: `${BATTLE_NET}/Battle.net Launcher.exe`, startDir: BATTLE_NET };
+const launcher = {
+  exe: `${BATTLE_NET}/Battle.net Launcher.exe`,
+  startDir: BATTLE_NET,
+  launchOptions: "",
+};
 const request = { name: "World of Warcraft Classic" };
 const saved: SavedShortcut = {
   appId: APP_ID,
@@ -14,6 +18,7 @@ const saved: SavedShortcut = {
   exe: `"${launcher.exe}"`,
   startDir: `"${launcher.startDir}"`,
   icon: "",
+  launchOptions: "",
 };
 
 /** Steam's client API as the spike saw it: AddShortcut resolves an appid, the setters return nothing. */

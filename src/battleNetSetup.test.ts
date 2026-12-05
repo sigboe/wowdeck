@@ -14,6 +14,7 @@ const SAVED: SavedShortcut = {
   exe: '"x"',
   startDir: '"y"',
   icon: "",
+  launchOptions: "",
 };
 
 function setup(answers: Answers = {}, created: ShortcutResult = { ok: true, shortcut: SAVED }) {
@@ -212,6 +213,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
           region: null,
           download: null,
           branding: null,
+          card: null,
         },
       },
     });
@@ -238,6 +240,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
         region: null,
         download: null,
         branding: null,
+        card: null,
       },
     });
     await attached;
@@ -255,6 +258,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
           region: null,
           download: null,
           branding: null,
+          card: null,
         },
       },
     });

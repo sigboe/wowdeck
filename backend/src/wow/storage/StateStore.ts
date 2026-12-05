@@ -52,6 +52,13 @@ export interface EngineState {
    */
   installWowFolders?: InstallWowFolder[];
   /**
+   * The Battle.nets Install WoW set up on a card (ADR 0025), each shortcut
+   * with the mount of the card its prefix is on: that shortcut's prefix is
+   * `<mount>/WoWDeck/prefix`, never `compatdata/<appid>`. Absent in older
+   * files and until the first one.
+   */
+  installWowCards?: InstallWowCard[];
+  /**
    * Install WoW's client download while it runs or waits paused, saved on
    * every phase change so an engine restart or a reboot carries it on
    * (ClientDownload: SavedDownload). Absent when none runs.
@@ -63,6 +70,12 @@ export interface EngineState {
 export interface InstallWowFolder {
   appId: number;
   folder: string;
+}
+
+/** A card Battle.net's shortcut and the mount of its card (EngineState.installWowCards). */
+export interface InstallWowCard {
+  appId: number;
+  mount: string;
 }
 
 export class StateStore {
@@ -114,6 +127,7 @@ export class StateStore {
         ...(typeof parsed.deviceId === "string" && parsed.deviceId ? { deviceId: parsed.deviceId } : {}),
         ...prefixesFrom(parsed.installWowPrefixes),
         ...foldersFrom(parsed.installWowFolders),
+        ...cardsFrom(parsed.installWowCards),
         ...downloadFrom(parsed.installWowDownload),
       };
       // The migration runs once: its result is written now, so the next
@@ -192,6 +206,20 @@ export class StateStore {
     const known = state.installWowFolders ?? [];
     if (known.some(({ appId, folder }) => appId === entry.appId && folder === entry.folder)) return;
     state.installWowFolders = [...known, { appId: entry.appId, folder: entry.folder }];
+    void this.persist();
+  }
+
+  /** The card Battle.nets' shortcuts and their cards (EngineState.installWowCards). */
+  installWowCards(): InstallWowCard[] {
+    return (this.load().installWowCards ?? []).map((entry) => ({ ...entry }));
+  }
+
+  /** Record the card a card Battle.net's shortcut belongs to (one per shortcut); written at once, like the prefixes. */
+  addInstallWowCard(appId: number, mount: string): void {
+    const state = this.load();
+    const known = state.installWowCards ?? [];
+    if (known.some((entry) => entry.appId === appId && entry.mount === mount)) return;
+    state.installWowCards = [...known.filter((entry) => entry.appId !== appId), { appId, mount }];
     void this.persist();
   }
 
@@ -387,6 +415,19 @@ function foldersFrom(stored: unknown): Pick<EngineState, "installWowFolders"> {
       entry.folder.startsWith("/"),
   ).map(({ appId, folder }) => ({ appId, folder }));
   return folders.length ? { installWowFolders: folders } : {};
+}
+
+/** Stored card Battle.nets, anything but a shortcut appid with an absolute mount dropped; nothing when there are none. */
+function cardsFrom(stored: unknown): Pick<EngineState, "installWowCards"> {
+  const cards = (Array.isArray(stored) ? stored : []).filter(
+    (entry): entry is InstallWowCard =>
+      typeof entry === "object" &&
+      entry !== null &&
+      isShortcutAppId(entry.appId) &&
+      typeof entry.mount === "string" &&
+      entry.mount.startsWith("/"),
+  ).map(({ appId, mount }) => ({ appId, mount }));
+  return cards.length ? { installWowCards: cards } : {};
 }
 
 /** A stored client download, dropped when damaged; nothing when there is none. */

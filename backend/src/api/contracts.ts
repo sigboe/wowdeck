@@ -1077,6 +1077,8 @@ export type LaunchCompletion = {
  * A Steam shortcut as Steam saved it to `shortcuts.vdf`. Exe and start
  * folder keep Steam's quotes. `icon`: the icon file `SetShortcutIcon` set,
  * as Steam saved it; empty while the shortcut has Steam's default icon.
+ * `launchOptions`: the shortcut's launch options as Steam saved them; empty
+ * when it has none. A card's Battle.net sets its prefix there (ADR 0025).
  */
 export interface SavedShortcut {
   appId: number;
@@ -1084,6 +1086,7 @@ export interface SavedShortcut {
   exe: string;
   startDir: string;
   icon: string;
+  launchOptions: string;
 }
 
 /**
@@ -1173,7 +1176,9 @@ export type ArtworkImage = {
  * re-attaches after a plugin reload carries the run on; null when the
  * setup was started without one. `branding`: the branding the shortcut was
  * created under, so Try again creates it under the same name and the run
- * keeps the set; null when none was given.
+ * keeps the set; null when none was given. `card`: the card the Battle.net
+ * is set up on (ADR 0025), so Try again and a re-attached view set it up on
+ * the same card; null for a Battle.net on internal storage.
  */
 export type InstallSetupJob = {
   appId: number;
@@ -1182,6 +1187,17 @@ export type InstallSetupJob = {
   region: BlizzardRegion | null;
   download: SetupDownload | null;
   branding: ShortcutBranding | null;
+  card: SetupCard | null;
+};
+
+/**
+ * The card a new Battle.net goes on (ADR 0025): `folder` is the card's WoW
+ * folder as install.wowFolders offers it (a WowFolderChoice of kind
+ * "card"), `name` the name WoWDeck shows for the card (GLOSSARY: Card).
+ */
+export type SetupCard = {
+  folder: string;
+  name: string;
 };
 
 /** How a Battle.net setup ended (`install.setupCompleted`); `error` is null when Battle.net is ready. */
@@ -1567,11 +1583,18 @@ export interface MethodMap {
    * Install WoW: where the shortcut `appId` points once its Battle.net is
    * set up: Battle.net's launcher in the shortcut's own prefix, unquoted.
    * The frontend asks between AddShortcut and the setters, since the path
-   * holds the appid. `error.code`: "invalid_request" or "steam_missing".
+   * holds the appid. `launchOptions` is empty.
+   * With `card` (a card's WoW folder, as install.wowFolders offers it), the
+   * Battle.net goes on that card (ADR 0025): the launcher in the card's
+   * prefix `<card>/WoWDeck/prefix`, and `launchOptions`
+   * `STEAM_COMPAT_DATA_PATH="<card>/WoWDeck/prefix" %command%`, which
+   * the shortcut needs, since Steam never puts a shortcut's prefix on a card.
+   * `error.code`: "invalid_request", "steam_missing" or "not_a_card" (`card`
+   * isn't a card's WoW folder install.wowFolders offers now).
    */
   "install.launcher": {
-    params: { appId: number };
-    result: Settled<{ exe: string; startDir: string }>;
+    params: { appId: number; card?: string };
+    result: Settled<{ exe: string; startDir: string; launchOptions: string }>;
   };
 
   /**
@@ -1582,7 +1605,7 @@ export interface MethodMap {
    * https://downloader.battle.net only, runs it inside a headless gamescope
    * with `--lang` and `--installpath`, and stops the Battle.net it starts.
    * Each step reports `install.progress`; the end is `install.setupCompleted`.
-   * WoWDeck writes no Battle.net config. A failed setup stops what it
+   * WoWDeck writes no Battle.net config, except on a card (below). A failed setup stops what it
    * started, removes the prefix and registers nothing; the shortcut is the
    * frontend's to remove.
    * `lang`: Blizzard's locale (`enUS`, `deDE`, …), `enUS` when absent.
@@ -1595,9 +1618,18 @@ export interface MethodMap {
    * starts nothing with it.
    * `branding`: the branding the frontend created the shortcut under; the
    * engine only keeps it on the job, like `download`.
+   * `card`: set the Battle.net up on this card (ADR 0025), its WoW folder
+   * as install.wowFolders offers it. The prefix goes at
+   * `<card>/WoWDeck/prefix`, its `pfx/dosdevices/w:` a relative link to the
+   * card's root (`../../../..`), and before Blizzard's installer runs the
+   * engine writes Battle.net's config with one setting,
+   * `DefaultInstallPath` `W:/World of Warcraft`. The shortcut step also
+   * checks that Steam saved the shortcut's launch option naming that
+   * prefix (install.launcher). From then on every prefix runner call for
+   * this Battle.net runs in the card's prefix, never `compatdata/<appId>`.
    * Refused at once with `error.code` "invalid_request", "not_on_droiddeck",
-   * "busy" (a setup or prefix is running), "steam_missing" or
-   * "prefix_exists". A failed step ends with "shortcut_missing",
+   * "busy" (a setup or prefix is running), "steam_missing",
+   * "not_a_card" or "prefix_exists". A failed step ends with "shortcut_missing",
    * "runtime_missing", "proton_missing", "prefix_failed",
    * "installer_refused", "installer_failed", "gamescope_missing",
    * "setup_failed", "setup_timeout" or "stop_failed".
@@ -1609,6 +1641,7 @@ export interface MethodMap {
       region?: BlizzardRegion;
       download?: SetupDownload;
       branding?: ShortcutBranding;
+      card?: string;
     };
     result: Settled<{ appId: number }>;
   };
@@ -1680,7 +1713,10 @@ export interface MethodMap {
    * Agent's token from `GET /agent` inside the prefix and keeps the Agent
    * alive until install.agentStop, or until a client download it runs
    * reaches "registering" (InstallDownloadPhase). Answers once the Agent answers the
-   * helper (about 15 s). One helper runs at a time. A failure leaves nothing
+   * helper (about 15 s). In a card's prefix (ADR 0025) every Wine process
+   * takes 60–70 s to start and the Agent up to about 2 minutes to answer
+   * (spike #367), so the helper there waits up to 5 minutes for the Agent
+   * and the answer can take up to 7 minutes. One helper runs at a time. A failure leaves nothing
    * running and is never retried.
    * `error.code`: "invalid_request", "not_on_droiddeck", "unknown_prefix"
    * (Install WoW didn't make this prefix, nor did install.useBattleNet
@@ -1731,7 +1767,10 @@ export interface MethodMap {
    * never retried. The form is read from `region`'s patch service
    * (`http://<region>.patch.battle.net:1119`, us when absent), and the
    * Agent downloads the client in the region that URL names (E-39).
-   * install.download downloads in the region its form was read for.
+   * install.download downloads in the region its form was read for. In a
+   * card's Battle.net (ADR 0025) the Agent gets a folder on the card as
+   * Wine's `W:` drive sees it, so `<card>/World of Warcraft` is
+   * `W:/World of Warcraft`; any other folder is `Z:` and the host path.
    * `error.code`: "invalid_request" (not an absolute folder or not a
    * BlizzardRegion),
    * "not_installable" (not an installable client's version UID),

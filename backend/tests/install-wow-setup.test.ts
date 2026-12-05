@@ -23,7 +23,7 @@ const APPID = 3434826859;
 const PREFIX = join(COMPAT, String(APPID));
 const BATTLE_NET = join(PREFIX, "pfx/drive_c/Program Files (x86)/Battle.net");
 const RUNNING_BATTLE_NET = "C:\\Program Files (x86)\\Battle.net\\Battle.net.exe --from-setup";
-const SHORTCUT: SavedShortcut = { appId: APPID, name: "Battle.net", exe: '"x"', startDir: '"y"', icon: "" };
+const SHORTCUT: SavedShortcut = { appId: APPID, name: "Battle.net", exe: '"x"', startDir: '"y"', icon: "", launchOptions: "" };
 
 interface Options {
   shortcut?: SavedShortcut | null;
@@ -366,13 +366,13 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
 });
 
 describe("where the shortcut points (install.launcher)", () => {
-  test("Battle.net's launcher inside the shortcut's own prefix", async () => {
+  test("Battle.net's launcher inside the shortcut's own prefix, with no launch option", async () => {
     const e = engine();
 
     const response = await e.launcher(APPID);
 
     expect(response.result).toEqual({
-      result: { exe: join(BATTLE_NET, "Battle.net Launcher.exe"), startDir: BATTLE_NET },
+      result: { exe: join(BATTLE_NET, "Battle.net Launcher.exe"), startDir: BATTLE_NET, launchOptions: "" },
       error: null,
     });
   });

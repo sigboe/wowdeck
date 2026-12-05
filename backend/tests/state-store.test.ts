@@ -311,6 +311,27 @@ describe("StateStore keeps the prefixes Install WoW made", () => {
   });
 });
 
+describe("StateStore keeps the card each card Battle.net's shortcut belongs to (ADR 0025)", () => {
+  test("a card is recorded once per shortcut, by its mount, and read back after a restart", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    const store = new StateStore(path);
+    store.addInstallWowCard(3434826859, "/run/media/deck/WoWCard");
+    store.addInstallWowCard(3434826859, "/run/media/deck/WoWCard");
+
+    expect(new StateStore(path).installWowCards()).toEqual([{ appId: 3434826859, mount: "/run/media/deck/WoWCard" }]);
+  });
+
+  test("a file from an older build has none, and damaged entries are dropped", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {} }));
+    expect(new StateStore(path).installWowCards()).toEqual([]);
+
+    const cards = [{ appId: 7, mount: "/run/media/deck/A" }, { appId: "x", mount: "/m" }, { appId: 8, mount: "relative" }, 9];
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowCards: cards }));
+    expect(new StateStore(path).installWowCards()).toEqual([{ appId: 7, mount: "/run/media/deck/A" }]);
+  });
+});
+
 describe("StateStore keeps Install WoW's running download (#393)", () => {
   const saved: SavedDownload = {
     appId: 3434826859,

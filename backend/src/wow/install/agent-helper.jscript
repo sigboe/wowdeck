@@ -2,7 +2,14 @@
 // as data; AgentHelper.ts writes it into the prefix's mailbox folder and
 // starts it through the prefix runner, in a headless gamescope:
 //
-//   cscript.exe //nologo <mailbox>\agent-helper.js <mailbox>
+//   cscript.exe //nologo <mailbox>\agent-helper.js <mailbox> [<answer ms>]
+//
+// <answer ms>: how long the Agent gets to answer after its start (ANSWER_MS
+// when absent). A card's prefix passes more (ADR 0025): there every Wine
+// process takes 60–70 s to start, and the Agent answered about 105 s after
+// its start (spike #367). The helper is up before it starts the Agent and
+// asks every 250 ms, so the Agent has a client before its 20 s shutdown
+// timer for "no connected clients" runs out.
 //
 // The .js ending is what selects JScript: Proton's Wine cscript takes the
 // engine from the file extension and exits at once on //E:JScript (E-22 on
@@ -41,7 +48,8 @@ var ANSWER_MS = 90000;
 var GONE_AFTER = 5;
 var AGENT_ROOT = "C:\\ProgramData\\Battle.net\\Agent";
 
-function AgentHelper(io, mailbox) {
+function AgentHelper(io, mailbox, answerMs) {
+  var answerWithin = answerMs > 0 ? answerMs : ANSWER_MS;
   var phase = "begin", token = "", port = 0, polls = 0, lastCall = 0, startedAt = 0, failures = 0, agent = null;
 
   function trim(text) {
@@ -147,7 +155,7 @@ function AgentHelper(io, mailbox) {
       phase = "ready";
       return;
     }
-    if (io.now() - startedAt >= ANSWER_MS) fail("agent_no_answer");
+    if (io.now() - startedAt >= answerWithin) fail("agent_no_answer");
   }
 
   function ready(agentBody) {
@@ -282,6 +290,6 @@ function wshIo() {
 }
 
 if (typeof WScript !== "undefined") {
-  var helper = AgentHelper(wshIo(), WScript.Arguments(0));
+  var helper = AgentHelper(wshIo(), WScript.Arguments(0), WScript.Arguments.length > 1 ? Number(WScript.Arguments(1)) : 0);
   while (!helper.tick()) WScript.Sleep(250);
 }

@@ -135,16 +135,16 @@ function asciiJson(value: unknown): string {
 
 /**
  * The finalize body: as the spike's on kaptan, the WoW folder itself as
- * Wine sees it, the language in the Agent's lower case, the countries of
- * the form's region (us when it was read without one).
+ * Wine sees it (`gameDir`, agentFolder), the language in the Agent's lower
+ * case, the countries of the form's region (us when it was read without one).
  */
-export function finalizeRequest(folder: string, language: string, region: BlizzardRegion | null = null): string {
+export function finalizeRequest(gameDir: string, language: string, region: BlizzardRegion | null = null): string {
   const locale = language.toLowerCase();
   const countries = REGION_COUNTRIES[region ?? "us"];
   return asciiJson({
     account_country: countries.account,
     finalized: true,
-    game_dir: `Z:${folder}`,
+    game_dir: gameDir,
     geo_ip_country: countries.geoIp,
     language: [locale],
     selected_asset_locale: locale,
@@ -177,7 +177,7 @@ function handedBack(answer: AgentAnswer, versionUid: string): boolean {
 
 /**
  * Finalize the client's form (`POST /install/<uid>`): the Agent starts the
- * download into `folder` and answers 200 with the operation to follow,
+ * download into `gameDir` (the WoW folder as Wine sees it) and answers 200 with the operation to follow,
  * `/install/<uid>` (spike #366). A form handed back unfinalized is sent
  * again (see FINALIZE_TRIES). Anything else is "agent_unexpected", never
  * retried: the spike's Agent refused a second finalize it had taken with 405.
@@ -185,12 +185,12 @@ function handedBack(answer: AgentAnswer, versionUid: string): boolean {
 export async function finalizeInstall(
   call: AgentCall,
   client: Pick<InstallableClient, "versionUid">,
-  folder: string,
+  gameDir: string,
   language: string,
   region: BlizzardRegion | null,
   wait: (ms: number) => Promise<void>,
 ): Promise<void> {
-  const request = finalizeRequest(folder, language, region);
+  const request = finalizeRequest(gameDir, language, region);
   let answer = await call("POST", `/install/${client.versionUid}`, request);
   for (let tries = 1; tries < FINALIZE_TRIES && handedBack(answer, client.versionUid); tries++) {
     log({ finalize: "estimating", client: client.versionUid, tries });

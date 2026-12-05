@@ -41,6 +41,7 @@ import {
   wowFolderUnavailable,
 } from "./ClientDownload";
 import {
+  agentFolder,
   asEngineError,
   BATTLE_NET_DIR,
   errorCode,
@@ -97,6 +98,8 @@ export interface AgentAccess {
   through<T>(agent: RunningAgent, work: () => Promise<T>): Promise<T>;
   /** The shortcut's compat data folder; throws "steam_missing" when no Steam is found. */
   compatData(appId: number): Promise<string>;
+  /** The mount of the card the shortcut's Battle.net is on (ADR 0025); null for one on internal storage. */
+  card(appId: number): string | null;
 }
 
 /** A folder there now (through a link too); false for anything else or nothing. */
@@ -164,6 +167,8 @@ const FIRST_REPORT_WAIT_MS = 60_000;
  */
 export interface RunningAgent {
   appId: number;
+  /** The mount of the card whose Battle.net this is (ADR 0025); null for one on internal storage. */
+  card: string | null;
   helper: AgentHelper | null;
   forms: Map<string, { folder: string; region: BlizzardRegion | null }>;
 }
@@ -277,10 +282,16 @@ export class ClientDownloadRunner {
     void this.#carryOn(download);
   }
 
-  /** Why a saved download can't go on: Battle.net, which it ran in, is gone; null when it is there. */
+  /**
+   * Why a saved download can't go on: Battle.net, which it ran in, is gone;
+   * null when it is there, or out with its card (ADR 0025): the download
+   * then waits for the card's WoW folder, as for any card out.
+   */
   async #battleNetGone(saved: SavedDownload): Promise<EngineError | null> {
-    const compatRoot = await this.deps.compatRoot();
-    if (!compatRoot || !(await isDirectory(join(compatRoot, String(saved.appId), ...BATTLE_NET_DIR)))) {
+    const card = this.agents.card(saved.appId);
+    if (card !== null && !(await isDirectory(card))) return null;
+    const compatData = await this.agents.compatData(saved.appId).catch(() => null);
+    if (!compatData || !(await isDirectory(join(compatData, ...BATTLE_NET_DIR)))) {
       return new EngineError("battle_net_gone", "Battle.net, which the download ran in, is gone");
     }
     return null;
@@ -405,7 +416,7 @@ export class ClientDownloadRunner {
     this.#publish(startDownload({ appId: agent.appId, versionUid, folder }), target);
     try {
       await this.agents.through(agent, () =>
-        finalizeInstall((...args) => helper.call(...args), client, folder, language, read.region, this.deps.wait),
+        finalizeInstall((...args) => helper.call(...args), client, agentFolder(folder, agent.card), language, read.region, this.deps.wait),
       );
     } catch (err) {
       await this.#handOff(agent, asEngineError(err));

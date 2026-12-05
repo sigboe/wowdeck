@@ -54,6 +54,9 @@ collections, the controller layout and the link every time.
 The costs we accept:
 
 - On a slow card, Battle.net's own window is slow. WoW plays well.
+- On a slow card, starting the Agent takes minutes: each Wine process
+  starts 60–70 s late. WoWDeck's Agent helper starts first and waits up to
+  5 minutes for the Agent, so Install WoW's Agent start can take up to 7.
 - On each new machine, Proton and Wine re-sync the prefix at its first
   start. That took 12 minutes on a USB stick. Adopt starts it in the
   background so the player sees why.

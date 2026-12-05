@@ -73,7 +73,8 @@ export function createBattleNetShortcut({ apps, rpc, wait }: BattleNetShortcutDe
       const complete =
         shortcut?.name === expected.name &&
         shortcut.exe === expected.exe &&
-        shortcut.startDir === expected.startDir;
+        shortcut.startDir === expected.startDir &&
+        shortcut.launchOptions === expected.launchOptions;
       return complete ? shortcut : null;
     } catch {
       return null;
@@ -99,7 +100,9 @@ export function createBattleNetShortcut({ apps, rpc, wait }: BattleNetShortcutDe
   }
 
   /** Battle.net's launcher in the shortcut's own prefix (install.launcher); null when the engine can't say. */
-  async function launcher(appId: number): Promise<{ exe: string; startDir: string } | null> {
+  async function launcher(
+    appId: number,
+  ): Promise<{ exe: string; startDir: string; launchOptions: string } | null> {
     try {
       const { result } = await rpc("install.launcher", { appId });
       return result;
@@ -141,7 +144,7 @@ export function createBattleNetShortcut({ apps, rpc, wait }: BattleNetShortcutDe
         remove(appId);
         return FAILED;
       }
-      const expected = { appId, name: request.name, exe, startDir };
+      const expected = { appId, name: request.name, exe, startDir, launchOptions: "" };
       for (let attempt = 0; attempt < READ_BACK_ATTEMPTS; attempt++) {
         if (attempt > 0) await wait(READ_BACK_INTERVAL_MS);
         const shortcut = await readBack(appId, expected);

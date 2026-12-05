@@ -423,6 +423,13 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     (completion) => server.emit("launch.completed", completion),
     playOwner,
   );
+  const wowFolders = new WowFolders({
+    homeDir,
+    mediaRoot: config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT,
+    playOwner,
+    statfs,
+    devices: CARD_DEVICES,
+  });
   const shortcutReadBack = new ShortcutReadBack(() => steam.steamHomes());
   const installWow = new InstallWow({
     runner: config.prefixRunner ?? localPrefixRunner(localRunnerHost(homeDir, steam)),
@@ -432,6 +439,11 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       return client && join(client, "steamapps", "compatdata");
     },
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId), has: (appId) => store.installWowPrefixes().includes(appId) },
+    card: (folder) => wowFolders.card(folder),
+    cards: {
+      add: (appId, mount) => store.addInstallWowCard(appId, mount),
+      mount: (appId) => store.installWowCards().find((card) => card.appId === appId)?.mount ?? null,
+    },
     progress: (event) => server.emit("install.progress", event),
     completed: (event) => server.emit("install.setupCompleted", event),
     download: (event) => server.emit("install.download", event),
@@ -449,13 +461,6 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     homeDir,
     patchStatus: (product) => patchStatus(network, product),
     saved: { load: () => store.installWowDownload(), save: (saved) => store.setInstallWowDownload(saved) },
-  });
-  const wowFolders = new WowFolders({
-    homeDir,
-    mediaRoot: config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT,
-    playOwner,
-    statfs,
-    devices: CARD_DEVICES,
   });
   const clientSizes = new ClientSizes({ network, playOwner });
   const artwork = new ArtworkDownloads({ network, playOwner, shortcuts: shortcutReadBack });

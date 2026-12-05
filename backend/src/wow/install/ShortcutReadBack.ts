@@ -59,7 +59,7 @@ export class ShortcutReadBack {
         const found = shortcuts.find((shortcut) => shortcut.appId === appId);
         if (found) {
           owners.push({
-            shortcut: { appId, name: found.name ?? "", exe: found.exe, startDir: found.startDir, icon: found.icon ?? "" },
+            shortcut: { appId, name: found.name ?? "", exe: found.exe, startDir: found.startDir, icon: found.icon ?? "", launchOptions: found.launchOptions },
             userDir: user.path,
           });
         }

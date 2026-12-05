@@ -169,7 +169,14 @@ function wizardOn(
         log.push(`shortcut.create ${name}`);
         return {
           ok: true,
-          shortcut: { appId: APP_ID, name, exe: '"x"', startDir: '"y"', icon: "" },
+          shortcut: {
+            appId: APP_ID,
+            name,
+            exe: '"x"',
+            startDir: '"y"',
+            icon: "",
+            launchOptions: "",
+          },
         };
       },
       remove: (appId) => void log.push(`shortcut.remove ${appId}`),
@@ -1100,6 +1107,7 @@ describe("Start: the language and region follow Steam (#406)", () => {
             region: "eu",
             download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
             branding: { branding: "world-of-warcraft-classic", set: "alliance" },
+            card: null,
           },
         },
       },
@@ -1167,6 +1175,7 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
           region: "us",
           download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
           branding: { branding: "world-of-warcraft-classic", set: "alliance" },
+          card: null,
         },
       },
     });
@@ -1192,6 +1201,7 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
           region: null,
           download: null,
           branding: null,
+          card: null,
         },
       },
     });
@@ -1214,6 +1224,7 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
           region: "us",
           download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
           branding: { branding: "world-of-warcraft-classic", set: "alliance" },
+          card: null,
         },
       },
     });
@@ -1586,7 +1597,7 @@ function fakeSteamShortcuts() {
   const apps: ShortcutApps & ArtworkApps = {
     AddShortcut: async (name, exe, startDir) => {
       calls.push(`AddShortcut ${name}`);
-      saved.set(APP_ID, { appId: APP_ID, name, exe, startDir, icon: "" });
+      saved.set(APP_ID, { appId: APP_ID, name, exe, startDir, icon: "", launchOptions: "" });
       return APP_ID;
     },
     SetShortcutName: (appId, name) => {
@@ -1611,7 +1622,7 @@ function fakeSteamShortcuts() {
   };
   const answers: Answers = {
     "install.launcher": {
-      result: { exe: "/bnet/Battle.net Launcher.exe", startDir: "/bnet" },
+      result: { exe: "/bnet/Battle.net Launcher.exe", startDir: "/bnet", launchOptions: "" },
       error: null,
     },
     "install.shortcut": ({ appId }) => ({ shortcut: saved.get(appId) ?? null }),
@@ -1820,6 +1831,7 @@ describe("Try again and a re-attached setup keep the branding (#408)", () => {
         region: "us",
         download: { versionUid: "wow_classic_era", folder: HOME_WOW.folder },
         branding: { branding: "world-of-warcraft-classic", set: "horde" },
+        card: null,
       },
     },
   };

@@ -6,8 +6,8 @@
  * itself is ClientDownloadRunner's, which reaches the helper through this.
  */
 
-import { lstat, mkdir, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, mkdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import {
   type BlizzardRegion,
   type AgentStatus,
@@ -48,7 +48,25 @@ export interface InstallWowDeps extends ClientDownloadDeps {
   fetchInstaller: (destination: string) => Promise<void>;
   /** A patch product live or retired on Blizzard's patch service (PatchVersions.patchStatus). */
   patchStatus: (patchProduct: string) => Promise<PatchStatus>;
+  /**
+   * The card whose WoW folder install.wowFolders offers as `wowFolder`: its
+   * mount and the name WoWDeck shows for it; null for any other folder
+   * (WowFolders.card). Absent: no card is offered.
+   */
+  card?: (wowFolder: string) => Promise<{ mount: string; name: string } | null>;
+  /**
+   * The card each card Battle.net's shortcut belongs to, by its mount
+   * (ADR 0025; StateStore installWowCards). Absent: none is.
+   */
+  cards?: { add(appId: number, mount: string): void; mount(appId: number): string | null };
 }
+
+/** A card Battle.net's prefix, beside the card's WoW folder (ADR 0025). */
+const CARD_PREFIX = ["WoWDeck", "prefix"];
+/** Where Battle.net keeps its config in a prefix (spike #367). */
+const BATTLE_NET_CONFIG = ["pfx", "drive_c", "users", "steamuser", "AppData", "Roaming", "Battle.net", "Battle.net.config"];
+/** The card's WoW folder as Wine sees it through the prefix's W: drive. */
+const CARD_WOW_FOLDER = "W:/World of Warcraft";
 
 /** Battle.net's own folder inside a prefix, as setup's `--installpath` names it. */
 const BATTLE_NET_WINDOWS = "C:\\Program Files (x86)\\Battle.net";
@@ -100,6 +118,7 @@ export class InstallWow {
       startFor: (appId) => this.#startAgentFor(appId),
       through: (agent, work) => this.#throughAgent(agent, work),
       compatData: (appId) => this.#compatData(appId),
+      card: (appId) => this.deps.cards?.mount(appId) ?? null,
     });
   }
 
@@ -188,10 +207,19 @@ export class InstallWow {
   }
 
   /** install.launcher (contracts.ts). */
-  async launcher(appId: number): Promise<{ exe: string; startDir: string }> {
+  async launcher(appId: number, card?: unknown): Promise<{ exe: string; startDir: string; launchOptions: string }> {
     if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
-    const startDir = join(await this.#compatData(appId), ...BATTLE_NET_DIR);
-    return { exe: join(startDir, LAUNCHER), startDir };
+    const mount = card === undefined ? null : (await this.#card(card)).mount;
+    const compatData = mount ? cardPrefix(mount) : await this.#compatData(appId);
+    const startDir = join(compatData, ...BATTLE_NET_DIR);
+    return { exe: join(startDir, LAUNCHER), startDir, launchOptions: mount ? cardLaunchOptions(mount) : "" };
+  }
+
+  /** The card whose offered WoW folder is `folder`; throws "not_a_card" for any other. */
+  async #card(folder: unknown): Promise<{ mount: string; name: string; folder: string }> {
+    const card = isFolder(folder) ? await this.deps.card?.(folder) : null;
+    if (!card) throw new EngineError("not_a_card", "Not a card's WoW folder Install WoW offers");
+    return { ...card, folder: folder as string };
   }
 
   /** install.setupJob (contracts.ts). */
@@ -209,6 +237,7 @@ export class InstallWow {
     download?: unknown,
     region?: unknown,
     branding?: unknown,
+    card?: unknown,
   ): Promise<{ appId: number }> {
     this.#refuseToStart(appId);
     if (typeof lang !== "string" || !LOCALE.test(lang)) throw new EngineError("invalid_request", "Not a Blizzard locale");
@@ -223,8 +252,10 @@ export class InstallWow {
     }
     this.#busy = true;
     let compatData: string;
+    let onCard: { mount: string; name: string; folder: string } | null = null;
     try {
-      compatData = await this.#freshCompatData(appId);
+      if (card !== undefined) onCard = await this.#card(card);
+      compatData = await this.#freshCompatData(appId, onCard?.mount ?? null);
     } catch (err) {
       this.#busy = false;
       throw err;
@@ -236,8 +267,9 @@ export class InstallWow {
       region: region ?? null,
       download: download ? { versionUid: download.versionUid, folder: download.folder } : null,
       branding: branding ? { branding: branding.branding, set: branding.set } : null,
+      card: onCard && { folder: onCard.folder, name: onCard.name },
     };
-    void this.#setup(appId, compatData, lang, region ?? null).then((completion) => {
+    void this.#setup(appId, compatData, lang, region ?? null, onCard?.mount ?? null).then((completion) => {
       // Free first, so a view told of the end finds no job running.
       this.#job = null;
       this.#busy = false;
@@ -298,10 +330,11 @@ export class InstallWow {
 
   /** Start a fresh Agent helper in appId's prefix: it is the running one while it starts, and stays so once it runs. */
   async #startAgent(appId: number): Promise<RunningAgent> {
-    const agent: RunningAgent = { appId, helper: null, forms: new Map() };
+    const card = this.deps.cards?.mount(appId) ?? null;
+    const agent: RunningAgent = { appId, card, helper: null, forms: new Map() };
     this.#agent = agent;
     try {
-      agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId));
+      agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId), card !== null);
     } catch (err) {
       if (this.#agent === agent) this.#agent = null;
       throw err;
@@ -379,14 +412,16 @@ export class InstallWow {
   }
 
   async #compatData(appId: number): Promise<string> {
+    const mount = this.deps.cards?.mount(appId);
+    if (mount) return cardPrefix(mount);
     const compatRoot = await this.deps.compatRoot();
     if (!compatRoot) throw new EngineError("steam_missing", "No Steam folder was found");
     return join(compatRoot, String(appId));
   }
 
-  /** The shortcut's compat data folder, which must not exist yet. */
-  async #freshCompatData(appId: number): Promise<string> {
-    const compatData = await this.#compatData(appId);
+  /** The shortcut's compat data folder (on the card at `mount`, when given), which must not exist yet. */
+  async #freshCompatData(appId: number, mount: string | null = null): Promise<string> {
+    const compatData = mount ? cardPrefix(mount) : await this.#compatData(appId);
     if (await lstat(compatData).then(() => true, () => false)) {
       throw new EngineError("prefix_exists", "This shortcut already has a prefix");
     }
@@ -423,15 +458,27 @@ export class InstallWow {
     }
   }
 
-  async #setup(appId: number, compatData: string, lang: string, region: BlizzardRegion | null): Promise<InstallSetupCompletion> {
+  async #setup(
+    appId: number,
+    compatData: string,
+    lang: string,
+    region: BlizzardRegion | null,
+    card: string | null,
+  ): Promise<InstallSetupCompletion> {
     let setupRun: Promise<RunOutcome> | null = null;
     try {
       await this.#step(appId, "shortcut", async () => {
-        if (!(await this.deps.shortcuts.find(appId))) {
-          throw new EngineError("shortcut_missing", "Steam didn't save the Battle.net shortcut");
+        const shortcut = await this.deps.shortcuts.find(appId);
+        if (!shortcut) throw new EngineError("shortcut_missing", "Steam didn't save the Battle.net shortcut");
+        // Without its launch option, Steam would start the card's Battle.net in a prefix of its own.
+        if (card && shortcut.launchOptions !== cardLaunchOptions(card)) {
+          throw new EngineError("shortcut_missing", "Steam didn't save the shortcut's launch option for the card");
         }
       });
-      await this.#step(appId, "prefix", () => this.#makePrefix(compatData));
+      await this.#step(appId, "prefix", async () => {
+        await this.#makePrefix(compatData);
+        if (card) await prepareCardPrefix(compatData);
+      });
       const installer = join(compatData, INSTALLER_DIR, "Battle.net-Setup.exe");
       await this.#step(appId, "installer", async () => {
         await mkdir(join(compatData, INSTALLER_DIR), { recursive: true });
@@ -471,6 +518,7 @@ export class InstallWow {
       await rm(compatData, { recursive: true, force: true }).catch(() => {});
       return { appId, error: { code: failure.code, message: failure.message } };
     }
+    if (card) this.deps.cards?.add(appId, card);
     this.deps.prefixes.add(appId);
     return { appId, error: null };
   }
@@ -546,5 +594,38 @@ export class InstallWow {
     }
     const made = await stat(join(compatData, "pfx", "drive_c")).then((s) => s.isDirectory(), () => false);
     if (!made) throw new EngineError("prefix_failed", "Proton left no prefix");
+  }
+}
+
+/** The prefix of the Battle.net on the card mounted at `mount` (ADR 0025). */
+function cardPrefix(mount: string): string {
+  return join(mount, ...CARD_PREFIX);
+}
+
+/** The launch option that sets a card Battle.net's shortcut's prefix (ADR 0025). */
+function cardLaunchOptions(mount: string): string {
+  return `STEAM_COMPAT_DATA_PATH="${cardPrefix(mount)}" %command%`;
+}
+
+/**
+ * Make a fresh card prefix the card's own (ADR 0025): its W: drive is a
+ * relative link to the card's root (`pfx/dosdevices` → `prefix` → `WoWDeck`
+ * → the card), so it holds at any mount path, and Battle.net's
+ * DefaultInstallPath names the card's WoW folder through it (spike #367
+ * wrote it before setup, and Battle.net kept it). Nothing on the card names
+ * the mount path.
+ */
+async function prepareCardPrefix(compatData: string): Promise<void> {
+  try {
+    const dosdevices = join(compatData, "pfx", "dosdevices");
+    await mkdir(dosdevices, { recursive: true });
+    await rm(join(dosdevices, "w:"), { force: true });
+    await symlink("../../../..", join(dosdevices, "w:"));
+    const config = join(compatData, ...BATTLE_NET_CONFIG);
+    await mkdir(dirname(config), { recursive: true });
+    const settings = { Client: { Install: { DefaultInstallPath: CARD_WOW_FOLDER } } };
+    await writeFile(config, `${JSON.stringify(settings, null, 4)}\n`);
+  } catch {
+    throw new EngineError("prefix_failed", "Couldn't prepare the card's prefix");
   }
 }
