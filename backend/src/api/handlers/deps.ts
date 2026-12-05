@@ -31,6 +31,8 @@ export interface HandlerDeps {
   cardAdopt: import("../../wow/install/CardAdopt").CardAdopt;
   /** Adopted cards whose Battle.net is getting ready (install.cardsGettingReady, launch.state). */
   cardReady: import("../../wow/install/CardReady").CardReady;
+  /** Cards at a new mount path: what follows them, and the shortcuts to point there (install.cardsMoved). */
+  cardMove: import("../../wow/install/CardMove").CardMove;
   /** Install WoW's location page: the room each client needs, from Blizzard's patch data. */
   clientSizes: import("../../wow/install/ClientSize").ClientSizes;
   /** Install WoW's shortcut artwork, from the catalogue's pinned files (install.artwork). */

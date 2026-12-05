@@ -225,6 +225,18 @@ export class StateStore {
     void this.persist();
   }
 
+  /**
+   * Move the WoW folders a card took to a new mount path (CardMove): each
+   * folder `from`, or one below it, is recorded at `to` instead, all at
+   * once, so two cards that swapped paths swap their folders.
+   */
+  moveInstallWowFolders(moves: { from: string; to: string }[]): void {
+    const state = this.load();
+    if (!state.installWowFolders?.length) return;
+    state.installWowFolders = state.installWowFolders.map((entry) => ({ ...entry, folder: movedPath(entry.folder, moves) }));
+    void this.persist();
+  }
+
   /** The card Battle.nets' shortcuts and their cards (EngineState.installWowCards). */
   installWowCards(): InstallWowCard[] {
     return (this.load().installWowCards ?? []).map((entry) => ({ ...entry }));
@@ -482,6 +494,15 @@ function downloadFrom(stored: unknown): Pick<EngineState, "installWowDownload"> 
 }
 
 /** Stored removed installations, malformed entries dropped; nothing when there are none. */
+/** `path` at its new place when it is one of `moves`' folders or below one; as it is otherwise. */
+export function movedPath(path: string, moves: { from: string; to: string }[]): string {
+  for (const { from, to } of moves) {
+    if (path === from) return to;
+    if (path.startsWith(`${from}/`)) return to + path.slice(from.length);
+  }
+  return path;
+}
+
 function removedFrom(stored: unknown): Pick<EngineState, "removedInstallations"> {
   const removed = (Array.isArray(stored) ? stored : []).filter(
     (entry: Partial<RemovedInstallation> | null): entry is RemovedInstallation =>

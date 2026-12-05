@@ -8,7 +8,7 @@
 
 import type { FoundInstallation, Installation, InstallationAvailability, InstallationPreferences } from "../../api/contracts";
 import type { RemovedInstallation, WowInstallation } from "../models";
-import type { StateStore } from "../storage/StateStore";
+import { movedPath, type StateStore } from "../storage/StateStore";
 import { InstallationUnavailableError, NotFoundError, ValidationError } from "../errors";
 import { join } from "node:path";
 import { isDirectory } from "../fs/safe-fs";
@@ -209,7 +209,7 @@ export class InstallationService {
    * scan, so a known installation is updated, never added twice.
    */
   async register(homeDir: string, download: { appId: number; folder: string; clientFolder: string }): Promise<Installation | null> {
-    const id = installationIdFor(normalizePath(join(download.folder, download.clientFolder)));
+    const id = this.#idAt(normalizePath(join(download.folder, download.clientFolder)));
     this.store.addInstallWowFolder({ appId: download.appId, folder: normalizePath(download.folder) });
     await this.#scan(homeDir, (found) => found === id);
     const installation = this.store.installations.find((i) => i.id === id);
@@ -227,6 +227,30 @@ export class InstallationService {
     await this.#scan(homeDir);
   }
 
+  /**
+   * A card at a new mount path (CardMove): every installation, kept or
+   * removed, in one of the `moves`' folders is at the new path from now on.
+   * It keeps its id, so its addon records, selection and links stay with
+   * it, and detection at the new path finds it, not a new one (#idAt).
+   */
+  move(moves: { from: string; to: string }[]): void {
+    const installations = this.store.installations.map((i) => ({ ...i, location: movedPath(i.location, moves) }));
+    const removed = this.store.removedInstallations.map((r) => ({ ...r, location: movedPath(r.location, moves) }));
+    this.store.setInstallations(installations, removed);
+  }
+
+  /**
+   * The id of the installation, kept or removed, at `location`. An
+   * installation's id comes from the path it was first found at; one that
+   * moved with its card keeps it at the new path.
+   */
+  #idAt(location: string): string {
+    const key = location.toLowerCase();
+    const known = [...this.store.installations, ...this.store.removedInstallations]
+      .find((i) => i.location.toLowerCase() === key);
+    return known?.id ?? installationIdFor(location);
+  }
+
   /** Detect into the list; `restore` says which removed installations found come back. */
   async #scan(homeDir: string, restore: (id: string) => boolean = () => false): Promise<number> {
     const detector = new InstallationDetector({
@@ -235,7 +259,7 @@ export class InstallationService {
       shortcutFolders: this.store.installWowFolders(),
       removableMediaRoot: this.probe.removableMedia,
     });
-    const found = await detector.detect();
+    const found = (await detector.detect()).map((f) => ({ ...f, id: this.#idAt(f.location) }));
     const removed = this.store.removedInstallations;
     const removedIds = new Set(removed.map((r) => r.id));
     const restored = new Set(found.filter((f) => removedIds.has(f.id) && restore(f.id)).map((f) => f.id));
@@ -312,6 +336,7 @@ export class InstallationService {
     for (const dir of await findFlavorDirs(normalized).catch(() => [] as string[])) {
       const installation = await createInstallationForFlavorDir(dir).catch(() => undefined);
       if (installation) {
+        installation.id = this.#idAt(installation.location);
         const saved = removed.find((entry) => entry.id === installation.id);
         found.push({
           gameType: getGameTypeForClientType(installation.clientType),
@@ -321,7 +346,7 @@ export class InstallationService {
     }
     // Custom layouts have no detectable flavor. Reuse the player's saved
     // game type only while the same folder still has WoW markers.
-    const custom = removed.find((entry) => entry.id === installationIdFor(normalized));
+    const custom = removed.find((entry) => entry.id === this.#idAt(normalized));
     if (!found.length && custom && await classifyFlavorDir(normalized).catch(() => "invalid") !== "invalid") {
       found.push({ gameType: getGameTypeForClientType(custom.clientType), displayName: custom.displayName });
     }
@@ -354,6 +379,7 @@ export class InstallationService {
         }
         const installation = await createInstallationForFlavorDir(dir);
         if (installation) {
+          installation.id = this.#idAt(installation.location);
           installation.source = "manual";
           created.push(installation);
         }
@@ -369,7 +395,7 @@ export class InstallationService {
       const label = normalized.replace(/\\/g, "/").split("/").pop() ?? normalized;
       created = [
         {
-          id: installationIdFor(normalized),
+          id: this.#idAt(normalized),
           clientType: opts.clientType,
           location: normalized,
           label,

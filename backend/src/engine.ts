@@ -54,6 +54,7 @@ import { AvailabilityFollowUp } from "./wow/installation/AvailabilityFollowUp";
 import { watchMounts, type MountWatchOptions } from "./wow/installation/MountWatch";
 import { CardAdopt } from "./wow/install/CardAdopt";
 import { CardReady } from "./wow/install/CardReady";
+import { CardMove } from "./wow/install/CardMove";
 import { Catalogue } from "./wow/catalogue/Catalogue";
 import { getGameTypeForClientType } from "./wow/utils/gametype";
 import { RecentErrorsBuffer } from "./diagnostics/RecentErrors";
@@ -473,6 +474,19 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId) },
     ready: cardReady,
   });
+  // A card at a new mount path (ADR 0025, #423): its record, folder and installations follow it.
+  const cardMove = new CardMove({
+    mediaRoot: config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT,
+    homeDir,
+    cardName: (mount) => cardName(mount, CARD_DEVICES),
+    cards: {
+      list: () => store.installWowCards(),
+      add: (appId, mount, cardId, name) => store.addInstallWowCard(appId, mount, cardId, name),
+    },
+    folders: { move: (moves) => store.moveInstallWowFolders(moves) },
+    installations: { move: (moves) => installationService.move(moves) },
+    shortcuts: shortcutReadBack,
+  });
   const installWow = new InstallWow({
     runner: prefixRunner,
     // Steam keeps a shortcut's prefix in its own folder's library.
@@ -513,6 +527,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     wowFolders,
     cardAdopt,
     cardReady,
+    cardMove,
     clientSizes,
     artwork,
     launch,
@@ -558,6 +573,10 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     // first request, its Agent work carried on in the background. Never throws.
     await installWow.restore().catch(() => {
       console.error(JSON.stringify({ component: "install", restore: "failed" }));
+    });
+    // A card relabelled while no engine ran: its records follow it before anything reads them.
+    await cardMove.follow().catch(() => {
+      console.error(JSON.stringify({ component: "install", cardMove: "failed" }));
     });
     // An adopted card's setup an earlier engine left going runs again, in the background.
     await cardReady.resume().catch(() => {
@@ -625,11 +644,18 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     // again, and wait for what a flip starts: the announcement and the work
     // a returning folder makes up for.
     const closeMounts = watchMounts(async () => {
+      // A recorded card at a new mount path: its installations move before their availability is read.
+      await cardMove.follow().catch(() => {
+        console.error(JSON.stringify({ component: "install", cardMove: "failed" }));
+      });
       await installationService.recheck().catch(() => {});
       await availabilityFollowUp.settled();
       // A card set up on another machine came in: the frontend adopts it (ADR 0021, 0025).
       const { cards } = await cardAdopt.adoptable().catch(() => ({ cards: [] }));
       if (cards.length > 0) server.emit("install.adoptable", { cards });
+      // Its shortcut still points at the old path: the frontend rewrites it.
+      const moved = await cardMove.moved().catch(() => ({ cards: [] }));
+      if (moved.cards.length > 0) server.emit("install.cardsMoved", moved);
     }, config.removableMedia);
     try {
       watchSelection();
