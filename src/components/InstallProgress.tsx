@@ -1,5 +1,6 @@
-import { ConfirmModal, DialogButton, Field, PanelSectionRow, showModal, Spinner } from "@decky/ui";
+import { ConfirmModal, Field, PanelSectionRow, showModal, Spinner } from "@decky/ui";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { FaPause, FaPlay } from "react-icons/fa";
 import { battleNetShortcut } from "../battleNetShortcut";
 import { installDownload as defaultStore, type InstallDownloadStore } from "../installDownload";
 import {
@@ -16,8 +17,9 @@ import { downloadInProgress } from "../installRun";
 import { rememberedFocus, rememberFocus } from "../focusMemory";
 import { descriptionStyle, STEAM, STEAM_FONT } from "../steamTheme";
 import { FactLine } from "./FactLine";
-import { FocusSlot, focusTarget } from "./FocusSlot";
+import { FocusRow, FocusSlot } from "./FocusSlot";
 import { ProgressRow } from "./ProgressRow";
+import { busyIcon } from "./settings/common";
 import { BoxLine, SteamPageBox } from "./SteamPageBox";
 
 /** What Cancel's confirmation says (A8: it deletes the partial client). */
@@ -105,7 +107,7 @@ function useDownloadControls({
 export interface InstallProgressProps extends DownloadControlProps {
   /**
    * Focus memory (S21): the block's first row takes `key` in `view`, so focus
-   * that was on the row the block replaces lands on it; the buttons take
+   * that was on the row the block replaces lands on it; the action rows take
    * `key` with a suffix. None: no focus memory (a surface outside the QAM).
    */
   focus?: { view: string; key: string };
@@ -127,10 +129,11 @@ const statusStyle = {
 /**
  * Install WoW's client download where the player is (#373): its phase in
  * player words, the bar with bytes, rate and time left while it
- * downloads, who paused it, and Pause, Resume and Cancel. A download that
- * ended in the handoff (ADR 0022) shows the handoff's message with Open
- * Battle.net instead, for as long as the engine reports it. Nothing shows
- * once it finished or was cancelled, or while none ever started. It reads
+ * downloads, who paused it, and Pause, Resume and Cancel as QAM rows
+ * (S9, #417). A download that ended in the handoff (ADR 0022) shows the
+ * handoff's message with an Open Battle.net row instead, for as long as
+ * the engine reports it. Nothing shows once it finished or was cancelled,
+ * or while none ever started. It reads
  * the one download store (installDownload.ts) and keeps no state of its
  * own beyond whether Steam refused to open Battle.net.
  */
@@ -150,7 +153,15 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
     if (shownKeys.includes(remembered.slice(focus.key.length))) return;
     rememberFocus(focus.view, handoff ? `${focus.key}.openBattleNet` : focus.key);
   }, [focus?.view, focus?.key, shownKeys.join()]);
-  const target = (suffix: string) => (focus ? focusTarget(focus.view, focus.key + suffix) : {});
+  // An action row: Options' row shape, in focus memory under `key` + suffix.
+  const row = (suffix: string, children: ReactNode) =>
+    focus ? (
+      <FocusRow view={focus.view} id={focus.key + suffix}>
+        {children}
+      </FocusRow>
+    ) : (
+      <PanelSectionRow>{children}</PanelSectionRow>
+    );
   const slot = (children: ReactNode) =>
     focus ? (
       <FocusSlot view={focus.view} id={focus.key}>
@@ -170,11 +181,10 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
             {HANDOFF_TEXT}
           </div>
         </PanelSectionRow>
-        <PanelSectionRow>
-          <DialogButton onClick={controls.openBattleNet} {...target(".openBattleNet")}>
-            Open Battle.net
-          </DialogButton>
-        </PanelSectionRow>
+        {row(
+          ".openBattleNet",
+          <Field focusable label="Open Battle.net" onClick={controls.openBattleNet} />,
+        )}
         {openRefused && (
           <PanelSectionRow>
             <div role="alert" style={descriptionStyle}>
@@ -192,8 +202,11 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
   ) : view.facts.length > 0 ? (
     <FactLine facts={view.facts} style={descriptionStyle} />
   ) : undefined;
-  // Resuming keeps the toggle, greyed (buttonKeys).
+  // Resuming keeps the toggle (buttonKeys). The row whose call is out (or
+  // that is resuming) keeps focus with Steam's spinner, as Options' Find WoW
+  // installations does while it scans; A on it waits. The other row greys.
   const toggleInert = busy !== null || !(view.canPause || view.canResume);
+  const toggleWorking = busy === "pause" || busy === "resume" || view.resuming;
   // Keep download returns focus to Cancel (S36): focus memory still names
   // it. A confirmed cancel takes Cancel away, so focus goes to the row.
   const cancel = () =>
@@ -231,26 +244,35 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
           ),
         )}
       </PanelSectionRow>
-      {shownKeys.includes(".toggle") && (
-        <PanelSectionRow>
-          <DialogButton
-            disabled={toggleInert}
+      {shownKeys.includes(".toggle") &&
+        row(
+          ".toggle",
+          <Field
+            focusable
+            label={toggleLabel(view, busy)}
+            disabled={busy === "cancel"}
             onClick={() => {
               if (!toggleInert) controls.toggle();
             }}
-            {...target(".toggle")}
           >
-            {toggleLabel(view, busy)}
-          </DialogButton>
-        </PanelSectionRow>
-      )}
-      {shownKeys.includes(".cancel") && (
-        <PanelSectionRow>
-          <DialogButton disabled={busy !== null} onClick={cancel} {...target(".cancel")}>
-            {busy === "cancel" ? "Cancelling…" : "Cancel"}
-          </DialogButton>
-        </PanelSectionRow>
-      )}
+            {busyIcon(toggleWorking, view.canResume ? <FaPlay /> : <FaPause />)}
+          </Field>,
+        )}
+      {/* It opens a confirmation: the chevron (S39). */}
+      {shownKeys.includes(".cancel") &&
+        row(
+          ".cancel",
+          <Field
+            focusable
+            label={busy === "cancel" ? "Cancelling…" : "Cancel"}
+            disabled={busy !== null && busy !== "cancel"}
+            onClick={() => {
+              if (busy === null) cancel();
+            }}
+          >
+            {busyIcon(busy === "cancel")}
+          </Field>,
+        )}
       {refusal && (
         <PanelSectionRow>
           <div role="alert" style={descriptionStyle}>
