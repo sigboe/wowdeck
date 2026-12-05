@@ -7,12 +7,16 @@
  * prefix (battleNetShortcut), has the engine record it (install.adopt),
  * sets the art of the marker's set (shortcutArtwork) and shows one toast.
  *
+ * A card this machine knows that turned up at a new mount path keeps its
+ * shortcut: each run first points the shortcuts the engine names
+ * (install.cardsMoved) at their card's new path, with no toast.
+ *
  * Runs one at a time: a plugin load and a mount that ask at once never
  * make two shortcuts for one card, since each run reads the engine's list
  * again, and a card it recorded is never listed again.
  */
 
-import type { AdoptableCard, ShortcutBranding } from "../backend/src/api/contracts";
+import type { AdoptableCard, MovedCard, ShortcutBranding } from "../backend/src/api/contracts";
 import { brandingName } from "../backend/src/wow/install/Brandings";
 import { battleNetShortcut, type ShortcutResult } from "./battleNetShortcut";
 import { engine, type EventRouter } from "./engineLink";
@@ -30,6 +34,11 @@ export interface CardAdoptDeps {
       card: { folder: string; name: string };
     }): Promise<ShortcutResult>;
     remove(appId: number): void;
+    /** Point a card's shortcut at its card's new path (battleNetShortcut.retarget). */
+    retarget(
+      appId: number,
+      target: { exe: string; startDir: string; launchOptions: string },
+    ): Promise<boolean>;
   };
   /** The art of a branding's set (shortcutArtwork); a slot that fails keeps Steam's default. */
   artwork: { fill(appId: number, branding: ShortcutBranding): Promise<unknown> };
@@ -80,7 +89,23 @@ export function createCardAdopt({ rpc, events, shortcut, artwork, toast }: CardA
     await artwork.fill(appId, card.branding).catch(() => undefined);
   }
 
+  /** Point each moved card's shortcut at its new path; one Steam refuses is named again on the next run. */
+  async function retargetAll(): Promise<void> {
+    let moved: MovedCard[];
+    try {
+      ({ cards: moved } = await rpc("install.cardsMoved"));
+    } catch {
+      return;
+    }
+    for (const card of moved) {
+      if (!(await shortcut.retarget(card.appId, card))) {
+        console.warn("wowdeck: couldn't point a card's shortcut at its new path");
+      }
+    }
+  }
+
   async function adoptAll(): Promise<void> {
+    await retargetAll();
     let cards: AdoptableCard[];
     try {
       ({ cards } = await rpc("install.adoptable"));
@@ -100,10 +125,16 @@ export function createCardAdopt({ rpc, events, shortcut, artwork, toast }: CardA
 
   return {
     run,
-    /** Adopt now, and whenever the engine says an adoptable card came in; returns the stop. */
+    /** Adopt now, and whenever the engine says an adoptable or a moved card came in; returns the stop. */
     start(): () => void {
       void run();
-      return events.on("install.adoptable", () => void run());
+      const stops = [
+        events.on("install.adoptable", () => void run()),
+        events.on("install.cardsMoved", () => void run()),
+      ];
+      return () => {
+        for (const stop of stops) stop();
+      };
     },
   };
 }

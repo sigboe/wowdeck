@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { AdoptableCard } from "../backend/src/api/contracts";
+import type { AdoptableCard, MovedCard } from "../backend/src/api/contracts";
 import { createBattleNetShortcut, type ShortcutApps } from "./battleNetShortcut";
 import { createShortcutArtwork, type ArtworkApps } from "./shortcutArtwork";
 import type { SteamGame } from "./steamLibrary";
@@ -80,11 +80,23 @@ function fakeSteam(library: SteamGame[] = []) {
  * install.adopt records one, install.launcher points into the card's
  * prefix, and install.shortcut reads Steam's saved shortcut back.
  */
-function fixture({ cards = [card], library = [] as SteamGame[], adoptFails = false } = {}) {
+function fixture({
+  cards = [card],
+  library = [] as SteamGame[],
+  adoptFails = false,
+  moved = [] as MovedCard[],
+} = {}) {
   const steam = fakeSteam(library);
   const recorded = new Set<string>();
   const fake = createFakeEngine({
     "install.adoptable": () => ({ cards: cards.filter((c) => !recorded.has(c.cardId)) }),
+    // A moved card's shortcut is listed until Steam saved it pointing at the card's new path.
+    "install.cardsMoved": () => ({
+      cards: moved.filter((m) => {
+        const saved = steam.shortcuts.get(m.appId);
+        return saved && (saved.exe !== `"${m.exe}"` || saved.launchOptions !== m.launchOptions);
+      }),
+    }),
     "install.launcher": () => ({
       result: {
         exe: `${BATTLE_NET}/Battle.net Launcher.exe`,
@@ -138,7 +150,7 @@ function fixture({ cards = [card], library = [] as SteamGame[], adoptFails = fal
     artwork: createShortcutArtwork({ apps: () => steam.apps, rpc: fake.rpc, wait }),
     toast: (title, body = "") => void toasts.push(body ? `${title} | ${body}` : title),
   });
-  return { steam, fake, adopt, toasts, cards };
+  return { steam, fake, adopt, toasts, cards, moved };
 }
 
 describe("adopting a card set up on another machine", () => {
@@ -239,5 +251,66 @@ describe("adopting a card set up on another machine", () => {
 
     expect(f.fake.paramsOf("install.adopt")).toEqual([]);
     expect(f.toasts).toEqual(["Couldn't add WoW from WoWCard"]);
+  });
+});
+
+describe("a card at a new mount path", () => {
+  const RELABELLED = "/run/media/deck/Relabelled";
+  const NEW_BATTLE_NET = `${RELABELLED}/WoWDeck/prefix/pfx/drive_c/Program Files (x86)/Battle.net`;
+  const moved: MovedCard = {
+    appId: APP_ID,
+    name: "Relabelled",
+    exe: `${NEW_BATTLE_NET}/Battle.net Launcher.exe`,
+    startDir: NEW_BATTLE_NET,
+    launchOptions: `STEAM_COMPAT_DATA_PATH="${RELABELLED}/WoWDeck/prefix" %command%`,
+  };
+  /** The card adopted earlier, its shortcut pointing at the old path, the card now at the new one. */
+  async function adoptedThenMoved() {
+    const f = fixture();
+    await f.adopt.run();
+    f.steam.calls.splice(0);
+    f.toasts.splice(0);
+    f.moved.push(moved);
+    return f;
+  }
+
+  test("points the shortcut at the new path, keeping its name, art and app id; adds no shortcut and shows no toast", async () => {
+    const f = await adoptedThenMoved();
+    const before = { ...f.steam.shortcuts.get(APP_ID)! };
+
+    await f.adopt.run();
+
+    expect(f.steam.shortcuts.get(APP_ID)).toEqual({
+      ...before,
+      exe: `"${moved.exe}"`,
+      startDir: `"${moved.startDir}"`,
+      launchOptions: moved.launchOptions,
+    });
+    expect([...f.steam.shortcuts.keys()]).toEqual([APP_ID]);
+    expect(f.steam.calls).toEqual([]);
+    expect(f.toasts).toEqual([]);
+  });
+
+  test("when the engine names it after a mount", async () => {
+    const f = await adoptedThenMoved();
+    const stop = f.adopt.start();
+    for (let i = 0; i < 20; i++) await settle();
+    f.steam.shortcuts.get(APP_ID)!.exe = "stale";
+
+    f.fake.emit({ event: "install.cardsMoved", params: { cards: [moved] } });
+    for (let i = 0; i < 20; i++) await settle();
+
+    expect(f.steam.shortcuts.get(APP_ID)?.exe).toBe(`"${moved.exe}"`);
+    stop();
+  });
+
+  test("a Steam without the launch option's setter leaves the shortcut as it is, to try again later", async () => {
+    const f = await adoptedThenMoved();
+    const before = { ...f.steam.shortcuts.get(APP_ID)! };
+    delete f.steam.apps.SetShortcutLaunchOptions;
+
+    await f.adopt.run();
+
+    expect(f.steam.shortcuts.get(APP_ID)).toEqual(before);
   });
 });
