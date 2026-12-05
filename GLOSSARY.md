@@ -605,6 +605,16 @@ an id of its own. WoWDeck shows a card by its label, or as "SD card" or "USB
 drive" when it has none.
 _Avoid_: removable drive, external drive, SD (in UI text)
 
+**WoWDeck's marker**:
+The file `wowdeck.json` in the WoW folder of a card Install WoW set up. It
+holds the shortcut's branding and artwork set, where the card's Battle.net is
+(relative to the WoW folder) and the card id, a random id written at install.
+It holds nothing about the player, the machine or the account. Each machine
+records the card id against the shortcut it made for that card, and a second
+Install WoW onto the card uses the card's Battle.net instead of setting up
+another.
+_Avoid_: card file, manifest, tag
+
 **Adopt**:
 WoWDeck creating the Steam shortcut for the Battle.net on a card that was set
 up on another machine, with the branding chosen there. It happens by itself

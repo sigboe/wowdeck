@@ -441,8 +441,9 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId), has: (appId) => store.installWowPrefixes().includes(appId) },
     card: (folder) => wowFolders.card(folder),
     cards: {
-      add: (appId, mount) => store.addInstallWowCard(appId, mount),
+      add: (appId, mount, cardId) => store.addInstallWowCard(appId, mount, cardId),
       mount: (appId) => store.installWowCards().find((card) => card.appId === appId)?.mount ?? null,
+      list: () => store.installWowCards(),
     },
     progress: (event) => server.emit("install.progress", event),
     completed: (event) => server.emit("install.setupCompleted", event),

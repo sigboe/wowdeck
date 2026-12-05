@@ -311,14 +311,30 @@ describe("StateStore keeps the prefixes Install WoW made", () => {
   });
 });
 
+/** A card id as Install WoW writes it in the card's marker. */
+const CARD_ID = "5f0c1d2e-8a4b-4c6d-9e7f-0a1b2c3d4e5f";
+
 describe("StateStore keeps the card each card Battle.net's shortcut belongs to (ADR 0025)", () => {
-  test("a card is recorded once per shortcut, by its mount, and read back after a restart", () => {
+  test("a card is recorded once per shortcut, by its mount and card id, and read back after a restart", () => {
     const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
     const store = new StateStore(path);
-    store.addInstallWowCard(3434826859, "/run/media/deck/WoWCard");
-    store.addInstallWowCard(3434826859, "/run/media/deck/WoWCard");
+    store.addInstallWowCard(3434826859, "/run/media/deck/WoWCard", CARD_ID);
+    store.addInstallWowCard(3434826859, "/run/media/deck/WoWCard", CARD_ID);
 
-    expect(new StateStore(path).installWowCards()).toEqual([{ appId: 3434826859, mount: "/run/media/deck/WoWCard" }]);
+    expect(new StateStore(path).installWowCards()).toEqual([
+      { appId: 3434826859, mount: "/run/media/deck/WoWCard", cardId: CARD_ID },
+    ]);
+  });
+
+  test("an entry from before card ids keeps its mount and gains none", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    const cards = [{ appId: 7, mount: "/run/media/deck/A" }, { appId: 8, mount: "/run/media/deck/B", cardId: 42 }];
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowCards: cards }));
+
+    expect(new StateStore(path).installWowCards()).toEqual([
+      { appId: 7, mount: "/run/media/deck/A" },
+      { appId: 8, mount: "/run/media/deck/B" },
+    ]);
   });
 
   test("a file from an older build has none, and damaged entries are dropped", () => {

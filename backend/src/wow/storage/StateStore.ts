@@ -53,7 +53,8 @@ export interface EngineState {
   installWowFolders?: InstallWowFolder[];
   /**
    * The Battle.nets Install WoW set up on a card (ADR 0025), each shortcut
-   * with the mount of the card its prefix is on: that shortcut's prefix is
+   * with the mount of the card its prefix is on and the card id in the
+   * card's marker (CardMarker): that shortcut's prefix is
    * `<mount>/WoWDeck/prefix`, never `compatdata/<appid>`. Absent in older
    * files and until the first one.
    */
@@ -72,10 +73,12 @@ export interface InstallWowFolder {
   folder: string;
 }
 
-/** A card Battle.net's shortcut and the mount of its card (EngineState.installWowCards). */
+/** A card Battle.net's shortcut, the mount of its card and its card id (EngineState.installWowCards). */
 export interface InstallWowCard {
   appId: number;
   mount: string;
+  /** The card id in the card's marker; absent in entries from before markers. */
+  cardId?: string;
 }
 
 export class StateStore {
@@ -215,11 +218,11 @@ export class StateStore {
   }
 
   /** Record the card a card Battle.net's shortcut belongs to (one per shortcut); written at once, like the prefixes. */
-  addInstallWowCard(appId: number, mount: string): void {
+  addInstallWowCard(appId: number, mount: string, cardId: string): void {
     const state = this.load();
     const known = state.installWowCards ?? [];
-    if (known.some((entry) => entry.appId === appId && entry.mount === mount)) return;
-    state.installWowCards = [...known.filter((entry) => entry.appId !== appId), { appId, mount }];
+    if (known.some((entry) => entry.appId === appId && entry.mount === mount && entry.cardId === cardId)) return;
+    state.installWowCards = [...known.filter((entry) => entry.appId !== appId), { appId, mount, cardId }];
     void this.persist();
   }
 
@@ -426,7 +429,7 @@ function cardsFrom(stored: unknown): Pick<EngineState, "installWowCards"> {
       isShortcutAppId(entry.appId) &&
       typeof entry.mount === "string" &&
       entry.mount.startsWith("/"),
-  ).map(({ appId, mount }) => ({ appId, mount }));
+  ).map(({ appId, mount, cardId }) => ({ appId, mount, ...(typeof cardId === "string" && cardId ? { cardId } : {}) }));
   return cards.length ? { installWowCards: cards } : {};
 }
 

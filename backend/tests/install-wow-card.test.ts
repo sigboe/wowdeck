@@ -38,10 +38,11 @@ function shortcut(launchOptions = LAUNCH_OPTIONS): SavedShortcut {
   return { appId: APPID, name: "World of Warcraft", exe: '"x"', startDir: '"y"', icon: "", launchOptions };
 }
 
-function engine({ saved = shortcut() }: { saved?: SavedShortcut } = {}) {
+function engine({ saved = shortcut(), inSteam = [] as { appId: number; name: string }[] } = {}) {
   const runs: ProtonRun[] = [];
   const registered: number[] = [];
   const cards = new Map<number, string>();
+  const cardIds = new Map<number, string>();
   let running: string[] = [];
   let endSetup: (() => void) | null = null;
   let completed!: (event: EventMap["install.setupCompleted"]) => void;
@@ -72,13 +73,20 @@ function engine({ saved = shortcut() }: { saved?: SavedShortcut } = {}) {
     compatRoot: async () => COMPAT,
     prefixes: { add: (appId) => void registered.push(appId), has: (appId) => registered.includes(appId) },
     card: async (folder) => (folder === WOW_FOLDER ? { mount: CARD, name: "WoWCard" } : null),
-    cards: { add: (appId, mount) => void cards.set(appId, mount), mount: (appId) => cards.get(appId) ?? null },
+    cards: {
+      add: (appId, mount, cardId) => {
+        cards.set(appId, mount);
+        cardIds.set(appId, cardId);
+      },
+      mount: (appId) => cards.get(appId) ?? null,
+      list: () => [...cards].map(([appId, mount]) => ({ appId, mount, cardId: cardIds.get(appId)! })),
+    },
     progress: () => {},
     completed: (event) => completed(event),
     download: () => {},
     register: async () => null,
     shortcuts: { find: async (appId) => (saved.appId === appId ? saved : null) },
-    steamShortcuts: async () => [],
+    steamShortcuts: async () => inSteam,
     fetchInstaller: async (destination) => writeFileSync(destination, "MZ"),
     wait: async () => {},
     playOwner: "wowdeck",
@@ -96,14 +104,24 @@ function engine({ saved = shortcut() }: { saved?: SavedShortcut } = {}) {
   };
   return {
     setup: (params: Record<string, unknown> = {}) => call("install.setupBattleNet", { appId: APPID, card: WOW_FOLDER, ...params }),
+    brand: (branding: unknown, appId = APPID) => call("install.cardBranding", { appId, branding }),
     launcher: (params: Record<string, unknown>) => call("install.launcher", { appId: APPID, ...params }),
+    battleNets: () => call("install.battleNets", {}),
+    use: () => call("install.useBattleNet", { appId: APPID }),
     job: () => call("install.setupJob", {}) as unknown as Promise<{ job: Record<string, unknown> | null }>,
     done,
     runner,
     runs,
     registered,
     cards,
+    cardIds,
   };
+}
+
+const MARKER = join(WOW_FOLDER, "wowdeck.json");
+
+function marker(): Record<string, unknown> {
+  return JSON.parse(readFileSync(MARKER, "utf8"));
 }
 
 beforeEach(() => {
@@ -114,6 +132,115 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(ROOT, { recursive: true, force: true });
+});
+
+describe("WoWDeck's marker on the card", () => {
+  test("once the card's Battle.net exists, the WoW folder holds the marker: branding, artwork set, the prefix relative to it and a card id", async () => {
+    const e = engine();
+
+    await e.setup({ branding: { branding: "world-of-warcraft-classic", set: "horde" } });
+    await e.done;
+
+    expect(marker()).toEqual({
+      branding: "world-of-warcraft-classic",
+      artworkSet: "horde",
+      prefix: "../WoWDeck/prefix",
+      cardId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
+  });
+
+  test("the machine records the card id against the card Battle.net's shortcut", async () => {
+    const e = engine();
+
+    await e.setup();
+    await e.done;
+
+    expect(e.cardIds.get(APPID)).toBe(marker().cardId as string);
+  });
+
+  test("the log never carries the marker, its card id or the card's paths (rule 8)", async () => {
+    const lines: string[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
+    try {
+      const e = engine();
+      await e.setup();
+      await e.done;
+    } finally {
+      console.error = original;
+    }
+
+    expect(lines.some((line) => line.includes("marker"))).toBe(true);
+    for (const line of lines) {
+      expect(line).not.toContain(CARD);
+      expect(line).not.toContain(marker().cardId as string);
+      expect(line).not.toContain("WoWDeck/prefix");
+    }
+  });
+});
+
+describe("a second Install WoW onto the same card", () => {
+  test("finds the card's Battle.net by its marker and registers it, rather than setting up another", async () => {
+    const e = engine({ inSteam: [{ appId: APPID, name: "World of Warcraft" }] });
+    await e.setup();
+    await e.done;
+    e.registered.length = 0;
+
+    expect((await e.battleNets()).result).toEqual({
+      battleNets: [{ appId: APPID, name: "World of Warcraft", clients: [], cardFolder: WOW_FOLDER }],
+    });
+    expect(await e.use()).toEqual({ result: { appId: APPID }, error: null });
+    expect(e.registered).toEqual([APPID]);
+    expect(e.runs.map((run) => run.compatData)).toEqual([PREFIX, PREFIX]);
+  });
+});
+
+describe("the marker follows the branding page (install.cardBranding)", () => {
+  test("a branding or artwork set the player picks is written into the card's marker; the card id and prefix stay", async () => {
+    const e = engine();
+    await e.setup({ branding: { branding: "world-of-warcraft-classic", set: "alliance" } });
+    await e.done;
+    const before = marker();
+
+    expect(await e.brand({ branding: "world-of-warcraft-classic", set: "horde" })).toEqual({ result: { appId: APPID }, error: null });
+    expect(marker()).toEqual({ ...before, artworkSet: "horde" });
+
+    await e.brand({ branding: "battle-net", set: "main" });
+    expect(marker()).toEqual({ ...before, branding: "battle-net", artworkSet: "main" });
+  });
+
+  test("a shortcut that isn't a card Battle.net's on this machine is refused", async () => {
+    const e = engine();
+
+    expect((await e.brand({ branding: "battle-net", set: "main" })).error?.code).toBe("not_a_card");
+  });
+
+  test("a card at that mount whose marker carries another card id is left as it is", async () => {
+    const e = engine();
+    await e.setup();
+    await e.done;
+    const other = { ...marker(), cardId: "00000000-0000-4000-8000-000000000000" };
+    writeFileSync(MARKER, JSON.stringify(other));
+
+    expect((await e.brand({ branding: "battle-net", set: "main" })).error?.code).toBe("card_unavailable");
+    expect(marker()).toEqual(other);
+  });
+
+  test("with the card out, nothing is written and it says so", async () => {
+    const e = engine();
+    await e.setup();
+    await e.done;
+    rmSync(CARD, { recursive: true, force: true });
+
+    expect((await e.brand({ branding: "battle-net", set: "main" })).error?.code).toBe("card_unavailable");
+    expect(existsSync(CARD)).toBe(false);
+  });
+
+  test("a branding Install WoW doesn't know is refused", async () => {
+    const e = engine();
+
+    expect((await e.brand({ branding: "world-of-warcraft", set: "horde" })).error?.code).toBe("invalid_request");
+  });
 });
 
 describe("a card's Battle.net (install.setupBattleNet with a card)", () => {
@@ -235,7 +362,7 @@ function agentEngine(options: FakeAgentOptions & { saved?: SavedDownload } = {})
     compatRoot: async () => COMPAT,
     prefixes: { add: () => {}, has: (appId) => appId === APPID },
     card: async (folder) => (folder === WOW_FOLDER ? { mount: CARD, name: "WoWCard" } : null),
-    cards: { add: () => {}, mount: (appId) => (appId === APPID ? CARD : null) },
+    cards: { add: () => {}, mount: (appId) => (appId === APPID ? CARD : null), list: () => [{ appId: APPID, mount: CARD }] },
     progress: () => {},
     completed: () => {},
     download: (event) => {

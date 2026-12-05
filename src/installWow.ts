@@ -250,10 +250,34 @@ export function createInstallWow({
     return choice.freeBytes !== null && choice.freeBytes < needs ? "short" : "enough";
   }
 
-  /** The folder Start would use, once it has room for the chosen client. */
+  /** The folder Start would use, once it has room for the chosen client and can take it. */
   function startFolder(): WowFolderChoice | null {
     const choice = state.wowFolder ?? defaultWowFolder();
-    return choice && room(choice) === "enough" ? choice : null;
+    return choice && room(choice) === "enough" && !taken(choice) ? choice : null;
+  }
+
+  /**
+   * The card's own Battle.net (ADR 0025) for `choice`, a card's WoW folder,
+   * when this machine set one up there; null for any other folder, and
+   * while WoWDeck doesn't know.
+   */
+  function cardBattleNet(choice: WowFolderChoice | null): ExistingBattleNet | null {
+    if (!setupCard(choice)) return null;
+    return battleNets.get(MACHINE_KEY).data?.find((b) => b.cardFolder === choice!.folder) ?? null;
+  }
+
+  /**
+   * Whether `choice` is a card whose own Battle.net already has the chosen
+   * client: it can't take a second copy, as for any Battle.net (#419).
+   */
+  function taken(choice: WowFolderChoice): boolean {
+    const onCard = cardBattleNet(choice);
+    return onCard !== null && hasClient(onCard);
+  }
+
+  /** The Battle.nets the Battle.net page offers: every one here but a card's own, which only its card uses. */
+  function machineBattleNets(): ExistingBattleNet[] | null {
+    return battleNets.get(MACHINE_KEY).data?.filter((b) => b.cardFolder === undefined) ?? null;
   }
 
   function defaultWowFolder(): WowFolderChoice | null {
@@ -272,15 +296,20 @@ export function createInstallWow({
   }
 
   /**
-   * The Battle.net Start goes on with: a new one on a card (ADR 0025), else
-   * the player's choice, else the first existing one without the chosen
-   * client, else a new one. Null while WoWDeck doesn't know which
+   * The Battle.net Start goes on with: on a card (ADR 0025), the card's own
+   * when this machine set one up there (#419), else a new one on the card;
+   * elsewhere the player's choice, else the first existing one without the
+   * chosen client, else a new one. Null while WoWDeck doesn't know which
    * Battle.nets are here.
    */
   function battleNetChoice(): BattleNetChoice | null {
-    if (setupCard(state.wowFolder ?? defaultWowFolder())) return { kind: "new" };
-    const here = battleNets.get(MACHINE_KEY).data;
+    const folder = state.wowFolder ?? defaultWowFolder();
+    const here = machineBattleNets();
     if (!here) return null;
+    if (setupCard(folder)) {
+      const onCard = cardBattleNet(folder);
+      return onCard ? { kind: "existing", battleNet: onCard } : { kind: "new" };
+    }
     if (state.battleNet === "new") return { kind: "new" };
     const usable = here.filter((battleNet) => !hasClient(battleNet));
     const chosen = usable.find((b) => b.appId === state.battleNet) ?? usable[0];
@@ -292,8 +321,7 @@ export function createInstallWow({
    * page only while a Battle.net is here and the location isn't a card.
    */
   function steps(folder = state.wowFolder ?? defaultWowFolder()): WizardStep[] {
-    const here = battleNets.get(MACHINE_KEY).data;
-    const offered = (here?.length ?? 0) > 0 && !setupCard(folder);
+    const offered = (machineBattleNets()?.length ?? 0) > 0 && !setupCard(folder);
     return WIZARD_STEPS.filter((step) => step !== "battleNet" || offered);
   }
 
@@ -326,6 +354,8 @@ export function createInstallWow({
     setup,
     run,
     room,
+    taken,
+    machineBattleNets,
     canStart,
     /** The card the chosen location is on (ADR 0025); null for internal storage. */
     card: (): SetupCard | null => setupCard(state.wowFolder ?? defaultWowFolder()),
@@ -384,11 +414,11 @@ export function createInstallWow({
 
     /**
      * A on a WoW folder: choose it and go on to the next page, once the
-     * room the client needs is known and the folder has it; otherwise
-     * nothing happens.
+     * room the client needs is known and the folder has it, and a card's
+     * own Battle.net doesn't have the client yet; otherwise nothing happens.
      */
     chooseWowFolder(choice: WowFolderChoice): void {
-      if (room(choice) !== "enough") return;
+      if (room(choice) !== "enough" || taken(choice)) return;
       set({ ...state, step: after("location", choice), wowFolder: choice, refusal: null });
     },
 
@@ -399,7 +429,7 @@ export function createInstallWow({
      */
     chooseBattleNet(choice: number | "new"): void {
       if (choice !== "new") {
-        const existing = battleNets.get(MACHINE_KEY).data?.find((b) => b.appId === choice);
+        const existing = machineBattleNets()?.find((b) => b.appId === choice);
         if (!existing || hasClient(existing)) return;
       }
       set({ ...state, step: after("battleNet"), battleNet: choice });
