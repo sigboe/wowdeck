@@ -33,7 +33,7 @@ import { readInstallForm } from "./InstallForm";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
 import { isShortcutBranding, preselectedBranding } from "./Brandings";
-import { newCardId, readCardMarker, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
+import { cardPrefix, newCardId, readCardMarker, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
 import { isBlizzardRegion, isFolder, isSetupDownload, isShortcutAppId, LOCALE } from "./Shapes";
 
 export interface InstallWowDeps extends ClientDownloadDeps {
@@ -57,19 +57,17 @@ export interface InstallWowDeps extends ClientDownloadDeps {
    */
   card?: (wowFolder: string) => Promise<{ mount: string; name: string } | null>;
   /**
-   * The card each card Battle.net's shortcut belongs to, by its mount and
-   * the card id in its marker (ADR 0025; StateStore installWowCards).
-   * Absent: none is.
+   * The card each card Battle.net's shortcut belongs to, by its mount, the
+   * card id in its marker and the name WoWDeck showed for it (ADR 0025;
+   * StateStore installWowCards). Absent: none is.
    */
   cards?: {
-    add(appId: number, mount: string, cardId: string): void;
+    add(appId: number, mount: string, cardId: string, name: string): void;
     mount(appId: number): string | null;
     list(): { appId: number; mount: string; cardId?: string }[];
   };
 }
 
-/** A card Battle.net's prefix, beside the card's WoW folder (ADR 0025). */
-const CARD_PREFIX = ["WoWDeck", "prefix"];
 /** Where Battle.net keeps its config in a prefix (spike #367). */
 const BATTLE_NET_CONFIG = ["pfx", "drive_c", "users", "steamuser", "AppData", "Roaming", "Battle.net", "Battle.net.config"];
 /** The WoW folder at the top of a card (WowFolders). */
@@ -321,7 +319,7 @@ export class InstallWow {
       card: onCard && { folder: onCard.folder, name: onCard.name },
     };
     const settled = branding ?? preselectedBranding(download?.versionUid ?? null);
-    const target = onCard && { mount: onCard.mount, wowFolder: onCard.folder, branding: settled };
+    const target = onCard && { mount: onCard.mount, name: onCard.name, wowFolder: onCard.folder, branding: settled };
     void this.#setup(appId, compatData, lang, region ?? null, target).then((completion) => {
       // Free first, so a view told of the end finds no job running.
       this.#job = null;
@@ -516,7 +514,7 @@ export class InstallWow {
     compatData: string,
     lang: string,
     region: BlizzardRegion | null,
-    onCard: { mount: string; wowFolder: string; branding: ShortcutBranding } | null,
+    onCard: { mount: string; name: string; wowFolder: string; branding: ShortcutBranding } | null,
   ): Promise<InstallSetupCompletion> {
     const card = onCard?.mount ?? null;
     let setupRun: Promise<RunOutcome> | null = null;
@@ -579,7 +577,7 @@ export class InstallWow {
       await rm(compatData, { recursive: true, force: true }).catch(() => {});
       return { appId, error: { code: failure.code, message: failure.message } };
     }
-    if (card && cardId) this.deps.cards?.add(appId, card, cardId);
+    if (onCard && cardId) this.deps.cards?.add(appId, onCard.mount, cardId, onCard.name);
     this.deps.prefixes.add(appId);
     return { appId, error: null };
   }
@@ -656,11 +654,6 @@ export class InstallWow {
     const made = await stat(join(compatData, "pfx", "drive_c")).then((s) => s.isDirectory(), () => false);
     if (!made) throw new EngineError("prefix_failed", "Proton left no prefix");
   }
-}
-
-/** The prefix of the Battle.net on the card mounted at `mount` (ADR 0025). */
-function cardPrefix(mount: string): string {
-  return join(mount, ...CARD_PREFIX);
 }
 
 /** The launch option that sets a card Battle.net's shortcut's prefix (ADR 0025). */

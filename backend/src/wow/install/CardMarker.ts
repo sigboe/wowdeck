@@ -21,6 +21,11 @@ import { isRecord } from "./Shapes";
 /** The marker's file name in the WoW folder. */
 export const CARD_MARKER = "wowdeck.json";
 
+/** The prefix of the Battle.net on the card mounted at `mount`, beside the card's WoW folder (ADR 0025). */
+export function cardPrefix(mount: string): string {
+  return join(mount, "WoWDeck", "prefix");
+}
+
 /** The marker as `wowdeck.json` holds it. */
 export interface CardMarker {
   branding: BrandingId;

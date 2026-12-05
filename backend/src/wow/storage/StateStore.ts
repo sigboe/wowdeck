@@ -79,6 +79,12 @@ export interface InstallWowCard {
   mount: string;
   /** The card id in the card's marker; absent in entries from before markers. */
   cardId?: string;
+  /**
+   * The name WoWDeck showed for the card when it was recorded (GLOSSARY:
+   * Card), so Play can name it while it is out (#420); absent in entries
+   * from before names.
+   */
+  name?: string;
 }
 
 export class StateStore {
@@ -218,11 +224,13 @@ export class StateStore {
   }
 
   /** Record the card a card Battle.net's shortcut belongs to (one per shortcut); written at once, like the prefixes. */
-  addInstallWowCard(appId: number, mount: string, cardId: string): void {
+  addInstallWowCard(appId: number, mount: string, cardId: string, name: string): void {
     const state = this.load();
     const known = state.installWowCards ?? [];
-    if (known.some((entry) => entry.appId === appId && entry.mount === mount && entry.cardId === cardId)) return;
-    state.installWowCards = [...known.filter((entry) => entry.appId !== appId), { appId, mount, cardId }];
+    const same = (entry: InstallWowCard) =>
+      entry.appId === appId && entry.mount === mount && entry.cardId === cardId && entry.name === name;
+    if (known.some(same)) return;
+    state.installWowCards = [...known.filter((entry) => entry.appId !== appId), { appId, mount, cardId, name }];
     void this.persist();
   }
 
@@ -429,7 +437,12 @@ function cardsFrom(stored: unknown): Pick<EngineState, "installWowCards"> {
       isShortcutAppId(entry.appId) &&
       typeof entry.mount === "string" &&
       entry.mount.startsWith("/"),
-  ).map(({ appId, mount, cardId }) => ({ appId, mount, ...(typeof cardId === "string" && cardId ? { cardId } : {}) }));
+  ).map(({ appId, mount, cardId, name }) => ({
+    appId,
+    mount,
+    ...(typeof cardId === "string" && cardId ? { cardId } : {}),
+    ...(typeof name === "string" && name ? { name } : {}),
+  }));
   return cards.length ? { installWowCards: cards } : {};
 }
 

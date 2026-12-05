@@ -4,8 +4,9 @@ import { LaunchService, type LaunchWorld } from "./wow/launch/LaunchService";
 import { localLaunchWorld } from "./wow/launch/LaunchProcesses";
 import { InstallWow } from "./wow/install/InstallWow";
 import { WowFolders } from "./wow/install/WowFolders";
-import { CARD_DEVICES } from "./wow/installation/CardName";
+import { CARD_DEVICES, cardName } from "./wow/installation/CardName";
 import { localPrefixRunner, localRunnerHost, steamClientFolder, type PrefixRunner } from "./wow/install/PrefixRunner";
+import { cardOut } from "./wow/launch/CardOut";
 import { resolveLaunchEntry } from "./wow/launch/LaunchEntries";
 import { LinkedGameList } from "./wow/installation/LinkedGames";
 import { detectPlayOwner } from "./wow/launch/PlayOwner";
@@ -234,6 +235,8 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       }
     },
   };
+  // The one place the removable media folder reaches: Find WoW reads it back from the probe.
+  const availability = availabilityProbe({ ...config.availability, removableMedia: config.removableMedia?.root });
   // Removing an installation is a guarded turn of the addon gate. Its
   // found Steam games go with it, so Steam's pages hear the linked games too.
   const installationService: InstallationService = new InstallationService(
@@ -243,8 +246,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       addonEvents.addonsChanged([]);
       server.emit("linkedGames.changed", linkedGames.get());
     },
-    // The one place the removable media folder reaches: Find WoW reads it back from the probe.
-    availabilityProbe({ ...config.availability, removableMedia: config.removableMedia?.root }),
+    availability,
   );
   const service: AddonService = new AddonService(
     store,
@@ -422,6 +424,14 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     config.launchWorld ?? localLaunchWorld(homeDir, () => steam.steamHomes()),
     (completion) => server.emit("launch.completed", completion),
     playOwner,
+    // Only a linked game's page says which card to insert, as only its page launches.
+    async (appId) => linkedGames.isLinked(appId)
+      ? cardOut(appId, {
+        record: (id) => store.installWowCards().find((card) => card.appId === id),
+        reachable: async (path) => (await availability(path)) === "available",
+        cardName: (mount) => cardName(mount, CARD_DEVICES),
+      })
+      : null,
   );
   const wowFolders = new WowFolders({
     homeDir,
@@ -441,7 +451,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId), has: (appId) => store.installWowPrefixes().includes(appId) },
     card: (folder) => wowFolders.card(folder),
     cards: {
-      add: (appId, mount, cardId) => store.addInstallWowCard(appId, mount, cardId),
+      add: (appId, mount, cardId, name) => store.addInstallWowCard(appId, mount, cardId, name),
       mount: (appId) => store.installWowCards().find((card) => card.appId === appId)?.mount ?? null,
       list: () => store.installWowCards(),
     },
