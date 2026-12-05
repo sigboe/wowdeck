@@ -1,6 +1,6 @@
 # WoWDeck creates Steam shortcuts only through Install WoW and adopt
 
-Accepted 2026-12-01.
+Accepted 2026-12-01. Amended by ADR 0025 for shortcuts on a card.
 
 So far WoWDeck has only read Steam's shortcuts. We built linking and the
 Play button (#257, ADR 0016) to write no launch option, shortcut or Steam
