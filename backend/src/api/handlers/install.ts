@@ -19,6 +19,7 @@ export function installHandlers({
     "install.launcher": ({ appId, card }) => settle(() => installWow.launcher(appId, card)),
     "install.setupBattleNet": ({ appId, lang, region, download, branding, card }) =>
       settle(() => installWow.setupBattleNet(appId, lang, download, region, branding, card)),
+    "install.cardBranding": ({ appId, branding }) => settle(() => installWow.cardBranding(appId, branding)),
     "install.clients": () => settle(() => installWow.clients()),
     "install.setupJob": async () => ({ job: installWow.setupJob() }),
     "install.wowFolders": () => settle(() => wowFolders.list()),

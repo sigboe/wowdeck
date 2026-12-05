@@ -1226,11 +1226,15 @@ export type InstallProgress = {
  * so Install WoW doesn't download one of these into it. A download
  * cancelled before it finished leaves its client listed but not installed,
  * and the Agent takes it again (DEVICE kaptan 2026-12-03), so it isn't here.
+ * `cardFolder`: set for a card's own Battle.net (ADR 0025), its card's WoW
+ * folder as install.wowFolders offers it; Install WoW uses it only for that
+ * folder, and a WoW folder anywhere else never goes through it.
  */
 export type ExistingBattleNet = {
   appId: number;
   name: string;
   clients: string[];
+  cardFolder?: string;
 };
 
 /**
@@ -1523,6 +1527,12 @@ export interface MethodMap {
    * shortcut whose prefix in Steam's own `steamapps/compatdata` (where
    * install.setupBattleNet makes one) holds `Program Files (x86)/Battle.net`;
    * each appears once, in Steam's shortcut order.
+   * A card's own Battle.net (ADR 0025) comes with its `cardFolder` when this
+   * machine set it up for that shortcut and its card is in: the card's
+   * marker (GLOSSARY: WoWDeck's marker) carries the card id this machine
+   * recorded and names the prefix `<card>/WoWDeck/prefix`, which holds
+   * Battle.net. A marker that isn't a marker's shape, or whose prefix lies
+   * outside the card, also through a link, counts as none.
    * `error.code`: "not_on_droiddeck".
    */
   "install.battleNets": {
@@ -1643,6 +1653,24 @@ export interface MethodMap {
       branding?: ShortcutBranding;
       card?: string;
     };
+    result: Settled<{ appId: number }>;
+  };
+
+  /**
+   * Install WoW: the player settled the branding of the card Battle.net's
+   * shortcut `appId` on the branding page (ADR 0025). The engine writes it
+   * into the card's marker (`wowdeck.json` in the card's WoW folder,
+   * GLOSSARY: WoWDeck's marker), keeping its card id and prefix, so a
+   * machine that adopts the card gives its shortcut the same look. The
+   * shortcut's own name and art are the frontend's (battleNetShortcut,
+   * shortcutArtwork). `error.code`: "invalid_request" (not a shortcut
+   * appid, or not a branding and one of its sets), "not_a_card" (this
+   * machine set up no card Battle.net for the shortcut) or
+   * "card_unavailable" (the card is out, or the marker at its mount isn't
+   * that card's; nothing is written).
+   */
+  "install.cardBranding": {
+    params: { appId: number; branding: ShortcutBranding };
     result: Settled<{ appId: number }>;
   };
 

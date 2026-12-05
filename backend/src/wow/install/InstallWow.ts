@@ -10,6 +10,7 @@ import { lstat, mkdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type BlizzardRegion,
+  type ShortcutBranding,
   type AgentStatus,
   type GameplayReport,
   type ExistingBattleNet,
@@ -31,7 +32,8 @@ import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./Ins
 import { readInstallForm } from "./InstallForm";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
-import { isShortcutBranding } from "./Brandings";
+import { isShortcutBranding, preselectedBranding } from "./Brandings";
+import { newCardId, readCardMarker, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
 import { isBlizzardRegion, isFolder, isSetupDownload, isShortcutAppId, LOCALE } from "./Shapes";
 
 export interface InstallWowDeps extends ClientDownloadDeps {
@@ -55,16 +57,23 @@ export interface InstallWowDeps extends ClientDownloadDeps {
    */
   card?: (wowFolder: string) => Promise<{ mount: string; name: string } | null>;
   /**
-   * The card each card Battle.net's shortcut belongs to, by its mount
-   * (ADR 0025; StateStore installWowCards). Absent: none is.
+   * The card each card Battle.net's shortcut belongs to, by its mount and
+   * the card id in its marker (ADR 0025; StateStore installWowCards).
+   * Absent: none is.
    */
-  cards?: { add(appId: number, mount: string): void; mount(appId: number): string | null };
+  cards?: {
+    add(appId: number, mount: string, cardId: string): void;
+    mount(appId: number): string | null;
+    list(): { appId: number; mount: string; cardId?: string }[];
+  };
 }
 
 /** A card Battle.net's prefix, beside the card's WoW folder (ADR 0025). */
 const CARD_PREFIX = ["WoWDeck", "prefix"];
 /** Where Battle.net keeps its config in a prefix (spike #367). */
 const BATTLE_NET_CONFIG = ["pfx", "drive_c", "users", "steamuser", "AppData", "Roaming", "Battle.net", "Battle.net.config"];
+/** The WoW folder at the top of a card (WowFolders). */
+const WOW_FOLDER = "World of Warcraft";
 /** The card's WoW folder as Wine sees it through the prefix's W: drive. */
 const CARD_WOW_FOLDER = "W:/World of Warcraft";
 
@@ -136,17 +145,43 @@ export class InstallWow {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up Battle.net itself");
     const compatRoot = await this.deps.compatRoot();
     if (!compatRoot) return { battleNets: [] };
+    const cards = this.deps.cards?.list() ?? [];
     const found = new Map<number, ExistingBattleNet>();
     for (const shortcut of await this.deps.steamShortcuts()) {
       if (found.has(shortcut.appId)) continue;
-      const folder = join(compatRoot, String(shortcut.appId), ...BATTLE_NET_DIR);
-      if (await stat(folder).then((s) => s.isDirectory(), () => false)) {
-        const products = await installedProducts(join(compatRoot, String(shortcut.appId), "pfx"));
+      const record = cards.find((card) => card.appId === shortcut.appId);
+      const onCard = record ? await this.#cardBattleNet(record) : null;
+      // A card Battle.net's shortcut has no prefix of its own in compatdata (ADR 0025).
+      if (record && !onCard) continue;
+      const compatData = onCard?.prefix ?? join(compatRoot, String(shortcut.appId));
+      if (await stat(join(compatData, ...BATTLE_NET_DIR)).then((s) => s.isDirectory(), () => false)) {
+        const products = await installedProducts(join(compatData, "pfx"));
         const clients = products.filter((uid) => installableWowClient(uid) !== undefined);
-        found.set(shortcut.appId, { appId: shortcut.appId, name: shortcut.name ?? "", clients });
+        found.set(shortcut.appId, {
+          appId: shortcut.appId,
+          name: shortcut.name ?? "",
+          clients,
+          ...(onCard ? { cardFolder: onCard.wowFolder } : {}),
+        });
       }
     }
     return { battleNets: [...found.values()] };
+  }
+
+  /**
+   * The card Battle.net this machine recorded, while its card is in: the
+   * card's marker carries the recorded card id and names the card's own
+   * prefix. Null otherwise; the reason is logged without a path (rule 8).
+   */
+  async #cardBattleNet(record: { mount: string; cardId?: string }): Promise<{ prefix: string; wowFolder: string } | null> {
+    const wowFolder = join(record.mount, WOW_FOLDER);
+    const marker = record.cardId ? await readCardMarker(record.mount, wowFolder) : null;
+    const prefix = cardPrefix(record.mount);
+    if (!marker || marker.cardId !== record.cardId || marker.prefixPath !== prefix) {
+      log({ check: "cardBattleNet", outcome: "no_marker" });
+      return null;
+    }
+    return { prefix, wowFolder };
   }
 
   /**
@@ -222,6 +257,22 @@ export class InstallWow {
     return { ...card, folder: folder as string };
   }
 
+  /** install.cardBranding (contracts.ts): write the settled branding into the card's marker. */
+  async cardBranding(appId: number, branding: unknown): Promise<{ appId: number }> {
+    if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
+    if (!isShortcutBranding(branding)) throw new EngineError("invalid_request", "Not a branding and one of its artwork sets");
+    const record = this.deps.cards?.list().find((card) => card.appId === appId);
+    if (!record) throw new EngineError("not_a_card", "This machine set up no card Battle.net for this shortcut");
+    const wowFolder = join(record.mount, WOW_FOLDER);
+    const marker = await readCardMarker(record.mount, wowFolder);
+    if (!marker || marker.cardId !== record.cardId) {
+      throw new EngineError("card_unavailable", "The card isn't in, or isn't the one this shortcut belongs to");
+    }
+    await updateCardMarkerBranding(record.mount, wowFolder, branding);
+    log({ marker: "branded", branding: branding.branding, set: branding.set });
+    return { appId };
+  }
+
   /** install.setupJob (contracts.ts). */
   setupJob(): InstallSetupJob | null {
     return this.#job && { ...this.#job };
@@ -269,7 +320,9 @@ export class InstallWow {
       branding: branding ? { branding: branding.branding, set: branding.set } : null,
       card: onCard && { folder: onCard.folder, name: onCard.name },
     };
-    void this.#setup(appId, compatData, lang, region ?? null, onCard?.mount ?? null).then((completion) => {
+    const settled = branding ?? preselectedBranding(download?.versionUid ?? null);
+    const target = onCard && { mount: onCard.mount, wowFolder: onCard.folder, branding: settled };
+    void this.#setup(appId, compatData, lang, region ?? null, target).then((completion) => {
       // Free first, so a view told of the end finds no job running.
       this.#job = null;
       this.#busy = false;
@@ -463,9 +516,11 @@ export class InstallWow {
     compatData: string,
     lang: string,
     region: BlizzardRegion | null,
-    card: string | null,
+    onCard: { mount: string; wowFolder: string; branding: ShortcutBranding } | null,
   ): Promise<InstallSetupCompletion> {
+    const card = onCard?.mount ?? null;
     let setupRun: Promise<RunOutcome> | null = null;
+    let cardId: string | null = null;
     try {
       await this.#step(appId, "shortcut", async () => {
         const shortcut = await this.deps.shortcuts.find(appId);
@@ -508,6 +563,12 @@ export class InstallWow {
         }
       });
       await rm(join(compatData, INSTALLER_DIR), { recursive: true, force: true });
+      if (onCard) {
+        // The card's Battle.net exists now: the marker says so, and which shortcut look it wears.
+        cardId = newCardId();
+        await writeCardMarker(onCard.wowFolder, { branding: onCard.branding, prefixPath: compatData, cardId });
+        log({ marker: "written" });
+      }
     } catch (err) {
       const failure = err instanceof StepFailure ? err.cause : new EngineError("setup_failed", "Battle.net setup failed");
       // Stop what setup started, then take away the half-made prefix: nothing stays registered.
@@ -518,7 +579,7 @@ export class InstallWow {
       await rm(compatData, { recursive: true, force: true }).catch(() => {});
       return { appId, error: { code: failure.code, message: failure.message } };
     }
-    if (card) this.deps.cards?.add(appId, card);
+    if (card && cardId) this.deps.cards?.add(appId, card, cardId);
     this.deps.prefixes.add(appId);
     return { appId, error: null };
   }
