@@ -752,3 +752,50 @@ describe("Play while the card is out (#420)", () => {
     expect(playText()).toBe("Play");
   });
 });
+
+describe("Play while an adopted card is getting ready (#422)", () => {
+  const gettingReady = { state: null, gettingReady: { name: "WoWCard" } };
+
+  async function pressPlay() {
+    await act(async () => (doc().querySelector("#root .PlayButton") as HTMLElement).click());
+  }
+
+  test("reads Getting <card> ready…, and pressing it says so and starts nothing", async () => {
+    fake.answers["launch.state"] = gettingReady;
+    patch.install();
+    await showPage();
+    await attach();
+    expect(playText()).toBe("Getting WoWCard ready…");
+
+    await pressPlay();
+    expect(toasts).toEqual([
+      {
+        title: "Getting WoWCard ready…",
+        body: "Play works once it's done. This can take several minutes.",
+      },
+    ]);
+    expect(fake.paramsOf("launch.start")).toEqual([]);
+  });
+
+  test("once the setup ends, Play is WoWDeck's usual Play again on the next read", async () => {
+    fake.answers["launch.state"] = gettingReady;
+    patch.install();
+    await showPage();
+    await attach();
+    expect(playText()).toBe("Getting WoWCard ready…");
+
+    fake.answers["launch.state"] = { state };
+    // The page reads launch state every 2 s; this stands in for the next read.
+    await act(async () => steamLaunchState.invalidate());
+    await act(async () => {});
+    expect(playText()).toBe("PlayForever");
+  });
+
+  test("with a stream target selected, Play stays Steam's", async () => {
+    fake.answers["launch.state"] = gettingReady;
+    patch.install();
+    await showPage(42, { remote: true });
+    await attach();
+    expect(playText()).toBe("Play");
+  });
+});

@@ -41,6 +41,9 @@ export const INSTALLING = "Installing…";
 /** Play's first line while the shortcut's card is out (#420); the card's name goes on the second. */
 export const INSERT_CARD = "Insert card";
 
+/** Play's label while an adopted card's Battle.net is getting ready (#422), with the card's name (GLOSSARY: Card). */
+export const gettingReadyText = (card: string) => `Getting ${card} ready…`;
+
 /**
  * How Steam's Play button looks on a page with launch state. The Steam
  * entry is Battle.net, so it running isn't WoW running: Steam's labels

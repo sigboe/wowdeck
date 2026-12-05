@@ -12,7 +12,13 @@ import {
   steamPagesDownload,
   type LinkedGamesState,
 } from "../linkedGames";
-import { INSERT_CARD, INSTALLING, launchControl, playButtonView } from "../steamLaunch";
+import {
+  gettingReadyText,
+  INSERT_CARD,
+  INSTALLING,
+  launchControl,
+  playButtonView,
+} from "../steamLaunch";
 import {
   launchIconKey,
   setSteamStreamingClient,
@@ -160,8 +166,11 @@ function useLaunchState(appId: number) {
  * (inertPlayButton). While a card shortcut's card is out, Play reads
  * "Insert card" over the card's name, and a press says which card to
  * insert and starts nothing (#420); a stream target keeps Steam's Play,
- * which streams from a PC that may hold the card. Any other page, a failed
- * read or an unexpected shape gets Steam's button untouched.
+ * which streams from a PC that may hold the card. While an adopted card's
+ * Battle.net is getting ready, Play reads "Getting <card> ready…" and a
+ * press says so and starts nothing (#422): Proton is re-syncing the card's
+ * prefix, which Play would only wait on. Any other page, a failed read or
+ * an unexpected shape gets Steam's button untouched.
  */
 export function WowPlayButton({
   appId,
@@ -186,6 +195,14 @@ export function WowPlayButton({
   const data = page?.state ?? null;
   const css = steamPlayClasses();
   if (!css) return tree;
+  if (!data && page?.gettingReady && !remote) {
+    const text = gettingReadyText(page.gettingReady.name);
+    const inert = inertPlayButton(tree, buttonClasses(css), text, {
+      onPress: () => pluginToast(text, "Play works once it's done. This can take several minutes."),
+    });
+    if (!inert) warnPlayButton("unexpected Play button");
+    return inert ?? tree;
+  }
   if (!data && page?.cardOut && !remote) {
     const { name } = page.cardOut;
     const inert = inertPlayButton(tree, buttonClasses(css), INSERT_CARD, {
