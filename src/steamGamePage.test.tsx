@@ -24,7 +24,7 @@ mock.module("@decky/api", () => ({
   routerHook: { addPatch: () => ({}), removePatch: () => {} },
 }));
 
-const { LinkedWowGameSection, insertAfterPlayBar, createPlaySectionWrapper } =
+const { WowGamePageSection, insertAfterPlayBar, createPlaySectionWrapper } =
   await import("./steamGamePage");
 const { settingsStore } = await import("./settings");
 const { linkedGamesStore, shownLinkedGames } = await import("./linkedGames");
@@ -60,9 +60,7 @@ afterEach(async () => {
 
 const section = () => dom.window.document.querySelector(".wowdeck-game-section");
 const render = (appId = 42) =>
-  act(async () =>
-    root.render(<LinkedWowGameSection appId={appId} attachLaunch={() => () => {}} />),
-  );
+  act(async () => root.render(<WowGamePageSection appId={appId} attachLaunch={() => () => {}} />));
 const linked = (games: LinkedGames) => act(async () => fake.next("linkedGames.get").resolve(games));
 const settingsLoaded = async () => {
   const loading = settingsStore.load();
@@ -177,4 +175,29 @@ test("the Play section wrapper adds the section to Steam's output and keeps one 
   // Another game's page gets nothing.
   expect(wrapped({ overview: { appid: 7 } }).props.children).toHaveLength(2);
   expect(added).toEqual([42, 7]);
+});
+
+test("a section that can't go in leaves Steam's Play section as Steam drew it, and warns once", () => {
+  const warnings: unknown[][] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => void warnings.push(args);
+  try {
+    // A Steam update that no longer starts the children with the Play bar.
+    const moved = () => ({ props: { children: [{ key: null, props: {} }] } });
+    const throws = () => ({
+      props: { children: [{ key: null, props: { overview: { appid: 42 } } }] },
+    });
+    const section = { key: "wowdeck-game-section", props: {} };
+    const wrapMoved = createPlaySectionWrapper(() => section)(moved);
+    expect(wrapMoved({ overview: { appid: 42 } })).toEqual(moved());
+    expect(wrapMoved({ overview: { appid: 42 } })).toEqual(moved());
+
+    const wrapThrows = createPlaySectionWrapper(() => {
+      throw new Error("Steam moved");
+    })(throws);
+    expect(wrapThrows({ overview: { appid: 42 } })).toEqual(throws());
+  } finally {
+    console.warn = warn;
+  }
+  expect(warnings.map((w) => w[0])).toEqual(["wowdeck: game page section not shown (no Play bar)"]);
 });

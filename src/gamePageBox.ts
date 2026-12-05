@@ -13,8 +13,8 @@ import { dayAndTime, plural, updateAllRow } from "./text";
  * `allInstallations`), so Check for updates only shows when nothing waits.
  */
 
-/** A run of line-1 text; `count` is Steam's bold green (its "Verified"). */
-export type BoxText = { text: string; tone?: "strong" | "count" };
+/** A run of line-1 text; `count` is Steam's bold green (its "Verified"), `error` Steam's red. */
+export type BoxText = { text: string; tone?: "strong" | "count" | "error" };
 
 export interface GamePageBoxAction {
   label: "Update all" | "Check for updates";

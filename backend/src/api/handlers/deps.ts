@@ -24,7 +24,22 @@ import type { RecentErrorsBuffer } from "../../diagnostics/RecentErrors";
 import type { About } from "../../about/About";
 
 export interface HandlerDeps {
+  /** Install WoW: the prefix and the steps after it (install.createPrefix). */
+  installWow: import("../../wow/install/InstallWow").InstallWow;
+  /** Install WoW's location page: the WoW folders offered and the player's own pick checked. */
+  wowFolders: import("../../wow/install/WowFolders").WowFolders;
+  cardAdopt: import("../../wow/install/CardAdopt").CardAdopt;
+  /** Adopted cards whose Battle.net is getting ready (install.cardsGettingReady, launch.state). */
+  cardReady: import("../../wow/install/CardReady").CardReady;
+  /** Cards at a new mount path: what follows them, and the shortcuts to point there (install.cardsMoved). */
+  cardMove: import("../../wow/install/CardMove").CardMove;
+  /** Install WoW's location page: the room each client needs, from Blizzard's patch data. */
+  clientSizes: import("../../wow/install/ClientSize").ClientSizes;
+  /** Install WoW's shortcut artwork, from the catalogue's pinned files (install.artwork). */
+  artwork: import("../../wow/install/ArtworkDownloads").ArtworkDownloads;
   launch: import("../../wow/launch/LaunchService").LaunchService;
+  /** Install WoW's read-back of the shortcut it created (install.shortcut). */
+  shortcutReadBack: import("../../wow/install/ShortcutReadBack").ShortcutReadBack;
   /** The linked games and Show in Steam (GLOSSARY: Linked game). */
   linkedGames: import("../../wow/installation/LinkedGames").LinkedGameList;
   tsmData: import("../../wow/tsm/TradeSkillMasterData").TradeSkillMasterData;

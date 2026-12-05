@@ -19,6 +19,7 @@ import {
 } from "./addonActions";
 import { canQuickUpdate, type SessionActionId } from "./addonRow";
 import { resetBrowseSessionState } from "./browseSessionState";
+import { formatList } from "./search";
 import { plural } from "./text";
 import { isUnavailable } from "./installationAvailability";
 import { retryRecoveredToast, verifiedToast } from "./recovery";
@@ -119,7 +120,13 @@ export function recoveryNeededFor(state: AddonSessionState): Installation | null
 export type AddonSessionDeps = Pick<
   AddonActionDeps,
   "rpc" | "toast" | "toastError" | "autoUpdateOn" | "afterUpdateAll"
->;
+> & {
+  /**
+   * Find WoW installations: give each card its shortcut, also one the
+   * player removed (cardAdopt.findWow); answers the names added. Never throws.
+   */
+  findCards?: () => Promise<string[]>;
+};
 
 export interface AddonSession extends Pick<Store<AddonSessionState>, "get" | "subscribe"> {
   /**
@@ -681,11 +688,14 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       }
       store.patch({ findingWow: true, findWowResult: null });
       try {
+        // A card's removed shortcut comes back first, so detection links its installations to the new one.
+        const added = (await deps.findCards?.()) ?? [];
         const { installations, restored } = await rpc("installations.detect");
         // Removed installations come back only from here: say so, so Remove doesn't look broken.
         const result = `Found ${plural(installations.length, "installation")}${restored > 0 ? `, including ${restored} you removed` : ""}`;
         store.patch({ findWowResult: result });
-        toast(result);
+        if (added.length) toast(result, `Added ${formatList(added)} to your library`);
+        else toast(result);
         await reloadInstallations();
         await reloadAddons();
       } catch (e) {

@@ -1,0 +1,2 @@
+== run D: install.agentStop while the download runs (should be refused) ==
+[17:41:02] {"result":null,"error":{"code":"download_running","message":"WoWDeck's download runs through the Agent"}} 

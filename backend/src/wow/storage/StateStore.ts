@@ -12,6 +12,9 @@ import { detectedSteamGames } from "../installation/LinkedGames";
 import { AddonRecords, type AddonCommitEvidence, type AddonRecordsState, normalizeCommitEvidence } from "../addons/AddonRecords";
 import { realStageFs, type FsStage, type StageFs } from "../fs/StageFs";
 import { UNREADABLE_STATE_MARKER } from "../addons/TransactionMarker";
+import { readSavedDownload, type SavedDownload } from "../install/ClientDownload";
+import type { FolderMove } from "../install/CardMove";
+import { isShortcutAppId } from "../install/Shapes";
 
 /** One settings write: the settings before and after it. */
 export interface SettingsChange {
@@ -35,6 +38,60 @@ export interface EngineState {
   addonTransactions?: unknown[];
   /** Random id of this plugin install, generated on first use. Not derived from hardware or hostname. */
   deviceId?: string;
+  /**
+   * The Steam shortcuts whose Proton prefix Install WoW made, or whose
+   * existing Battle.net the player chose (install.useBattleNet). ADR 0020:
+   * the engine runs Blizzard's programs only in those. Absent in older
+   * files and until the first one.
+   */
+  installWowPrefixes?: number[];
+  /**
+   * The WoW folders Install WoW downloaded a client into, each with the
+   * Battle.net shortcut it ran in: detection searches each and links what it
+   * finds to that shortcut, on every scan (InstallationDetector
+   * `shortcutFolders`). Absent in older files and until the first one.
+   */
+  installWowFolders?: InstallWowFolder[];
+  /**
+   * The Battle.nets Install WoW set up on a card (ADR 0025), each shortcut
+   * with the mount of the card its prefix is on and the card id in the
+   * card's marker (CardMarker): that shortcut's prefix is
+   * `<mount>/WoWDeck/prefix`, never `compatdata/<appid>`. Absent in older
+   * files and until the first one.
+   */
+  installWowCards?: InstallWowCard[];
+  /**
+   * The adopted cards' shortcuts whose Battle.net WoWDeck is still getting
+   * ready (CardReady): an engine that stops mid-setup runs it again at its
+   * next start. Absent when none is.
+   */
+  installWowCardsGettingReady?: number[];
+  /**
+   * Install WoW's client download while it runs or waits paused, saved on
+   * every phase change so an engine restart or a reboot carries it on
+   * (ClientDownload: SavedDownload). Absent when none runs.
+   */
+  installWowDownload?: SavedDownload;
+}
+
+/** A WoW folder Install WoW downloaded into, and its Battle.net shortcut (EngineState.installWowFolders). */
+export interface InstallWowFolder {
+  appId: number;
+  folder: string;
+}
+
+/** A card Battle.net's shortcut, the mount of its card and its card id (EngineState.installWowCards). */
+export interface InstallWowCard {
+  appId: number;
+  mount: string;
+  /** The card id in the card's marker; absent in entries from before markers. */
+  cardId?: string;
+  /**
+   * The name WoWDeck showed for the card when it was recorded (GLOSSARY:
+   * Card), so Play can name it while it is out (#420); absent in entries
+   * from before names.
+   */
+  name?: string;
 }
 
 export class StateStore {
@@ -84,6 +141,11 @@ export class StateStore {
         ...commitsFrom(parsed.addonCommits),
         ...transactionsFrom(parsed.addonTransactions),
         ...(typeof parsed.deviceId === "string" && parsed.deviceId ? { deviceId: parsed.deviceId } : {}),
+        ...prefixesFrom(parsed.installWowPrefixes),
+        ...foldersFrom(parsed.installWowFolders),
+        ...cardsFrom(parsed.installWowCards),
+        ...gettingReadyFrom(parsed.installWowCardsGettingReady),
+        ...downloadFrom(parsed.installWowDownload),
       };
       // The migration runs once: its result is written now, so the next
       // load finds no old keys to migrate again.
@@ -135,6 +197,108 @@ export class StateStore {
       void this.persist();
     }
     return state.deviceId;
+  }
+
+  /** The shortcuts whose prefix Install WoW made or the player chose (EngineState.installWowPrefixes). */
+  installWowPrefixes(): number[] {
+    return [...(this.load().installWowPrefixes ?? [])];
+  }
+
+  /** Register a prefix Install WoW made or the player chose; written at once, like the device id. */
+  addInstallWowPrefix(appId: number): void {
+    const state = this.load();
+    if (state.installWowPrefixes?.includes(appId)) return;
+    state.installWowPrefixes = [...(state.installWowPrefixes ?? []), appId];
+    void this.persist();
+  }
+
+  /** The WoW folders Install WoW downloaded into (EngineState.installWowFolders). */
+  installWowFolders(): InstallWowFolder[] {
+    return (this.load().installWowFolders ?? []).map((entry) => ({ ...entry }));
+  }
+
+  /** Record a WoW folder Install WoW downloaded into, once per shortcut and folder; written at once, like the prefixes. */
+  addInstallWowFolder(entry: InstallWowFolder): void {
+    const state = this.load();
+    const known = state.installWowFolders ?? [];
+    if (known.some(({ appId, folder }) => appId === entry.appId && folder === entry.folder)) return;
+    state.installWowFolders = [...known, { appId: entry.appId, folder: entry.folder }];
+    void this.persist();
+  }
+
+  /**
+   * Move the WoW folders a card took to a new mount path (CardMove): each
+   * folder `from`, or one below it, is recorded at `to` instead, all at
+   * once, so two cards that swapped paths swap their folders.
+   */
+  moveInstallWowFolders(moves: FolderMove[]): void {
+    const state = this.load();
+    if (!state.installWowFolders?.length) return;
+    state.installWowFolders = state.installWowFolders.map((entry) => ({ ...entry, folder: movedPath(entry.folder, moves) }));
+    void this.persist();
+  }
+
+  /** The card Battle.nets' shortcuts and their cards (EngineState.installWowCards). */
+  installWowCards(): InstallWowCard[] {
+    return (this.load().installWowCards ?? []).map((entry) => ({ ...entry }));
+  }
+
+  /** The card shortcut `appId` belongs to; undefined when it is no card Battle.net's. */
+  installWowCard(appId: number): InstallWowCard | undefined {
+    const entry = this.load().installWowCards?.find((card) => card.appId === appId);
+    return entry && { ...entry };
+  }
+
+  /** Record the card a card Battle.net's shortcut belongs to (one per shortcut); written at once, like the prefixes. */
+  addInstallWowCard(appId: number, mount: string, cardId: string, name: string): void {
+    const state = this.load();
+    const known = state.installWowCards ?? [];
+    const same = (entry: InstallWowCard) =>
+      entry.appId === appId && entry.mount === mount && entry.cardId === cardId && entry.name === name;
+    if (known.some(same)) return;
+    state.installWowCards = [...known.filter((entry) => entry.appId !== appId), { appId, mount, cardId, name }];
+    void this.persist();
+  }
+
+  /** Forget shortcut `appId`'s card record (a removed shortcut Find WoW replaced); written at once, like the prefixes. */
+  removeInstallWowCard(appId: number): void {
+    const state = this.load();
+    if (!state.installWowCards?.some((entry) => entry.appId === appId)) return;
+    state.installWowCards = state.installWowCards.filter((entry) => entry.appId !== appId);
+    void this.persist();
+  }
+
+  /** The adopted cards' shortcuts still getting ready (EngineState.installWowCardsGettingReady). */
+  installWowCardsGettingReady(): number[] {
+    return [...(this.load().installWowCardsGettingReady ?? [])];
+  }
+
+  /** Mark or clear an adopted card's shortcut as getting ready; written at once, like the prefixes. */
+  setInstallWowCardGettingReady(appId: number, gettingReady: boolean): void {
+    const state = this.load();
+    const known = state.installWowCardsGettingReady ?? [];
+    if (known.includes(appId) === gettingReady) return;
+    const next = gettingReady ? [...known, appId] : known.filter((id) => id !== appId);
+    if (next.length) state.installWowCardsGettingReady = next;
+    else delete state.installWowCardsGettingReady;
+    void this.persist();
+  }
+
+  /** Install WoW's saved client download (EngineState.installWowDownload), or null. */
+  installWowDownload(): SavedDownload | null {
+    const saved = this.load().installWowDownload;
+    return saved ? structuredClone(saved) : null;
+  }
+
+  /**
+   * Save the client download, or clear it with null; written at once
+   * (write-to-temp + rename, so a crash mid-write leaves the one before).
+   */
+  setInstallWowDownload(saved: SavedDownload | null): void {
+    const state = this.load();
+    if (saved) state.installWowDownload = structuredClone(saved);
+    else delete state.installWowDownload;
+    void this.persist();
   }
 
   get settings(): PluginSettings {
@@ -291,6 +455,66 @@ function transactionsFrom(stored: unknown): Pick<EngineState, "addonTransactions
   }
   const markers = Array.isArray(stored) ? (stored as unknown[]) : [stored];
   return markers.length ? { addonTransactions: markers } : {};
+}
+
+/** Stored Install WoW prefixes, anything but a shortcut appid dropped; nothing when there are none. */
+function prefixesFrom(stored: unknown): Pick<EngineState, "installWowPrefixes"> {
+  const appIds = (Array.isArray(stored) ? stored : []).filter(
+    (appId): appId is number => isShortcutAppId(appId),
+  );
+  return appIds.length ? { installWowPrefixes: appIds } : {};
+}
+
+/** Stored Install WoW folders, anything but an absolute folder with a shortcut appid dropped; nothing when there are none. */
+function foldersFrom(stored: unknown): Pick<EngineState, "installWowFolders"> {
+  const folders = (Array.isArray(stored) ? stored : []).filter(
+    (entry): entry is InstallWowFolder =>
+      typeof entry === "object" &&
+      entry !== null &&
+      isShortcutAppId(entry.appId) &&
+      typeof entry.folder === "string" &&
+      entry.folder.startsWith("/"),
+  ).map(({ appId, folder }) => ({ appId, folder }));
+  return folders.length ? { installWowFolders: folders } : {};
+}
+
+/** Stored card Battle.nets, anything but a shortcut appid with an absolute mount dropped; nothing when there are none. */
+function cardsFrom(stored: unknown): Pick<EngineState, "installWowCards"> {
+  const cards = (Array.isArray(stored) ? stored : []).filter(
+    (entry): entry is InstallWowCard =>
+      typeof entry === "object" &&
+      entry !== null &&
+      isShortcutAppId(entry.appId) &&
+      typeof entry.mount === "string" &&
+      entry.mount.startsWith("/"),
+  ).map(({ appId, mount, cardId, name }) => ({
+    appId,
+    mount,
+    ...(typeof cardId === "string" && cardId ? { cardId } : {}),
+    ...(typeof name === "string" && name ? { name } : {}),
+  }));
+  return cards.length ? { installWowCards: cards } : {};
+}
+
+/** Stored shortcuts getting ready, anything but a shortcut appid dropped; nothing when there are none. */
+function gettingReadyFrom(stored: unknown): Pick<EngineState, "installWowCardsGettingReady"> {
+  const appIds = (Array.isArray(stored) ? stored : []).filter((appId): appId is number => isShortcutAppId(appId));
+  return appIds.length ? { installWowCardsGettingReady: appIds } : {};
+}
+
+/** A stored client download, dropped when damaged; nothing when there is none. */
+function downloadFrom(stored: unknown): Pick<EngineState, "installWowDownload"> {
+  const saved = stored === undefined ? null : readSavedDownload(stored);
+  return saved ? { installWowDownload: saved } : {};
+}
+
+/** `path` at its new place when it is one of `moves`' folders or below one; as it is otherwise. */
+export function movedPath(path: string, moves: FolderMove[]): string {
+  for (const { from, to } of moves) {
+    if (path === from) return to;
+    if (path.startsWith(`${from}/`)) return to + path.slice(from.length);
+  }
+  return path;
 }
 
 /** Stored removed installations, malformed entries dropped; nothing when there are none. */

@@ -1,0 +1,48 @@
+import type { HandlerTable } from "../../bridge/jsonl";
+import { settle } from "../../bridge/jsonl";
+import type { HandlerDeps } from "./deps";
+
+/** Install WoW (GLOSSARY): every `install.*` method. */
+export function installHandlers({
+  installWow,
+  shortcutReadBack,
+  wowFolders,
+  clientSizes,
+  artwork,
+  cardAdopt,
+  cardReady,
+  cardMove,
+}: Pick<HandlerDeps, "installWow" | "shortcutReadBack" | "wowFolders" | "clientSizes" | "artwork" | "cardAdopt" | "cardReady" | "cardMove">) {
+  return {
+    "install.available": async () => installWow.available(),
+    "install.battleNets": () => settle(() => installWow.battleNets()),
+    "install.useBattleNet": ({ appId }) => settle(() => installWow.useBattleNet(appId)),
+    "install.shortcut": async ({ appId }) => ({ shortcut: await shortcutReadBack.find(appId) }),
+    "install.createPrefix": ({ appId }) => settle(() => installWow.createPrefix(appId)),
+    "install.launcher": ({ appId, card }) => settle(() => installWow.launcher(appId, card)),
+    "install.setupBattleNet": ({ appId, lang, region, download, branding, card }) =>
+      settle(() => installWow.setupBattleNet(appId, lang, download, region, branding, card)),
+    "install.cardBranding": ({ appId, branding }) => settle(() => installWow.cardBranding(appId, branding)),
+    "install.adoptable": (params) => cardAdopt.adoptable(params?.findWow === true),
+    "install.adopt": ({ appId, card, findWow }) => settle(() => cardAdopt.adopt(appId, card, findWow === true)),
+    "install.cardsGettingReady": async () => ({ cards: cardReady.cards() }),
+    "install.cardsMoved": () => cardMove.moved(),
+    "install.clients": () => settle(() => installWow.clients()),
+    "install.setupJob": async () => ({ job: installWow.setupJob() }),
+    "install.wowFolders": () => settle(() => wowFolders.list()),
+    "install.checkWowFolder": ({ folder }) => settle(() => wowFolders.check(folder)),
+    "install.clientSize": ({ versionUid }) => settle(() => clientSizes.forClient(versionUid)),
+    "install.artwork": ({ branding, slot }) => settle(() => artwork.image(branding, slot)),
+    "install.icon": ({ appId, branding }) => settle(() => artwork.icon(appId, branding)),
+    "install.agentStart": ({ appId }) => settle(() => installWow.agentStart(appId)),
+    "install.agentStatus": () => settle(() => installWow.agentStatus()),
+    "install.agentStop": () => settle(() => installWow.agentStop()),
+    "install.form": ({ versionUid, folder, region }) => settle(() => installWow.form(versionUid, folder, region)),
+    "install.download": ({ versionUid, folder, language }) => settle(() => installWow.download(versionUid, folder, language)),
+    "install.downloadState": async () => installWow.downloadState(),
+    "install.pause": () => settle(() => installWow.pause()),
+    "install.resume": () => settle(() => installWow.resume()),
+    "install.cancel": () => settle(() => installWow.cancel()),
+    "install.gameplay": async (report) => installWow.gameplay(report),
+  } satisfies Partial<HandlerTable>;
+}

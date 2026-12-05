@@ -118,13 +118,18 @@ export async function renameSafe(source: string, target: string): Promise<void> 
  * previous file or the fully-written new one, never a
  * truncated one. The temp file lives next to its target, so the rename
  * is same-directory and never crosses a filesystem boundary. Creates the
- * parent directory.
+ * parent directory. A failed write removes its temp file.
  */
-export async function writeFileAtomic(targetPath: string, contents: string): Promise<void> {
+export async function writeFileAtomic(targetPath: string, contents: string | Uint8Array): Promise<void> {
   const tmpPath = `${targetPath}.tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   await mkdir(dirname(targetPath), { recursive: true });
-  await Bun.write(tmpPath, contents);
-  await renameSafe(tmpPath, targetPath);
+  try {
+    await Bun.write(tmpPath, contents);
+    await renameSafe(tmpPath, targetPath);
+  } catch (err) {
+    await rm(tmpPath, { force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 export async function removeDirectory(target: string): Promise<void> {

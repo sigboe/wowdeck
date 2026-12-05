@@ -1,0 +1,1 @@
+(()=>{if(!window.__e24Listener)return 'no listener';DeckyBackend.ws.removeEventListener('message',window.__e24Listener);const n=window.__e24Events?window.__e24Events.length:0;delete window.__e24Listener;delete window.__e24Events;return 'listener removed; '+n+' frames had been kept'})()

@@ -1,0 +1,84 @@
+# A card carries its own Battle.net
+
+Accepted 2026-12-04, for portable cards and adopt (#374). Amends ADR 0021.
+
+Install WoW first kept every Battle.net prefix on internal storage and
+installed to a card as `Z:/run/media/<user>/<label>/World of Warcraft`.
+Spike #367 showed two problems with that. If Blizzard's Agent starts while
+the WoW folder can't be reached, it forgets the game for good. Only a new
+install into the existing folder brings it back. A player who opens
+Battle.net to play from internal storage while the card is out would lose
+the card's client every time. The Agent's record also names the mount path,
+so another machine or a relabel breaks it.
+
+So a WoW folder on a card gets its own Battle.net on that card:
+
+```
+<card>/WoWDeck/prefix/        Battle.net's prefix
+  pfx/dosdevices/w: -> ../../../..
+<card>/World of Warcraft/     installed by the Agent as W:/World of Warcraft
+```
+
+That holds for the folder Install WoW offers at the top of the card and for
+one the player picks elsewhere on it through Custom. A Custom folder
+`<card>/<path>` installs as `W:/<path>`, and Battle.net's
+`DefaultInstallPath` names it so. Adopt and a card's move find the WoW folder
+and its marker at `<card>/World of Warcraft`, else where `DefaultInstallPath`
+points on the card. A card holds one Battle.net, so it has one such folder.
+
+The Agent can't start without its card, and none of the paths it records
+names the mount path. In #367 we moved a card to a new mount path on
+kaptan, then to the owner's Deck. Battle.net stayed signed in, showed Play
+and downloaded nothing (steps 4 and 6).
+
+This changes ADR 0021 in three places, each only for shortcuts WoWDeck
+created:
+
+- A card's shortcut sets its prefix with the launch option
+  `STEAM_COMPAT_DATA_PATH="<card>/WoWDeck/prefix" %command%`. Steam never
+  puts a shortcut's prefix on a card by itself.
+- WoWDeck remembers which shortcut it made for which card, by a card id in
+  the card's marker. When the card turns up at a new mount path, it
+  rewrites that shortcut's exe, start folder and the prefix in its launch
+  option; anything else the player put in the launch option stays. Without
+  this, a relabel would leave a broken shortcut, and adopt would add a
+  duplicate. The card's installations move to the new path too and keep
+  their ids, so an installation's id no longer always derives from its
+  current path: it derives from the path where WoWDeck first found it.
+- A card's shortcut always has the card's name after the branding's, for
+  example "World of Warcraft (WoWCard)", and a shortcut on internal storage
+  keeps the branding's own name. The two never share a name, whichever was
+  made first. Adding the card's name only when the branding's name was
+  taken missed a card shortcut made before the internal one. Renaming the
+  older shortcut then would change a name the player already sees.
+
+WoWDeck still never removes or hides a shortcut. While the card is out its
+shortcut stays in the library, as Steam games on a removed SD card do, and
+WoWDeck's Play reads "Insert card". If the player removes the card's
+shortcut, the machine keeps its record of the card, so inserting the card
+doesn't bring the shortcut back. Find WoW installations does, the way it
+brings back a removed installation. It creates a new shortcut, and WoWDeck
+records it in place of the old one. Adopt already re-synced the card's
+prefix to this machine, so no prefix setup runs.
+
+We considered keeping the prefix on internal storage, which makes Battle.net
+fast and keeps one Battle.net per machine. We rejected it because the Agent
+would forget the card's client whenever it ran without the card, and each
+machine would need its own sign-in and a re-register. We also considered
+removing the shortcut when the card goes out and adding it back on insert.
+Steam gives every new shortcut a new app id, which would lose playtime,
+collections, the controller layout and the link every time.
+
+The costs we accept:
+
+- On a slow card, Battle.net's own window is slow. WoW plays well.
+- On a slow card, starting the Agent takes minutes: each Wine process
+  starts 60–70 s late. WoWDeck's Agent helper starts first and waits up to
+  5 minutes for the Agent, so Install WoW's Agent start can take up to 7.
+- On each new machine, Proton and Wine re-sync the prefix at its first
+  start. That took 12 minutes on a USB stick. Adopt starts it in the
+  background so the player sees why.
+- The card carries Battle.net's "Keep me logged in". The wizard says so when
+  the location is a card.
+- A machine with WoW on internal storage and on a card has two Battle.net
+  shortcuts.

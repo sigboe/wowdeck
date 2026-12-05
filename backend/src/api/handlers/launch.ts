@@ -1,7 +1,7 @@
 import type { HandlerTable } from "../../bridge/jsonl";
 import type { HandlerDeps } from "./deps";
 
-export function launchHandlers({ launch, store }: Pick<HandlerDeps, "launch" | "store">) {
+export function launchHandlers({ launch, store, cardReady }: Pick<HandlerDeps, "launch" | "store" | "cardReady">) {
   return {
     // Only the shortcut's launch target: My Addons' installation stays as it is.
     "launch.select": async ({ appId, targetId }) => ({
@@ -9,9 +9,17 @@ export function launchHandlers({ launch, store }: Pick<HandlerDeps, "launch" | "
         store.updateSettings({ steamLaunchTargets: { ...store.settings.steamLaunchTargets, [appId]: target.id } });
       }),
     }),
-    "launch.state": async ({ appId }) => ({ state: await launch.state(appId) }),
-    "launch.start": ({ appId, canStartSteam, steamEntryRunning }) =>
-      launch.start(appId, canStartSteam, steamEntryRunning),
+    "launch.state": async ({ appId }) => {
+      // An adopted card getting ready: Play names it and starts nothing until Proton is done.
+      const gettingReady = cardReady.of(appId);
+      if (gettingReady) return { state: null, gettingReady };
+      const state = await launch.state(appId);
+      // A card's shortcut resolves no launch state while its card is out.
+      const cardOut = state ? null : await launch.cardOut(appId);
+      return cardOut ? { state, cardOut } : { state };
+    },
+    "launch.start": async ({ appId, canStartSteam, steamEntryRunning }) =>
+      cardReady.of(appId) ? { state: null } : launch.start(appId, canStartSteam, steamEntryRunning),
     "launch.steamRefused": async ({ attemptId }) => launch.steamRefused(attemptId),
     "launch.icon": async ({ appId, targetId }) => ({ icon: (await launch.icon(appId, targetId)) ?? null }),
   } satisfies Partial<HandlerTable>;

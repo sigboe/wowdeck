@@ -1,0 +1,13 @@
+{
+  "recordedAt": "2026-12-01",
+  "note": "Spike #366 on kaptan: Blizzard's Agent 2.42.1.9886, never signed in, started with --internalclienttools in a headless gamescope. GET /agent from cscript.exe inside the prefix answered 200 with this body; the same call from the host answered 401. The real 20-character token is replaced by <token>, which the fake Agent fills in. Agent.dat held the port.",
+  "port": 43993,
+  "getAgent": {
+    "status": 200,
+    "body": "{\n  \"authorization\": \"<token>\",\n  \"opt_in_feedback\": true,\n  \"pid\": 288,\n  \"region\": \"us\",\n  \"session\": \"17721217157190491985\",\n  \"state\": 1004,\n  \"type\": \"retail\",\n  \"user_id\": \"S-1-5-21-3627802306-4149299765-1000-1000\",\n  \"user_name\": \"S-1-5-21-3627802306-4149299765-1000-1000\",\n  \"version\": \"2.42.1.9886\"\n}"
+  },
+  "fromHost": {
+    "status": 401,
+    "body": ""
+  }
+}

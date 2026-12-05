@@ -1,0 +1,30 @@
+== before: free space on ~/Games, the empty WoW folder, the idle prefix ==
+2026-12-02 17:34:41.574770686 CET free space on /home/sigurdb/Games:
+  Filesystem           Size  Used Avail Use% Mounted on
+  /dev/mapper/crypted  237G   85G  138G  39% /home
+  Filesystem             1B-blocks        Used    Available Use% Mounted on
+  /dev/mapper/crypted 253894852608 90870509568 147724652544  39% /home
+  filesystem: /dev/mapper/crypted
+2026-12-02 17:34:41.645754831 CET folder /home/sigurdb/Games/World of Warcraft Classic Era: absent
+2026-12-02 17:34:41.657836326 CET created empty folder /home/sigurdb/Games/World of Warcraft Classic Era
+2026-12-02 17:34:41.664595017 CET folder /home/sigurdb/Games/World of Warcraft Classic Era: exists; size: 0 bytes; files: 0; top-level entries: 0
+  inode 11963174  mtime 2026-12-02 17:34:41.649987694 +0100
+drwxr-xr-x 1 sigurdb users  0 des.   2 17:34 .
+drwxr-xr-x 1 sigurdb users 92 des.   2 17:34 ..
+2026-12-02 17:34:43.116205047 CET prefix processes: []
+2026-12-02 17:34:43.119781599 CET mailbox wowdeck-agent: gone
+WoW, Battle.net, Agent, cscript, wineserver, headless gamescope processes: []
+2026-12-02 17:34:43.143577498 CET Agent logs in Agent.9886/Logs: 58 files, 372689 bytes
+  newest stamp: Version-20261202T161341.log
+-rw-r--r-- 1 sigurdb users    156 2026-12-02 17:14 Operations-20261202T161417.log
+-rw-r--r-- 1 sigurdb users    290 2026-12-02 17:16 Operations-20261202T161655.log
+-rwxrwx--- 1 sigurdb users    446 2026-12-02 15:03 telemetry-20261202T140335.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 15:08 telemetry-20261202T140811.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 16:50 telemetry-20261202T155001.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 16:55 telemetry-20261202T155523.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 17:11 telemetry-20261202T161145.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 17:13 telemetry-20261202T161341.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 17:14 telemetry-20261202T161417.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 17:16 telemetry-20261202T161655.log
+-rwxrwx--- 1 sigurdb users   1111 2026-12-02 15:03 Version-20261202T140335.log
+-rw-r--r-- 1 sigurdb users    393 2026-12-02 17:13 Version-20261202T161341.log

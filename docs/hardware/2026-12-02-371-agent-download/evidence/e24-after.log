@@ -1,0 +1,35 @@
+== after: the folder, the network, the Agent's tree and logs, the prefix ==
+2026-12-02 17:42:04.193445685 CET folder /home/sigurdb/Games/World of Warcraft Classic Era: exists; size: 4809400247 bytes; files: 1899; top-level entries: 8
+  inode 11963174  mtime 2026-12-02 17:41:50.610571280 +0100
+drwxrwxr-x 1 sigurdb users     208 des.   2 17:41 .
+drwxr-xr-x 1 sigurdb users      92 des.   2 17:34 ..
+drwxr-xr-x 1 sigurdb users      68 des.   2 17:35 .battle.net
+-rw-r--r-- 1 sigurdb users     708 des.   2 17:35 .build.info
+drwxrwxr-x 1 sigurdb users     214 des.   2 17:35 _classic_era_
+drwxrwxr-x 1 sigurdb users      76 des.   2 17:35 Data
+-rw-r--r-- 1 sigurdb users       4 des.   2 17:41 Launcher.db
+-rw-r--r-- 1 sigurdb users       1 des.   2 17:41 .patch.result
+-rw-r--r-- 1 sigurdb users     475 des.   2 17:41 .product.db
+-rwxrwxr-x 1 sigurdb users 4865656 des.   2 17:35 World of Warcraft Launcher.exe
+2026-12-02 17:42:04.237134197 CET network bytes:
+  docker0 rx=0 tx=0
+  eno1 rx=6590315210 tx=202231920
+  lo rx=60641888 tx=60641888
+  wlp7s0 rx=1364125 tx=1570986
+2026-12-02 17:42:04.271047791 CET Agent root: 21456608 bytes; Agent.*/data: 0 bytes
+Agent.9886 Agent.dat Agent.exe AgentHelper.exe aggregate.json BlizzardError.exe Blizzard Uninstaller.exe data LICENSES Logs product.db 
+2026-12-02 17:42:04.287743877 CET Agent logs in Agent.9886/Logs: 66 files, 860429 bytes
+  newest stamp: Version-20261202T161341.log
+-rw-r--r-- 1 sigurdb users    566 2026-12-02 17:41 Operations-20261202T163450.log
+-rwxrwx--- 1 sigurdb users    446 2026-12-02 15:03 telemetry-20261202T140335.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 15:08 telemetry-20261202T140811.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 16:50 telemetry-20261202T155001.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 16:55 telemetry-20261202T155523.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 17:11 telemetry-20261202T161145.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 17:13 telemetry-20261202T161341.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 17:14 telemetry-20261202T161417.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 17:16 telemetry-20261202T161655.log
+-rw-r--r-- 1 sigurdb users    152 2026-12-02 17:34 telemetry-20261202T163450.log
+-rwxrwx--- 1 sigurdb users   1111 2026-12-02 15:03 Version-20261202T140335.log
+-rw-r--r-- 1 sigurdb users    393 2026-12-02 17:13 Version-20261202T161341.log
+2026-12-02 17:42:05.735950055 CET prefix processes: []

@@ -1,0 +1,247 @@
+/**
+ * The local prefix runner: how a Proton run in a shortcut's compat data
+ * becomes a process. It finds Steam Linux Runtime 4 and Proton
+ * Experimental in Steam's libraries and reaches the runtime directly on a
+ * system with Steam's usual FHS layout (SteamOS) or through `steam-run`
+ * where there is none (NixOS). The process start itself is faked: no test
+ * runs Wine.
+ */
+
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { localPrefixRunner, prefixProcesses, type RunnerHost } from "../src/wow/install/PrefixRunner";
+
+const ROOT = "/tmp/opencode/wowdeck-tests/prefix-runner";
+const STEAM = join(ROOT, "home/.local/share/Steam");
+const CARD = join(ROOT, "card");
+const RUNTIME = join(STEAM, "steamapps/common/SteamLinuxRuntime_4/_v2-entry-point");
+const PROTON = join(CARD, "steamapps/common/Proton - Experimental/proton");
+const COMPAT = join(STEAM, "steamapps/compatdata/3434826859");
+const RUN = { compatData: COMPAT, verb: "waitforexitandrun" as const, command: ["cmd.exe", "/c", "ver"] };
+
+function executable(path: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, "#!/bin/sh\n");
+  chmodSync(path, 0o755);
+}
+
+interface Spawned { argv: string[]; env: Record<string, string>; cwd: string }
+
+interface FakeProcess { pid: number; command: string; compatData: string; ignoresTerm?: boolean }
+
+function runner({
+  fhs = true,
+  steamRun = null as string | null,
+  gamescope = "/usr/bin/gamescope" as string | null,
+  exit = { code: 0, diagnostic: "" },
+  running = [] as FakeProcess[],
+}: {
+  fhs?: boolean;
+  steamRun?: string | null;
+  gamescope?: string | null;
+  exit?: { code: number; diagnostic: string };
+  running?: FakeProcess[];
+} = {}) {
+  const spawned: Spawned[] = [];
+  const signals: string[] = [];
+  const runtimeDirs: { path: string; mode: number; existed: boolean }[] = [];
+  const host: RunnerHost = {
+    home: join(ROOT, "home"),
+    env: { HOME: join(ROOT, "home"), PATH: "/usr/bin:/bin", USER: "deck", LANG: "en_US.UTF-8", DISPLAY: ":0", SECRET_TOKEN: "x" },
+    libraries: async () => [STEAM, CARD],
+    steamClient: async () => STEAM,
+    fhs: () => fhs,
+    which: (name) => (name === "steam-run" ? steamRun : name === "gamescope" ? gamescope : null),
+    tmp: join(ROOT, "tmp"),
+    spawn: async (argv, env, cwd) => {
+      spawned.push({ argv, env, cwd });
+      if (env.XDG_RUNTIME_DIR) {
+        runtimeDirs.push({ path: env.XDG_RUNTIME_DIR, mode: statSync(env.XDG_RUNTIME_DIR).mode & 0o777, existed: true });
+      }
+      return exit;
+    },
+    processes: async (compatData) =>
+      running.filter((p) => p.compatData === compatData).map(({ pid, command }) => ({ pid, command })),
+    kill: (pid, signal) => {
+      signals.push(`${signal} ${pid}`);
+      const at = running.findIndex((p) => p.pid === pid);
+      if (at >= 0 && (signal === "SIGKILL" || !running[at]!.ignoresTerm)) running.splice(at, 1);
+    },
+    wait: async () => {},
+  };
+  return { runner: localPrefixRunner(host), spawned, signals, runtimeDirs, running };
+}
+
+beforeEach(() => {
+  rmSync(ROOT, { recursive: true, force: true });
+  mkdirSync(join(ROOT, "tmp"), { recursive: true });
+  executable(RUNTIME);
+  executable(PROTON);
+});
+
+afterEach(() => {
+  rmSync(ROOT, { recursive: true, force: true });
+});
+
+describe("the local prefix runner", () => {
+  test("on SteamOS it calls the runtime's entry point directly, with Proton inside it", async () => {
+    const { runner: r, spawned } = runner();
+
+    expect(await r.run(RUN)).toEqual({ status: "exited", code: 0 });
+    expect(spawned.map((s) => s.argv)).toEqual([[
+      RUNTIME, "--verb=waitforexitandrun", "--", PROTON, "waitforexitandrun", "cmd.exe", "/c", "ver",
+    ]]);
+  });
+
+  test("hands Proton the compat data, Steam and both tools, and nothing it doesn't need", async () => {
+    const { runner: r, spawned } = runner();
+
+    await r.run(RUN);
+
+    expect(spawned[0]!.env).toEqual({
+      HOME: join(ROOT, "home"),
+      PATH: "/usr/bin:/bin",
+      USER: "deck",
+      LANG: "en_US.UTF-8",
+      STEAM_COMPAT_DATA_PATH: COMPAT,
+      STEAM_COMPAT_CLIENT_INSTALL_PATH: STEAM,
+      STEAM_COMPAT_TOOL_PATHS: `${dirname(PROTON)}:${dirname(RUNTIME)}`,
+      PROTON_USE_XALIA: "0",
+    });
+    expect(spawned[0]!.cwd).toBe(join(ROOT, "home"));
+  });
+
+  test("on NixOS it reaches the runtime through steam-run", async () => {
+    const { runner: r, spawned } = runner({ fhs: false, steamRun: "/run/current-system/sw/bin/steam-run" });
+
+    expect(await r.run(RUN)).toEqual({ status: "exited", code: 0 });
+    expect(spawned[0]!.argv.slice(0, 3)).toEqual(["/run/current-system/sw/bin/steam-run", RUNTIME, "--verb=waitforexitandrun"]);
+  });
+
+  test("without Steam's FHS layout or steam-run the runtime can't run", async () => {
+    const { runner: r, spawned } = runner({ fhs: false });
+
+    expect(await r.run(RUN)).toEqual({ status: "runtime_missing" });
+    expect(spawned).toEqual([]);
+  });
+
+  test("a missing runtime is reported without starting anything", async () => {
+    rmSync(dirname(RUNTIME), { recursive: true });
+    const { runner: r, spawned } = runner();
+
+    expect(await r.run(RUN)).toEqual({ status: "runtime_missing" });
+    expect(spawned).toEqual([]);
+  });
+
+  test("a missing Proton is reported without starting anything", async () => {
+    rmSync(dirname(PROTON), { recursive: true });
+    const { runner: r, spawned } = runner();
+
+    expect(await r.run(RUN)).toEqual({ status: "proton_missing" });
+    expect(spawned).toEqual([]);
+  });
+
+  test("a runtime that fails its own start is a missing runtime, not a Proton failure", async () => {
+    const { runner: r } = runner({ exit: { code: 1, diagnostic: "bwrap: execvp true: No such file or directory\n" } });
+
+    expect(await r.run(RUN)).toEqual({ status: "runtime_missing" });
+  });
+
+  test("any other exit code is Proton's", async () => {
+    const { runner: r } = runner({ exit: { code: 5, diagnostic: "wine: something failed\n" } });
+
+    expect(await r.run(RUN)).toEqual({ status: "exited", code: 5 });
+  });
+});
+
+describe("a headless run (Battle.net's setup)", () => {
+  const HEADLESS = { ...RUN, verb: "run" as const, headless: true, command: ["/x/Battle.net-Setup.exe", "--lang=enUS"] };
+
+  test("runs inside gamescope's headless backend, with no display of the session and a private runtime folder", async () => {
+    const { runner: r, spawned, runtimeDirs } = runner();
+
+    expect(await r.run(HEADLESS)).toEqual({ status: "exited", code: 0 });
+    expect(spawned[0]!.argv).toEqual([
+      "/usr/bin/gamescope", "--backend", "headless", "-w", "640", "-h", "480", "--",
+      RUNTIME, "--verb=run", "--", PROTON, "run", "/x/Battle.net-Setup.exe", "--lang=enUS",
+    ]);
+    expect(spawned[0]!.env.DISPLAY).toBeUndefined();
+    expect(spawned[0]!.env.WAYLAND_DISPLAY).toBeUndefined();
+    expect(runtimeDirs).toHaveLength(1);
+    expect(runtimeDirs[0]!.mode).toBe(0o700);
+    expect(existsSync(runtimeDirs[0]!.path)).toBe(false);
+    expect(readdirSync(join(ROOT, "tmp"))).toEqual([]);
+  });
+
+  test("on NixOS gamescope starts steam-run, which starts the runtime", async () => {
+    const { runner: r, spawned } = runner({ fhs: false, steamRun: "/bin/steam-run" });
+
+    await r.run(HEADLESS);
+
+    expect(spawned[0]!.argv.slice(7, 10)).toEqual(["--", "/bin/steam-run", RUNTIME]);
+  });
+
+  test("without gamescope nothing starts", async () => {
+    const { runner: r, spawned } = runner({ gamescope: null });
+
+    expect(await r.run(HEADLESS)).toEqual({ status: "gamescope_missing" });
+    expect(spawned).toEqual([]);
+  });
+});
+
+describe("the processes of a prefix", () => {
+  const OTHER = join(STEAM, "steamapps/compatdata/1");
+
+  test("lists the command lines running in one compat data only", async () => {
+    const { runner: r } = runner({
+      running: [
+        { pid: 10, command: "C:\\Program Files (x86)\\Battle.net\\Battle.net.exe", compatData: COMPAT },
+        { pid: 11, command: "C:\\other.exe", compatData: OTHER },
+      ],
+    });
+
+    expect(await r.processes(COMPAT)).toEqual(["C:\\Program Files (x86)\\Battle.net\\Battle.net.exe"]);
+  });
+
+  test("stop asks every process in the prefix to end, and kills the ones that don't", async () => {
+    const { runner: r, signals, running } = runner({
+      running: [
+        { pid: 10, command: "gamescope", compatData: COMPAT },
+        { pid: 12, command: "Agent.exe", compatData: COMPAT, ignoresTerm: true },
+        { pid: 11, command: "other", compatData: OTHER },
+      ],
+    });
+
+    await r.stop(COMPAT);
+
+    expect(signals).toEqual(["SIGTERM 10", "SIGTERM 12", "SIGKILL 12"]);
+    expect(running.map((p) => p.pid)).toEqual([11]);
+  });
+
+  test("the local scan reads each process's compat data from its environment", async () => {
+    const proc = join(ROOT, "proc");
+    const fake = (pid: number, environ: string[], cmdline: string[]) => {
+      mkdirSync(join(proc, String(pid)), { recursive: true });
+      writeFileSync(join(proc, String(pid), "environ"), environ.map((e) => `${e}\0`).join(""));
+      writeFileSync(join(proc, String(pid), "cmdline"), cmdline.map((c) => `${c}\0`).join(""));
+    };
+    fake(10, ["HOME=/h", `STEAM_COMPAT_DATA_PATH=${COMPAT}`], ["C:\\Battle.net.exe", "--session=1"]);
+    fake(11, [`STEAM_COMPAT_DATA_PATH=${COMPAT}/x`], ["other"]);
+    fake(12, ["HOME=/h"], ["bash"]);
+    mkdirSync(join(proc, "self"));
+
+    expect(await prefixProcesses(proc, COMPAT)).toEqual([{ pid: 10, command: "C:\\Battle.net.exe --session=1" }]);
+  });
+
+  test("a compat data under a home with non-ASCII letters is found by its UTF-8 bytes", async () => {
+    const proc = join(ROOT, "proc");
+    const compat = "/home/josé/.local/share/Steam/steamapps/compatdata/3434826859";
+    mkdirSync(join(proc, "20"), { recursive: true });
+    // The kernel hands back the environment's raw bytes, as the process's UTF-8 locale wrote them.
+    writeFileSync(join(proc, "20", "environ"), Buffer.from(`LANG=C.UTF-8\0STEAM_COMPAT_DATA_PATH=${compat}\0`, "utf8"));
+    writeFileSync(join(proc, "20", "cmdline"), "C:\\Battle.net.exe\0");
+
+    expect(await prefixProcesses(proc, compat)).toEqual([{ pid: 20, command: "C:\\Battle.net.exe" }]);
+  });
+});

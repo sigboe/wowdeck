@@ -163,6 +163,12 @@ class DownloadRequestTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(method=method):
                 self.assertEqual(await self.request(method), {"staged": True})
 
+    async def test_agent_starts_on_a_card_outlive_the_normal_request_deadline(self) -> None:
+        # ADR 0025: in a card's prefix the Agent helper takes minutes to start.
+        for method in ("install.agentStart", "install.resume"):
+            with self.subTest(method=method):
+                self.assertEqual(await self.request(method), {"staged": True})
+
     async def test_download_failure_still_reaches_the_caller(self) -> None:
         with self.assertRaises(main.BackendError) as raised:
             await self.request("system.updateStage", error=True)

@@ -32,6 +32,19 @@ class's element. WoWDeck:
   target is selected, and while Battle.net is the target and already open,
   where Steam's Resume brings it forward. Battle.net open with a WoW client
   chosen still shows the client under "Play", and Play starts it;
+- on the shortcut a client download runs in (#414), makes Play read
+  "Installing…" and do nothing while the download runs. A linked page with
+  launch state gets it through the transform above, and WoW running or a
+  stream target keeps Steam's labels there as before. A new Battle.net
+  shortcut has nothing linked until its download finishes, so it has no
+  launch state; there a second transform keeps Steam's glyph, chevron and
+  menu, swaps only the label and blocks the press;
+- on a card's shortcut while the card is out (ADR 0025, #420), makes Play
+  read "Insert card" with the card's name on the second line. The shortcut
+  has no launch state then, so the second transform does it: Steam's glyph,
+  chevron and menu stay, and a press shows the toast "Insert <card> to play"
+  and starts nothing. A stream target keeps Steam's Play, since the PC it
+  streams from may hold the card;
 - opens the menu through Steam's own `ShowStreamingMenu`. For that one
   synchronous call it intercepts the jsx runtime and wraps the menu
   element (the one with `onStreamingTargetSelected`) in WoWDeck's menu.
@@ -39,8 +52,9 @@ class's element. WoWDeck:
   this Steam Deck") with Battle.net and the WoW clients. Steam's stream
   rows stay as Steam built them.
 
-The two transforms are pure functions over render trees
-(`src/steamPlayButton.ts`). Their tests use trees shaped like the Deck's.
+The three transforms (`patchPlayButton`, `inertPlayButton` and
+`replaceLocalPlayRow` in `src/steamPlayButton.ts`) are pure functions over
+render trees. Their tests use trees shaped like the Deck's.
 
 ## Fallback
 

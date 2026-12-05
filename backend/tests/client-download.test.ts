@@ -1,0 +1,653 @@
+/**
+ * The client download's state machine (ClientDownload): each transition is
+ * one event, with no clock and no Agent. The engine tests replay whole
+ * recorded downloads; these pin the transitions later tickets build on.
+ */
+
+import { describe, expect, test } from "bun:test";
+import type { InstallDownload } from "../src/api/contracts";
+import { EngineError } from "../src/bridge/jsonl";
+import {
+  type AgentProgress,
+  downloadCancellable,
+  downloadPausable,
+  downloadProgressing,
+  downloadRecoverable,
+  downloadRunning,
+  gameplayHolds,
+  IllegalTransition,
+  nextDownload,
+  readAgentProgress,
+  readSavedDownload,
+  restoreDownload,
+  savedDownload,
+  startDownload,
+} from "../src/wow/install/ClientDownload";
+import { SHARED_ROOT_ENTRIES } from "../src/wow/install/PartialClient";
+
+const start = { appId: 1, versionUid: "wow_classic_era", folder: "/games/wow" };
+
+const working = (progress: number, current: number, total = 4_401_709_011): AgentProgress => ({
+  state: 1003,
+  progress,
+  playable: false,
+  downloadComplete: false,
+  downloadRate: 11_000_000,
+  secondsLeft: 300,
+  stage: { state: 500, current, total },
+});
+const done: AgentProgress = {
+  state: 1004,
+  progress: 1,
+  playable: true,
+  downloadComplete: true,
+  downloadRate: 0,
+  secondsLeft: 0,
+  stage: { state: 1000, current: 0, total: 0 },
+};
+const failure = new EngineError("agent_gone", "The Agent stopped answering");
+
+function run(...events: Parameters<typeof nextDownload>[1][]): InstallDownload {
+  return events.reduce(nextDownload, startDownload(start));
+}
+
+describe("the client download's transitions", () => {
+  test("starting → preparing → downloading → checking → registering → finished, running until the end", () => {
+    const starting = startDownload(start);
+    const preparing = run({ type: "accepted" });
+    const downloading = run({ type: "accepted" }, { type: "progress", progress: working(0.5, 2_000_000_000) });
+    const checking = run(
+      { type: "accepted" },
+      { type: "progress", progress: working(0.5, 2_000_000_000) },
+      { type: "progress", progress: done },
+    );
+    const registering = nextDownload(checking, { type: "checked", playable: true });
+    const finished = nextDownload(registering, { type: "registered", installationId: "ea10c2ff0f95" });
+
+    expect([starting, preparing, downloading, checking, registering, finished].map((d) => [d.phase, downloadRunning(d)])).toEqual([
+      ["starting", true],
+      ["preparing", true],
+      ["downloading", true],
+      ["checking", true],
+      ["registering", true],
+      ["finished", false],
+    ]);
+    expect(starting.installationId).toBeNull();
+    expect(registering.installationId).toBeNull();
+    expect(finished.installationId).toBe("ea10c2ff0f95");
+    expect(downloading).toMatchObject({ percent: 50, bytes: { done: 2_000_000_000, total: 4_401_709_011 }, secondsLeft: 300 });
+    // The Agent's done stage reads 0 of 0: the known total stays.
+    expect(finished).toMatchObject({ percent: 100, bytes: { done: 4_401_709_011, total: 4_401_709_011 }, playable: true });
+  });
+
+  test("the Agent's file-list stage is preparing, with no size and no estimate", () => {
+    const preparing = run({ type: "accepted" }, { type: "progress", progress: { ...working(0, 51_025_652, 189_408_369), stage: { state: 3, current: 51_025_652, total: 189_408_369 }, secondsLeft: 14_449 } });
+
+    expect(preparing).toMatchObject({ phase: "preparing", bytes: null, secondsLeft: null });
+  });
+
+  test("once downloading, a later stage that isn't the download keeps it downloading, with the bytes it had", () => {
+    // E-28 on kaptan: a resumed Classic Era read `preparing` at 100 % for 2 s before it was done.
+    const late = { ...working(1, 0, 0), stage: { state: 3, current: 0, total: 0 } };
+    const downloading = run({ type: "accepted" }, { type: "progress", progress: working(0.99, 4_368_000_000) }, { type: "progress", progress: late });
+
+    expect(downloading).toMatchObject({ phase: "downloading", percent: 100, bytes: { done: 4_368_000_000, total: 4_401_709_011 }, secondsLeft: null });
+  });
+
+  test.each([["starting"], ["preparing"], ["downloading"], ["checking"], ["repairing"]] as const)(
+    "a failure from %s stops: the error and the progress so far stay, and it still runs until cleaned up",
+    (phase) => {
+      const events = {
+        starting: [],
+        preparing: [{ type: "accepted" }],
+        downloading: [{ type: "accepted" }, { type: "progress", progress: working(0.25, 1) }],
+        checking: [{ type: "accepted" }, { type: "progress", progress: done }],
+        repairing: [{ type: "accepted" }, { type: "progress", progress: done }, { type: "checked", playable: false }],
+      }[phase] as Parameters<typeof nextDownload>[1][];
+      const before = run(...events);
+
+      const stopping = nextDownload(before, { type: "failed", error: failure });
+
+      expect(before.phase).toBe(phase);
+      expect(stopping).toMatchObject({ phase: "stopping", percent: before.percent, bytesPerSecond: 0, secondsLeft: null, error: { code: "agent_gone" } });
+      expect(downloadRunning(stopping)).toBe(true);
+      expect(downloadProgressing(stopping)).toBe(false);
+    },
+  );
+
+  test("once the Agent is stopped and the partial client removed, a failed download ends in the handoff to Battle.net's shortcut", () => {
+    const handoff = run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1) }, { type: "failed", error: failure }, { type: "cleaned" });
+
+    expect(handoff).toMatchObject({ phase: "handoff", appId: 1, percent: 25, error: { code: "agent_gone" } });
+    expect(downloadRunning(handoff)).toBe(false);
+  });
+
+  test("an ended download takes no event, and progress needs the Agent to have taken the call", () => {
+    const finished = run({ type: "accepted" }, { type: "progress", progress: done }, { type: "checked", playable: true }, { type: "registered", installationId: "a" });
+    const stopping = run({ type: "failed", error: failure });
+    const handoff = run({ type: "failed", error: failure }, { type: "cleaned" });
+
+    expect(() => nextDownload(finished, { type: "progress", progress: done })).toThrow(IllegalTransition);
+    expect(() => nextDownload(stopping, { type: "progress", progress: done })).toThrow(IllegalTransition);
+    expect(() => nextDownload(stopping, { type: "failed", error: failure })).toThrow(IllegalTransition);
+    expect(() => nextDownload(handoff, { type: "accepted" })).toThrow(IllegalTransition);
+    expect(() => nextDownload(handoff, { type: "cleaned" })).toThrow(IllegalTransition);
+    expect(() => nextDownload(finished, { type: "failed", error: failure })).toThrow(IllegalTransition);
+    expect(() => nextDownload(finished, { type: "cleaned" })).toThrow(IllegalTransition);
+    expect(() => run({ type: "progress", progress: working(0.1, 1) })).toThrow(IllegalTransition);
+    expect(() => run({ type: "accepted" }, { type: "accepted" })).toThrow(IllegalTransition);
+    expect(() => nextDownload(finished, { type: "checked", playable: true })).toThrow(IllegalTransition);
+    expect(() => run({ type: "accepted" }, { type: "checked", playable: true })).toThrow(IllegalTransition);
+    expect(() => run({ type: "accepted" }, { type: "progress", progress: done }, { type: "progress", progress: done })).toThrow(IllegalTransition);
+    expect(() => nextDownload(finished, { type: "registered", installationId: "a" })).toThrow(IllegalTransition);
+    expect(() => run({ type: "accepted" }, { type: "progress", progress: done }, { type: "registered", installationId: "a" })).toThrow(IllegalTransition);
+  });
+
+  describe("the playable check, once the Agent reports the download done", () => {
+    const checking = () => run({ type: "accepted" }, { type: "progress", progress: working(0.5, 2_000_000_000) }, { type: "progress", progress: done });
+
+    test("a done download is checked, not yet finished, even when the Agent's progress already said playable", () => {
+      const state = checking();
+
+      expect(state).toMatchObject({ phase: "checking", percent: 100, bytes: { done: 4_401_709_011, total: 4_401_709_011 }, bytesPerSecond: 0, secondsLeft: null, error: null });
+      expect(downloadProgressing(state)).toBe(false);
+    });
+
+    test("a playable client is registered as an installation next, still running", () => {
+      const registering = nextDownload(checking(), { type: "checked", playable: true });
+
+      expect(registering).toMatchObject({ phase: "registering", playable: true, percent: 100, error: null, installationId: null });
+      expect(downloadRunning(registering)).toBe(true);
+      expect(downloadProgressing(registering)).toBe(false);
+    });
+
+    test("an unplayable client is repaired, stays repairing while it reads unplayable, and is finished once playable", () => {
+      const repairing = nextDownload(checking(), { type: "checked", playable: false });
+      const still = nextDownload(repairing, { type: "checked", playable: false });
+      const registering = nextDownload(still, { type: "checked", playable: true });
+
+      expect(repairing).toMatchObject({ phase: "repairing", playable: false, percent: 100 });
+      expect(downloadRunning(repairing)).toBe(true);
+      expect(downloadProgressing(repairing)).toBe(false);
+      expect(still).toEqual(repairing);
+      expect(registering).toMatchObject({ phase: "registering", playable: true });
+    });
+
+    test("a client that stays unplayable ends in the handoff", () => {
+      const repairing = nextDownload(checking(), { type: "checked", playable: false });
+      const stopping = nextDownload(repairing, { type: "failed", error: new EngineError("not_playable", "still unplayable") });
+
+      expect(stopping).toMatchObject({ phase: "stopping", error: { code: "not_playable" } });
+      expect(nextDownload(stopping, { type: "cleaned" })).toMatchObject({ phase: "handoff", playable: false, error: { code: "not_playable" } });
+    });
+  });
+
+  describe("registration, once the client is playable", () => {
+    const registering = () =>
+      run({ type: "accepted" }, { type: "progress", progress: done }, { type: "checked", playable: true });
+
+    test("a registered client is finished, naming its installation: the client is ready", () => {
+      expect(nextDownload(registering(), { type: "registered", installationId: "ea10c2ff0f95" })).toMatchObject({
+        phase: "finished",
+        playable: true,
+        percent: 100,
+        error: null,
+        installationId: "ea10c2ff0f95",
+      });
+    });
+
+    test("a client Find WoW couldn't register is still finished, with no installation, never handed off", () => {
+      expect(nextDownload(registering(), { type: "registered", installationId: null })).toMatchObject({
+        phase: "finished",
+        playable: true,
+        error: null,
+        installationId: null,
+      });
+      // The client is downloaded and playable: nothing about registering may remove it.
+      expect(() => nextDownload(registering(), { type: "failed", error: failure })).toThrow(IllegalTransition);
+    });
+  });
+
+  describe("pause and resume, by the player", () => {
+    const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
+    const paused = () => nextDownload(downloading(), { type: "paused", by: "player" });
+    /** Retail's first answers after POST /update (spike #366): the old progress, a 0-byte stage. */
+    const unsized: AgentProgress = { ...working(0.0053, 0, 0), downloadRate: 0, secondsLeft: 0 };
+
+    test("downloading → paused → resuming → downloading: paused keeps where it stopped, with no rate", () => {
+      const stopped = paused();
+      const resuming = nextDownload(stopped, { type: "resumed" });
+      const again = nextDownload(resuming, { type: "progress", progress: working(0.3, 1_320_000_000) });
+
+      expect(stopped).toMatchObject({ phase: "paused", percent: 25, bytes: { done: 1_100_000_000, total: 4_401_709_011 }, bytesPerSecond: 0, secondsLeft: null, error: null });
+      expect(resuming).toMatchObject({ phase: "resuming", percent: 25, bytes: { done: 1_100_000_000, total: 4_401_709_011 } });
+      expect(again).toMatchObject({ phase: "downloading", percent: 30, bytes: { done: 1_320_000_000, total: 4_401_709_011 } });
+    });
+
+    test("paused and resuming still run: no second download starts; only resuming reads the Agent's progress", () => {
+      const stopped = paused();
+      const resuming = nextDownload(stopped, { type: "resumed" });
+
+      expect([downloadRunning(stopped), downloadProgressing(stopped)]).toEqual([true, false]);
+      expect([downloadRunning(resuming), downloadProgressing(resuming)]).toEqual([true, true]);
+    });
+
+    test("while the resumed Agent hasn't sized its download yet, the place it stopped at stays", () => {
+      const resuming = nextDownload(nextDownload(paused(), { type: "resumed" }), { type: "progress", progress: unsized });
+
+      expect(resuming).toMatchObject({ phase: "resuming", percent: 25, bytes: { done: 1_100_000_000, total: 4_401_709_011 }, bytesPerSecond: 0 });
+    });
+
+    test("a resumed Agent that sizes only what is left (E-30): the place it stopped at stays, and the bytes count on from there", () => {
+      // E-30 on kaptan: after a kill at 10.27 % (452,267,862 of 4,401,709,011), GET /update read 9,108,382 of 3,934,516,530, progress 0.0023.
+      const lost = nextDownload(run({ type: "accepted" }, { type: "progress", progress: working(0.1027, 452_267_862) }), { type: "lost" });
+      const left = (current: number, progress: number): AgentProgress => ({ ...working(progress, current, 3_934_516_530) });
+      const again = nextDownload(lost, { type: "progress", progress: left(9_108_382, 0.0023) });
+      const later = nextDownload(again, { type: "progress", progress: left(1_967_258_265, 0.5) });
+      const finished = nextDownload(later, { type: "progress", progress: done });
+
+      // 4,401,709,011 − 3,934,516,530 = 467,192,481 were on disk.
+      expect(again).toMatchObject({ phase: "downloading", percent: 10.82, bytes: { done: 476_300_863, total: 4_401_709_011 } });
+      expect(later).toMatchObject({ phase: "downloading", percent: 55.31, bytes: { done: 2_434_450_746, total: 4_401_709_011 } });
+      expect(finished).toMatchObject({ phase: "checking", percent: 100, bytes: { done: 4_401_709_011, total: 4_401_709_011 } });
+    });
+
+    test("a resumed download the Agent reports done goes on to the playable check", () => {
+      expect(nextDownload(nextDownload(paused(), { type: "resumed" }), { type: "progress", progress: done })).toMatchObject({ phase: "checking", percent: 100 });
+    });
+
+    test("only preparing and downloading can pause; a failure while resuming stops and hands off", () => {
+      const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+      const resuming = nextDownload(paused(), { type: "resumed" });
+
+      expect([startDownload(start), run({ type: "accepted" }), downloading(), paused(), resuming, checking].map(downloadPausable)).toEqual([
+        false,
+        true,
+        true,
+        false,
+        false,
+        false,
+      ]);
+      expect(downloadPausable(null)).toBe(false);
+      expect(nextDownload(resuming, { type: "failed", error: failure })).toMatchObject({ phase: "stopping", percent: 25, error: { code: "agent_gone" } });
+    });
+
+    test("paused takes no progress and no failure; only paused resumes", () => {
+      const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+
+      expect(() => nextDownload(paused(), { type: "progress", progress: working(0.3, 1) })).toThrow(IllegalTransition);
+      expect(() => nextDownload(paused(), { type: "failed", error: failure })).toThrow(IllegalTransition);
+      expect(() => nextDownload(paused(), { type: "paused", by: "player" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(checking, { type: "paused", by: "player" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(downloading(), { type: "resumed" })).toThrow(IllegalTransition);
+    });
+
+    test("a resume whose Agent didn't start waits paused again, where it stopped", () => {
+      const resuming = nextDownload(paused(), { type: "resumed" });
+
+      expect(nextDownload(resuming, { type: "paused", by: "player" })).toEqual(paused());
+    });
+  });
+
+  describe("cancel, by the player", () => {
+    const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
+    const paused = () => nextDownload(downloading(), { type: "paused", by: "player" });
+    const resuming = () => nextDownload(paused(), { type: "resumed" });
+
+    test("downloading → stopping, with no error, then cancelled once the partial client is removed: not running, never the handoff", () => {
+      const stopping = nextDownload(downloading(), { type: "cancelled" });
+      const cancelled = nextDownload(stopping, { type: "cleaned" });
+
+      expect(stopping).toMatchObject({ phase: "stopping", percent: 25, bytesPerSecond: 0, secondsLeft: null, error: null });
+      expect(downloadRunning(stopping)).toBe(true);
+      expect(cancelled).toMatchObject({ phase: "cancelled", appId: 1, percent: 25, error: null, installationId: null });
+      expect(downloadRunning(cancelled)).toBe(false);
+    });
+
+    test("preparing, downloading, paused and resuming can cancel; starting and everything past the download can't", () => {
+      const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+      const repairing = nextDownload(checking, { type: "checked", playable: false });
+      const registering = nextDownload(checking, { type: "checked", playable: true });
+      const finished = nextDownload(registering, { type: "registered", installationId: "a" });
+      const stopping = run({ type: "failed", error: failure });
+      const handoff = nextDownload(stopping, { type: "cleaned" });
+      const cancelled = nextDownload(nextDownload(paused(), { type: "cancelled" }), { type: "cleaned" });
+
+      expect([run({ type: "accepted" }), downloading(), paused(), resuming()].map(downloadCancellable)).toEqual([true, true, true, true]);
+      expect([startDownload(start), checking, repairing, registering, finished, stopping, handoff, cancelled].map(downloadCancellable)).toEqual([
+        false, false, false, false, false, false, false, false,
+      ]);
+      expect(downloadCancellable(null)).toBe(false);
+      for (const state of [startDownload(start), checking, registering, finished, stopping, handoff, cancelled]) {
+        expect(() => nextDownload(state, { type: "cancelled" })).toThrow(IllegalTransition);
+      }
+    });
+
+    test("a cancelled download takes no event: a new download starts a new state", () => {
+      const cancelled = nextDownload(nextDownload(downloading(), { type: "cancelled" }), { type: "cleaned" });
+
+      expect(() => nextDownload(cancelled, { type: "cleaned" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(cancelled, { type: "resumed" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(cancelled, { type: "failed", error: failure })).toThrow(IllegalTransition);
+    });
+
+    test("a cancel while it stops takes no failure, so nothing it reads then ends it in the handoff", () => {
+      const stopping = nextDownload(resuming(), { type: "cancelled" });
+
+      expect(() => nextDownload(stopping, { type: "failed", error: failure })).toThrow(IllegalTransition);
+      expect(() => nextDownload(stopping, { type: "paused", by: "player" })).toThrow(IllegalTransition);
+      expect(() => nextDownload(stopping, { type: "progress", progress: working(0.3, 1) })).toThrow(IllegalTransition);
+    });
+  });
+
+  describe("recovery, when the Agent is lost under the download", () => {
+    const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
+    const lost = (code: string) => new EngineError(code, code);
+
+    test("downloading → resuming, keeping where it got to, with no rate; the resumed Agent's sized answer goes on downloading", () => {
+      const resuming = nextDownload(downloading(), { type: "lost" });
+      const again = nextDownload(resuming, { type: "progress", progress: working(0.3, 1_320_000_000) });
+
+      expect(resuming).toMatchObject({ phase: "resuming", percent: 25, bytes: { done: 1_100_000_000, total: 4_401_709_011 }, bytesPerSecond: 0, secondsLeft: null, error: null });
+      expect(again).toMatchObject({ phase: "downloading", percent: 30 });
+    });
+
+    test("preparing and resuming are lost the same way; no other phase is", () => {
+      const preparing = run({ type: "accepted" });
+      const resuming = nextDownload(downloading(), { type: "lost" });
+      const paused = nextDownload(downloading(), { type: "paused", by: "player" });
+      const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+      const stopping = nextDownload(downloading(), { type: "cancelled" });
+
+      expect(nextDownload(preparing, { type: "lost" }).phase).toBe("resuming");
+      expect(nextDownload(resuming, { type: "lost" })).toEqual(resuming);
+      for (const state of [startDownload(start), paused, checking, stopping]) {
+        expect(() => nextDownload(state, { type: "lost" })).toThrow(IllegalTransition);
+      }
+    });
+
+    test("a lost helper, a lost Agent and the Agent's lost operation are recovered while the Agent downloads; nothing else is", () => {
+      for (const code of ["helper_exited", "agent_gone", "agent_unreachable", "agent_no_answer", "operation_lost"]) {
+        expect([code, downloadRecoverable(downloading(), lost(code))]).toEqual([code, true]);
+      }
+      for (const code of ["agent_unexpected", "unauthorized", "not_playable", "prefix_busy"]) {
+        expect([code, downloadRecoverable(downloading(), lost(code))]).toEqual([code, false]);
+      }
+    });
+
+    test("a paused, stopping, cancelled or checked download is left alone", () => {
+      const paused = nextDownload(downloading(), { type: "paused", by: "player" });
+      const stopping = nextDownload(downloading(), { type: "cancelled" });
+      const cancelled = nextDownload(stopping, { type: "cleaned" });
+      const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+
+      for (const state of [startDownload(start), paused, stopping, cancelled, checking, null]) {
+        expect(downloadRecoverable(state, lost("helper_exited"))).toBe(false);
+      }
+      expect(downloadRecoverable(run({ type: "accepted" }), lost("helper_exited"))).toBe(true);
+      expect(downloadRecoverable(nextDownload(downloading(), { type: "lost" }), lost("operation_lost"))).toBe(true);
+    });
+
+    test("the Agent's 404 to a progress read is its lost operation (spike #366, after a kill); another status is unexpected", () => {
+      expect(() => readAgentProgress({ status: 404, body: "{}" })).toThrow(expect.objectContaining({ code: "operation_lost" }));
+      expect(() => readAgentProgress({ status: 500, body: "{}" })).toThrow(expect.objectContaining({ code: "agent_unexpected" }));
+    });
+  });
+
+  test("no download is not running", () => {
+    expect(downloadRunning(null)).toBe(false);
+  });
+});
+
+describe("the saved download: what an engine restart reads back (#393)", () => {
+  const downloading: InstallDownload = {
+    ...startDownload(start),
+    phase: "downloading",
+    percent: 42.5,
+    bytes: { done: 1_870_000_000, total: 4_401_709_011 },
+    bytesPerSecond: 11_000_000,
+    secondsLeft: 230,
+    playable: true,
+  };
+
+  test("keeps the client, folder, shortcut, phase and the progress shown, not the rate; an ended download saves nothing", () => {
+    expect(savedDownload(downloading, false, [])).toEqual({
+      appId: 1,
+      versionUid: "wow_classic_era",
+      folder: "/games/wow",
+      existed: false,
+      sharedExisted: [],
+      phase: "downloading",
+      percent: 42.5,
+      bytes: { done: 1_870_000_000, total: 4_401_709_011 },
+      playable: true,
+      error: null,
+      pausedBy: null,
+      folderLost: false,
+    });
+    for (const phase of ["finished", "handoff", "cancelled"] as const) {
+      expect(savedDownload({ ...downloading, phase }, false, [])).toBeNull();
+    }
+  });
+
+  test("a download the Agent worked on comes back resuming, at the progress saved, with no rate", () => {
+    for (const phase of ["starting", "preparing", "downloading", "resuming", "checking", "repairing"] as const) {
+      expect(restoreDownload({ ...savedDownload(downloading, false, [])!, phase }, null)).toEqual({
+        ...downloading,
+        phase: "resuming",
+        bytesPerSecond: 0,
+        secondsLeft: null,
+        installationId: null,
+      });
+    }
+  });
+
+  test("paused stays paused, registering and stopping carry on where they were", () => {
+    const saved = savedDownload(downloading, false, [])!;
+    expect(restoreDownload({ ...saved, phase: "paused" }, null)).toMatchObject({ phase: "paused", percent: 42.5, bytesPerSecond: 0 });
+    expect(restoreDownload({ ...saved, phase: "registering" }, null)).toMatchObject({ phase: "registering" });
+    const failing = { ...saved, phase: "stopping" as const, error: { code: "agent_unexpected", message: "x" } };
+    expect(restoreDownload(failing, null)).toMatchObject({ phase: "stopping", error: { code: "agent_unexpected" } });
+  });
+
+  test("a download whose Battle.net is gone comes back stopping with that error; a cancel and a registration stay theirs", () => {
+    const gone = new EngineError("battle_net_gone", "Battle.net is gone");
+    const saved = savedDownload(downloading, false, [])!;
+    for (const phase of ["preparing", "downloading", "paused", "resuming", "checking"] as const) {
+      expect(restoreDownload({ ...saved, phase }, gone)).toMatchObject({
+        phase: "stopping",
+        bytesPerSecond: 0,
+        error: { code: "battle_net_gone", message: "Battle.net is gone" },
+      });
+    }
+    expect(restoreDownload({ ...saved, phase: "stopping" }, gone)).toMatchObject({ phase: "stopping", error: null });
+    expect(restoreDownload({ ...saved, phase: "registering" }, gone)).toMatchObject({ phase: "registering", error: null });
+  });
+
+  test("a download whose WoW folder is missing (an SD card out) comes back paused for the folder; a pause, a cancel and a registration stay theirs", () => {
+    const saved = savedDownload(downloading, false, [])!;
+    for (const phase of ["starting", "preparing", "downloading", "resuming", "checking", "repairing"] as const) {
+      expect(restoreDownload({ ...saved, phase }, null, true)).toMatchObject({
+        phase: "paused",
+        pausedBy: "wow_folder",
+        percent: 42.5,
+        bytesPerSecond: 0,
+        error: { code: "wow_folder_unavailable", message: "Waiting for the WoW folder. Is the SD card inserted?" },
+      });
+    }
+    const players = savedDownload(nextDownload(downloading, { type: "paused", by: "player" }), false, [])!;
+    expect(restoreDownload(players, null, true)).toMatchObject({ phase: "paused", pausedBy: "player", error: null });
+    expect(restoreDownload({ ...saved, phase: "stopping" }, null, true)).toMatchObject({ phase: "stopping", error: null });
+    expect(restoreDownload({ ...saved, phase: "registering" }, null, true)).toMatchObject({ phase: "registering" });
+    // A Battle.net that is gone still ends it in the handoff.
+    expect(restoreDownload(saved, new EngineError("battle_net_gone", "gone"), true)).toMatchObject({ phase: "stopping", error: { code: "battle_net_gone" } });
+  });
+
+  test("an ended phase restores nothing", () => {
+    for (const phase of ["finished", "handoff", "cancelled"] as const) {
+      expect(restoreDownload({ ...savedDownload(downloading, false, [])!, phase }, null)).toBeNull();
+    }
+  });
+
+  test("the record keeps which of Battle.net's shared root entries were there before; an older record without it counts them all as there", () => {
+    const saved = savedDownload(downloading, false, ["Data", ".build.info"])!;
+    expect(saved.sharedExisted).toEqual(["Data", ".build.info"]);
+    expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+
+    const { sharedExisted: _, ...older } = saved;
+    expect(readSavedDownload(older)!.sharedExisted).toEqual([...SHARED_ROOT_ENTRIES]);
+  });
+
+  test("the record keeps whether the WoW folder went away while the Agent wrote (E-33); an older record without it reads as false", () => {
+    const saved = savedDownload(downloading, false, [], true)!;
+    expect(saved.folderLost).toBe(true);
+    expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+
+    const { folderLost: _, ...older } = saved;
+    expect(readSavedDownload(older)!.folderLost).toBe(false);
+  });
+
+  test("reading a stored record keeps only a well-formed one of an installable client", () => {
+    const saved = savedDownload(downloading, true, [])!;
+    expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    for (const broken of [
+      null,
+      "x",
+      { ...saved, appId: -1 },
+      { ...saved, versionUid: "wow_unknown" },
+      { ...saved, folder: "relative/wow" },
+      { ...saved, existed: "no" },
+      { ...saved, phase: "exploded" },
+      { ...saved, percent: "42" },
+      { ...saved, bytes: { done: 1 } },
+      { ...saved, playable: 1 },
+      { ...saved, error: { code: 7 } },
+      { ...saved, pausedBy: "steam" },
+      { ...saved, folderLost: "yes" },
+      { ...saved, sharedExisted: "Data" },
+      { ...saved, sharedExisted: ["Interface"] },
+    ]) {
+      expect(readSavedDownload(broken)).toBeNull();
+    }
+  });
+});
+
+describe("Allow downloads during gameplay (#394): who paused", () => {
+  const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
+  const pausedBy = (by: "player" | "gameplay") => nextDownload(downloading(), { type: "paused", by });
+
+  test("a pause says who paused it; nothing else names a pauser, and a resume clears it", () => {
+    expect(startDownload(start).pausedBy).toBeNull();
+    expect(downloading().pausedBy).toBeNull();
+    expect(pausedBy("player")).toMatchObject({ phase: "paused", pausedBy: "player", percent: 25, bytesPerSecond: 0 });
+    expect(pausedBy("gameplay")).toMatchObject({ phase: "paused", pausedBy: "gameplay", percent: 25, bytesPerSecond: 0 });
+    expect(nextDownload(pausedBy("gameplay"), { type: "resumed" })).toMatchObject({ phase: "resuming", pausedBy: null });
+  });
+
+  test("a cancelled pause no longer names who paused it", () => {
+    expect(nextDownload(pausedBy("gameplay"), { type: "cancelled" })).toMatchObject({ phase: "stopping", pausedBy: null });
+  });
+
+  test("the player's pause during a gameplay pause turns it into the player's, at the same place", () => {
+    const players = nextDownload(pausedBy("gameplay"), { type: "paused", by: "player" });
+
+    expect(players).toEqual(pausedBy("player"));
+  });
+
+  test("a player's pause is never turned into a gameplay one, nor paused twice", () => {
+    expect(() => nextDownload(pausedBy("player"), { type: "paused", by: "gameplay" })).toThrow(IllegalTransition);
+    expect(() => nextDownload(pausedBy("player"), { type: "paused", by: "player" })).toThrow(IllegalTransition);
+    expect(() => nextDownload(pausedBy("gameplay"), { type: "paused", by: "gameplay" })).toThrow(IllegalTransition);
+  });
+
+  test("a resume whose Agent didn't start waits paused again for whoever resumed it", () => {
+    const resuming = nextDownload(pausedBy("gameplay"), { type: "resumed" });
+
+    expect(nextDownload(resuming, { type: "paused", by: "gameplay" })).toEqual(pausedBy("gameplay"));
+    expect(nextDownload(resuming, { type: "paused", by: "player" })).toEqual(pausedBy("player"));
+  });
+
+  test("the engine's own pause: a recovery whose Agent couldn't start waits paused by the agent, with why; a resume or a cancel clears it", () => {
+    const resuming = nextDownload(downloading(), { type: "lost" });
+    const why = new EngineError("prefix_busy", "Something else runs in the prefix");
+
+    const paused = nextDownload(resuming, { type: "paused", by: "agent", error: why });
+
+    expect(paused).toMatchObject({ phase: "paused", pausedBy: "agent", error: { code: "prefix_busy", message: "Something else runs in the prefix" } });
+    expect(nextDownload(paused, { type: "resumed" })).toMatchObject({ phase: "resuming", pausedBy: null, error: null });
+    expect(nextDownload(paused, { type: "cancelled" })).toMatchObject({ phase: "stopping", pausedBy: null, error: null });
+    // Neither the player's pause nor gameplay takes it over: only a resume ends it.
+    expect(() => nextDownload(paused, { type: "paused", by: "player" })).toThrow(IllegalTransition);
+    expect(() => nextDownload(paused, { type: "paused", by: "gameplay" })).toThrow(IllegalTransition);
+  });
+
+  test("the agent's pause is saved with its reason and read back", () => {
+    const resuming = nextDownload(downloading(), { type: "lost" });
+    const paused = nextDownload(resuming, { type: "paused", by: "agent", error: new EngineError("prefix_busy", "busy") });
+    const saved = savedDownload(paused, false, [])!;
+
+    expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    expect(restoreDownload(saved, null)).toMatchObject({ phase: "paused", pausedBy: "agent", error: { code: "prefix_busy" } });
+  });
+
+  test("Steam's rule: a running game holds the download unless the setting allows downloads; an unreadable setting holds it", () => {
+    expect(gameplayHolds({ gameRunning: true, downloadsAllowed: false })).toBe(true);
+    expect(gameplayHolds({ gameRunning: true, downloadsAllowed: null })).toBe(true);
+    expect(gameplayHolds({ gameRunning: true, downloadsAllowed: true })).toBe(false);
+    expect(gameplayHolds({ gameRunning: false, downloadsAllowed: false })).toBe(false);
+    // Whether a game runs can't be read: nothing to pause for.
+    expect(gameplayHolds({ gameRunning: null, downloadsAllowed: false })).toBe(false);
+  });
+
+  test("the saved record keeps who paused; an older record of a pause reads as the player's", () => {
+    const saved = savedDownload(pausedBy("gameplay"), false, [])!;
+    expect(saved).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
+    expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    expect(restoreDownload(saved, null)).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
+
+    const { pausedBy: _, ...older } = savedDownload(pausedBy("player"), false, [])!;
+    expect(readSavedDownload(older)).toMatchObject({ phase: "paused", pausedBy: "player" });
+    const { pausedBy: __, ...olderRunning } = savedDownload(downloading(), false, [])!;
+    expect(readSavedDownload(olderRunning)).toMatchObject({ phase: "downloading", pausedBy: null });
+  });
+});
+
+describe("waiting for the WoW folder (#393): an SD card out is a pause, not a handoff", () => {
+  const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
+  const missing = new EngineError("wow_folder_unavailable", "Waiting for the WoW folder. Is the SD card inserted?");
+  const waiting = () => nextDownload(downloading(), { type: "paused", by: "wow_folder", error: missing });
+
+  test("the Agent failing with the folder missing, wherever it works on the download, pauses with why", () => {
+    const resuming = nextDownload(downloading(), { type: "lost" });
+    const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+    const repairing = nextDownload(checking, { type: "checked", playable: false });
+    for (const from of [downloading(), resuming, checking, repairing]) {
+      expect(nextDownload(from, { type: "paused", by: "wow_folder", error: missing })).toMatchObject({
+        phase: "paused",
+        pausedBy: "wow_folder",
+        bytesPerSecond: 0,
+        error: { code: "wow_folder_unavailable", message: missing.message },
+      });
+    }
+    expect(() => nextDownload(startDownload(start), { type: "paused", by: "wow_folder", error: missing })).toThrow(IllegalTransition);
+  });
+
+  test("a gameplay pause whose resume finds the folder missing waits for the folder", () => {
+    const gameplay = nextDownload(downloading(), { type: "paused", by: "gameplay" });
+    expect(nextDownload(gameplay, { type: "paused", by: "wow_folder", error: missing })).toEqual(waiting());
+  });
+
+  test("the folder back while a game holds downloads turns it into a gameplay pause; the player's pause takes it over; a resume or a cancel clears it", () => {
+    expect(nextDownload(waiting(), { type: "paused", by: "gameplay" })).toEqual(nextDownload(downloading(), { type: "paused", by: "gameplay" }));
+    expect(nextDownload(waiting(), { type: "paused", by: "player" })).toEqual(nextDownload(downloading(), { type: "paused", by: "player" }));
+    expect(nextDownload(waiting(), { type: "resumed" })).toMatchObject({ phase: "resuming", pausedBy: null, error: null });
+    expect(nextDownload(waiting(), { type: "cancelled" })).toMatchObject({ phase: "stopping", pausedBy: null, error: null });
+  });
+
+  test("it is saved with its reason and read back", () => {
+    const saved = savedDownload(waiting(), false, [])!;
+
+    expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    expect(restoreDownload(saved, null)).toMatchObject({ phase: "paused", pausedBy: "wow_folder", error: { code: "wow_folder_unavailable" } });
+  });
+});

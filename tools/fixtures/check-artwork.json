@@ -1,0 +1,4163 @@
+{
+  "recordedAt": "2026-12-04",
+  "answers": {
+    "https://cdn2.steamgriddb.com/grid/35685956c57d834a89172f8cce85a10f.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/723378": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 723378,
+            "style": "alternate",
+            "width": 600,
+            "height": 900,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>Based on Collector's Edition Box Art</p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/35685956c57d834a89172f8cce85a10f.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/35685956c57d834a89172f8cce85a10f.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 1,
+            "can_vote": false,
+            "date": 1772038062,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "EthanBB",
+              "steam64": "76561198032970704",
+              "avatar": "https://avatars.steamstatic.com/5f231eabf87da67a5058a3824b0dd4c778b1af64.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 5443210,
+              "name": "World of Warcraft: Midnight",
+              "release_date": 0,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/a5337d9bbcbd74433c7f1b9ec3d3617a.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/723414": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 723414,
+            "style": "alternate",
+            "width": 920,
+            "height": 430,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>Based on Login Screen</p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/a5337d9bbcbd74433c7f1b9ec3d3617a.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/a5337d9bbcbd74433c7f1b9ec3d3617a.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1772040783,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "EthanBB",
+              "steam64": "76561198032970704",
+              "avatar": "https://avatars.steamstatic.com/5f231eabf87da67a5058a3824b0dd4c778b1af64.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 5443210,
+              "name": "World of Warcraft: Midnight",
+              "release_date": 0,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 27720,
+              "name": "wow",
+              "date": 1775999654,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 6,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "holytrinity",
+                "steam64": "76561198719102075",
+                "avatar": "https://avatars.steamstatic.com/fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/hero/dfed3fc4107b50b28438cb0684124f93.jpg": {
+      "status": 200,
+      "head": "/9j/4AAQSkZJRgABAQEASA=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/hero/161387": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 161387,
+            "style": "alternate",
+            "width": 1920,
+            "height": 620,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/hero/dfed3fc4107b50b28438cb0684124f93.jpg",
+            "thumb": "https://cdn2.steamgriddb.com/hero_thumb/dfed3fc4107b50b28438cb0684124f93.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1773031886,
+            "mime": "image/jpeg",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Spensce",
+              "steam64": "76561198063539254",
+              "avatar": "https://avatars.steamstatic.com/e7dce89f808e4c80b3f6ba183694452fbc55b013.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 5443210,
+              "name": "World of Warcraft: Midnight",
+              "release_date": 0,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/logo/40a4e482ee6112f60c0f626fea0c7c88.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/logo/105072": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 105072,
+            "style": "official",
+            "width": 2446,
+            "height": 2167,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/logo/40a4e482ee6112f60c0f626fea0c7c88.png",
+            "thumb": "https://cdn2.steamgriddb.com/logo_thumb/40a4e482ee6112f60c0f626fea0c7c88.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 1,
+            "can_vote": false,
+            "date": 1707045481,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "WesleyTRV",
+              "steam64": "76561198353392770",
+              "avatar": "https://avatars.steamstatic.com/c4ca13e8c6f2a57e98471374ec8f28ca19eddc89.jpg",
+              "badges": [
+                {
+                  "id": 8,
+                  "name": "Flashbackpacker",
+                  "description": "Contributed to the the Flash Project.",
+                  "date": 1720449368,
+                  "isHidden": false
+                }
+              ]
+            },
+            "game": {
+              "id": 5443210,
+              "name": "World of Warcraft: Midnight",
+              "release_date": 0,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 26098,
+              "name": "Jeux non Steam",
+              "date": 1772181216,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 29,
+                "hero": 27,
+                "logo": 21,
+                "icon": 19
+              },
+              "author": {
+                "name": "yoshx_",
+                "steam64": "76561198069127178",
+                "avatar": "https://avatars.steamstatic.com/fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/icon/fab40c1b95e7dacc8f700ca5a5b5552b/32/256x256.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/icon/101268": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 101268,
+            "style": "official",
+            "width": 0,
+            "height": 0,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>SVG logo on Website</p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/icon/fab40c1b95e7dacc8f700ca5a5b5552b.ico",
+            "thumb": "https://cdn2.steamgriddb.com/icon/fab40c1b95e7dacc8f700ca5a5b5552b/32/256x256.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1772025929,
+            "mime": "image/vnd.microsoft.icon",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "EthanBB",
+              "steam64": "76561198032970704",
+              "avatar": "https://avatars.steamstatic.com/5f231eabf87da67a5058a3824b0dd4c778b1af64.jpg",
+              "badges": []
+            },
+            "extra_data": {
+              "32": {
+                "16": "https://cdn2.steamgriddb.com/icon/fab40c1b95e7dacc8f700ca5a5b5552b/32/16x16.png",
+                "24": "https://cdn2.steamgriddb.com/icon/fab40c1b95e7dacc8f700ca5a5b5552b/32/24x24.png",
+                "32": "https://cdn2.steamgriddb.com/icon/fab40c1b95e7dacc8f700ca5a5b5552b/32/32x32.png",
+                "48": "https://cdn2.steamgriddb.com/icon/fab40c1b95e7dacc8f700ca5a5b5552b/32/48x48.png",
+                "64": "https://cdn2.steamgriddb.com/icon/fab40c1b95e7dacc8f700ca5a5b5552b/32/64x64.png",
+                "96": "https://cdn2.steamgriddb.com/icon/fab40c1b95e7dacc8f700ca5a5b5552b/32/96x96.png",
+                "128": "https://cdn2.steamgriddb.com/icon/fab40c1b95e7dacc8f700ca5a5b5552b/32/128x128.png",
+                "256": "https://cdn2.steamgriddb.com/icon/fab40c1b95e7dacc8f700ca5a5b5552b/32/256x256.png"
+              }
+            },
+            "game": {
+              "id": 5443210,
+              "name": "World of Warcraft: Midnight",
+              "release_date": 0,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/0f5db75a90ef37cbbfe46104e1a839c7.jpg": {
+      "status": 200,
+      "head": "/9j/4AAQSkZJRgABAQEAYA=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/177050": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 177050,
+            "style": "alternate",
+            "width": 600,
+            "height": 900,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/0f5db75a90ef37cbbfe46104e1a839c7.jpg",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/0f5db75a90ef37cbbfe46104e1a839c7.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 21,
+            "hearts": 3,
+            "can_vote": false,
+            "date": 1641667526,
+            "mime": "image/jpeg",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Argathino",
+              "steam64": "76561198095938030",
+              "avatar": "https://avatars.steamstatic.com/c3d0a960e4a634af0f68d99a9971801771a36773.jpg",
+              "badges": [
+                {
+                  "id": 8,
+                  "name": "Flashbackpacker",
+                  "description": "Contributed to the the Flash Project.",
+                  "date": 1720449368,
+                  "isHidden": false
+                },
+                {
+                  "id": 6,
+                  "name": "U Helped",
+                  "description": "Contributed to the Wii U Library Project.",
+                  "date": 1641403593,
+                  "isHidden": false
+                }
+              ]
+            },
+            "game": {
+              "id": 38428,
+              "name": "World of Warcraft: Mists of Pandaria",
+              "release_date": 1348531200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 18818,
+              "name": "yes",
+              "date": 1750544688,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": ";dfhfyydddh",
+                "steam64": "76561198035480111",
+                "avatar": "https://avatars.steamstatic.com/bfac028e8abf4002692482c3c1fef05629f5db48.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 26098,
+              "name": "Jeux non Steam",
+              "date": 1772181216,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 29,
+                "hero": 27,
+                "logo": 21,
+                "icon": 19
+              },
+              "author": {
+                "name": "yoshx_",
+                "steam64": "76561198069127178",
+                "avatar": "https://avatars.steamstatic.com/fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/06ee4c5c93a9957c9b1bb3bd89e800c8.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/3545": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 3545,
+            "style": "alternate",
+            "width": 460,
+            "height": 215,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/06ee4c5c93a9957c9b1bb3bd89e800c8.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/06ee4c5c93a9957c9b1bb3bd89e800c8.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 14,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1463227656,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Aranel",
+              "steam64": "76561198079607854",
+              "avatar": "https://avatars.steamstatic.com/1e1127ab127ae69025e9063f74fde59e7565113d.jpg",
+              "badges": [
+                {
+                  "id": 4,
+                  "name": "Moderator",
+                  "description": "SteamGridDB Moderator",
+                  "date": 1609931473,
+                  "isHidden": false
+                }
+              ]
+            },
+            "game": {
+              "id": 38428,
+              "name": "World of Warcraft: Mists of Pandaria",
+              "release_date": 1348531200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 1480,
+              "name": "Blizzard Entertainment",
+              "date": 1605225940,
+              "description": "Official logos, icons and cover art used as Grids/Heroes",
+              "description_parsed": "<p>Official logos, icons and cover art used as Grids/Heroes</p>\n",
+              "counts": {
+                "grid": 93,
+                "hero": 42,
+                "logo": 177,
+                "icon": 82
+              },
+              "author": {
+                "name": "Crimroxs",
+                "steam64": "76561198058964116",
+                "avatar": "https://avatars.steamstatic.com/f336b7dde3a391b9da98a7ee7d74d4bc204496c6.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 19625,
+              "name": "MOP",
+              "date": 1754253032,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 1,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "Albuenos",
+                "steam64": "76561198253321007",
+                "avatar": "https://avatars.steamstatic.com/b0a2dcb4d702d6f573ed027b4b961f8d8fd902a2.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/hero/efa956f89cbdafb880044133930bb9d9.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/hero/99466": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 99466,
+            "style": "alternate",
+            "width": 1920,
+            "height": 620,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/hero/efa956f89cbdafb880044133930bb9d9.png",
+            "thumb": "https://cdn2.steamgriddb.com/hero_thumb/efa956f89cbdafb880044133930bb9d9.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1707245672,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "gardengnostic25",
+              "steam64": "76561198080466051",
+              "avatar": "https://avatars.steamstatic.com/c33180347e8f92d49868f6be43798576da9c5768.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 38428,
+              "name": "World of Warcraft: Mists of Pandaria",
+              "release_date": 1348531200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 26098,
+              "name": "Jeux non Steam",
+              "date": 1772181216,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 29,
+                "hero": 27,
+                "logo": 21,
+                "icon": 19
+              },
+              "author": {
+                "name": "yoshx_",
+                "steam64": "76561198069127178",
+                "avatar": "https://avatars.steamstatic.com/fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/logo/aee92f16efd522b9326c25cc3237ac15.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/logo/2820": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 2820,
+            "style": "official",
+            "width": 4104,
+            "height": 1845,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/logo/aee92f16efd522b9326c25cc3237ac15.png",
+            "thumb": "https://cdn2.steamgriddb.com/logo_thumb/aee92f16efd522b9326c25cc3237ac15.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 21,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1576447491,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "EthanBB",
+              "steam64": "76561198032970704",
+              "avatar": "https://avatars.steamstatic.com/5f231eabf87da67a5058a3824b0dd4c778b1af64.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 38428,
+              "name": "World of Warcraft: Mists of Pandaria",
+              "release_date": 1348531200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 1480,
+              "name": "Blizzard Entertainment",
+              "date": 1605225940,
+              "description": "Official logos, icons and cover art used as Grids/Heroes",
+              "description_parsed": "<p>Official logos, icons and cover art used as Grids/Heroes</p>\n",
+              "counts": {
+                "grid": 93,
+                "hero": 42,
+                "logo": 177,
+                "icon": 82
+              },
+              "author": {
+                "name": "Crimroxs",
+                "steam64": "76561198058964116",
+                "avatar": "https://avatars.steamstatic.com/f336b7dde3a391b9da98a7ee7d74d4bc204496c6.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 5625,
+              "name": "World of warcraft",
+              "date": 1665062368,
+              "description": "Classic & Dragonflight",
+              "description_parsed": "<p>Classic &amp; Dragonflight</p>\n",
+              "counts": {
+                "grid": 3,
+                "hero": 0,
+                "logo": 16,
+                "icon": 2
+              },
+              "author": {
+                "name": "OverDragon",
+                "steam64": "76561198164304317",
+                "avatar": "https://avatars.steamstatic.com/cd6cc71180cbd4685fb9d03ba1915fd16e7f9334.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 26098,
+              "name": "Jeux non Steam",
+              "date": 1772181216,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 29,
+                "hero": 27,
+                "logo": 21,
+                "icon": 19
+              },
+              "author": {
+                "name": "yoshx_",
+                "steam64": "76561198069127178",
+                "avatar": "https://avatars.steamstatic.com/fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/icon/b7546fae0496dc4259e58e1bba61bb64.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/icon/68486": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 68486,
+            "style": "custom",
+            "width": 256,
+            "height": 256,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/icon/b7546fae0496dc4259e58e1bba61bb64.png",
+            "thumb": "https://cdn2.steamgriddb.com/icon_thumb/b7546fae0496dc4259e58e1bba61bb64.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1732009411,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "ABH20",
+              "steam64": "76561198058544946",
+              "avatar": "https://avatars.steamstatic.com/378a48fc2172839e4ca7589e1d6bb235691714fa.jpg",
+              "badges": [
+                {
+                  "id": 8,
+                  "name": "Flashbackpacker",
+                  "description": "Contributed to the the Flash Project.",
+                  "date": 1720449368,
+                  "isHidden": false
+                },
+                {
+                  "id": 6,
+                  "name": "U Helped",
+                  "description": "Contributed to the Wii U Library Project.",
+                  "date": 1641403593,
+                  "isHidden": false
+                },
+                {
+                  "id": 5,
+                  "name": "Traffic Conductor",
+                  "description": "Contributed to the Steam Pre-Greenlight Project.",
+                  "date": 1602092868,
+                  "isHidden": false
+                }
+              ]
+            },
+            "game": {
+              "id": 38428,
+              "name": "World of Warcraft: Mists of Pandaria",
+              "release_date": 1348531200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/b5e01ec5c845b1588bc2614cb6acc34e.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/70828": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 70828,
+            "style": "alternate",
+            "width": 600,
+            "height": 900,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>I replaced the &quot;World of Warcraft&quot; logo with the &quot;World of Warcraft: Classic&quot; logo.\nA great deal of effort was put into making it look like it was printed that way.</p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/b5e01ec5c845b1588bc2614cb6acc34e.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/b5e01ec5c845b1588bc2614cb6acc34e.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 79,
+            "hearts": 3,
+            "can_vote": false,
+            "date": 1579611350,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Mirellanmal",
+              "steam64": "76561197972656615",
+              "avatar": "https://avatars.steamstatic.com/3d2e3cf91ec62ecda18d86b799350f6bb121cbaa.jpg",
+              "badges": [
+                {
+                  "id": 8,
+                  "name": "Flashbackpacker",
+                  "description": "Contributed to the the Flash Project.",
+                  "date": 1720449368,
+                  "isHidden": false
+                },
+                {
+                  "id": 7,
+                  "name": "Black Mesa Certified",
+                  "description": "Contributed to the the GoldSrc Project.",
+                  "date": 1690154963,
+                  "isHidden": false
+                }
+              ]
+            },
+            "game": {
+              "id": 5246530,
+              "name": "World of Warcraft: Classic",
+              "release_date": 1566777600,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 18274,
+              "name": "World of Warcraft Classic",
+              "date": 1747307588,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 1,
+                "icon": 0
+              },
+              "author": {
+                "name": "Krassdalf / Attila",
+                "steam64": "76561198018968478",
+                "avatar": "https://avatars.steamstatic.com/f3c09d8a74e97132e512e2687d2cf123d711d6e8.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 32730,
+              "name": "WoW",
+              "date": 1789364699,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "undergearedret",
+                "steam64": "76561198027607192",
+                "avatar": "https://avatars.steamstatic.com/e0608be1d63f361cd60e7b7c048b4161c0620961.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/4e09bd41dcb70a21065f3ebdf67b605a.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/200485": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 200485,
+            "style": "alternate",
+            "width": 460,
+            "height": 215,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/4e09bd41dcb70a21065f3ebdf67b605a.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/4e09bd41dcb70a21065f3ebdf67b605a.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 497,
+            "hearts": 25,
+            "can_vote": false,
+            "date": 1652289909,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "jj1305",
+              "steam64": "76561198284406660",
+              "avatar": "https://avatars.steamstatic.com/b0c37a4d9cd5fc10720a1782b15704d16e75260d.jpg",
+              "badges": [
+                {
+                  "id": 8,
+                  "name": "Flashbackpacker",
+                  "description": "Contributed to the the Flash Project.",
+                  "date": 1720449368,
+                  "isHidden": false
+                }
+              ]
+            },
+            "game": {
+              "id": 33707,
+              "name": "World of Warcraft",
+              "release_date": 1101139200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 6849,
+              "name": "world of warcraft",
+              "date": 1673591856,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "pampam217",
+                "steam64": "76561198085359401",
+                "avatar": "https://avatars.steamstatic.com/eba5096fd19eefd9fac5bb005ba3a3a34b9f9e09.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 6948,
+              "name": "Warcraft",
+              "date": 1674157823,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "Aggro",
+                "steam64": "76561198020797984",
+                "avatar": "https://avatars.steamstatic.com/0a40fd6416f0c20147aa79904b8e3a94dbf2b7f1.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 9547,
+              "name": "World of Warcraft",
+              "date": 1692541211,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 12,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "bra51776",
+                "steam64": "76561198805175363",
+                "avatar": "https://avatars.steamstatic.com/a88677b46912db89d6a9f8425e87b671d025d4fa.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 12569,
+              "name": "Steamfremde Bilder",
+              "date": 1713652252,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 18,
+                "hero": 0,
+                "logo": 1,
+                "icon": 2
+              },
+              "author": {
+                "name": "Stifler-Deluxe",
+                "steam64": "76561199232040242",
+                "avatar": "https://avatars.steamstatic.com/0c878e104fff601f521645f39643cc3f6c8f1791.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 13399,
+              "name": "wow",
+              "date": 1719125826,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "Stix",
+                "steam64": "76561198139127442",
+                "avatar": "https://avatars.steamstatic.com/090304988283ed124f20fa558a6fe5aab7fe5a5c.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 18783,
+              "name": "test",
+              "date": 1750419587,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "RIS",
+                "steam64": "76561198042068996",
+                "avatar": "https://avatars.steamstatic.com/905e79443be93e55772b518e8f81fde1d9b3fcb0.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 18789,
+              "name": "l",
+              "date": 1750442066,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "vyene",
+                "steam64": "76561198211650408",
+                "avatar": "https://avatars.steamstatic.com/ea6117656263c65e0cae9611a66217290c83673e.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 18959,
+              "name": "backgrounds",
+              "date": 1751399763,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "Yumii",
+                "steam64": "76561198119498475",
+                "avatar": "https://avatars.steamstatic.com/3f47c3634c822270cbccf23f4cb4fcf2272e23d1.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 19050,
+              "name": "wow",
+              "date": 1752001511,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "Alaaran",
+                "steam64": "76561198067362785",
+                "avatar": "https://avatars.steamstatic.com/f8a7ecc33a05eff5ebdf45a875e698c4c717fcd9.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 19127,
+              "name": "ste4amdeck",
+              "date": 1752240659,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 5,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "nihart",
+                "steam64": "76561197972343265",
+                "avatar": "https://avatars.steamstatic.com/7ffdf383dbc5a966ee1aad6d1643c70e06b9fe1b.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 19520,
+              "name": "a",
+              "date": 1753727857,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "drdope",
+                "steam64": "76561198027401389",
+                "avatar": "https://avatars.steamstatic.com/522486a6d9973d8063d1fedc3606d45819bd994b.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 19671,
+              "name": "battle",
+              "date": 1754471263,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "joeer",
+                "steam64": "76561198097358859",
+                "avatar": "https://avatars.steamstatic.com/d46e90a7f1c89ef9925b855b2f73b80bc600b5f6.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 20159,
+              "name": "Steam",
+              "date": 1756764457,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "danwesterupt",
+                "steam64": "76561198817594567",
+                "avatar": "https://avatars.steamstatic.com/cfc13c1e2738f2a52bf2592a0be376f8304201c2.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 20160,
+              "name": "Allumeth",
+              "date": 1756773342,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "Allumet",
+                "steam64": "76561198049377750",
+                "avatar": "https://avatars.steamstatic.com/58d2d9498a24c9675d8fa854c81f679e57a904cd.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 20354,
+              "name": "World of Warcraft",
+              "date": 1757733821,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "CouchM",
+                "steam64": "76561197982371499",
+                "avatar": "https://avatars.steamstatic.com/427e3c554d2488a1cf7ac1fba96cf43e40cd3c0d.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 20462,
+              "name": "idk",
+              "date": 1758262412,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "FrostyySnapps",
+                "steam64": "76561199059984645",
+                "avatar": "https://avatars.steamstatic.com/cff11a8a03adfec7d1a981aab5dc8731993b389d.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 20934,
+              "name": "a",
+              "date": 1759698710,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "turkmcgirk",
+                "steam64": "76561198349469513",
+                "avatar": "https://avatars.steamstatic.com/79a8119bd2a027755f93872d0d09b959909a0405.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 21353,
+              "name": "wöw",
+              "date": 1760122724,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 11,
+                "hero": 0,
+                "logo": 0,
+                "icon": 1
+              },
+              "author": {
+                "name": "Babagatsu",
+                "steam64": "76561198014756156",
+                "avatar": "https://avatars.steamstatic.com/f26ba5ec42d8c4e95d2588e2a7988405bdbfcb3e.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 21490,
+              "name": "WoW",
+              "date": 1760459584,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "Ireyic",
+                "steam64": "76561198001550566",
+                "avatar": "https://avatars.steamstatic.com/9c0782bf8f4544a2f63d5471204c8c90143c4e05.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 21509,
+              "name": "WoW",
+              "date": 1760551745,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 0,
+                "icon": 1
+              },
+              "author": {
+                "name": "Deku2",
+                "steam64": "76561198009205384",
+                "avatar": "https://avatars.steamstatic.com/8dfe278c7493b6984540e57ecd57b791df13841e.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 21623,
+              "name": "World of Warcraft",
+              "date": 1760824400,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "Perseus0001",
+                "steam64": "76561197970877742",
+                "avatar": "https://avatars.steamstatic.com/2da4242378b0528893a86b3aef1d2801833454af.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 21669,
+              "name": "games",
+              "date": 1760968077,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 3,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "Borgi",
+                "steam64": "76561198062198641",
+                "avatar": "https://avatars.steamstatic.com/7eda5a49e17347cc1c619bc60bd0750a76051d17.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 21964,
+              "name": "wow",
+              "date": 1761855095,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "strucksun",
+                "steam64": "76561198074094365",
+                "avatar": "https://avatars.steamstatic.com/5d6d5adec9e9592661c2282298ab8646c9ee459d.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 21965,
+              "name": "wow",
+              "date": 1761857087,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "anekathe",
+                "steam64": "76561198101855927",
+                "avatar": "https://avatars.steamstatic.com/79025b4db3f968e9cd8045d62c97bab99f97f4d9.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 22305,
+              "name": "WoW",
+              "date": 1762625151,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 4,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "PlasteredPirat",
+                "steam64": "76561198303786410",
+                "avatar": "https://avatars.steamstatic.com/79de0598d2063dcc0d4a1900f1650da814f66e7f.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/hero/146389f11f0e76cbc28ca267a34353a7.jpg": {
+      "status": 200,
+      "head": "/9j/4Q7lRXhpZgAATU0AKg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/hero/6272": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 6272,
+            "style": "alternate",
+            "width": 1920,
+            "height": 620,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>Official WoW: Classic artwork.</p>\n<p>In Photoshop, I used content aware transform and manual patchwork.</p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/hero/146389f11f0e76cbc28ca267a34353a7.jpg",
+            "thumb": "https://cdn2.steamgriddb.com/hero_thumb/146389f11f0e76cbc28ca267a34353a7.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 28,
+            "hearts": 3,
+            "can_vote": false,
+            "date": 1579607534,
+            "mime": "image/jpeg",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Mirellanmal",
+              "steam64": "76561197972656615",
+              "avatar": "https://avatars.steamstatic.com/3d2e3cf91ec62ecda18d86b799350f6bb121cbaa.jpg",
+              "badges": [
+                {
+                  "id": 8,
+                  "name": "Flashbackpacker",
+                  "description": "Contributed to the the Flash Project.",
+                  "date": 1720449368,
+                  "isHidden": false
+                },
+                {
+                  "id": 7,
+                  "name": "Black Mesa Certified",
+                  "description": "Contributed to the the GoldSrc Project.",
+                  "date": 1690154963,
+                  "isHidden": false
+                }
+              ]
+            },
+            "game": {
+              "id": 5246530,
+              "name": "World of Warcraft: Classic",
+              "release_date": 1566777600,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/logo/cf4298addd63275b043eb83dc27f0ed3.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/logo/27157": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 27157,
+            "style": "official",
+            "width": 5907,
+            "height": 2541,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>Light version</p>\n<p><a href=\"https://warcraft.wiki.gg/wiki/Logo#Classic\">https://warcraft.wiki.gg/wiki/Logo#Classic</a></p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/logo/cf4298addd63275b043eb83dc27f0ed3.png",
+            "thumb": "https://cdn2.steamgriddb.com/logo_thumb/cf4298addd63275b043eb83dc27f0ed3.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 25,
+            "hearts": 3,
+            "can_vote": false,
+            "date": 1605223243,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Crimroxs",
+              "steam64": "76561198058964116",
+              "avatar": "https://avatars.steamstatic.com/f336b7dde3a391b9da98a7ee7d74d4bc204496c6.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 5246530,
+              "name": "World of Warcraft: Classic",
+              "release_date": 1566777600,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 1480,
+              "name": "Blizzard Entertainment",
+              "date": 1605225940,
+              "description": "Official logos, icons and cover art used as Grids/Heroes",
+              "description_parsed": "<p>Official logos, icons and cover art used as Grids/Heroes</p>\n",
+              "counts": {
+                "grid": 93,
+                "hero": 42,
+                "logo": 177,
+                "icon": 82
+              },
+              "author": {
+                "name": "Crimroxs",
+                "steam64": "76561198058964116",
+                "avatar": "https://avatars.steamstatic.com/f336b7dde3a391b9da98a7ee7d74d4bc204496c6.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 5625,
+              "name": "World of warcraft",
+              "date": 1665062368,
+              "description": "Classic & Dragonflight",
+              "description_parsed": "<p>Classic &amp; Dragonflight</p>\n",
+              "counts": {
+                "grid": 3,
+                "hero": 0,
+                "logo": 16,
+                "icon": 2
+              },
+              "author": {
+                "name": "OverDragon",
+                "steam64": "76561198164304317",
+                "avatar": "https://avatars.steamstatic.com/cd6cc71180cbd4685fb9d03ba1915fd16e7f9334.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 32730,
+              "name": "WoW",
+              "date": 1789364699,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "undergearedret",
+                "steam64": "76561198027607192",
+                "avatar": "https://avatars.steamstatic.com/e0608be1d63f361cd60e7b7c048b4161c0620961.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/icon/d275736e6777ee3397edef6fcef443ff/32/256x256.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/icon/47376": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 47376,
+            "style": "official",
+            "width": 0,
+            "height": 0,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/icon/d275736e6777ee3397edef6fcef443ff.ico",
+            "thumb": "https://cdn2.steamgriddb.com/icon/d275736e6777ee3397edef6fcef443ff/32/256x256.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 1,
+            "can_vote": false,
+            "date": 1701539836,
+            "mime": "image/vnd.microsoft.icon",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "europeOS",
+              "steam64": "76561198038608428",
+              "avatar": "https://avatars.steamstatic.com/15d6344cc055f7b31d49dd35b8204d0a135987bf.jpg",
+              "badges": [
+                {
+                  "id": 7,
+                  "name": "Black Mesa Certified",
+                  "description": "Contributed to the the GoldSrc Project.",
+                  "date": 1690154963,
+                  "isHidden": false
+                },
+                {
+                  "id": 5,
+                  "name": "Traffic Conductor",
+                  "description": "Contributed to the Steam Pre-Greenlight Project.",
+                  "date": 1602092891,
+                  "isHidden": false
+                }
+              ]
+            },
+            "extra_data": {
+              "32": {
+                "256": "https://cdn2.steamgriddb.com/icon/d275736e6777ee3397edef6fcef443ff/32/256x256.png"
+              }
+            },
+            "game": {
+              "id": 5246530,
+              "name": "World of Warcraft: Classic",
+              "release_date": 1566777600,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 32730,
+              "name": "WoW",
+              "date": 1789364699,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "undergearedret",
+                "steam64": "76561198027607192",
+                "avatar": "https://avatars.steamstatic.com/e0608be1d63f361cd60e7b7c048b4161c0620961.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/ebbb742ba089cbe0c3898e2002da0b30.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/353288": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 353288,
+            "style": "alternate",
+            "width": 600,
+            "height": 900,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>Original box art remake</p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/ebbb742ba089cbe0c3898e2002da0b30.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/ebbb742ba089cbe0c3898e2002da0b30.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 5,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1690507837,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "tomast123_",
+              "steam64": "76561198332940060",
+              "avatar": "https://avatars.steamstatic.com/a6073a15c563646efa5599dd1a708d63ab3daf3f.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 5246530,
+              "name": "World of Warcraft: Classic",
+              "release_date": 1566777600,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/hero/c95fd5284717784f1b6a1b907d33a62b.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/hero/6546": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 6546,
+            "style": "alternate",
+            "width": 3840,
+            "height": 1240,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/hero/c95fd5284717784f1b6a1b907d33a62b.png",
+            "thumb": "https://cdn2.steamgriddb.com/hero_thumb/c95fd5284717784f1b6a1b907d33a62b.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 65,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1579985929,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "klepp0906",
+              "steam64": "76561198117586510",
+              "avatar": "https://avatars.steamstatic.com/28e6ec11cd941b567816046bfca92d2b170afca2.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 5246530,
+              "name": "World of Warcraft: Classic",
+              "release_date": 1566777600,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 32730,
+              "name": "WoW",
+              "date": 1789364699,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "undergearedret",
+                "steam64": "76561198027607192",
+                "avatar": "https://avatars.steamstatic.com/e0608be1d63f361cd60e7b7c048b4161c0620961.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/a409878219ffd2f7c8c3b864de610056.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/129562": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 129562,
+            "style": "alternate",
+            "width": 600,
+            "height": 900,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/a409878219ffd2f7c8c3b864de610056.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/a409878219ffd2f7c8c3b864de610056.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 39,
+            "hearts": 2,
+            "can_vote": false,
+            "date": 1614794818,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "europeOS",
+              "steam64": "76561198038608428",
+              "avatar": "https://avatars.steamstatic.com/15d6344cc055f7b31d49dd35b8204d0a135987bf.jpg",
+              "badges": [
+                {
+                  "id": 7,
+                  "name": "Black Mesa Certified",
+                  "description": "Contributed to the the GoldSrc Project.",
+                  "date": 1690154963,
+                  "isHidden": false
+                },
+                {
+                  "id": 5,
+                  "name": "Traffic Conductor",
+                  "description": "Contributed to the Steam Pre-Greenlight Project.",
+                  "date": 1602092891,
+                  "isHidden": false
+                }
+              ]
+            },
+            "game": {
+              "id": 35992,
+              "name": "World of Warcraft: The Burning Crusade",
+              "release_date": 1168905600,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 1480,
+              "name": "Blizzard Entertainment",
+              "date": 1605225940,
+              "description": "Official logos, icons and cover art used as Grids/Heroes",
+              "description_parsed": "<p>Official logos, icons and cover art used as Grids/Heroes</p>\n",
+              "counts": {
+                "grid": 93,
+                "hero": 42,
+                "logo": 177,
+                "icon": 82
+              },
+              "author": {
+                "name": "Crimroxs",
+                "steam64": "76561198058964116",
+                "avatar": "https://avatars.steamstatic.com/f336b7dde3a391b9da98a7ee7d74d4bc204496c6.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 21353,
+              "name": "wöw",
+              "date": 1760122724,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 11,
+                "hero": 0,
+                "logo": 0,
+                "icon": 1
+              },
+              "author": {
+                "name": "Babagatsu",
+                "steam64": "76561198014756156",
+                "avatar": "https://avatars.steamstatic.com/f26ba5ec42d8c4e95d2588e2a7988405bdbfcb3e.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/ddeca9a9ae3bf39ff417d8ada6048f9a.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/129563": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 129563,
+            "style": "alternate",
+            "width": 460,
+            "height": 215,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/ddeca9a9ae3bf39ff417d8ada6048f9a.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/ddeca9a9ae3bf39ff417d8ada6048f9a.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 14,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1614794819,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "europeOS",
+              "steam64": "76561198038608428",
+              "avatar": "https://avatars.steamstatic.com/15d6344cc055f7b31d49dd35b8204d0a135987bf.jpg",
+              "badges": [
+                {
+                  "id": 7,
+                  "name": "Black Mesa Certified",
+                  "description": "Contributed to the the GoldSrc Project.",
+                  "date": 1690154963,
+                  "isHidden": false
+                },
+                {
+                  "id": 5,
+                  "name": "Traffic Conductor",
+                  "description": "Contributed to the Steam Pre-Greenlight Project.",
+                  "date": 1602092891,
+                  "isHidden": false
+                }
+              ]
+            },
+            "game": {
+              "id": 35992,
+              "name": "World of Warcraft: The Burning Crusade",
+              "release_date": 1168905600,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 21353,
+              "name": "wöw",
+              "date": 1760122724,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 11,
+                "hero": 0,
+                "logo": 0,
+                "icon": 1
+              },
+              "author": {
+                "name": "Babagatsu",
+                "steam64": "76561198014756156",
+                "avatar": "https://avatars.steamstatic.com/f26ba5ec42d8c4e95d2588e2a7988405bdbfcb3e.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/hero/c0a24109065435d7e654750124207a1d.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/hero/130454": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 130454,
+            "style": "alternate",
+            "width": 1600,
+            "height": 650,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>Hi im Ruben's hero (<a href=\"https://www.steamgriddb.com/hero/13\">https://www.steamgriddb.com/hero/13</a>) cropped to GOG Galaxy dimensions.</p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/hero/c0a24109065435d7e654750124207a1d.png",
+            "thumb": "https://cdn2.steamgriddb.com/hero_thumb/c0a24109065435d7e654750124207a1d.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1741067974,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Moohoo",
+              "steam64": "76561198009314736",
+              "avatar": "https://avatars.steamstatic.com/66ce1139372385e81b8eea671f1b0c651003dd47.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 35992,
+              "name": "World of Warcraft: The Burning Crusade",
+              "release_date": 1168905600,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/logo/a9b67cca413479cd258a8b3687aa693e.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/logo/17231": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 17231,
+            "style": "official",
+            "width": 1167,
+            "height": 520,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>Official logo</p>\n<p><a href=\"https://warcraft.wiki.gg/wiki/Logo#World_of_Warcraft\">https://warcraft.wiki.gg/wiki/Logo#World_of_Warcraft</a></p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/logo/a9b67cca413479cd258a8b3687aa693e.png",
+            "thumb": "https://cdn2.steamgriddb.com/logo_thumb/a9b67cca413479cd258a8b3687aa693e.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 23,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1592265462,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Crimroxs",
+              "steam64": "76561198058964116",
+              "avatar": "https://avatars.steamstatic.com/f336b7dde3a391b9da98a7ee7d74d4bc204496c6.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 35992,
+              "name": "World of Warcraft: The Burning Crusade",
+              "release_date": 1168905600,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 1480,
+              "name": "Blizzard Entertainment",
+              "date": 1605225940,
+              "description": "Official logos, icons and cover art used as Grids/Heroes",
+              "description_parsed": "<p>Official logos, icons and cover art used as Grids/Heroes</p>\n",
+              "counts": {
+                "grid": 93,
+                "hero": 42,
+                "logo": 177,
+                "icon": 82
+              },
+              "author": {
+                "name": "Crimroxs",
+                "steam64": "76561198058964116",
+                "avatar": "https://avatars.steamstatic.com/f336b7dde3a391b9da98a7ee7d74d4bc204496c6.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 5625,
+              "name": "World of warcraft",
+              "date": 1665062368,
+              "description": "Classic & Dragonflight",
+              "description_parsed": "<p>Classic &amp; Dragonflight</p>\n",
+              "counts": {
+                "grid": 3,
+                "hero": 0,
+                "logo": 16,
+                "icon": 2
+              },
+              "author": {
+                "name": "OverDragon",
+                "steam64": "76561198164304317",
+                "avatar": "https://avatars.steamstatic.com/cd6cc71180cbd4685fb9d03ba1915fd16e7f9334.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/icon/6baa2c3a9e35752898c13e4d39086116/32/256x256.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/icon/84097": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 84097,
+            "style": "custom",
+            "width": 0,
+            "height": 0,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>Source: <a href=\"https://www.deviantart.com/presto-x/art/WoW-Dock-Icon-50095658\">https://www.deviantart.com/presto-x/art/WoW-Dock-Icon-50095658</a></p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/icon/6baa2c3a9e35752898c13e4d39086116.ico",
+            "thumb": "https://cdn2.steamgriddb.com/icon/6baa2c3a9e35752898c13e4d39086116/32/256x256.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 1,
+            "can_vote": false,
+            "date": 1752777759,
+            "mime": "image/vnd.microsoft.icon",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Moohoo",
+              "steam64": "76561198009314736",
+              "avatar": "https://avatars.steamstatic.com/66ce1139372385e81b8eea671f1b0c651003dd47.jpg",
+              "badges": []
+            },
+            "extra_data": {
+              "32": {
+                "16": "https://cdn2.steamgriddb.com/icon/6baa2c3a9e35752898c13e4d39086116/32/16x16.png",
+                "32": "https://cdn2.steamgriddb.com/icon/6baa2c3a9e35752898c13e4d39086116/32/32x32.png",
+                "48": "https://cdn2.steamgriddb.com/icon/6baa2c3a9e35752898c13e4d39086116/32/48x48.png",
+                "256": "https://cdn2.steamgriddb.com/icon/6baa2c3a9e35752898c13e4d39086116/32/256x256.png"
+              }
+            },
+            "game": {
+              "id": 35992,
+              "name": "World of Warcraft: The Burning Crusade",
+              "release_date": 1168905600,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/19f6281491c1ac313e0817b7e6a3497e.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/844475": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 844475,
+            "style": "alternate",
+            "width": 600,
+            "height": 900,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/19f6281491c1ac313e0817b7e6a3497e.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/19f6281491c1ac313e0817b7e6a3497e.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1789998930,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Red_Tempest",
+              "steam64": "76561197963781112",
+              "avatar": "https://avatars.steamstatic.com/68929e0ca7951a0c6b1d181710f769e4d76d34fe.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 33707,
+              "name": "World of Warcraft",
+              "release_date": 1101139200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/1bc2875fdfd780f36f2d86be72c40678.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/844477": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 844477,
+            "style": "alternate",
+            "width": 920,
+            "height": 430,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/1bc2875fdfd780f36f2d86be72c40678.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/1bc2875fdfd780f36f2d86be72c40678.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1789998931,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Red_Tempest",
+              "steam64": "76561197963781112",
+              "avatar": "https://avatars.steamstatic.com/68929e0ca7951a0c6b1d181710f769e4d76d34fe.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 33707,
+              "name": "World of Warcraft",
+              "release_date": 1101139200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/hero/5bbb459010a97f369de3623df112eaea.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/hero/184625": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 184625,
+            "style": "alternate",
+            "width": 1920,
+            "height": 620,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/hero/5bbb459010a97f369de3623df112eaea.png",
+            "thumb": "https://cdn2.steamgriddb.com/hero_thumb/5bbb459010a97f369de3623df112eaea.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1789998937,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Red_Tempest",
+              "steam64": "76561197963781112",
+              "avatar": "https://avatars.steamstatic.com/68929e0ca7951a0c6b1d181710f769e4d76d34fe.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 33707,
+              "name": "World of Warcraft",
+              "release_date": 1101139200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/logo/34ace674018c0d0f507f5a13e8c209f2.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/logo/186149": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 186149,
+            "style": "official",
+            "width": 496,
+            "height": 406,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/logo/34ace674018c0d0f507f5a13e8c209f2.png",
+            "thumb": "https://cdn2.steamgriddb.com/logo_thumb/34ace674018c0d0f507f5a13e8c209f2.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 3,
+            "can_vote": false,
+            "date": 1793818890,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Xfedis",
+              "steam64": "76561198044342608",
+              "avatar": "https://avatars.steamstatic.com/e770ca381eec15a940f9f8d07682bdf4f94b5d9b.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 33707,
+              "name": "World of Warcraft",
+              "release_date": 1101139200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 34809,
+              "name": "Wow",
+              "date": 1795142685,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 3,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "Sacredeath",
+                "steam64": "76561198407942536",
+                "avatar": "https://avatars.steamstatic.com/c8c8695b07d359d7cb7ddfe828902b5c0b55a7b9.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 35010,
+              "name": "Battle.net",
+              "date": 1795666084,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 4,
+                "hero": 2,
+                "logo": 2,
+                "icon": 0
+              },
+              "author": {
+                "name": "zvi.io",
+                "steam64": "76561198036301148",
+                "avatar": "https://avatars.steamstatic.com/370aebc7b01ee1fbde9907d2d110fe417393c64a.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/icon/cb74daaecbd7e8cff69ae95ca505cf04.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/icon/121476": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 121476,
+            "style": "official",
+            "width": 256,
+            "height": 256,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>Extracted directly from the Battle.net client cache.</p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/icon/cb74daaecbd7e8cff69ae95ca505cf04.png",
+            "thumb": "https://cdn2.steamgriddb.com/icon_thumb/cb74daaecbd7e8cff69ae95ca505cf04.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 2,
+            "can_vote": false,
+            "date": 1789905054,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Macc",
+              "steam64": "76561198267565357",
+              "avatar": "https://avatars.steamstatic.com/54a32345a698831f2e8dc77343c477b67380873e.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 33707,
+              "name": "World of Warcraft",
+              "release_date": 1101139200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/b574920844adaedd4e3f8c5ba75430cc.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/844474": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 844474,
+            "style": "alternate",
+            "width": 600,
+            "height": 900,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/b574920844adaedd4e3f8c5ba75430cc.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/b574920844adaedd4e3f8c5ba75430cc.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 1,
+            "can_vote": false,
+            "date": 1789998930,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Red_Tempest",
+              "steam64": "76561197963781112",
+              "avatar": "https://avatars.steamstatic.com/68929e0ca7951a0c6b1d181710f769e4d76d34fe.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 33707,
+              "name": "World of Warcraft",
+              "release_date": 1101139200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/6e84a8f8fe63f3a9fc2d853b4309c27b.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/844476": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 844476,
+            "style": "alternate",
+            "width": 920,
+            "height": 430,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/6e84a8f8fe63f3a9fc2d853b4309c27b.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/6e84a8f8fe63f3a9fc2d853b4309c27b.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1789998931,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Red_Tempest",
+              "steam64": "76561197963781112",
+              "avatar": "https://avatars.steamstatic.com/68929e0ca7951a0c6b1d181710f769e4d76d34fe.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 33707,
+              "name": "World of Warcraft",
+              "release_date": 1101139200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/hero/bcbf0ba9d300518b288e6006c0812ea6.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/hero/184626": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 184626,
+            "style": "alternate",
+            "width": 1920,
+            "height": 620,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/hero/bcbf0ba9d300518b288e6006c0812ea6.png",
+            "thumb": "https://cdn2.steamgriddb.com/hero_thumb/bcbf0ba9d300518b288e6006c0812ea6.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 0,
+            "can_vote": false,
+            "date": 1789998938,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Red_Tempest",
+              "steam64": "76561197963781112",
+              "avatar": "https://avatars.steamstatic.com/68929e0ca7951a0c6b1d181710f769e4d76d34fe.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 33707,
+              "name": "World of Warcraft",
+              "release_date": 1101139200,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 33527,
+              "name": "wow",
+              "date": 1791825239,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "gadwOOd",
+                "steam64": "76561197979923695",
+                "avatar": "https://avatars.steamstatic.com/cb5093a39435c4c15583bd7f66fb7bcfe394c288.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 34091,
+              "name": "dferf",
+              "date": 1793286360,
+              "description": "sadf",
+              "description_parsed": "<p>sadf</p>\n",
+              "counts": {
+                "grid": 2,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "grashalm_hunter",
+                "steam64": "76561199020712069",
+                "avatar": "https://avatars.steamstatic.com/fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/356c41d28e278e936b46739712043616.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/312127": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 312127,
+            "style": "alternate",
+            "width": 600,
+            "height": 900,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/356c41d28e278e936b46739712043616.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/356c41d28e278e936b46739712043616.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 431,
+            "hearts": 9,
+            "can_vote": false,
+            "date": 1679680193,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "alextiley",
+              "steam64": "76561198004404671",
+              "avatar": "https://avatars.steamstatic.com/f9cf0cb7933c5d8bd3bdd1930c666862eb7d19f4.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 5248250,
+              "name": "Battle.net (Program)",
+              "release_date": 851990400,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 6599,
+              "name": "All Boops",
+              "date": 1672321345,
+              "description": "All grids i (sgd)boop",
+              "description_parsed": "<p>All grids i (sgd)boop</p>\n",
+              "counts": {
+                "grid": 1515,
+                "hero": 1016,
+                "logo": 1158,
+                "icon": 568
+              },
+              "author": {
+                "name": "Nickstar",
+                "steam64": "76561198850856929",
+                "avatar": "https://avatars.steamstatic.com/eb713872044a73ec9e0ce756488b14236b9bd507.jpg",
+                "badges": [
+                  {
+                    "id": 8,
+                    "name": "Flashbackpacker",
+                    "description": "Contributed to the the Flash Project.",
+                    "date": 1720449368,
+                    "isHidden": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": 7791,
+              "name": "BattleNet",
+              "date": 1680051691,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "12GaugeSavior",
+                "steam64": "76561198007035625",
+                "avatar": "https://avatars.steamstatic.com/2c016152f21a399fcbb67106eaee3a6a9d41158e.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 10580,
+              "name": "SteamDeck",
+              "date": 1701239437,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 7,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "oOSphinxOo",
+                "steam64": "76561197994469607",
+                "avatar": "https://avatars.steamstatic.com/c75814f3f9f638f4d2975a52293c297eb124e1bd.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 15399,
+              "name": "Steam app icon skins",
+              "date": 1730851341,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 4,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "purpose82",
+                "steam64": "76561198115545152",
+                "avatar": "https://avatars.steamstatic.com/0be38b216bc607a95cb00a8f2dc5a61a5c349551.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 18186,
+              "name": "Launchers",
+              "date": 1746741657,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 30,
+                "hero": 15,
+                "logo": 15,
+                "icon": 15
+              },
+              "author": {
+                "name": "3kole5",
+                "steam64": "76561198042865365",
+                "avatar": "https://avatars.steamstatic.com/4da56d4c500de8d0305ba6fd563c47926fc27c68.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 24464,
+              "name": "wpw",
+              "date": 1768270856,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "Neitsab",
+                "steam64": "76561198017537672",
+                "avatar": "https://avatars.steamstatic.com/7ac9397141d31c9ffe3b437cb92d2b37d1a51df6.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 25017,
+              "name": "steamgrid",
+              "date": 1769906407,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "SonicJutsu",
+                "steam64": "76561197972576715",
+                "avatar": "https://avatars.steamstatic.com/059f27b9bdf15392d8b0114d8d106bd430398cf2.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 26627,
+              "name": "Battle.net",
+              "date": 1773509743,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "yani9o",
+                "steam64": "76561198017776066",
+                "avatar": "https://avatars.steamstatic.com/7827f50cd3b3afab25301ba51ff0cce56c3c9cd0.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 28769,
+              "name": "What I use",
+              "date": 1778857629,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "chanku",
+                "steam64": "76561198046534998",
+                "avatar": "https://avatars.steamstatic.com/fef49e7fa7e1997310d705b2a6158ff8dc1cdfeb.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 30775,
+              "name": "All",
+              "date": 1783799747,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "NiteRav",
+                "steam64": "76561197997160488",
+                "avatar": "https://avatars.steamstatic.com/a9b805df7aa8c02faa0be0efce7aec1b55e7e05c.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 32820,
+              "name": "Blizzard",
+              "date": 1789651967,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "rawk22",
+                "steam64": "76561197970386891",
+                "avatar": "https://avatars.steamstatic.com/4d48dcd16cb23f20d8f86bac95dc0e2c067c5119.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 32844,
+              "name": "Battle.Net",
+              "date": 1789699441,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 1,
+                "logo": 1,
+                "icon": 2
+              },
+              "author": {
+                "name": "zenastoy",
+                "steam64": "76561198049194489",
+                "avatar": "https://avatars.steamstatic.com/1043d904e6ed34a509e92e789ff15860c25a6325.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/95dc580680cdd8578951011c081121c4.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/312160": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 312160,
+            "style": "alternate",
+            "width": 920,
+            "height": 430,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/grid/95dc580680cdd8578951011c081121c4.png",
+            "thumb": "https://cdn2.steamgriddb.com/thumb/95dc580680cdd8578951011c081121c4.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 376,
+            "hearts": 4,
+            "can_vote": false,
+            "date": 1679682865,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "alextiley",
+              "steam64": "76561198004404671",
+              "avatar": "https://avatars.steamstatic.com/f9cf0cb7933c5d8bd3bdd1930c666862eb7d19f4.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 5248250,
+              "name": "Battle.net (Program)",
+              "release_date": 851990400,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 6599,
+              "name": "All Boops",
+              "date": 1672321345,
+              "description": "All grids i (sgd)boop",
+              "description_parsed": "<p>All grids i (sgd)boop</p>\n",
+              "counts": {
+                "grid": 1515,
+                "hero": 1016,
+                "logo": 1158,
+                "icon": 568
+              },
+              "author": {
+                "name": "Nickstar",
+                "steam64": "76561198850856929",
+                "avatar": "https://avatars.steamstatic.com/eb713872044a73ec9e0ce756488b14236b9bd507.jpg",
+                "badges": [
+                  {
+                    "id": 8,
+                    "name": "Flashbackpacker",
+                    "description": "Contributed to the the Flash Project.",
+                    "date": 1720449368,
+                    "isHidden": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": 7791,
+              "name": "BattleNet",
+              "date": 1680051691,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "12GaugeSavior",
+                "steam64": "76561198007035625",
+                "avatar": "https://avatars.steamstatic.com/2c016152f21a399fcbb67106eaee3a6a9d41158e.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 18186,
+              "name": "Launchers",
+              "date": 1746741657,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 30,
+                "hero": 15,
+                "logo": 15,
+                "icon": 15
+              },
+              "author": {
+                "name": "3kole5",
+                "steam64": "76561198042865365",
+                "avatar": "https://avatars.steamstatic.com/4da56d4c500de8d0305ba6fd563c47926fc27c68.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 23870,
+              "name": "grids",
+              "date": 1766764842,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "hanook",
+                "steam64": "76561197970610651",
+                "avatar": "https://avatars.steamstatic.com/714e338dba0f941d10d57426c9567fe9315a1b39.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 26627,
+              "name": "Battle.net",
+              "date": 1773509743,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "yani9o",
+                "steam64": "76561198017776066",
+                "avatar": "https://avatars.steamstatic.com/7827f50cd3b3afab25301ba51ff0cce56c3c9cd0.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 32318,
+              "name": "Non Steam",
+              "date": 1788091595,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 3,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "The Lexor",
+                "steam64": "76561197960784437",
+                "avatar": "https://avatars.steamstatic.com/4efe1e4699f427f3dac9a9bf9d66c9968d91db66.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 32657,
+              "name": "steam",
+              "date": 1789175928,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 0,
+                "logo": 0,
+                "icon": 0
+              },
+              "author": {
+                "name": "SirWiki",
+                "steam64": "76561198165640399",
+                "avatar": "https://avatars.steamstatic.com/e8ef2b11eee5e2b7b13c3a82cbbbb5e4efdb454a.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 33105,
+              "name": "Fav",
+              "date": 1790484127,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 617,
+                "hero": 393,
+                "logo": 233,
+                "icon": 82
+              },
+              "author": {
+                "name": "ArtemisElysium",
+                "steam64": "76561198045017696",
+                "avatar": "https://avatars.steamstatic.com/12ea8087d546b3e5381b8cc6f7f28ccaaebc2c51.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/hero/aacab9ee55770f6bfdd8ec0a91d788b1.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/hero/136576": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 136576,
+            "style": "alternate",
+            "width": 3840,
+            "height": 1240,
+            "nsfw": false,
+            "humor": false,
+            "notes": null,
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/hero/aacab9ee55770f6bfdd8ec0a91d788b1.png",
+            "thumb": "https://cdn2.steamgriddb.com/hero_thumb/aacab9ee55770f6bfdd8ec0a91d788b1.jpg",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 0,
+            "hearts": 2,
+            "can_vote": false,
+            "date": 1747311025,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "SnarlyDig It",
+              "steam64": "76561198073056947",
+              "avatar": "https://avatars.steamstatic.com/6a88424231d995c2c4b266d13197a0ecad863d95.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 5248250,
+              "name": "Battle.net (Program)",
+              "release_date": 851990400,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 31913,
+              "name": "Battle.net",
+              "date": 1786896629,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 2,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "MonsieurJ",
+                "steam64": "76561198007608012",
+                "avatar": "https://avatars.steamstatic.com/6fc7c2ffed650bbd398ba8ab5a63fd6b374df637.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/logo/c828b4e93bd75e8f7307dbddedea6480.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/logo/42284": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 42284,
+            "style": "official",
+            "width": 1440,
+            "height": 220,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>2021 (white horizontal)</p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/logo/c828b4e93bd75e8f7307dbddedea6480.png",
+            "thumb": "https://cdn2.steamgriddb.com/logo_thumb/c828b4e93bd75e8f7307dbddedea6480.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 1017,
+            "hearts": 17,
+            "can_vote": false,
+            "date": 1630919816,
+            "mime": "image/png",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Crimroxs",
+              "steam64": "76561198058964116",
+              "avatar": "https://avatars.steamstatic.com/f336b7dde3a391b9da98a7ee7d74d4bc204496c6.jpg",
+              "badges": []
+            },
+            "game": {
+              "id": 5248250,
+              "name": "Battle.net (Program)",
+              "release_date": 851990400,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 1480,
+              "name": "Blizzard Entertainment",
+              "date": 1605225940,
+              "description": "Official logos, icons and cover art used as Grids/Heroes",
+              "description_parsed": "<p>Official logos, icons and cover art used as Grids/Heroes</p>\n",
+              "counts": {
+                "grid": 93,
+                "hero": 42,
+                "logo": 177,
+                "icon": 82
+              },
+              "author": {
+                "name": "Crimroxs",
+                "steam64": "76561198058964116",
+                "avatar": "https://avatars.steamstatic.com/f336b7dde3a391b9da98a7ee7d74d4bc204496c6.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 5701,
+              "name": "Steam Deck",
+              "date": 1665615629,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 4,
+                "hero": 2,
+                "logo": 2,
+                "icon": 2
+              },
+              "author": {
+                "name": "Hardlyaaron",
+                "steam64": "76561198026878618",
+                "avatar": "https://avatars.steamstatic.com/840c3970f5b4c73c0f2038d910c4e75263de622b.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 5877,
+              "name": "1",
+              "date": 1666839963,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "lemonie",
+                "steam64": "76561197977152055",
+                "avatar": "https://avatars.steamstatic.com/f912e0240e8c34759b874d486d73d86b11bda61b.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 6599,
+              "name": "All Boops",
+              "date": 1672321345,
+              "description": "All grids i (sgd)boop",
+              "description_parsed": "<p>All grids i (sgd)boop</p>\n",
+              "counts": {
+                "grid": 1515,
+                "hero": 1016,
+                "logo": 1158,
+                "icon": 568
+              },
+              "author": {
+                "name": "Nickstar",
+                "steam64": "76561198850856929",
+                "avatar": "https://avatars.steamstatic.com/eb713872044a73ec9e0ce756488b14236b9bd507.jpg",
+                "badges": [
+                  {
+                    "id": 8,
+                    "name": "Flashbackpacker",
+                    "description": "Contributed to the the Flash Project.",
+                    "date": 1720449368,
+                    "isHidden": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": 6721,
+              "name": "blizzard",
+              "date": 1672778830,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 3,
+                "hero": 2,
+                "logo": 2,
+                "icon": 1
+              },
+              "author": {
+                "name": "kalgash",
+                "steam64": "76561198041305407",
+                "avatar": "https://avatars.steamstatic.com/eecb34e26ea59067475bc411c73da82162960079.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 7943,
+              "name": "battlenet",
+              "date": 1681335816,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "Linkeree",
+                "steam64": "76561198010517457",
+                "avatar": "https://avatars.steamstatic.com/02824a7f6e98b080c3dafb134741aa49609895c0.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 13750,
+              "name": "Non-Steam Apps",
+              "date": 1721177291,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 15,
+                "hero": 17,
+                "logo": 12,
+                "icon": 11
+              },
+              "author": {
+                "name": "Kedavix",
+                "steam64": "76561198047746609",
+                "avatar": "https://avatars.steamstatic.com/8f9500c27fca526ab9a2a3fcbd4d58e74ed087b2.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 16231,
+              "name": "SteamDeck",
+              "date": 1736111254,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 10,
+                "hero": 3,
+                "logo": 5,
+                "icon": 5
+              },
+              "author": {
+                "name": "Ochsenziemer",
+                "steam64": "76561197971813281",
+                "avatar": "https://avatars.steamstatic.com/877d02c64f6f56bd76e73cbe1e5663f55e980b15.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 23970,
+              "name": "Battle.net",
+              "date": 1767108564,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 3,
+                "hero": 0,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "Clynlyn",
+                "steam64": "76561197996203300",
+                "avatar": "https://avatars.steamstatic.com/961c73c3c45bbe48a9b1bf20bc97ffda671fb8ed.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 26627,
+              "name": "Battle.net",
+              "date": 1773509743,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "yani9o",
+                "steam64": "76561198017776066",
+                "avatar": "https://avatars.steamstatic.com/7827f50cd3b3afab25301ba51ff0cce56c3c9cd0.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 27624,
+              "name": "Battle.net",
+              "date": 1775708434,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "Wolva",
+                "steam64": "76561198081898508",
+                "avatar": "https://avatars.steamstatic.com/a41301d4b9e1d39dda8f88f1c057b74f846482c7.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 32788,
+              "name": "Custom",
+              "date": 1789563382,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 10,
+                "hero": 5,
+                "logo": 5,
+                "icon": 4
+              },
+              "author": {
+                "name": "Lvsithor",
+                "steam64": "76561198097826740",
+                "avatar": "https://avatars.steamstatic.com/8cde4bc9980d733f46ce6b7c6437dd81302bb93e.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/icon/937ea3f7714dc0d01475da7bff33b596/32/256x256.png": {
+      "status": 200,
+      "head": "iVBORw0KGgoAAAANSUhEUg=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/icon/7238": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": {
+            "id": 7238,
+            "style": "official",
+            "width": 0,
+            "height": 0,
+            "nsfw": false,
+            "humor": false,
+            "notes": "<p>2021 icon</p>\n",
+            "language": "en",
+            "url": "https://cdn2.steamgriddb.com/icon/937ea3f7714dc0d01475da7bff33b596.ico",
+            "thumb": "https://cdn2.steamgriddb.com/icon/937ea3f7714dc0d01475da7bff33b596/32/256x256.png",
+            "lock": false,
+            "epilepsy": false,
+            "upvotes": 0,
+            "downvotes": 0,
+            "downloads": 2393,
+            "hearts": 11,
+            "can_vote": false,
+            "date": 1630918680,
+            "mime": "image/vnd.microsoft.icon",
+            "is_animated": false,
+            "is_deleted": false,
+            "animation_type": null,
+            "processing": false,
+            "show_boop": false,
+            "author": {
+              "name": "Crimroxs",
+              "steam64": "76561198058964116",
+              "avatar": "https://avatars.steamstatic.com/f336b7dde3a391b9da98a7ee7d74d4bc204496c6.jpg",
+              "badges": []
+            },
+            "extra_data": {
+              "32": {
+                "16": "https://cdn2.steamgriddb.com/icon/937ea3f7714dc0d01475da7bff33b596/32/16x16.png",
+                "24": "https://cdn2.steamgriddb.com/icon/937ea3f7714dc0d01475da7bff33b596/32/24x24.png",
+                "32": "https://cdn2.steamgriddb.com/icon/937ea3f7714dc0d01475da7bff33b596/32/32x32.png",
+                "48": "https://cdn2.steamgriddb.com/icon/937ea3f7714dc0d01475da7bff33b596/32/48x48.png",
+                "64": "https://cdn2.steamgriddb.com/icon/937ea3f7714dc0d01475da7bff33b596/32/64x64.png",
+                "128": "https://cdn2.steamgriddb.com/icon/937ea3f7714dc0d01475da7bff33b596/32/128x128.png",
+                "256": "https://cdn2.steamgriddb.com/icon/937ea3f7714dc0d01475da7bff33b596/32/256x256.png"
+              }
+            },
+            "game": {
+              "id": 5248250,
+              "name": "Battle.net (Program)",
+              "release_date": 851990400,
+              "types": [],
+              "verified": true
+            }
+          },
+          "collections": [
+            {
+              "id": 1480,
+              "name": "Blizzard Entertainment",
+              "date": 1605225940,
+              "description": "Official logos, icons and cover art used as Grids/Heroes",
+              "description_parsed": "<p>Official logos, icons and cover art used as Grids/Heroes</p>\n",
+              "counts": {
+                "grid": 93,
+                "hero": 42,
+                "logo": 177,
+                "icon": 82
+              },
+              "author": {
+                "name": "Crimroxs",
+                "steam64": "76561198058964116",
+                "avatar": "https://avatars.steamstatic.com/f336b7dde3a391b9da98a7ee7d74d4bc204496c6.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 4845,
+              "name": "Steam Deck",
+              "date": 1658261016,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 10,
+                "hero": 2,
+                "logo": 0,
+                "icon": 1
+              },
+              "author": {
+                "name": "kilbasar",
+                "steam64": "76561198007474583",
+                "avatar": "https://avatars.steamstatic.com/2a84698d076c6db95aee54437324d871aed90993.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 5701,
+              "name": "Steam Deck",
+              "date": 1665615629,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 4,
+                "hero": 2,
+                "logo": 2,
+                "icon": 2
+              },
+              "author": {
+                "name": "Hardlyaaron",
+                "steam64": "76561198026878618",
+                "avatar": "https://avatars.steamstatic.com/840c3970f5b4c73c0f2038d910c4e75263de622b.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 5877,
+              "name": "1",
+              "date": 1666839963,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "lemonie",
+                "steam64": "76561197977152055",
+                "avatar": "https://avatars.steamstatic.com/f912e0240e8c34759b874d486d73d86b11bda61b.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 6599,
+              "name": "All Boops",
+              "date": 1672321345,
+              "description": "All grids i (sgd)boop",
+              "description_parsed": "<p>All grids i (sgd)boop</p>\n",
+              "counts": {
+                "grid": 1515,
+                "hero": 1016,
+                "logo": 1158,
+                "icon": 568
+              },
+              "author": {
+                "name": "Nickstar",
+                "steam64": "76561198850856929",
+                "avatar": "https://avatars.steamstatic.com/eb713872044a73ec9e0ce756488b14236b9bd507.jpg",
+                "badges": [
+                  {
+                    "id": 8,
+                    "name": "Flashbackpacker",
+                    "description": "Contributed to the the Flash Project.",
+                    "date": 1720449368,
+                    "isHidden": false
+                  }
+                ]
+              }
+            },
+            {
+              "id": 7158,
+              "name": "mycollection",
+              "date": 1675976930,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 3,
+                "hero": 0,
+                "logo": 0,
+                "icon": 2
+              },
+              "author": {
+                "name": "Daugrimm",
+                "steam64": "76561198118411556",
+                "avatar": "https://avatars.steamstatic.com/3e0565df63fe7dfd4f00a04bba838305cfccf230.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 7943,
+              "name": "battlenet",
+              "date": 1681335816,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "Linkeree",
+                "steam64": "76561198010517457",
+                "avatar": "https://avatars.steamstatic.com/02824a7f6e98b080c3dafb134741aa49609895c0.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 8464,
+              "name": "games img",
+              "date": 1685267368,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 11,
+                "hero": 3,
+                "logo": 3,
+                "icon": 2
+              },
+              "author": {
+                "name": "monti1091",
+                "steam64": "76561199017437561",
+                "avatar": "https://avatars.steamstatic.com/c8c8695b07d359d7cb7ddfe828902b5c0b55a7b9.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 11302,
+              "name": "Non-Steam Games",
+              "date": 1706218509,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 17,
+                "hero": 12,
+                "logo": 0,
+                "icon": 14
+              },
+              "author": {
+                "name": "The Angry Squid",
+                "steam64": "76561198056736606",
+                "avatar": "https://avatars.steamstatic.com/939229e4f09ef1c3df85065cd9df603b80392d31.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 12958,
+              "name": "new",
+              "date": 1715951138,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 0,
+                "hero": 0,
+                "logo": 0,
+                "icon": 1
+              },
+              "author": {
+                "name": "Elsapaf",
+                "steam64": "76561198090139021",
+                "avatar": "https://avatars.steamstatic.com/8dfe278c7493b6984540e57ecd57b791df13841e.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 13750,
+              "name": "Non-Steam Apps",
+              "date": 1721177291,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 15,
+                "hero": 17,
+                "logo": 12,
+                "icon": 11
+              },
+              "author": {
+                "name": "Kedavix",
+                "steam64": "76561198047746609",
+                "avatar": "https://avatars.steamstatic.com/8f9500c27fca526ab9a2a3fcbd4d58e74ed087b2.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 13963,
+              "name": "Battle.net",
+              "date": 1722707523,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 2,
+                "hero": 2,
+                "logo": 1,
+                "icon": 2
+              },
+              "author": {
+                "name": "Rocksaint",
+                "steam64": "76561198092329589",
+                "avatar": "https://avatars.steamstatic.com/9996a2ffae6329bfda62e2200f763b173c4c7546.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 16213,
+              "name": "Non-Steam Icons",
+              "date": 1736003703,
+              "description": "Battle.net and others icons.",
+              "description_parsed": "<p>Battle.net and others icons.</p>\n",
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 1,
+                "icon": 2
+              },
+              "author": {
+                "name": "LordTyrannos",
+                "steam64": "76561198094219059",
+                "avatar": "https://avatars.steamstatic.com/f2a94cb2ec876229b75449851e56ede273358be7.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 16231,
+              "name": "SteamDeck",
+              "date": 1736111254,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 10,
+                "hero": 3,
+                "logo": 5,
+                "icon": 5
+              },
+              "author": {
+                "name": "Ochsenziemer",
+                "steam64": "76561197971813281",
+                "avatar": "https://avatars.steamstatic.com/877d02c64f6f56bd76e73cbe1e5663f55e980b15.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 18186,
+              "name": "Launchers",
+              "date": 1746741657,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 30,
+                "hero": 15,
+                "logo": 15,
+                "icon": 15
+              },
+              "author": {
+                "name": "3kole5",
+                "steam64": "76561198042865365",
+                "avatar": "https://avatars.steamstatic.com/4da56d4c500de8d0305ba6fd563c47926fc27c68.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 27624,
+              "name": "Battle.net",
+              "date": 1775708434,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "Wolva",
+                "steam64": "76561198081898508",
+                "avatar": "https://avatars.steamstatic.com/a41301d4b9e1d39dda8f88f1c057b74f846482c7.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 32788,
+              "name": "Custom",
+              "date": 1789563382,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 10,
+                "hero": 5,
+                "logo": 5,
+                "icon": 4
+              },
+              "author": {
+                "name": "Lvsithor",
+                "steam64": "76561198097826740",
+                "avatar": "https://avatars.steamstatic.com/8cde4bc9980d733f46ce6b7c6437dd81302bb93e.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 32820,
+              "name": "Blizzard",
+              "date": 1789651967,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "rawk22",
+                "steam64": "76561197970386891",
+                "avatar": "https://avatars.steamstatic.com/4d48dcd16cb23f20d8f86bac95dc0e2c067c5119.jpg",
+                "badges": []
+              }
+            },
+            {
+              "id": 34271,
+              "name": "battle.net",
+              "date": 1793827218,
+              "description": "",
+              "description_parsed": null,
+              "counts": {
+                "grid": 1,
+                "hero": 1,
+                "logo": 1,
+                "icon": 1
+              },
+              "author": {
+                "name": "Snadrian",
+                "steam64": "76561198279531488",
+                "avatar": "https://avatars.steamstatic.com/2d4955f70a7ea8b3382de1ec119e691a8725e898.jpg",
+                "badges": []
+              }
+            }
+          ],
+          "logs": [],
+          "archive": null,
+          "dmca": false,
+          "dmca_text": null
+        }
+      }
+    },
+    "https://cdn2.steamgriddb.com/grid/00000000000000000000000000000000.png": {
+      "status": 404,
+      "head": "ewogICJjb2RlIjogIm5vdA=="
+    },
+    "https://www.steamgriddb.com/api/public/asset/grid/999999999": {
+      "status": 200,
+      "json": {
+        "success": true,
+        "data": {
+          "asset": null,
+          "collections": [],
+          "logs": [],
+          "archive": null
+        }
+      }
+    }
+  }
+}

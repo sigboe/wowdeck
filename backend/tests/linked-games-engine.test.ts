@@ -321,6 +321,15 @@ test("removing a found game fires linkedGames.changed", async () => {
   expect(f.events).toEqual([{ enabled: true, playOwner: "wowdeck", games: [], removed: [{ appId: WOW, name: "World of Warcraft" }] }]);
 });
 
+test("removing the installation a game was found for unlinks it and fires linkedGames.changed", async () => {
+  const f = await fixture();
+  const [installation] = (await f.engine.call("installations.list", {})).installations;
+  f.events.splice(0);
+  await f.engine.call("installations.remove", { installationId: installation!.id });
+  expect(f.events).toEqual([{ enabled: true, playOwner: "wowdeck", games: [], removed: [] }]);
+  expect((await f.linked()).games).toEqual([]);
+});
+
 test("a found game the player had also added is removed in full", async () => {
   // Added while Steam gave the shortcut no name; named later, a scan found it.
   const f = await fixture({ shortcuts: (launcher) => [{ appId: WOW, name: "", exe: launcher }] });

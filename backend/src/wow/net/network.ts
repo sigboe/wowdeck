@@ -206,6 +206,12 @@ export class NetworkClient {
     return res.text();
   }
 
+  /** The body as bytes (a binary file), with getText's retries, timeout and `maxBytes`. */
+  async getBytes(url: string, options: RequestOptions = {}): Promise<Uint8Array> {
+    const res = await this.requestWithRetry("GET", url, options);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
   /**
    * Stream a download to a file, reporting progress after every chunk.
    * Returns the byte count written. The body goes to disk as it arrives

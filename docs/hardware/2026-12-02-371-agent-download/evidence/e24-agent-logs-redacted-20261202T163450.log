@@ -1,0 +1,1375 @@
+--- Agent-20261202T163450.log: 424312 bytes, 16725 lines ---
+    1: [I 2026-12-02 16:34:50.0896] Agent started as Administrator
+    2: [I 2026-12-02 16:34:50.0897] Argument[0]: '--internalclienttools'
+    3: [I 2026-12-02 16:34:51.0100] Attempting to read local game data and states from 'C:/ProgramData/Battle.net/Agent/product.db'
+    4: [W 2026-12-02 16:34:51.0101] Failed to read Install Info from 'C:/ProgramData/Battle.net/Agent/.build.info'
+    5: [W 2026-12-02 16:34:51.0101] Failed to read Install Info from 'C:/Program Files (x86)/Battle.net/.build.info'
+    6: [I 2026-12-02 16:34:51.0120] Handle Event: "update agent event"
+    7: [I 2026-12-02 16:34:51.0121] Handle Event: "version refresh event"
+    8: [I 2026-12-02 16:34:51.0121] Checking Network Connection status to https://us.version.battle.net/agent
+    9: [I 2026-12-02 16:34:51.0145] Request GET /agent 
+   10: Response 200 (0.1450 ms): {
+   12:   "opt_in_feedback": true,
+   13:   "pid": 336,
+   14:   "region": "us",
+   16:   "state": 1007,
+   17:   "type": "retail",
+   18:   "user_id": "<masked:40>",
+   19:   "user_name": "<masked:40>",
+   20:   "version": "2.42.1.9886"
+   21: }
+   22: [I 2026-12-02 16:34:51.0501] Network Connection Response to https://us.version.battle.net/agent - CURL error: 0, Status Code: 404
+   23: [I 2026-12-02 16:34:51.0616] Executing operation: emergency_fix_com_flags <masked:42> AppIdFlags = 0
+   24: [I 2026-12-02 16:34:51.0616] Executing operation:validate_helper_service
+   25: [W 2026-12-02 16:34:51.0620] Build marked non-playable for agent: Failed Install Handler - 2110
+   26: [I 2026-12-02 16:34:51.0913] Request GET /agent 
+   27: Response 200 (0.2210 ms): {
+   29:   "opt_in_feedback": true,
+   30:   "pid": 336,
+   31:   "region": "us",
+   33:   "state": 1004,
+   34:   "type": "retail",
+   35:   "user_id": "<masked:40>",
+   36:   "user_name": "<masked:40>",
+   37:   "version": "2.42.1.9886"
+   38: }
+   39: [I 2026-12-02 16:34:53.0484] Request POST /install {
+   40:   "instructions_patch_url": "http://us.patch.battle.net:1119/wow_classic_era",
+   41:   "instructions_product": "NGDP",
+   42:   "uid": "wow_classic_era"
+   43: }
+   44: Response 201 (287.1970 ms): {
+   45:   "form": {
+   46:     "authentication": {
+   47:       "error": 0
+   48:     },
+   49:     "eula": {
+   50:       "error": 0,
+   51:       "eula": true
+   52:     },
+   53:     "finalized": false,
+   54:     "game_dir": {
+   55:       "default": "C:\\Program Files\\",
+   56:       "dirname": "World of Warcraft",
+   57:       "error": 0,
+   58:       "game_dir": "C:/Program Files/World of Warcraft",
+   59:       "required_space": 11500000000,
+   60:       "required_space_info": {
+   61:         "size": 0,
+   62:         "state": 1005
+   63:       },
+   64:       "warning": 0
+   65:     },
+   66:     "language": {
+   67:       "error": 704,
+   68:       "list": [
+   69:         "enUS",
+   70:         "esMX",
+   71:         "ptBR",
+   72:         "deDE",
+   73:         "esES",
+   74:         "frFR",
+   75:         "ruRU",
+   76:         "koKR",
+   77:         "zhTW",
+   78:         "zhCN"
+   79:       ],
+   80:       "speech": [
+   81:         "enUS",
+   82:         "esMX",
+   83:         "ptBR",
+   84:         "deDE",
+   85:         "esES",
+   86:         "frFR",
+   87:         "ruRU",
+   88:         "koKR",
+   89:         "zhTW",
+   90:         "zhCN"
+   91:       ],
+   92:       "text": [
+   93:         "enUS",
+   94:         "esMX",
+   95:         "ptBR",
+   96:         "deDE",
+   97:         "esES",
+   98:         "frFR",
+   99:         "ruRU",
+  100:         "koKR",
+  101:         "zhTW",
+  102:         "zhCN"
+  103:       ]
+  104:     },
+  105:     "min_spec": {
+  106:       "allow_arm_emulation": true,
+  107:       "error": 0,
+  108:       "required_cpu_speed": [
+  109:         2600
+  110:       ],
+  111:       "required_os": "Windows 7",
+  112:       "required_ram": 2048,
+  113:       "required_subversion": 0,
+  114:       "requires_64bit": true
+  115:     },
+  116:     "shortcut": "all",
+  117:     "tome_path": {
+  118:       "error": 0
+  119:     }
+  120:   },
+  121:   "response_uri": "<masked:24>"
+  122: }
+  123: [W 2026-12-02 16:34:58.0582] Failed to get volume information for Z:<masked:25> of Warcraft Classic Era
+  124: [W 2026-12-02 16:34:58.0583] Failed to get volume information for Z:<masked:25> of Warcraft Classic Era
+  125: [W 2026-12-02 16:34:58.0586] Failed to get volume information for Z:<masked:25> of Warcraft Classic Era/_classic_era_
+  126: [I 2026-12-02 16:34:58.0586] Executing operation: create_folder folderPath="Z:<masked:25> of Warcraft Classic Era/_classic_era_"
+  127: [W 2026-12-02 16:34:58.0589] Failed to get volume information for Z:<masked:25> of Warcraft Classic Era/Data
+  128: [I 2026-12-02 16:34:58.0589] Executing operation: create_folder folderPath="Z:<masked:25> of Warcraft Classic Era/Data"
+  129: [I 2026-12-02 16:34:58.0596] Request POST <masked:24> {
+  130:   "account_country": "USA",
+  131:   "finalized": true,
+  132:   "game_dir": "Z:<masked:25> of Warcraft Classic Era",
+  133:   "geo_ip_country": "US",
+  134:   "language": [
+  135:     "enus"
+  136:   ],
+  137:   "selected_asset_locale": "enus",
+  138:   "selected_locale": "enus",
+  139:   "shortcut": "none",
+  140:   "tome_torrent": ""
+  141: }
+  142: Response 200 (19.1680 ms): {
+  143:   "response_uri": "<masked:24>",
+  144:   "result_uri": "/game/wow_classic_era"
+  145: }
+  146: [W 2026-12-02 16:34:58.0599] Failed to get volume information for Z:<masked:25> of Warcraft Classic Era
+  147: [W 2026-12-02 16:34:58.0601] Failed to get volume information for Z:<masked:25> of Warcraft Classic Era/_classic_era_
+  148: [W 2026-12-02 16:34:58.0602] Failed to get volume information for Z:<masked:25> of Warcraft Classic Era
+  149: [W 2026-12-02 16:34:58.0606] Failed to get volume information for Z:<masked:25> of Warcraft Classic Era/_classic_era_
+  150: [W 2026-12-02 16:34:58.0608] Failed to get volume information for Z:<masked:25> of Warcraft Classic Era/Data
+  151: [I 2026-12-02 16:34:58.0612] Executing operation: create_folder folderPath="Z:<masked:25> of Warcraft Classic Era/Data/"
+  152: [I 2026-12-02 16:34:58.0613] Executing operation: create_folder folderPath="Z:<masked:25> of Warcraft Classic Era/_classic_era_"
+  153: [I 2026-12-02 16:35:00.0890] Request GET <masked:24> 
+  154: Response 200 (0.4000 ms): {
+  155:   "active_config_key": "<masked:32>",
+  156:   "<masked:29>": false,
+  157:   "<masked:28>": false,
+  158:   "branch": "",
+  159:   "current_version": 70576,
+  160:   "download_complete": false,
+  161:   "download_rate": 0,
+  162:   "download_remaining": 0,
+  163:   "estimated_time_in_sec": 16979,
+  164:   "extended_status": {
+  165:     "current": 19782608,
+  166:     "state": 3,
+  167:     "total": 189569105,
+  168:     "unit_type": "bytes"
+  169:   },
+  170:   "ignore_disc": false,
+  171:   "installed": false,
+  172:   "local_version": "",
+  173:   "needs_rebase": false,
+  174:   "<masked:26>": false,
+  175:   "paused": false,
+  176:   "playable": false,
+  177:   "playable_progress": 0.0,
+  178:   "product_family": "wow",
+  179:   "progress": 0.0,
+  180:   "region": "us",
+  181:   "regional_version_info": {
+  182:     "cn": {
+  183:       "config_key": "<masked:32>",
+  184:       "display_version": "1.15.9.70576",
+  185:       "playable": false
+  186:     },
+  187:     "eu": {
+  188:       "config_key": "<masked:32>",
+  189:       "display_version": "1.15.9.70576",
+  190:       "playable": false
+  191:     },
+  192:     "kr": {
+  193:       "config_key": "<masked:32>",
+  194:       "display_version": "1.15.9.70576",
+  195:       "playable": false
+  196:     },
+  197:     "tw": {
+  198:       "config_key": "<masked:32>",
+  199:       "display_version": "1.15.9.70576",
+  200:       "playable": false
+  201:     },
+  202:     "us": {
+  203:       "config_key": "<masked:32>",
+  204:       "display_version": "1.15.9.70576",
+  205:       "playable": false,
+  206:       "selected": true
+  207:     }
+  208:   },
+  209:   "shared_container_info": {
+  210:     "subpath": "_classic_era_"
+  211:   },
+  212:   "state": 1003,
+  213:   "using_media": false,
+  214:   "write_rate": 0
+  215: }
+  216: [I 2026-12-02 16:35:03.0178] Request GET <masked:24> 
+  217: Response 200 (0.5570 ms): {
+  218:   "active_config_key": "<masked:32>",
+  219:   "<masked:29>": false,
+  220:   "<masked:28>": false,
+  221:   "branch": "",
+  222:   "current_version": 70576,
+  223:   "download_complete": false,
+  224:   "download_rate": 0,
+  225:   "download_remaining": 0,
+  226:   "estimated_time_in_sec": 14928,
+  227:   "extended_status": {
+  228:     "current": 47366028,
+  229:     "state": 3,
+  230:     "total": 189569105,
+  231:     "unit_type": "bytes"
+  232:   },
+  233:   "ignore_disc": false,
+  234:   "installed": false,
+  235:   "local_version": "",
+  236:   "needs_rebase": false,
+  237:   "<masked:26>": false,
+  238:   "paused": false,
+  239:   "playable": false,
+  240:   "playable_progress": 0.0,
+  241:   "product_family": "wow",
+  242:   "progress": 0.0,
+  243:   "region": "us",
+  244:   "regional_version_info": {
+  245:     "cn": {
+  246:       "config_key": "<masked:32>",
+  247:       "display_version": "1.15.9.70576",
+  248:       "playable": false
+  249:     },
+  250:     "eu": {
+  251:       "config_key": "<masked:32>",
+  252:       "display_version": "1.15.9.70576",
+  253:       "playable": false
+  254:     },
+  255:     "kr": {
+  256:       "config_key": "<masked:32>",
+  257:       "display_version": "1.15.9.70576",
+  258:       "playable": false
+  259:     },
+  260:     "tw": {
+  261:       "config_key": "<masked:32>",
+  262:       "display_version": "1.15.9.70576",
+  263:       "playable": false
+  264:     },
+  265:     "us": {
+  266:       "config_key": "<masked:32>",
+  267:       "display_version": "1.15.9.70576",
+  268:       "playable": false,
+  269:       "selected": true
+  270:     }
+  271:   },
+  272:   "shared_container_info": {
+  273:     "subpath": "_classic_era_"
+  274:   },
+  275:   "state": 1003,
+  276:   "using_media": false,
+  277:   "write_rate": 0
+  278: }
+  279: [I 2026-12-02 16:35:05.0470] Request GET <masked:24> 
+  280: Response 200 (0.4910 ms): {
+  281:   "active_config_key": "<masked:32>",
+  282:   "<masked:29>": false,
+  283:   "<masked:28>": false,
+  284:   "branch": "",
+  285:   "current_version": 70576,
+  286:   "download_complete": false,
+  287:   "download_rate": 0,
+  288:   "download_remaining": 0,
+  289:   "estimated_time_in_sec": 12856,
+  290:   "extended_status": {
+  291:     "current": 75601332,
+  292:     "state": 3,
+  293:     "total": 189569105,
+  294:     "unit_type": "bytes"
+  295:   },
+  296:   "ignore_disc": false,
+  297:   "installed": false,
+  298:   "local_version": "",
+  299:   "needs_rebase": false,
+  300:   "<masked:26>": false,
+  301:   "paused": false,
+  302:   "playable": false,
+  303:   "playable_progress": 0.0,
+  304:   "product_family": "wow",
+  305:   "progress": 0.0,
+  306:   "region": "us",
+  307:   "regional_version_info": {
+  308:     "cn": {
+  309:       "config_key": "<masked:32>",
+  310:       "display_version": "1.15.9.70576",
+  311:       "playable": false
+  312:     },
+  313:     "eu": {
+  314:       "config_key": "<masked:32>",
+  315:       "display_version": "1.15.9.70576",
+  316:       "playable": false
+  317:     },
+  318:     "kr": {
+  319:       "config_key": "<masked:32>",
+  320:       "display_version": "1.15.9.70576",
+  321:       "playable": false
+  322:     },
+  323:     "tw": {
+  324:       "config_key": "<masked:32>",
+  325:       "display_version": "1.15.9.70576",
+  326:       "playable": false
+  327:     },
+  328:     "us": {
+  329:       "config_key": "<masked:32>",
+  330:       "display_version": "1.15.9.70576",
+  331:       "playable": false,
+  332:       "selected": true
+  333:     }
+  334:   },
+  335:   "shared_container_info": {
+  336:     "subpath": "_classic_era_"
+  337:   },
+  338:   "state": 1003,
+  339:   "using_media": false,
+  340:   "write_rate": 0
+  341: }
+  342: [I 2026-12-02 16:35:07.0761] Request GET <masked:24> 
+  343: Response 200 (0.4930 ms): {
+  344:   "active_config_key": "<masked:32>",
+  345:   "<masked:29>": false,
+  346:   "<masked:28>": false,
+  347:   "branch": "",
+  348:   "current_version": 70576,
+  349:   "download_complete": false,
+  350:   "download_rate": 0,
+  351:   "download_remaining": 0,
+  352:   "estimated_time_in_sec": 9351,
+  353:   "extended_status": {
+  354:     "current": 96067748,
+  355:     "state": 3,
+  356:     "total": 189569105,
+  357:     "unit_type": "bytes"
+  358:   },
+  359:   "ignore_disc": false,
+  360:   "installed": false,
+  361:   "local_version": "",
+  362:   "needs_rebase": false,
+  363:   "<masked:26>": false,
+  364:   "paused": false,
+  365:   "playable": false,
+  366:   "playable_progress": 0.0,
+  367:   "product_family": "wow",
+  368:   "progress": 0.0,
+  369:   "region": "us",
+  370:   "regional_version_info": {
+  371:     "cn": {
+  372:       "config_key": "<masked:32>",
+  373:       "display_version": "1.15.9.70576",
+  374:       "playable": false
+  375:     },
+  376:     "eu": {
+  377:       "config_key": "<masked:32>",
+  378:       "display_version": "1.15.9.70576",
+  379:       "playable": false
+  380:     },
+  381:     "kr": {
+  382:       "config_key": "<masked:32>",
+  383:       "display_version": "1.15.9.70576",
+  384:       "playable": false
+  385:     },
+  386:     "tw": {
+  387:       "config_key": "<masked:32>",
+  388:       "display_version": "1.15.9.70576",
+  389:       "playable": false
+  390:     },
+  391:     "us": {
+  392:       "config_key": "<masked:32>",
+  393:       "display_version": "1.15.9.70576",
+  394:       "playable": false,
+  395:       "selected": true
+  396:     }
+  397:   },
+  398:   "shared_container_info": {
+  399:     "subpath": "_classic_era_"
+  400:   },
+  401:   "state": 1003,
+  402:   "using_media": false,
+  403:   "write_rate": 0
+  404: }
+  405: [I 2026-12-02 16:35:10.0056] Request GET <masked:24> 
+  406: Response 200 (0.6680 ms): {
+  407:   "active_config_key": "<masked:32>",
+  408:   "<masked:29>": false,
+  409:   "<masked:28>": false,
+  410:   "branch": "",
+  411:   "current_version": 70576,
+  412:   "download_complete": false,
+  413:   "download_rate": 0,
+  414:   "download_remaining": 0,
+  415:   "estimated_time_in_sec": 7235,
+  416:   "extended_status": {
+  417:     "current": 124701964,
+  418:     "state": 3,
+  419:     "total": 189569105,
+  420:     "unit_type": "bytes"
+  421:   },
+  422:   "ignore_disc": false,
+  423:   "installed": false,
+  424:   "local_version": "",
+  425:   "needs_rebase": false,
+  426:   "<masked:26>": false,
+  427:   "paused": false,
+  428:   "playable": false,
+  429:   "playable_progress": 0.0,
+  430:   "product_family": "wow",
+  431:   "progress": 0.0,
+  432:   "region": "us",
+  433:   "regional_version_info": {
+  434:     "cn": {
+  435:       "config_key": "<masked:32>",
+  436:       "display_version": "1.15.9.70576",
+  437:       "playable": false
+  438:     },
+  439:     "eu": {
+  440:       "config_key": "<masked:32>",
+  441:       "display_version": "1.15.9.70576",
+  442:       "playable": false
+  443:     },
+  444:     "kr": {
+  445:       "config_key": "<masked:32>",
+  446:       "display_version": "1.15.9.70576",
+  447:       "playable": false
+  448:     },
+  449:     "tw": {
+  450:       "config_key": "<masked:32>",
+  451:       "display_version": "1.15.9.70576",
+  452:       "playable": false
+  453:     },
+  454:     "us": {
+  455:       "config_key": "<masked:32>",
+  456:       "display_version": "1.15.9.70576",
+  457:       "playable": false,
+  458:       "selected": true
+  459:     }
+  460:   },
+  461:   "shared_container_info": {
+  462:     "subpath": "_classic_era_"
+  463:   },
+  464:   "state": 1003,
+  465:   "using_media": false,
+  466:   "write_rate": 0
+  467: }
+  468: [I 2026-12-02 16:35:12.0355] Request GET <masked:24> 
+  469: Response 200 (0.6870 ms): {
+  470:   "active_config_key": "<masked:32>",
+  471:   "<masked:29>": false,
+  472:   "<masked:28>": false,
+  473:   "branch": "",
+  474:   "current_version": 70576,
+  475:   "download_complete": false,
+  476:   "download_rate": 0,
+  477:   "download_remaining": 0,
+  478:   "estimated_time_in_sec": 6347,
+  479:   "extended_status": {
+  480:     "current": 131088720,
+  481:     "state": 3,
+  482:     "total": 189569105,
+  483:     "unit_type": "bytes"
+  484:   },
+  485:   "ignore_disc": false,
+  486:   "installed": false,
+  487:   "local_version": "",
+  488:   "needs_rebase": false,
+  489:   "<masked:26>": false,
+  490:   "paused": false,
+  491:   "playable": false,
+  492:   "playable_progress": 0.0,
+  493:   "product_family": "wow",
+  494:   "progress": 0.0,
+  495:   "region": "us",
+  496:   "regional_version_info": {
+  497:     "cn": {
+  498:       "config_key": "<masked:32>",
+  499:       "display_version": "1.15.9.70576",
+  500:       "playable": false
+  501:     },
+  502:     "eu": {
+  503:       "config_key": "<masked:32>",
+  504:       "display_version": "1.15.9.70576",
+  505:       "playable": false
+  506:     },
+  507:     "kr": {
+  508:       "config_key": "<masked:32>",
+  509:       "display_version": "1.15.9.70576",
+  510:       "playable": false
+  511:     },
+  512:     "tw": {
+  513:       "config_key": "<masked:32>",
+  514:       "display_version": "1.15.9.70576",
+  515:       "playable": false
+  516:     },
+  517:     "us": {
+  518:       "config_key": "<masked:32>",
+  519:       "display_version": "1.15.9.70576",
+  520:       "playable": false,
+  521:       "selected": true
+  522:     }
+  523:   },
+  524:   "shared_container_info": {
+  525:     "subpath": "_classic_era_"
+  526:   },
+  527:   "state": 1003,
+  528:   "using_media": false,
+  529:   "write_rate": 0
+  530: }
+  531: [I 2026-12-02 16:35:14.0655] Request GET <masked:24> 
+  532: Response 200 (1.4570 ms): {
+  533:   "active_config_key": "<masked:32>",
+  534:   "<masked:29>": false,
+  535:   "<masked:28>": false,
+  536:   "branch": "",
+  537:   "current_version": 70576,
+  538:   "download_complete": false,
+  539:   "download_rate": 0,
+  540:   "download_remaining": 0,
+  541:   "estimated_time_in_sec": 3547,
+  542:   "extended_status": {
+  543:     "current": 154104636,
+  544:     "state": 3,
+  545:     "total": 189569105,
+  546:     "unit_type": "bytes"
+  547:   },
+  548:   "ignore_disc": false,
+  549:   "installed": false,
+  550:   "local_version": "",
+  551:   "needs_rebase": false,
+  552:   "<masked:26>": false,
+  553:   "paused": false,
+  554:   "playable": false,
+  555:   "playable_progress": 0.0,
+  556:   "product_family": "wow",
+  557:   "progress": 0.0,
+  558:   "region": "us",
+  559:   "regional_version_info": {
+  560:     "cn": {
+  561:       "config_key": "<masked:32>",
+  562:       "display_version": "1.15.9.70576",
+  563:       "playable": false
+  564:     },
+  565:     "eu": {
+  566:       "config_key": "<masked:32>",
+  567:       "display_version": "1.15.9.70576",
+  568:       "playable": false
+  569:     },
+  570:     "kr": {
+  571:       "config_key": "<masked:32>",
+  572:       "display_version": "1.15.9.70576",
+  573:       "playable": false
+  574:     },
+  575:     "tw": {
+  576:       "config_key": "<masked:32>",
+  577:       "display_version": "1.15.9.70576",
+  578:       "playable": false
+  579:     },
+  580:     "us": {
+  581:       "config_key": "<masked:32>",
+  582:       "display_version": "1.15.9.70576",
+  583:       "playable": false,
+  584:       "selected": true
+  585:     }
+  586:   },
+  587:   "shared_container_info": {
+  588:     "subpath": "_classic_era_"
+  589:   },
+  590:   "state": 1003,
+  591:   "using_media": false,
+  592:   "write_rate": 0
+  593: }
+  594: [I 2026-12-02 16:35:16.0945] Request GET <masked:24> 
+  595: Response 200 (0.5860 ms): {
+  596:   "active_config_key": "<masked:32>",
+  597:   "<masked:29>": false,
+  598:   "<masked:28>": false,
+  599:   "branch": "",
+  600:   "current_version": 70576,
+  601:   "download_complete": false,
+  602:   "download_rate": 0,
+  603:   "download_remaining": 0,
+  604:   "estimated_time_in_sec": 2356,
+    (600 shown, 96 masked, 4 dropped for a secret-looking word)
+--- AgentErrors-20261202T163450.log: 636 bytes, 5 lines ---
+    1: [W 2026-12-02 16:34:51.0100] Failed to read db info from 'C:/ProgramData/Battle.net/Agent/product.db.new'
+    2: [W 2026-12-02 16:34:58.0580] Failed to read db info from 'Z:<masked:25> of Warcraft Classic Era/.product.db.new'
+    3: [W 2026-12-02 16:34:58.0580] Failed to read db info from 'Z:<masked:25> of Warcraft Classic Era/.product.db'
+    4: [W 2026-12-02 16:34:58.0581] Failed to read db info from 'Z:<masked:25> of Warcraft Classic Era/.product.db.old'
+    5: [E 2026-12-02 16:35:56.0301] Win32 SetSecurityInfo(5) - 'MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\World of Warcraft Classic Era'
+    (5 shown, 3 masked, 0 dropped for a secret-looking word)
+--- AgentNGDP-20261202T163450.log: 932 bytes, 7 lines ---
+    1: [I 2026-12-02 16:34:58.0612] Start Update of wow_classic_era w/ tags (Windows x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus speech?<masked> x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus text?<masked>
+    2: [I 2026-12-02 16:35:19.0454] Starting update of 'wow_classic_era' at 'Z:<masked:25> of Warcraft Classic Era/_classic_era_'
+    3: [I 2026-12-02 16:35:19.0454] Start Update of bts w/ tags (Windows launcher?<masked> wow?<masked> US?<masked> acct-USA?<masked> geoip-US?<masked>
+    4: [I 2026-12-02 16:35:19.0705] Starting update of 'bts' at 'Z:<masked:25> of Warcraft Classic Era/.battle.net/.extract'
+    5: [W 2026-12-02 16:35:19.0756] Spent 0 seconds initializing tactBuildUpdateAsync for bts
+    6: [I 2026-12-02 16:35:20.0055] Running folder merge between 'Z:<masked:25> of Warcraft Classic Era/.battle.net/.extract' and 'Z:<masked:25> of Warcraft Classic Era'
+    7: [W 2026-12-02 16:35:20.0386] Spent 0 seconds initializing tactBuildUpdateAsync for wow_classic_era
+    (7 shown, 5 masked, 0 dropped for a secret-looking word)
+--- AgentUpdate-20261202T163450.log: 48228 bytes, 603 lines ---
+    1: [I 2026-12-02 16:35:20.0048] bts Update Progress - 1.0000 (1.0000)
+    2: [I 2026-12-02 16:35:21.0428] wow_classic_era Update Progress - 0.0042 (0.0042)
+    3: [I 2026-12-02 16:35:22.0052] wow_classic_era Update Progress - 0.0076 (0.0076)
+    4: [I 2026-12-02 16:35:22.0652] wow_classic_era Update Progress - 0.0109 (0.0109)
+    5: [I 2026-12-02 16:35:23.0256] wow_classic_era Update Progress - 0.0133 (0.0133)
+    6: [I 2026-12-02 16:35:24.0024] wow_classic_era Update Progress - 0.0161 (0.0161)
+    7: [I 2026-12-02 16:35:24.0713] wow_classic_era Update Progress - 0.0200 (0.0200)
+    8: [I 2026-12-02 16:35:25.0333] wow_classic_era Update Progress - 0.0224 (0.0224)
+    9: [I 2026-12-02 16:35:25.0962] wow_classic_era Update Progress - 0.0246 (0.0246)
+   10: [I 2026-12-02 16:35:26.0616] wow_classic_era Update Progress - 0.0275 (0.0275)
+   11: [I 2026-12-02 16:35:27.0218] wow_classic_era Update Progress - 0.0302 (0.0302)
+   12: [I 2026-12-02 16:35:28.0116] wow_classic_era Update Progress - 0.0329 (0.0329)
+   13: [I 2026-12-02 16:35:28.0723] wow_classic_era Update Progress - 0.0353 (0.0353)
+   14: [I 2026-12-02 16:35:29.0621] wow_classic_era Update Progress - 0.0381 (0.0381)
+   15: [I 2026-12-02 16:35:30.0247] wow_classic_era Update Progress - 0.0408 (0.0408)
+   16: [I 2026-12-02 16:35:31.0123] wow_classic_era Update Progress - 0.0440 (0.0440)
+   17: [I 2026-12-02 16:35:31.0749] wow_classic_era Update Progress - 0.0465 (0.0465)
+   18: [I 2026-12-02 16:35:32.0625] wow_classic_era Update Progress - 0.0495 (0.0495)
+   19: [I 2026-12-02 16:35:33.0252] wow_classic_era Update Progress - 0.0522 (0.0522)
+   20: [I 2026-12-02 16:35:34.0127] wow_classic_era Update Progress - 0.0555 (0.0555)
+   21: [I 2026-12-02 16:35:34.0763] wow_classic_era Update Progress - 0.0584 (0.0584)
+   22: [I 2026-12-02 16:35:35.0422] wow_classic_era Update Progress - 0.0605 (0.0605)
+   23: [I 2026-12-02 16:35:36.0128] wow_classic_era Update Progress - 0.0633 (0.0633)
+   24: [I 2026-12-02 16:35:36.0765] wow_classic_era Update Progress - 0.0664 (0.0664)
+   25: [I 2026-12-02 16:35:37.0371] wow_classic_era Update Progress - 0.0698 (0.0698)
+   26: [I 2026-12-02 16:35:38.0266] wow_classic_era Update Progress - 0.0721 (0.0721)
+   27: [I 2026-12-02 16:35:39.0121] wow_classic_era Update Progress - 0.0741 (0.0741)
+   28: [I 2026-12-02 16:35:40.0127] wow_classic_era Update Progress - 0.0797 (0.0797)
+   29: [I 2026-12-02 16:35:40.0773] wow_classic_era Update Progress - 0.0814 (0.0814)
+   30: [I 2026-12-02 16:35:41.0404] wow_classic_era Update Progress - 0.0831 (0.0831)
+   31: [I 2026-12-02 16:35:42.0128] wow_classic_era Update Progress - 0.0849 (0.0849)
+   32: [I 2026-12-02 16:35:42.0772] wow_classic_era Update Progress - 0.0865 (0.0865)
+   33: [I 2026-12-02 16:35:43.0380] wow_classic_era Update Progress - 0.0880 (0.0880)
+   34: [I 2026-12-02 16:35:44.0008] wow_classic_era Update Progress - 0.0897 (0.0897)
+   35: [I 2026-12-02 16:35:44.0615] wow_classic_era Update Progress - 0.0913 (0.0913)
+   36: [I 2026-12-02 16:35:45.0343] wow_classic_era Update Progress - 0.0932 (0.0932)
+   37: [I 2026-12-02 16:35:46.0086] wow_classic_era Update Progress - 0.0949 (0.0949)
+   38: [I 2026-12-02 16:35:46.0924] wow_classic_era Update Progress - 0.0963 (0.0963)
+   39: [I 2026-12-02 16:35:47.0679] wow_classic_era Update Progress - 0.0983 (0.0983)
+   40: [I 2026-12-02 16:35:48.0691] wow_classic_era Update Progress - 0.1009 (0.1009)
+   41: [I 2026-12-02 16:35:49.0404] wow_classic_era Update Progress - 0.1027 (0.1027)
+   42: [I 2026-12-02 16:35:50.0200] wow_classic_era Update Progress - 0.1048 (0.1048)
+   43: [I 2026-12-02 16:35:50.0935] wow_classic_era Update Progress - 0.1068 (0.1068)
+   44: [I 2026-12-02 16:35:51.0564] wow_classic_era Update Progress - 0.1082 (0.1082)
+   45: [I 2026-12-02 16:35:52.0295] wow_classic_era Update Progress - 0.1100 (0.1100)
+   46: [I 2026-12-02 16:35:56.0841] wow_classic_era Update Progress - 0.1116 (0.1116)
+   47: [I 2026-12-02 16:35:57.0441] wow_classic_era Update Progress - 0.1131 (0.1131)
+   48: [I 2026-12-02 16:35:58.0051] wow_classic_era Update Progress - 0.1147 (0.1147)
+   49: [I 2026-12-02 16:35:58.0652] wow_classic_era Update Progress - 0.1164 (0.1164)
+   50: [I 2026-12-02 16:35:59.0252] wow_classic_era Update Progress - 0.1179 (0.1179)
+   51: [I 2026-12-02 16:35:59.0855] wow_classic_era Update Progress - 0.1195 (0.1195)
+   52: [I 2026-12-02 16:36:00.0455] wow_classic_era Update Progress - 0.1211 (0.1211)
+   53: [I 2026-12-02 16:36:01.0059] wow_classic_era Update Progress - 0.1226 (0.1226)
+   54: [I 2026-12-02 16:36:01.0666] wow_classic_era Update Progress - 0.1242 (0.1242)
+   55: [I 2026-12-02 16:36:02.0270] wow_classic_era Update Progress - 0.1258 (0.1258)
+   56: [I 2026-12-02 16:36:02.0884] wow_classic_era Update Progress - 0.1274 (0.1274)
+   57: [I 2026-12-02 16:36:03.0484] wow_classic_era Update Progress - 0.1291 (0.1291)
+   58: [I 2026-12-02 16:36:04.0085] wow_classic_era Update Progress - 0.1306 (0.1306)
+   59: [I 2026-12-02 16:36:04.0687] wow_classic_era Update Progress - 0.1323 (0.1323)
+   60: [I 2026-12-02 16:36:05.0288] wow_classic_era Update Progress - 0.1339 (0.1339)
+   61: [I 2026-12-02 16:36:05.0888] wow_classic_era Update Progress - 0.1353 (0.1353)
+   62: [I 2026-12-02 16:36:06.0503] wow_classic_era Update Progress - 0.1371 (0.1371)
+   63: [I 2026-12-02 16:36:07.0106] wow_classic_era Update Progress - 0.1387 (0.1387)
+   64: [I 2026-12-02 16:36:07.0712] wow_classic_era Update Progress - 0.1403 (0.1403)
+   65: [I 2026-12-02 16:36:08.0315] wow_classic_era Update Progress - 0.1419 (0.1419)
+   66: [I 2026-12-02 16:36:08.0916] wow_classic_era Update Progress - 0.1434 (0.1434)
+   67: [I 2026-12-02 16:36:09.0519] wow_classic_era Update Progress - 0.1451 (0.1451)
+   68: [I 2026-12-02 16:36:10.0120] wow_classic_era Update Progress - 0.1467 (0.1467)
+   69: [I 2026-12-02 16:36:10.0729] wow_classic_era Update Progress - 0.1480 (0.1480)
+   70: [I 2026-12-02 16:36:11.0335] wow_classic_era Update Progress - 0.1497 (0.1497)
+   71: [I 2026-12-02 16:36:11.0936] wow_classic_era Update Progress - 0.1513 (0.1513)
+   72: [I 2026-12-02 16:36:12.0536] wow_classic_era Update Progress - 0.1531 (0.1531)
+   73: [I 2026-12-02 16:36:13.0178] wow_classic_era Update Progress - 0.1545 (0.1545)
+   74: [I 2026-12-02 16:36:13.0792] wow_classic_era Update Progress - 0.1564 (0.1564)
+   75: [I 2026-12-02 16:36:14.0455] wow_classic_era Update Progress - 0.1582 (0.1582)
+   76: [I 2026-12-02 16:36:15.0012] wow_classic_era Update Progress - 0.1596 (0.1596)
+   77: [I 2026-12-02 16:36:15.0615] wow_classic_era Update Progress - 0.1613 (0.1613)
+   78: [I 2026-12-02 16:36:16.0261] wow_classic_era Update Progress - 0.1629 (0.1629)
+   79: [I 2026-12-02 16:36:16.0867] wow_classic_era Update Progress - 0.1645 (0.1645)
+   80: [I 2026-12-02 16:36:17.0471] wow_classic_era Update Progress - 0.1661 (0.1661)
+   81: [I 2026-12-02 16:36:18.0072] wow_classic_era Update Progress - 0.1675 (0.1675)
+   82: [I 2026-12-02 16:36:18.0683] wow_classic_era Update Progress - 0.1691 (0.1691)
+   83: [I 2026-12-02 16:36:19.0283] wow_classic_era Update Progress - 0.1708 (0.1708)
+   84: [I 2026-12-02 16:36:19.0885] wow_classic_era Update Progress - 0.1724 (0.1724)
+   85: [I 2026-12-02 16:36:20.0485] wow_classic_era Update Progress - 0.1740 (0.1740)
+   86: [I 2026-12-02 16:36:21.0091] wow_classic_era Update Progress - 0.1756 (0.1756)
+   87: [I 2026-12-02 16:36:21.0692] wow_classic_era Update Progress - 0.1768 (0.1768)
+   88: [I 2026-12-02 16:36:22.0294] wow_classic_era Update Progress - 0.1786 (0.1786)
+   89: [I 2026-12-02 16:36:22.0895] wow_classic_era Update Progress - 0.1803 (0.1803)
+   90: [I 2026-12-02 16:36:23.0496] wow_classic_era Update Progress - 0.1819 (0.1819)
+   91: [I 2026-12-02 16:36:24.0096] wow_classic_era Update Progress - 0.1833 (0.1833)
+   92: [I 2026-12-02 16:36:24.0696] wow_classic_era Update Progress - 0.1845 (0.1845)
+   93: [I 2026-12-02 16:36:25.0297] wow_classic_era Update Progress - 0.1861 (0.1861)
+   94: [I 2026-12-02 16:36:25.0898] wow_classic_era Update Progress - 0.1874 (0.1874)
+   95: [I 2026-12-02 16:36:26.0498] wow_classic_era Update Progress - 0.1890 (0.1890)
+   96: [I 2026-12-02 16:36:27.0101] wow_classic_era Update Progress - 0.1906 (0.1906)
+   97: [I 2026-12-02 16:36:27.0716] wow_classic_era Update Progress - 0.1920 (0.1920)
+   98: [I 2026-12-02 16:36:28.0316] wow_classic_era Update Progress - 0.1934 (0.1934)
+   99: [I 2026-12-02 16:36:28.0917] wow_classic_era Update Progress - 0.1945 (0.1945)
+  100: [I 2026-12-02 16:36:29.0520] wow_classic_era Update Progress - 0.1963 (0.1963)
+  101: [I 2026-12-02 16:36:30.0123] wow_classic_era Update Progress - 0.1978 (0.1978)
+  102: [I 2026-12-02 16:36:30.0724] wow_classic_era Update Progress - 0.1991 (0.1991)
+  103: [I 2026-12-02 16:36:31.0325] wow_classic_era Update Progress - 0.2004 (0.2004)
+  104: [I 2026-12-02 16:36:31.0935] wow_classic_era Update Progress - 0.2020 (0.2020)
+  105: [I 2026-12-02 16:36:32.0536] wow_classic_era Update Progress - 0.2034 (0.2034)
+  106: [I 2026-12-02 16:36:33.0137] wow_classic_era Update Progress - 0.2049 (0.2049)
+  107: [I 2026-12-02 16:36:33.0749] wow_classic_era Update Progress - 0.2065 (0.2065)
+  108: [I 2026-12-02 16:36:34.0349] wow_classic_era Update Progress - 0.2080 (0.2080)
+  109: [I 2026-12-02 16:36:34.0956] wow_classic_era Update Progress - 0.2097 (0.2097)
+  110: [I 2026-12-02 16:36:35.0557] wow_classic_era Update Progress - 0.2113 (0.2113)
+  111: [I 2026-12-02 16:36:36.0161] wow_classic_era Update Progress - 0.2130 (0.2130)
+  112: [I 2026-12-02 16:36:36.0773] wow_classic_era Update Progress - 0.2144 (0.2144)
+  113: [I 2026-12-02 16:36:37.0381] wow_classic_era Update Progress - 0.2159 (0.2159)
+  114: [I 2026-12-02 16:36:37.0982] wow_classic_era Update Progress - 0.2175 (0.2175)
+  115: [I 2026-12-02 16:36:38.0588] wow_classic_era Update Progress - 0.2189 (0.2189)
+  116: [I 2026-12-02 16:36:39.0189] wow_classic_era Update Progress - 0.2206 (0.2206)
+  117: [I 2026-12-02 16:36:39.0790] wow_classic_era Update Progress - 0.2221 (0.2221)
+  118: [I 2026-12-02 16:36:40.0395] wow_classic_era Update Progress - 0.2236 (0.2236)
+  119: [I 2026-12-02 16:36:40.0995] wow_classic_era Update Progress - 0.2252 (0.2252)
+  120: [I 2026-12-02 16:36:41.0595] wow_classic_era Update Progress - 0.2268 (0.2268)
+  121: [I 2026-12-02 16:36:42.0196] wow_classic_era Update Progress - 0.2284 (0.2284)
+  122: [I 2026-12-02 16:36:42.0808] wow_classic_era Update Progress - 0.2299 (0.2299)
+  123: [I 2026-12-02 16:36:43.0410] wow_classic_era Update Progress - 0.2316 (0.2316)
+  124: [I 2026-12-02 16:36:44.0012] wow_classic_era Update Progress - 0.2331 (0.2331)
+  125: [I 2026-12-02 16:36:44.0613] wow_classic_era Update Progress - 0.2347 (0.2347)
+  126: [I 2026-12-02 16:36:45.0213] wow_classic_era Update Progress - 0.2363 (0.2363)
+  127: [I 2026-12-02 16:36:45.0814] wow_classic_era Update Progress - 0.2379 (0.2379)
+  128: [I 2026-12-02 16:36:46.0414] wow_classic_era Update Progress - 0.2395 (0.2395)
+  129: [I 2026-12-02 16:36:47.0017] wow_classic_era Update Progress - 0.2410 (0.2410)
+  130: [I 2026-12-02 16:36:47.0628] wow_classic_era Update Progress - 0.2426 (0.2426)
+  131: [I 2026-12-02 16:36:48.0228] wow_classic_era Update Progress - 0.2441 (0.2441)
+  132: [I 2026-12-02 16:36:48.0831] wow_classic_era Update Progress - 0.2456 (0.2456)
+  133: [I 2026-12-02 16:36:49.0435] wow_classic_era Update Progress - 0.2469 (0.2469)
+  134: [I 2026-12-02 16:36:50.0036] wow_classic_era Update Progress - 0.2485 (0.2485)
+  135: [I 2026-12-02 16:36:50.0639] wow_classic_era Update Progress - 0.2502 (0.2502)
+  136: [I 2026-12-02 16:36:51.0243] wow_classic_era Update Progress - 0.2517 (0.2517)
+  137: [I 2026-12-02 16:36:51.0843] wow_classic_era Update Progress - 0.2532 (0.2532)
+  138: [I 2026-12-02 16:36:52.0444] wow_classic_era Update Progress - 0.2549 (0.2549)
+  139: [I 2026-12-02 16:36:53.0044] wow_classic_era Update Progress - 0.2565 (0.2565)
+  140: [I 2026-12-02 16:36:53.0655] wow_classic_era Update Progress - 0.2581 (0.2581)
+  141: [I 2026-12-02 16:36:54.0257] wow_classic_era Update Progress - 0.2596 (0.2596)
+  142: [I 2026-12-02 16:36:54.0865] wow_classic_era Update Progress - 0.2613 (0.2613)
+  143: [I 2026-12-02 16:36:55.0467] wow_classic_era Update Progress - 0.2629 (0.2629)
+  144: [I 2026-12-02 16:36:56.0069] wow_classic_era Update Progress - 0.2644 (0.2644)
+  145: [I 2026-12-02 16:36:56.0669] wow_classic_era Update Progress - 0.2660 (0.2660)
+  146: [I 2026-12-02 16:36:57.0269] wow_classic_era Update Progress - 0.2676 (0.2676)
+  147: [I 2026-12-02 16:36:57.0870] wow_classic_era Update Progress - 0.2691 (0.2691)
+  148: [I 2026-12-02 16:36:58.0470] wow_classic_era Update Progress - 0.2706 (0.2706)
+  149: [I 2026-12-02 16:36:59.0071] wow_classic_era Update Progress - 0.2722 (0.2722)
+  150: [I 2026-12-02 16:36:59.0671] wow_classic_era Update Progress - 0.2738 (0.2738)
+  151: [I 2026-12-02 16:37:00.0273] wow_classic_era Update Progress - 0.2752 (0.2752)
+  152: [I 2026-12-02 16:37:00.0877] wow_classic_era Update Progress - 0.2769 (0.2769)
+  153: [I 2026-12-02 16:37:01.0478] wow_classic_era Update Progress - 0.2784 (0.2784)
+  154: [I 2026-12-02 16:37:02.0090] wow_classic_era Update Progress - 0.2799 (0.2799)
+  155: [I 2026-12-02 16:37:02.0693] wow_classic_era Update Progress - 0.2816 (0.2816)
+  156: [I 2026-12-02 16:37:03.0295] wow_classic_era Update Progress - 0.2834 (0.2834)
+  157: [I 2026-12-02 16:37:03.0896] wow_classic_era Update Progress - 0.2850 (0.2850)
+  158: [I 2026-12-02 16:37:04.0496] wow_classic_era Update Progress - 0.2866 (0.2866)
+  159: [I 2026-12-02 16:37:05.0107] wow_classic_era Update Progress - 0.2880 (0.2880)
+  160: [I 2026-12-02 16:37:05.0707] wow_classic_era Update Progress - 0.2896 (0.2896)
+  161: [I 2026-12-02 16:37:06.0308] wow_classic_era Update Progress - 0.2911 (0.2911)
+  162: [I 2026-12-02 16:37:06.0909] wow_classic_era Update Progress - 0.2927 (0.2927)
+  163: [I 2026-12-02 16:37:07.0511] wow_classic_era Update Progress - 0.2943 (0.2943)
+  164: [I 2026-12-02 16:37:08.0112] wow_classic_era Update Progress - 0.2959 (0.2959)
+  165: [I 2026-12-02 16:37:08.0713] wow_classic_era Update Progress - 0.2975 (0.2975)
+  166: [I 2026-12-02 16:37:09.0313] wow_classic_era Update Progress - 0.2987 (0.2987)
+  167: [I 2026-12-02 16:37:09.0913] wow_classic_era Update Progress - 0.3002 (0.3002)
+  168: [I 2026-12-02 16:37:10.0516] wow_classic_era Update Progress - 0.3016 (0.3016)
+  169: [I 2026-12-02 16:37:11.0116] wow_classic_era Update Progress - 0.3033 (0.3033)
+  170: [I 2026-12-02 16:37:11.0717] wow_classic_era Update Progress - 0.3047 (0.3047)
+  171: [I 2026-12-02 16:37:12.0319] wow_classic_era Update Progress - 0.3062 (0.3062)
+  172: [I 2026-12-02 16:37:12.0919] wow_classic_era Update Progress - 0.3078 (0.3078)
+  173: [I 2026-12-02 16:37:13.0520] wow_classic_era Update Progress - 0.3093 (0.3093)
+  174: [I 2026-12-02 16:37:14.0121] wow_classic_era Update Progress - 0.3109 (0.3109)
+  175: [I 2026-12-02 16:37:14.0721] wow_classic_era Update Progress - 0.3124 (0.3124)
+  176: [I 2026-12-02 16:37:15.0324] wow_classic_era Update Progress - 0.3140 (0.3140)
+  177: [I 2026-12-02 16:37:15.0927] wow_classic_era Update Progress - 0.3156 (0.3156)
+  178: [I 2026-12-02 16:37:16.0528] wow_classic_era Update Progress - 0.3173 (0.3173)
+  179: [I 2026-12-02 16:37:17.0134] wow_classic_era Update Progress - 0.3188 (0.3188)
+  180: [I 2026-12-02 16:37:17.0735] wow_classic_era Update Progress - 0.3204 (0.3204)
+  181: [I 2026-12-02 16:37:18.0339] wow_classic_era Update Progress - 0.3220 (0.3220)
+  182: [I 2026-12-02 16:37:18.0951] wow_classic_era Update Progress - 0.3236 (0.3236)
+  183: [I 2026-12-02 16:37:19.0555] wow_classic_era Update Progress - 0.3252 (0.3252)
+  184: [I 2026-12-02 16:37:20.0167] wow_classic_era Update Progress - 0.3268 (0.3268)
+  185: [I 2026-12-02 16:37:20.0803] wow_classic_era Update Progress - 0.3285 (0.3285)
+  186: [I 2026-12-02 16:37:21.0376] wow_classic_era Update Progress - 0.3299 (0.3299)
+  187: [I 2026-12-02 16:37:21.0977] wow_classic_era Update Progress - 0.3316 (0.3316)
+  188: [I 2026-12-02 16:37:22.0584] wow_classic_era Update Progress - 0.3332 (0.3332)
+  189: [I 2026-12-02 16:37:23.0190] wow_classic_era Update Progress - 0.3348 (0.3348)
+  190: [I 2026-12-02 16:37:23.0799] wow_classic_era Update Progress - 0.3364 (0.3364)
+  191: [I 2026-12-02 16:37:24.0402] wow_classic_era Update Progress - 0.3381 (0.3381)
+  192: [I 2026-12-02 16:37:25.0002] wow_classic_era Update Progress - 0.3397 (0.3397)
+  193: [I 2026-12-02 16:37:25.0604] wow_classic_era Update Progress - 0.3412 (0.3412)
+  194: [I 2026-12-02 16:37:26.0209] wow_classic_era Update Progress - 0.3428 (0.3428)
+  195: [I 2026-12-02 16:37:26.0811] wow_classic_era Update Progress - 0.3445 (0.3445)
+  196: [I 2026-12-02 16:37:27.0415] wow_classic_era Update Progress - 0.3461 (0.3461)
+  197: [I 2026-12-02 16:37:28.0015] wow_classic_era Update Progress - 0.3477 (0.3477)
+  198: [I 2026-12-02 16:37:28.0617] wow_classic_era Update Progress - 0.3493 (0.3493)
+  199: [I 2026-12-02 16:37:29.0220] wow_classic_era Update Progress - 0.3509 (0.3509)
+  200: [I 2026-12-02 16:37:29.0825] wow_classic_era Update Progress - 0.3524 (0.3524)
+  201: [I 2026-12-02 16:37:30.0428] wow_classic_era Update Progress - 0.3541 (0.3541)
+  202: [I 2026-12-02 16:37:31.0041] wow_classic_era Update Progress - 0.3557 (0.3557)
+  203: [I 2026-12-02 16:37:31.0635] wow_classic_era Update Progress - 0.3570 (0.3570)
+  204: [I 2026-12-02 16:37:32.0236] wow_classic_era Update Progress - 0.3585 (0.3585)
+  205: [I 2026-12-02 16:37:32.0837] wow_classic_era Update Progress - 0.3602 (0.3602)
+  206: [I 2026-12-02 16:37:33.0437] wow_classic_era Update Progress - 0.3617 (0.3617)
+  207: [I 2026-12-02 16:37:34.0058] wow_classic_era Update Progress - 0.3633 (0.3633)
+  208: [I 2026-12-02 16:37:34.0661] wow_classic_era Update Progress - 0.3650 (0.3650)
+  209: [I 2026-12-02 16:37:35.0269] wow_classic_era Update Progress - 0.3666 (0.3666)
+  210: [I 2026-12-02 16:37:35.0898] wow_classic_era Update Progress - 0.3679 (0.3679)
+  211: [I 2026-12-02 16:37:36.0516] wow_classic_era Update Progress - 0.3698 (0.3698)
+  212: [I 2026-12-02 16:37:37.0135] wow_classic_era Update Progress - 0.3714 (0.3714)
+  213: [I 2026-12-02 16:37:37.0774] wow_classic_era Update Progress - 0.3731 (0.3731)
+  214: [I 2026-12-02 16:37:38.0374] wow_classic_era Update Progress - 0.3748 (0.3748)
+  215: [I 2026-12-02 16:37:38.0983] wow_classic_era Update Progress - 0.3763 (0.3763)
+  216: [I 2026-12-02 16:37:39.0615] wow_classic_era Update Progress - 0.3780 (0.3780)
+  217: [I 2026-12-02 16:37:40.0215] wow_classic_era Update Progress - 0.3796 (0.3796)
+  218: [I 2026-12-02 16:37:40.0827] wow_classic_era Update Progress - 0.3812 (0.3812)
+  219: [I 2026-12-02 16:37:41.0427] wow_classic_era Update Progress - 0.3827 (0.3827)
+  220: [I 2026-12-02 16:37:42.0034] wow_classic_era Update Progress - 0.3844 (0.3844)
+  221: [I 2026-12-02 16:37:42.0655] wow_classic_era Update Progress - 0.3860 (0.3860)
+  222: [I 2026-12-02 16:37:43.0256] wow_classic_era Update Progress - 0.3877 (0.3877)
+  223: [I 2026-12-02 16:37:43.0862] wow_classic_era Update Progress - 0.3892 (0.3892)
+  224: [I 2026-12-02 16:37:44.0464] wow_classic_era Update Progress - 0.3907 (0.3907)
+  225: [I 2026-12-02 16:37:45.0064] wow_classic_era Update Progress - 0.3924 (0.3924)
+  226: [I 2026-12-02 16:37:45.0665] wow_classic_era Update Progress - 0.3940 (0.3940)
+  227: [I 2026-12-02 16:37:46.0270] wow_classic_era Update Progress - 0.3956 (0.3956)
+  228: [I 2026-12-02 16:37:46.0870] wow_classic_era Update Progress - 0.3972 (0.3972)
+  229: [I 2026-12-02 16:37:47.0475] wow_classic_era Update Progress - 0.3988 (0.3988)
+  230: [I 2026-12-02 16:37:48.0076] wow_classic_era Update Progress - 0.4004 (0.4004)
+  231: [I 2026-12-02 16:37:48.0682] wow_classic_era Update Progress - 0.4019 (0.4019)
+  232: [I 2026-12-02 16:37:49.0291] wow_classic_era Update Progress - 0.4035 (0.4035)
+  233: [I 2026-12-02 16:37:49.0891] wow_classic_era Update Progress - 0.4052 (0.4052)
+  234: [I 2026-12-02 16:37:50.0491] wow_classic_era Update Progress - 0.4067 (0.4067)
+  235: [I 2026-12-02 16:37:51.0097] wow_classic_era Update Progress - 0.4083 (0.4083)
+  236: [I 2026-12-02 16:37:51.0703] wow_classic_era Update Progress - 0.4099 (0.4099)
+  237: [I 2026-12-02 16:37:52.0321] wow_classic_era Update Progress - 0.4114 (0.4114)
+  238: [I 2026-12-02 16:37:52.0922] wow_classic_era Update Progress - 0.4130 (0.4130)
+  239: [I 2026-12-02 16:37:53.0526] wow_classic_era Update Progress - 0.4145 (0.4145)
+  240: [I 2026-12-02 16:37:54.0129] wow_classic_era Update Progress - 0.4162 (0.4162)
+  241: [I 2026-12-02 16:37:54.0731] wow_classic_era Update Progress - 0.4178 (0.4178)
+  242: [I 2026-12-02 16:37:55.0335] wow_classic_era Update Progress - 0.4194 (0.4194)
+  243: [I 2026-12-02 16:37:55.0935] wow_classic_era Update Progress - 0.4210 (0.4210)
+  244: [I 2026-12-02 16:37:56.0537] wow_classic_era Update Progress - 0.4226 (0.4226)
+  245: [I 2026-12-02 16:37:57.0142] wow_classic_era Update Progress - 0.4242 (0.4242)
+  246: [I 2026-12-02 16:37:57.0753] wow_classic_era Update Progress - 0.4257 (0.4257)
+  247: [I 2026-12-02 16:37:58.0365] wow_classic_era Update Progress - 0.4269 (0.4269)
+  248: [I 2026-12-02 16:37:58.0975] wow_classic_era Update Progress - 0.4290 (0.4290)
+  249: [I 2026-12-02 16:37:59.0576] wow_classic_era Update Progress - 0.4305 (0.4305)
+  250: [I 2026-12-02 16:38:00.0190] wow_classic_era Update Progress - 0.4321 (0.4321)
+  251: [I 2026-12-02 16:38:00.0794] wow_classic_era Update Progress - 0.4337 (0.4337)
+  252: [I 2026-12-02 16:38:01.0396] wow_classic_era Update Progress - 0.4353 (0.4353)
+  253: [I 2026-12-02 16:38:01.0000] wow_classic_era Update Progress - 0.4369 (0.4369)
+  254: [I 2026-12-02 16:38:02.0608] wow_classic_era Update Progress - 0.4384 (0.4384)
+  255: [I 2026-12-02 16:38:03.0209] wow_classic_era Update Progress - 0.4400 (0.4400)
+  256: [I 2026-12-02 16:38:03.0810] wow_classic_era Update Progress - 0.4415 (0.4415)
+  257: [I 2026-12-02 16:38:04.0411] wow_classic_era Update Progress - 0.4432 (0.4432)
+  258: [I 2026-12-02 16:38:05.0012] wow_classic_era Update Progress - 0.4448 (0.4448)
+  259: [I 2026-12-02 16:38:05.0613] wow_classic_era Update Progress - 0.4464 (0.4464)
+  260: [I 2026-12-02 16:38:06.0214] wow_classic_era Update Progress - 0.4480 (0.4480)
+  261: [I 2026-12-02 16:38:06.0818] wow_classic_era Update Progress - 0.4495 (0.4495)
+  262: [I 2026-12-02 16:38:07.0418] wow_classic_era Update Progress - 0.4511 (0.4511)
+  263: [I 2026-12-02 16:38:08.0019] wow_classic_era Update Progress - 0.4527 (0.4527)
+  264: [I 2026-12-02 16:38:08.0622] wow_classic_era Update Progress - 0.4543 (0.4543)
+  265: [I 2026-12-02 16:38:09.0233] wow_classic_era Update Progress - 0.4559 (0.4559)
+  266: [I 2026-12-02 16:38:09.0825] wow_classic_era Update Progress - 0.4575 (0.4575)
+  267: [I 2026-12-02 16:38:10.0426] wow_classic_era Update Progress - 0.4591 (0.4591)
+  268: [I 2026-12-02 16:38:11.0026] wow_classic_era Update Progress - 0.4607 (0.4607)
+  269: [I 2026-12-02 16:38:11.0628] wow_classic_era Update Progress - 0.4623 (0.4623)
+  270: [I 2026-12-02 16:38:12.0231] wow_classic_era Update Progress - 0.4639 (0.4639)
+  271: [I 2026-12-02 16:38:12.0832] wow_classic_era Update Progress - 0.4654 (0.4654)
+  272: [I 2026-12-02 16:38:13.0433] wow_classic_era Update Progress - 0.4670 (0.4670)
+  273: [I 2026-12-02 16:38:14.0034] wow_classic_era Update Progress - 0.4687 (0.4687)
+  274: [I 2026-12-02 16:38:14.0637] wow_classic_era Update Progress - 0.4703 (0.4703)
+  275: [I 2026-12-02 16:38:15.0240] wow_classic_era Update Progress - 0.4719 (0.4719)
+  276: [I 2026-12-02 16:38:15.0845] wow_classic_era Update Progress - 0.4735 (0.4735)
+  277: [I 2026-12-02 16:38:16.0446] wow_classic_era Update Progress - 0.4751 (0.4751)
+  278: [I 2026-12-02 16:38:17.0048] wow_classic_era Update Progress - 0.4767 (0.4767)
+  279: [I 2026-12-02 16:38:17.0651] wow_classic_era Update Progress - 0.4783 (0.4783)
+  280: [I 2026-12-02 16:38:18.0252] wow_classic_era Update Progress - 0.4799 (0.4799)
+  281: [I 2026-12-02 16:38:18.0858] wow_classic_era Update Progress - 0.4815 (0.4815)
+  282: [I 2026-12-02 16:38:19.0459] wow_classic_era Update Progress - 0.4832 (0.4832)
+  283: [I 2026-12-02 16:38:20.0059] wow_classic_era Update Progress - 0.4847 (0.4847)
+  284: [I 2026-12-02 16:38:20.0671] wow_classic_era Update Progress - 0.4863 (0.4863)
+  285: [I 2026-12-02 16:38:21.0275] wow_classic_era Update Progress - 0.4880 (0.4880)
+  286: [I 2026-12-02 16:38:21.0877] wow_classic_era Update Progress - 0.4896 (0.4896)
+  287: [I 2026-12-02 16:38:22.0480] wow_classic_era Update Progress - 0.4912 (0.4912)
+  288: [I 2026-12-02 16:38:23.0080] wow_classic_era Update Progress - 0.4928 (0.4928)
+  289: [I 2026-12-02 16:38:23.0681] wow_classic_era Update Progress - 0.4943 (0.4943)
+  290: [I 2026-12-02 16:38:24.0281] wow_classic_era Update Progress - 0.4959 (0.4959)
+  291: [I 2026-12-02 16:38:24.0882] wow_classic_era Update Progress - 0.4975 (0.4975)
+  292: [I 2026-12-02 16:38:25.0524] wow_classic_era Update Progress - 0.4992 (0.4992)
+  293: [I 2026-12-02 16:38:26.0126] wow_classic_era Update Progress - 0.5008 (0.5008)
+  294: [I 2026-12-02 16:38:26.0727] wow_classic_era Update Progress - 0.5024 (0.5024)
+  295: [I 2026-12-02 16:38:27.0339] wow_classic_era Update Progress - 0.5040 (0.5040)
+  296: [I 2026-12-02 16:38:27.0939] wow_classic_era Update Progress - 0.5056 (0.5056)
+  297: [I 2026-12-02 16:38:28.0540] wow_classic_era Update Progress - 0.5071 (0.5071)
+  298: [I 2026-12-02 16:38:29.0140] wow_classic_era Update Progress - 0.5087 (0.5087)
+  299: [I 2026-12-02 16:38:29.0744] wow_classic_era Update Progress - 0.5103 (0.5103)
+  300: [I 2026-12-02 16:38:30.0344] wow_classic_era Update Progress - 0.5119 (0.5119)
+  301: [I 2026-12-02 16:38:30.0944] wow_classic_era Update Progress - 0.5135 (0.5135)
+  302: [I 2026-12-02 16:38:31.0548] wow_classic_era Update Progress - 0.5150 (0.5150)
+  303: [I 2026-12-02 16:38:32.0148] wow_classic_era Update Progress - 0.5166 (0.5166)
+  304: [I 2026-12-02 16:38:32.0760] wow_classic_era Update Progress - 0.5181 (0.5181)
+  305: [I 2026-12-02 16:38:33.0360] wow_classic_era Update Progress - 0.5197 (0.5197)
+  306: [I 2026-12-02 16:38:33.0963] wow_classic_era Update Progress - 0.5209 (0.5209)
+  307: [I 2026-12-02 16:38:34.0564] wow_classic_era Update Progress - 0.5225 (0.5225)
+  308: [I 2026-12-02 16:38:35.0165] wow_classic_era Update Progress - 0.5241 (0.5241)
+  309: [I 2026-12-02 16:38:35.0765] wow_classic_era Update Progress - 0.5257 (0.5257)
+  310: [I 2026-12-02 16:38:36.0367] wow_classic_era Update Progress - 0.5271 (0.5271)
+  311: [I 2026-12-02 16:38:36.0967] wow_classic_era Update Progress - 0.5288 (0.5288)
+  312: [I 2026-12-02 16:38:37.0568] wow_classic_era Update Progress - 0.5304 (0.5304)
+  313: [I 2026-12-02 16:38:38.0168] wow_classic_era Update Progress - 0.5320 (0.5320)
+  314: [I 2026-12-02 16:38:38.0769] wow_classic_era Update Progress - 0.5336 (0.5336)
+  315: [I 2026-12-02 16:38:39.0369] wow_classic_era Update Progress - 0.5351 (0.5351)
+  316: [I 2026-12-02 16:38:39.0969] wow_classic_era Update Progress - 0.5367 (0.5367)
+  317: [I 2026-12-02 16:38:40.0571] wow_classic_era Update Progress - 0.5382 (0.5382)
+  318: [I 2026-12-02 16:38:41.0172] wow_classic_era Update Progress - 0.5398 (0.5398)
+  319: [I 2026-12-02 16:38:41.0773] wow_classic_era Update Progress - 0.5413 (0.5413)
+  320: [I 2026-12-02 16:38:42.0373] wow_classic_era Update Progress - 0.5429 (0.5429)
+  321: [I 2026-12-02 16:38:42.0974] wow_classic_era Update Progress - 0.5443 (0.5443)
+  322: [I 2026-12-02 16:38:43.0574] wow_classic_era Update Progress - 0.5459 (0.5459)
+  323: [I 2026-12-02 16:38:44.0175] wow_classic_era Update Progress - 0.5474 (0.5474)
+  324: [I 2026-12-02 16:38:44.0777] wow_classic_era Update Progress - 0.5490 (0.5490)
+  325: [I 2026-12-02 16:38:45.0378] wow_classic_era Update Progress - 0.5506 (0.5506)
+  326: [I 2026-12-02 16:38:45.0978] wow_classic_era Update Progress - 0.5521 (0.5521)
+  327: [I 2026-12-02 16:38:46.0587] wow_classic_era Update Progress - 0.5537 (0.5537)
+  328: [I 2026-12-02 16:38:47.0201] wow_classic_era Update Progress - 0.5550 (0.5550)
+  329: [I 2026-12-02 16:38:47.0803] wow_classic_era Update Progress - 0.5565 (0.5565)
+  330: [I 2026-12-02 16:38:48.0406] wow_classic_era Update Progress - 0.5581 (0.5581)
+  331: [I 2026-12-02 16:38:49.0008] wow_classic_era Update Progress - 0.5597 (0.5597)
+  332: [I 2026-12-02 16:38:49.0613] wow_classic_era Update Progress - 0.5613 (0.5613)
+  333: [I 2026-12-02 16:38:50.0218] wow_classic_era Update Progress - 0.5629 (0.5629)
+  334: [I 2026-12-02 16:38:50.0820] wow_classic_era Update Progress - 0.5645 (0.5645)
+  335: [I 2026-12-02 16:38:51.0421] wow_classic_era Update Progress - 0.5661 (0.5661)
+  336: [I 2026-12-02 16:38:52.0021] wow_classic_era Update Progress - 0.5677 (0.5677)
+  337: [I 2026-12-02 16:38:52.0621] wow_classic_era Update Progress - 0.5693 (0.5693)
+  338: [I 2026-12-02 16:38:53.0221] wow_classic_era Update Progress - 0.5709 (0.5709)
+  339: [I 2026-12-02 16:38:53.0821] wow_classic_era Update Progress - 0.5725 (0.5725)
+  340: [I 2026-12-02 16:38:54.0421] wow_classic_era Update Progress - 0.5740 (0.5740)
+  341: [I 2026-12-02 16:38:55.0027] wow_classic_era Update Progress - 0.5756 (0.5756)
+  342: [I 2026-12-02 16:38:55.0632] wow_classic_era Update Progress - 0.5772 (0.5772)
+  343: [I 2026-12-02 16:38:56.0240] wow_classic_era Update Progress - 0.5786 (0.5786)
+  344: [I 2026-12-02 16:38:56.0843] wow_classic_era Update Progress - 0.5804 (0.5804)
+  345: [I 2026-12-02 16:38:58.0056] wow_classic_era Update Progress - 0.5828 (0.5828)
+  346: [I 2026-12-02 16:38:58.0665] wow_classic_era Update Progress - 0.5843 (0.5843)
+  347: [I 2026-12-02 16:38:59.0266] wow_classic_era Update Progress - 0.5857 (0.5857)
+  348: [I 2026-12-02 16:38:59.0867] wow_classic_era Update Progress - 0.5872 (0.5872)
+  349: [I 2026-12-02 16:39:00.0467] wow_classic_era Update Progress - 0.5888 (0.5888)
+  350: [I 2026-12-02 16:39:01.0068] wow_classic_era Update Progress - 0.5903 (0.5903)
+  351: [I 2026-12-02 16:39:01.0668] wow_classic_era Update Progress - 0.5917 (0.5917)
+  352: [I 2026-12-02 16:39:02.0269] wow_classic_era Update Progress - 0.5933 (0.5933)
+  353: [I 2026-12-02 16:39:02.0870] wow_classic_era Update Progress - 0.5949 (0.5949)
+  354: [I 2026-12-02 16:39:03.0471] wow_classic_era Update Progress - 0.5965 (0.5965)
+  355: [I 2026-12-02 16:39:04.0086] wow_classic_era Update Progress - 0.5981 (0.5981)
+  356: [I 2026-12-02 16:39:04.0689] wow_classic_era Update Progress - 0.5997 (0.5997)
+  357: [I 2026-12-02 16:39:05.0292] wow_classic_era Update Progress - 0.6013 (0.6013)
+  358: [I 2026-12-02 16:39:05.0893] wow_classic_era Update Progress - 0.6028 (0.6028)
+  359: [I 2026-12-02 16:39:06.0495] wow_classic_era Update Progress - 0.6044 (0.6044)
+  360: [I 2026-12-02 16:39:07.0120] wow_classic_era Update Progress - 0.6060 (0.6060)
+  361: [I 2026-12-02 16:39:07.0721] wow_classic_era Update Progress - 0.6077 (0.6077)
+  362: [I 2026-12-02 16:39:08.0323] wow_classic_era Update Progress - 0.6093 (0.6093)
+  363: [I 2026-12-02 16:39:08.0925] wow_classic_era Update Progress - 0.6108 (0.6108)
+  364: [I 2026-12-02 16:39:09.0530] wow_classic_era Update Progress - 0.6121 (0.6121)
+  365: [I 2026-12-02 16:39:10.0135] wow_classic_era Update Progress - 0.6136 (0.6136)
+  366: [I 2026-12-02 16:39:10.0735] wow_classic_era Update Progress - 0.6151 (0.6151)
+  367: [I 2026-12-02 16:39:11.0342] wow_classic_era Update Progress - 0.6166 (0.6166)
+  368: [I 2026-12-02 16:39:11.0946] wow_classic_era Update Progress - 0.6181 (0.6181)
+  369: [I 2026-12-02 16:39:12.0553] wow_classic_era Update Progress - 0.6194 (0.6194)
+  370: [I 2026-12-02 16:39:13.0156] wow_classic_era Update Progress - 0.6210 (0.6210)
+  371: [I 2026-12-02 16:39:13.0759] wow_classic_era Update Progress - 0.6224 (0.6224)
+  372: [I 2026-12-02 16:39:14.0963] wow_classic_era Update Progress - 0.6253 (0.6253)
+  373: [I 2026-12-02 16:39:15.0566] wow_classic_era Update Progress - 0.6268 (0.6268)
+  374: [I 2026-12-02 16:39:16.0168] wow_classic_era Update Progress - 0.6283 (0.6283)
+  375: [I 2026-12-02 16:39:16.0776] wow_classic_era Update Progress - 0.6298 (0.6298)
+  376: [I 2026-12-02 16:39:17.0383] wow_classic_era Update Progress - 0.6313 (0.6313)
+  377: [I 2026-12-02 16:39:17.0986] wow_classic_era Update Progress - 0.6329 (0.6329)
+  378: [I 2026-12-02 16:39:18.0587] wow_classic_era Update Progress - 0.6345 (0.6345)
+  379: [I 2026-12-02 16:39:19.0187] wow_classic_era Update Progress - 0.6362 (0.6362)
+  380: [I 2026-12-02 16:39:19.0791] wow_classic_era Update Progress - 0.6376 (0.6376)
+  381: [I 2026-12-02 16:39:20.0392] wow_classic_era Update Progress - 0.6393 (0.6393)
+  382: [I 2026-12-02 16:39:20.0994] wow_classic_era Update Progress - 0.6409 (0.6409)
+  383: [I 2026-12-02 16:39:21.0595] wow_classic_era Update Progress - 0.6425 (0.6425)
+  384: [I 2026-12-02 16:39:22.0196] wow_classic_era Update Progress - 0.6441 (0.6441)
+  385: [I 2026-12-02 16:39:22.0796] wow_classic_era Update Progress - 0.6457 (0.6457)
+  386: [I 2026-12-02 16:39:23.0401] wow_classic_era Update Progress - 0.6473 (0.6473)
+  387: [I 2026-12-02 16:39:24.0003] wow_classic_era Update Progress - 0.6489 (0.6489)
+  388: [I 2026-12-02 16:39:24.0605] wow_classic_era Update Progress - 0.6505 (0.6505)
+  389: [I 2026-12-02 16:39:25.0205] wow_classic_era Update Progress - 0.6521 (0.6521)
+  390: [I 2026-12-02 16:39:25.0830] wow_classic_era Update Progress - 0.6533 (0.6533)
+  391: [I 2026-12-02 16:39:26.0430] wow_classic_era Update Progress - 0.6548 (0.6548)
+  392: [I 2026-12-02 16:39:27.0031] wow_classic_era Update Progress - 0.6564 (0.6564)
+  393: [I 2026-12-02 16:39:27.0634] wow_classic_era Update Progress - 0.6580 (0.6580)
+  394: [I 2026-12-02 16:39:28.0236] wow_classic_era Update Progress - 0.6596 (0.6596)
+  395: [I 2026-12-02 16:39:28.0836] wow_classic_era Update Progress - 0.6612 (0.6612)
+  396: [I 2026-12-02 16:39:29.0437] wow_classic_era Update Progress - 0.6628 (0.6628)
+  397: [I 2026-12-02 16:39:30.0038] wow_classic_era Update Progress - 0.6644 (0.6644)
+  398: [I 2026-12-02 16:39:30.0638] wow_classic_era Update Progress - 0.6658 (0.6658)
+  399: [I 2026-12-02 16:39:31.0241] wow_classic_era Update Progress - 0.6674 (0.6674)
+  400: [I 2026-12-02 16:39:31.0842] wow_classic_era Update Progress - 0.6690 (0.6690)
+  401: [I 2026-12-02 16:39:32.0444] wow_classic_era Update Progress - 0.6706 (0.6706)
+  402: [I 2026-12-02 16:39:33.0047] wow_classic_era Update Progress - 0.6721 (0.6721)
+  403: [I 2026-12-02 16:39:33.0648] wow_classic_era Update Progress - 0.6738 (0.6738)
+  404: [I 2026-12-02 16:39:34.0248] wow_classic_era Update Progress - 0.6754 (0.6754)
+  405: [I 2026-12-02 16:39:34.0850] wow_classic_era Update Progress - 0.6770 (0.6770)
+  406: [I 2026-12-02 16:39:35.0501] wow_classic_era Update Progress - 0.6783 (0.6783)
+  407: [I 2026-12-02 16:39:36.0255] wow_classic_era Update Progress - 0.6797 (0.6797)
+  408: [I 2026-12-02 16:39:36.0856] wow_classic_era Update Progress - 0.6816 (0.6816)
+  409: [I 2026-12-02 16:39:38.0083] wow_classic_era Update Progress - 0.6834 (0.6834)
+  410: [I 2026-12-02 16:39:38.0690] wow_classic_era Update Progress - 0.6849 (0.6849)
+  411: [I 2026-12-02 16:39:39.0297] wow_classic_era Update Progress - 0.6864 (0.6864)
+  412: [I 2026-12-02 16:39:39.0908] wow_classic_era Update Progress - 0.6879 (0.6879)
+  413: [I 2026-12-02 16:39:41.0116] wow_classic_era Update Progress - 0.6897 (0.6897)
+  414: [I 2026-12-02 16:39:41.0722] wow_classic_era Update Progress - 0.6910 (0.6910)
+  415: [I 2026-12-02 16:39:42.0339] wow_classic_era Update Progress - 0.6924 (0.6924)
+  416: [I 2026-12-02 16:39:43.0004] wow_classic_era Update Progress - 0.6938 (0.6938)
+  417: [I 2026-12-02 16:39:43.0609] wow_classic_era Update Progress - 0.6950 (0.6950)
+  418: [I 2026-12-02 16:39:44.0216] wow_classic_era Update Progress - 0.6962 (0.6962)
+  419: [I 2026-12-02 16:39:44.0818] wow_classic_era Update Progress - 0.6972 (0.6972)
+  420: [I 2026-12-02 16:39:45.0422] wow_classic_era Update Progress - 0.6985 (0.6985)
+  421: [I 2026-12-02 16:39:46.0667] wow_classic_era Update Progress - 0.7008 (0.7008)
+  422: [I 2026-12-02 16:39:47.0880] wow_classic_era Update Progress - 0.7020 (0.7020)
+  423: [I 2026-12-02 16:39:49.0084] wow_classic_era Update Progress - 0.7043 (0.7043)
+  424: [I 2026-12-02 16:39:49.0686] wow_classic_era Update Progress - 0.7059 (0.7059)
+  425: [I 2026-12-02 16:39:50.0288] wow_classic_era Update Progress - 0.7076 (0.7076)
+  426: [I 2026-12-02 16:39:51.0491] wow_classic_era Update Progress - 0.7090 (0.7090)
+  427: [I 2026-12-02 16:39:52.0691] wow_classic_era Update Progress - 0.7110 (0.7110)
+  428: [I 2026-12-02 16:39:53.0292] wow_classic_era Update Progress - 0.7126 (0.7126)
+  429: [I 2026-12-02 16:39:53.0912] wow_classic_era Update Progress - 0.7137 (0.7137)
+  430: [I 2026-12-02 16:39:55.0116] wow_classic_era Update Progress - 0.7152 (0.7152)
+  431: [I 2026-12-02 16:39:55.0718] wow_classic_era Update Progress - 0.7168 (0.7168)
+  432: [I 2026-12-02 16:39:56.0404] wow_classic_era Update Progress - 0.7183 (0.7183)
+  433: [I 2026-12-02 16:39:57.0346] wow_classic_era Update Progress - 0.7199 (0.7199)
+  434: [I 2026-12-02 16:39:57.0947] wow_classic_era Update Progress - 0.7212 (0.7212)
+  435: [I 2026-12-02 16:39:58.0503] wow_classic_era Update Progress - 0.7222 (0.7222)
+  436: [I 2026-12-02 16:40:00.0098] wow_classic_era Update Progress - 0.7238 (0.7238)
+  437: [I 2026-12-02 16:40:00.0714] wow_classic_era Update Progress - 0.7255 (0.7255)
+  438: [I 2026-12-02 16:40:01.0318] wow_classic_era Update Progress - 0.7269 (0.7269)
+  439: [I 2026-12-02 16:40:01.0922] wow_classic_era Update Progress - 0.7286 (0.7286)
+  440: [I 2026-12-02 16:40:02.0556] wow_classic_era Update Progress - 0.7302 (0.7302)
+  441: [I 2026-12-02 16:40:03.0179] wow_classic_era Update Progress - 0.7319 (0.7319)
+  442: [I 2026-12-02 16:40:03.0780] wow_classic_era Update Progress - 0.7333 (0.7333)
+  443: [I 2026-12-02 16:40:04.0383] wow_classic_era Update Progress - 0.7349 (0.7349)
+  444: [I 2026-12-02 16:40:05.0001] wow_classic_era Update Progress - 0.7363 (0.7363)
+  445: [I 2026-12-02 16:40:05.0604] wow_classic_era Update Progress - 0.7380 (0.7380)
+  446: [I 2026-12-02 16:40:06.0207] wow_classic_era Update Progress - 0.7396 (0.7396)
+  447: [I 2026-12-02 16:40:06.0816] wow_classic_era Update Progress - 0.7406 (0.7406)
+  448: [I 2026-12-02 16:40:07.0436] wow_classic_era Update Progress - 0.7424 (0.7424)
+  449: [I 2026-12-02 16:40:08.0046] wow_classic_era Update Progress - 0.7441 (0.7441)
+  450: [I 2026-12-02 16:40:09.0259] wow_classic_era Update Progress - 0.7468 (0.7468)
+  451: [I 2026-12-02 16:40:09.0879] wow_classic_era Update Progress - 0.7486 (0.7486)
+  452: [I 2026-12-02 16:40:10.0572] wow_classic_era Update Progress - 0.7503 (0.7503)
+  453: [I 2026-12-02 16:40:11.0276] wow_classic_era Update Progress - 0.7523 (0.7523)
+  454: [I 2026-12-02 16:40:11.0919] wow_classic_era Update Progress - 0.7539 (0.7539)
+  455: [I 2026-12-02 16:40:12.0551] wow_classic_era Update Progress - 0.7557 (0.7557)
+  456: [I 2026-12-02 16:40:13.0262] wow_classic_era Update Progress - 0.7575 (0.7575)
+  457: [I 2026-12-02 16:40:13.0919] wow_classic_era Update Progress - 0.7594 (0.7594)
+  458: [I 2026-12-02 16:40:14.0570] wow_classic_era Update Progress - 0.7611 (0.7611)
+  459: [I 2026-12-02 16:40:15.0227] wow_classic_era Update Progress - 0.7628 (0.7628)
+  460: [I 2026-12-02 16:40:15.0853] wow_classic_era Update Progress - 0.7645 (0.7645)
+  461: [I 2026-12-02 16:40:16.0533] wow_classic_era Update Progress - 0.7658 (0.7658)
+  462: [I 2026-12-02 16:40:17.0142] wow_classic_era Update Progress - 0.7678 (0.7678)
+  463: [I 2026-12-02 16:40:18.0029] wow_classic_era Update Progress - 0.7697 (0.7697)
+  464: [I 2026-12-02 16:40:18.0643] wow_classic_era Update Progress - 0.7718 (0.7718)
+  465: [I 2026-12-02 16:40:19.0397] wow_classic_era Update Progress - 0.7736 (0.7736)
+  466: [I 2026-12-02 16:40:20.0060] wow_classic_era Update Progress - 0.7751 (0.7751)
+  467: [I 2026-12-02 16:40:20.0727] wow_classic_era Update Progress - 0.7772 (0.7772)
+  468: [I 2026-12-02 16:40:21.0450] wow_classic_era Update Progress - 0.7789 (0.7789)
+  469: [I 2026-12-02 16:40:22.0144] wow_classic_era Update Progress - 0.7810 (0.7810)
+  470: [I 2026-12-02 16:40:22.0853] wow_classic_era Update Progress - 0.7828 (0.7828)
+  471: [I 2026-12-02 16:40:23.0530] wow_classic_era Update Progress - 0.7844 (0.7844)
+  472: [I 2026-12-02 16:40:24.0145] wow_classic_era Update Progress - 0.7864 (0.7864)
+  473: [I 2026-12-02 16:40:24.0860] wow_classic_era Update Progress - 0.7881 (0.7881)
+  474: [I 2026-12-02 16:40:25.0567] wow_classic_era Update Progress - 0.7897 (0.7897)
+  475: [I 2026-12-02 16:40:26.0282] wow_classic_era Update Progress - 0.7920 (0.7920)
+  476: [I 2026-12-02 16:40:26.0945] wow_classic_era Update Progress - 0.7939 (0.7939)
+  477: [I 2026-12-02 16:40:27.0575] wow_classic_era Update Progress - 0.7957 (0.7957)
+  478: [I 2026-12-02 16:40:28.0209] wow_classic_era Update Progress - 0.7973 (0.7973)
+  479: [I 2026-12-02 16:40:28.0824] wow_classic_era Update Progress - 0.7990 (0.7990)
+  480: [I 2026-12-02 16:40:29.0441] wow_classic_era Update Progress - 0.8006 (0.8006)
+  481: [I 2026-12-02 16:40:30.0044] wow_classic_era Update Progress - 0.8023 (0.8023)
+  482: [I 2026-12-02 16:40:30.0673] wow_classic_era Update Progress - 0.8039 (0.8039)
+  483: [I 2026-12-02 16:40:31.0281] wow_classic_era Update Progress - 0.8055 (0.8055)
+  484: [I 2026-12-02 16:40:31.0940] wow_classic_era Update Progress - 0.8071 (0.8071)
+  485: [I 2026-12-02 16:40:32.0572] wow_classic_era Update Progress - 0.8089 (0.8089)
+  486: [I 2026-12-02 16:40:33.0807] wow_classic_era Update Progress - 0.8120 (0.8120)
+  487: [I 2026-12-02 16:40:34.0426] wow_classic_era Update Progress - 0.8135 (0.8135)
+  488: [I 2026-12-02 16:40:35.0086] wow_classic_era Update Progress - 0.8154 (0.8154)
+  489: [I 2026-12-02 16:40:35.0696] wow_classic_era Update Progress - 0.8171 (0.8171)
+  490: [I 2026-12-02 16:40:36.0374] wow_classic_era Update Progress - 0.8188 (0.8188)
+  491: [I 2026-12-02 16:40:36.0977] wow_classic_era Update Progress - 0.8205 (0.8205)
+  492: [I 2026-12-02 16:40:37.0579] wow_classic_era Update Progress - 0.8222 (0.8222)
+  493: [I 2026-12-02 16:40:38.0239] wow_classic_era Update Progress - 0.8238 (0.8238)
+  494: [I 2026-12-02 16:40:38.0853] wow_classic_era Update Progress - 0.8255 (0.8255)
+  495: [I 2026-12-02 16:40:39.0535] wow_classic_era Update Progress - 0.8272 (0.8272)
+  496: [I 2026-12-02 16:40:40.0158] wow_classic_era Update Progress - 0.8290 (0.8290)
+  497: [I 2026-12-02 16:40:40.0760] wow_classic_era Update Progress - 0.8306 (0.8306)
+  498: [I 2026-12-02 16:40:41.0378] wow_classic_era Update Progress - 0.8321 (0.8321)
+  499: [I 2026-12-02 16:40:41.0980] wow_classic_era Update Progress - 0.8339 (0.8339)
+  500: [I 2026-12-02 16:40:42.0603] wow_classic_era Update Progress - 0.8355 (0.8355)
+  501: [I 2026-12-02 16:40:43.0204] wow_classic_era Update Progress - 0.8371 (0.8371)
+  502: [I 2026-12-02 16:40:43.0852] wow_classic_era Update Progress - 0.8388 (0.8388)
+  503: [I 2026-12-02 16:40:44.0498] wow_classic_era Update Progress - 0.8406 (0.8406)
+  504: [I 2026-12-02 16:40:45.0107] wow_classic_era Update Progress - 0.8422 (0.8422)
+  505: [I 2026-12-02 16:40:45.0708] wow_classic_era Update Progress - 0.8438 (0.8438)
+  506: [I 2026-12-02 16:40:46.0325] wow_classic_era Update Progress - 0.8455 (0.8455)
+  507: [I 2026-12-02 16:40:46.0931] wow_classic_era Update Progress - 0.8471 (0.8471)
+  508: [I 2026-12-02 16:40:47.0547] wow_classic_era Update Progress - 0.8487 (0.8487)
+  509: [I 2026-12-02 16:40:48.0157] wow_classic_era Update Progress - 0.8503 (0.8503)
+  510: [I 2026-12-02 16:40:48.0775] wow_classic_era Update Progress - 0.8519 (0.8519)
+  511: [I 2026-12-02 16:40:49.0417] wow_classic_era Update Progress - 0.8536 (0.8536)
+  512: [I 2026-12-02 16:40:50.0024] wow_classic_era Update Progress - 0.8553 (0.8553)
+  513: [I 2026-12-02 16:40:50.0674] wow_classic_era Update Progress - 0.8569 (0.8569)
+  514: [I 2026-12-02 16:40:51.0275] wow_classic_era Update Progress - 0.8585 (0.8585)
+  515: [I 2026-12-02 16:40:51.0882] wow_classic_era Update Progress - 0.8602 (0.8602)
+  516: [I 2026-12-02 16:40:52.0499] wow_classic_era Update Progress - 0.8618 (0.8618)
+  517: [I 2026-12-02 16:40:53.0099] wow_classic_era Update Progress - 0.8634 (0.8634)
+  518: [I 2026-12-02 16:40:53.0699] wow_classic_era Update Progress - 0.8650 (0.8650)
+  519: [I 2026-12-02 16:40:54.0299] wow_classic_era Update Progress - 0.8666 (0.8666)
+  520: [I 2026-12-02 16:40:54.0921] wow_classic_era Update Progress - 0.8682 (0.8682)
+  521: [I 2026-12-02 16:40:55.0532] wow_classic_era Update Progress - 0.8698 (0.8698)
+  522: [I 2026-12-02 16:40:56.0153] wow_classic_era Update Progress - 0.8713 (0.8713)
+  523: [I 2026-12-02 16:40:57.0394] wow_classic_era Update Progress - 0.8735 (0.8735)
+  524: [I 2026-12-02 16:40:57.0994] wow_classic_era Update Progress - 0.8748 (0.8748)
+  525: [I 2026-12-02 16:40:58.0607] wow_classic_era Update Progress - 0.8759 (0.8759)
+  526: [I 2026-12-02 16:40:59.0199] wow_classic_era Update Progress - 0.8770 (0.8770)
+  527: [I 2026-12-02 16:40:59.0813] wow_classic_era Update Progress - 0.8780 (0.8780)
+  528: [I 2026-12-02 16:41:00.0419] wow_classic_era Update Progress - 0.8792 (0.8792)
+  529: [I 2026-12-02 16:41:01.0020] wow_classic_era Update Progress - 0.8804 (0.8804)
+  530: [I 2026-12-02 16:41:02.0224] wow_classic_era Update Progress - 0.8818 (0.8818)
+  531: [I 2026-12-02 16:41:04.0050] wow_classic_era Update Progress - 0.8830 (0.8830)
+  532: [I 2026-12-02 16:41:05.0261] wow_classic_era Update Progress - 0.8845 (0.8845)
+  533: [I 2026-12-02 16:41:05.0864] wow_classic_era Update Progress - 0.8858 (0.8858)
+  534: [I 2026-12-02 16:41:06.0482] wow_classic_era Update Progress - 0.8875 (0.8875)
+  535: [I 2026-12-02 16:41:07.0114] wow_classic_era Update Progress - 0.8889 (0.8889)
+  536: [I 2026-12-02 16:41:07.0747] wow_classic_era Update Progress - 0.8903 (0.8903)
+  537: [I 2026-12-02 16:41:08.0399] wow_classic_era Update Progress - 0.8921 (0.8921)
+  538: [I 2026-12-02 16:41:09.0022] wow_classic_era Update Progress - 0.8937 (0.8937)
+  539: [I 2026-12-02 16:41:09.0649] wow_classic_era Update Progress - 0.8954 (0.8954)
+  540: [I 2026-12-02 16:41:10.0261] wow_classic_era Update Progress - 0.8970 (0.8970)
+  541: [I 2026-12-02 16:41:10.0869] wow_classic_era Update Progress - 0.8987 (0.8987)
+  542: [I 2026-12-02 16:41:11.0474] wow_classic_era Update Progress - 0.9003 (0.9003)
+  543: [I 2026-12-02 16:41:12.0114] wow_classic_era Update Progress - 0.9020 (0.9020)
+  544: [I 2026-12-02 16:41:12.0757] wow_classic_era Update Progress - 0.9035 (0.9035)
+  545: [I 2026-12-02 16:41:13.0370] wow_classic_era Update Progress - 0.9052 (0.9052)
+  546: [I 2026-12-02 16:41:13.0994] wow_classic_era Update Progress - 0.9068 (0.9068)
+  547: [I 2026-12-02 16:41:14.0631] wow_classic_era Update Progress - 0.9085 (0.9085)
+  548: [I 2026-12-02 16:41:15.0252] wow_classic_era Update Progress - 0.9101 (0.9101)
+  549: [I 2026-12-02 16:41:15.0863] wow_classic_era Update Progress - 0.9117 (0.9117)
+  550: [I 2026-12-02 16:41:16.0476] wow_classic_era Update Progress - 0.9133 (0.9133)
+  551: [I 2026-12-02 16:41:17.0129] wow_classic_era Update Progress - 0.9149 (0.9149)
+  552: [I 2026-12-02 16:41:17.0733] wow_classic_era Update Progress - 0.9161 (0.9161)
+  553: [I 2026-12-02 16:41:18.0342] wow_classic_era Update Progress - 0.9176 (0.9176)
+  554: [I 2026-12-02 16:41:18.0979] wow_classic_era Update Progress - 0.9193 (0.9193)
+  555: [I 2026-12-02 16:41:19.0612] wow_classic_era Update Progress - 0.9210 (0.9210)
+  556: [I 2026-12-02 16:41:20.0237] wow_classic_era Update Progress - 0.9227 (0.9227)
+  557: [I 2026-12-02 16:41:20.0855] wow_classic_era Update Progress - 0.9243 (0.9243)
+  558: [I 2026-12-02 16:41:21.0500] wow_classic_era Update Progress - 0.9260 (0.9260)
+  559: [I 2026-12-02 16:41:22.0124] wow_classic_era Update Progress - 0.9277 (0.9277)
+  560: [I 2026-12-02 16:41:22.0772] wow_classic_era Update Progress - 0.9294 (0.9294)
+  561: [I 2026-12-02 16:41:23.0398] wow_classic_era Update Progress - 0.9311 (0.9311)
+  562: [I 2026-12-02 16:41:24.0029] wow_classic_era Update Progress - 0.9327 (0.9327)
+  563: [I 2026-12-02 16:41:24.0662] wow_classic_era Update Progress - 0.9344 (0.9344)
+  564: [I 2026-12-02 16:41:25.0307] wow_classic_era Update Progress - 0.9361 (0.9361)
+  565: [I 2026-12-02 16:41:25.0907] wow_classic_era Update Progress - 0.9376 (0.9376)
+  566: [I 2026-12-02 16:41:26.0524] wow_classic_era Update Progress - 0.9393 (0.9393)
+  567: [I 2026-12-02 16:41:27.0157] wow_classic_era Update Progress - 0.9410 (0.9410)
+  568: [I 2026-12-02 16:41:27.0765] wow_classic_era Update Progress - 0.9426 (0.9426)
+  569: [I 2026-12-02 16:41:28.0416] wow_classic_era Update Progress - 0.9442 (0.9442)
+  570: [I 2026-12-02 16:41:29.0058] wow_classic_era Update Progress - 0.9459 (0.9459)
+  571: [I 2026-12-02 16:41:29.0659] wow_classic_era Update Progress - 0.9474 (0.9474)
+  572: [I 2026-12-02 16:41:30.0363] wow_classic_era Update Progress - 0.9491 (0.9491)
+  573: [I 2026-12-02 16:41:30.0983] wow_classic_era Update Progress - 0.9508 (0.9508)
+  574: [I 2026-12-02 16:41:31.0620] wow_classic_era Update Progress - 0.9525 (0.9525)
+  575: [I 2026-12-02 16:41:32.0267] wow_classic_era Update Progress - 0.9542 (0.9542)
+  576: [I 2026-12-02 16:41:32.0908] wow_classic_era Update Progress - 0.9559 (0.9559)
+  577: [I 2026-12-02 16:41:33.0538] wow_classic_era Update Progress - 0.9576 (0.9576)
+  578: [I 2026-12-02 16:41:34.0168] wow_classic_era Update Progress - 0.9588 (0.9588)
+  579: [I 2026-12-02 16:41:34.0775] wow_classic_era Update Progress - 0.9604 (0.9604)
+  580: [I 2026-12-02 16:41:35.0607] wow_classic_era Update Progress - 0.9620 (0.9620)
+  581: [I 2026-12-02 16:41:36.0271] wow_classic_era Update Progress - 0.9643 (0.9643)
+  582: [I 2026-12-02 16:41:36.0882] wow_classic_era Update Progress - 0.9659 (0.9659)
+  583: [I 2026-12-02 16:41:37.0540] wow_classic_era Update Progress - 0.9677 (0.9677)
+  584: [I 2026-12-02 16:41:38.0148] wow_classic_era Update Progress - 0.9693 (0.9693)
+  585: [I 2026-12-02 16:41:38.0818] wow_classic_era Update Progress - 0.9710 (0.9710)
+  586: [I 2026-12-02 16:41:39.0428] wow_classic_era Update Progress - 0.9725 (0.9725)
+  587: [I 2026-12-02 16:41:40.0028] wow_classic_era Update Progress - 0.9741 (0.9741)
+  588: [I 2026-12-02 16:41:40.0638] wow_classic_era Update Progress - 0.9755 (0.9755)
+  589: [I 2026-12-02 16:41:41.0249] wow_classic_era Update Progress - 0.9770 (0.9770)
+  590: [I 2026-12-02 16:41:41.0940] wow_classic_era Update Progress - 0.9788 (0.9788)
+  591: [I 2026-12-02 16:41:42.0570] wow_classic_era Update Progress - 0.9804 (0.9804)
+  592: [I 2026-12-02 16:41:43.0187] wow_classic_era Update Progress - 0.9821 (0.9821)
+  593: [I 2026-12-02 16:41:43.0863] wow_classic_era Update Progress - 0.9839 (0.9839)
+  594: [I 2026-12-02 16:41:44.0551] wow_classic_era Update Progress - 0.9857 (0.9857)
+  595: [I 2026-12-02 16:41:45.0153] wow_classic_era Update Progress - 0.9873 (0.9873)
+  596: [I 2026-12-02 16:41:45.0865] wow_classic_era Update Progress - 0.9887 (0.9887)
+  597: [I 2026-12-02 16:41:46.0515] wow_classic_era Update Progress - 0.9904 (0.9904)
+  598: [I 2026-12-02 16:41:47.0174] wow_classic_era Update Progress - 0.9921 (0.9921)
+  599: [I 2026-12-02 16:41:47.0790] wow_classic_era Update Progress - 0.9937 (0.9937)
+  600: [I 2026-12-02 16:41:48.0418] wow_classic_era Update Progress - 0.9953 (0.9953)
+    (600 shown, 0 masked, 0 dropped for a secret-looking word)
+--- Features-20261202T163450.log: 91 bytes, 1 lines ---
+    1: [I 2026-12-02 16:34:51.0115] Register feature 'telemetry_v2_19' w/ random value of 0.9304
+    (1 shown, 0 masked, 0 dropped for a secret-looking word)
+--- Operations-20261202T163450.log: 566 bytes, 7 lines ---
+    1: [I 2026-12-02 16:34:51.0535] Reservation Canceled for agent:OP_VERSION
+    2: [I 2026-12-02 16:34:51.0620] Concurrent operation OP_VERSION for 'agent' completed
+    3: [I 2026-12-02 16:34:58.0596] Reservation Created for wow_classic_era:OP_UPDATE
+    4: [I 2026-12-02 16:34:58.0598] Queue operation - OP_UPDATE for 'wow_classic_era'
+    5: [I 2026-12-02 16:34:58.0598] Active operation nullptr replaced by OP_UPDATE for 'wow_classic_era'
+    6: [I 2026-12-02 16:41:50.0607] Process finished OP_UPDATE for 'wow_classic_era'
+    7: [I 2026-12-02 16:41:50.0607] OP_UPDATE for 'wow_classic_era' completed
+    (7 shown, 0 masked, 0 dropped for a secret-looking word)
+--- bc-20261202T163450.log: 12823 bytes, 137 lines ---
+    1: [I 2026-12-02 16:34:53.0517] [tact] Adding server node 0. Server 'level3.blizzard.com' | Address '193.212.191.32'
+    2: [I 2026-12-02 16:34:53.0517] [tact] Adding server node 1. Server 'level3.blizzard.com' | Address '193.212.191.43'
+    3: [I 2026-12-02 16:34:53.0537] [tact] Adding server node 2. Server 'us.cdn.blizzard.com' | Address '137.221.64.7'
+    4: [I 2026-12-02 16:34:53.0537] [tact] Adding server node 3. Server 'us.cdn.blizzard.com' | Address '137.221.64.1'
+    5: [I 2026-12-02 16:34:53.0538] [tact] Adding server node 4. Server 'us.cdn.blizzard.com' | Address '137.221.64.6'
+    6: [I 2026-12-02 16:34:53.0538] [tact] Adding server node 5. Server 'us.cdn.blizzard.com' | Address '137.221.64.8'
+    7: [I 2026-12-02 16:34:53.0562] [tact] Adding server node 6. Server 'level3.ssl.blizzard.com' | Address '193.212.190.209'
+    8: [I 2026-12-02 16:34:53.0562] [tact] Adding server node 7. Server 'level3.ssl.blizzard.com' | Address '193.212.191.16'
+    9: [I 2026-12-02 16:34:53.0563] [tact] Adding server node 8. Server 'level3.ssl.blizzard.com' | Address '193.212.191.32'
+   10: [I 2026-12-02 16:34:53.0584] [tact] Adding server node 9. Server 'us.cdn.blizzard.com' | Address '137.221.64.4'
+   11: [I 2026-12-02 16:34:53.0584] [tact] Adding server node 10. Server 'us.cdn.blizzard.com' | Address '137.221.64.7'
+   12: [I 2026-12-02 16:34:53.0584] [tact] Adding server node 11. Server 'us.cdn.blizzard.com' | Address '137.221.64.5'
+   13: [I 2026-12-02 16:34:53.0585] [tact] Adding server node 12. Server 'us.cdn.blizzard.com' | Address '137.221.64.6'
+   14: [I 2026-12-02 16:34:53.0585] [tact] DNS resolution completed in 93ms.
+   15: [I 2026-12-02 16:34:53.0585] [tact] Initializing build config with key [<masked:32>]
+   16: [I 2026-12-02 16:34:54.0914] [tact] Loose files will estimate using eSize instead of cSize.
+   17: [I 2026-12-02 16:34:54.0914] [tact] Starting a optimized get size request. Tag query: 'Windows x86_64 US?<masked>
+   18: [I 2026-12-02 16:34:55.0194] [tact] Selecting entries for tag query Windows x86_64 US?<masked>
+   19: [I 2026-12-02 16:34:58.0577] [tact] Loose files will estimate using eSize instead of cSize.
+   20: [I 2026-12-02 16:34:58.0578] [tact] Starting a optimized get size request. Tag query: 'Windows x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus speech?<masked> x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus text?<masked>
+   21: [I 2026-12-02 16:34:58.0594] [tact] Selecting entries for tag query Windows x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus speech?<masked> x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus text?<masked>
+   22: [I 2026-12-02 16:34:58.0646] [tact] Adding server node 0. Server 'level3.blizzard.com' | Address '193.212.190.209'
+   23: [I 2026-12-02 16:34:58.0647] [tact] Adding server node 1. Server 'level3.blizzard.com' | Address '193.212.191.32'
+   24: [I 2026-12-02 16:34:58.0647] [tact] Adding server node 2. Server 'level3.blizzard.com' | Address '193.212.191.16'
+   25: [I 2026-12-02 16:34:58.0666] [tact] Adding server node 3. Server 'us.cdn.blizzard.com' | Address '137.221.64.4'
+   26: [I 2026-12-02 16:34:58.0666] [tact] Adding server node 4. Server 'us.cdn.blizzard.com' | Address '137.221.64.2'
+   27: [I 2026-12-02 16:34:58.0667] [tact] Adding server node 5. Server 'us.cdn.blizzard.com' | Address '137.221.64.8'
+   28: [I 2026-12-02 16:34:58.0667] [tact] Adding server node 6. Server 'us.cdn.blizzard.com' | Address '137.221.64.3'
+   29: [I 2026-12-02 16:34:58.0690] [tact] Adding server node 7. Server 'level3.ssl.blizzard.com' | Address '193.212.190.209'
+   30: [I 2026-12-02 16:34:58.0690] [tact] Adding server node 8. Server 'level3.ssl.blizzard.com' | Address '193.212.191.16'
+   31: [I 2026-12-02 16:34:58.0690] [tact] Adding server node 9. Server 'level3.ssl.blizzard.com' | Address '193.212.191.32'
+   32: [I 2026-12-02 16:34:58.0707] [tact] Adding server node 10. Server 'us.cdn.blizzard.com' | Address '137.221.64.7'
+   33: [I 2026-12-02 16:34:58.0707] [tact] Adding server node 11. Server 'us.cdn.blizzard.com' | Address '137.221.64.6'
+   34: [I 2026-12-02 16:34:58.0707] [tact] Adding server node 12. Server 'us.cdn.blizzard.com' | Address '137.221.64.2'
+   35: [I 2026-12-02 16:34:58.0708] [tact] Adding server node 13. Server 'us.cdn.blizzard.com' | Address '137.221.64.5'
+   36: [I 2026-12-02 16:34:58.0708] [tact] DNS resolution completed in 86ms.
+   37: [I 2026-12-02 16:34:58.0708] [tact] Initializing build config with key [<masked:32>]
+   38: [I 2026-12-02 16:34:58.0732] [casc] Scanning for KMT sequence numbers.
+   39: [I 2026-12-02 16:34:58.0747] [tact] Initializing cdn config with key [<masked:32>]
+   40: [I 2026-12-02 16:35:14.0725] [tact] Batch container file reservation took '141 ms' -or- '0 s'
+   41: [I 2026-12-02 16:35:19.0456] [tact] Reducing maximum duplicate extraction size due to drive type.
+   42: [W 2026-12-02 16:35:19.0456] [tact] Failed to get filesystem flags for path z:<masked:25> of Warcraft Classic Era/_classic_era_. Error: 144
+   43: [I 2026-12-02 16:35:19.0461] [casc] Scanning for KMT sequence numbers.
+   44: [I 2026-12-02 16:35:19.0480] [casc] Scanning for KMT sequence numbers.
+   45: [I 2026-12-02 16:35:19.0491] [tact] Adding server node 0. Server 'level3.blizzard.com' | Address '193.212.191.43'
+   46: [I 2026-12-02 16:35:19.0491] [tact] Adding server node 1. Server 'level3.blizzard.com' | Address '193.212.191.32'
+   47: [I 2026-12-02 16:35:19.0501] [tact] Update Mem-Limits: C-Batch: 7028736 | L-Batch: 7028736 | Patch: 952310169
+   48: [I 2026-12-02 16:35:19.0502] [tact] Starting build-update: 2992 | Base: <masked:32> - ('') | Target: <masked:32> - ('Windows x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus speech?<masked> x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus text?<masked>
+   49: [I 2026-12-02 16:35:19.0502] [tact] Update: 2992|Queuing-Stage: 1
+   50: [I 2026-12-02 16:35:19.0502] [tact] Update: 2992|Executing-Stage: 1
+   51: [I 2026-12-02 16:35:19.0510] [tact] Adding server node 2. Server 'us.cdn.blizzard.com' | Address '137.221.64.4'
+   52: [I 2026-12-02 16:35:19.0511] [tact] Adding server node 3. Server 'us.cdn.blizzard.com' | Address '137.221.64.5'
+   53: [I 2026-12-02 16:35:19.0511] [tact] Adding server node 4. Server 'us.cdn.blizzard.com' | Address '137.221.64.6'
+   54: [I 2026-12-02 16:35:19.0511] [tact] Adding server node 5. Server 'us.cdn.blizzard.com' | Address '137.221.64.1'
+   55: [I 2026-12-02 16:35:19.0511] [tact] Adding server node 6. Server 'us.cdn.blizzard.com' | Address '137.221.64.7'
+   56: [I 2026-12-02 16:35:19.0512] [tact] DNS resolution completed in 43ms.
+   57: [I 2026-12-02 16:35:19.0512] [tact] Initializing build config with key [<masked:32>]
+   58: [I 2026-12-02 16:35:19.0521] [tact] Selecting entries for tag query Windows x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus speech?<masked> x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus text?<masked>
+   59: [I 2026-12-02 16:35:19.0524] [tact] Build has no partial-priority files.
+   60: [I 2026-12-02 16:35:19.0524] [tact] Selecting entries for tag query Windows x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus speech?<masked> x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus text?<masked>
+   61: [I 2026-12-02 16:35:19.0533] [casc] Scanning for KMT sequence numbers.
+   62: [I 2026-12-02 16:35:19.0535] [tact] Selecting entries for tag query Windows x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus speech?<masked> x86_64 US?<masked> acct-USA?<masked> geoip-US?<masked> enus text?<masked>
+   63: [I 2026-12-02 16:35:19.0549] [tact] Initializing cdn config with key [<masked:32>]
+   64: [I 2026-12-02 16:35:19.0656] [tact] Batch container file reservation took '67 ms' -or- '0 s'
+   65: [I 2026-12-02 16:35:19.0707] [tact] Reducing maximum duplicate extraction size due to drive type.
+   66: [I 2026-12-02 16:35:19.0713] [casc] Scanning for KMT sequence numbers.
+   67: [I 2026-12-02 16:35:19.0732] [casc] Scanning for KMT sequence numbers.
+   68: [I 2026-12-02 16:35:19.0752] [tact] Update Mem-Limits: C-Batch: 7028736 | L-Batch: 7028736 | Patch: 952310169
+   69: [I 2026-12-02 16:35:19.0753] [tact] Starting build-update: 25 | Base: <masked:32> - ('') | Target: <masked:32> - ('Windows launcher?<masked> wow?<masked> US?<masked> acct-USA?<masked> geoip-US?<masked>
+   70: [I 2026-12-02 16:35:19.0753] [tact] Update: 25|Queuing-Stage: 1
+   71: [I 2026-12-02 16:35:19.0753] [tact] Update: 25|Executing-Stage: 1
+   72: [I 2026-12-02 16:35:19.0754] [tact] Selecting entries for tag query Windows launcher?<masked> wow?<masked> US?<masked> acct-USA?<masked> geoip-US?<masked>
+   73: [I 2026-12-02 16:35:19.0754] [tact] Build has no partial-priority files.
+   74: [I 2026-12-02 16:35:19.0754] [tact] Selecting entries for tag query Windows launcher?<masked> wow?<masked> US?<masked> acct-USA?<masked> geoip-US?<masked>
+   75: [I 2026-12-02 16:35:19.0755] [tact] Selecting entries for tag query Windows launcher?<masked> wow?<masked> US?<masked> acct-USA?<masked> geoip-US?<masked>
+   76: [I 2026-12-02 16:35:19.0755] [tact] Priority[0] | C-Files: 1 | L-Files: 1 | O-Files: 0 | Patch: 0
+   77: [I 2026-12-02 16:35:19.0755] [tact] Priority[1] | C-Files: 0 | L-Files: 0 | O-Files: 0 | Patch: 0
+   78: [I 2026-12-02 16:35:19.0755] [tact] Priority[2] | C-Files: 0 | L-Files: 0 | O-Files: 0 | Patch: 0
+   79: [I 2026-12-02 16:35:19.0756] [tact] Completing UpdateInit|Op: 26|Stage: 1 | Result: 0
+   80: [I 2026-12-02 16:35:19.0757] [tact] Update: 25|Queuing-Stage: 3
+   81: [I 2026-12-02 16:35:19.0757] [tact] Update: 25|Executing-Stage: 3
+   82: [I 2026-12-02 16:35:19.0757] [tact] Update: 25|Starting Priority[0] Batch
+   83: [I 2026-12-02 16:35:19.0772] [tact] Batch container file reservation took '13 ms' -or- '0 s'
+   84: [I 2026-12-02 16:35:20.0049] [tact] Priority[0] Patch Results | Type: 0 - [0/0] | Type: 1 - [0/0] | Type: 2 - [0/0]
+   85: [I 2026-12-02 16:35:20.0052] [tact] Update: 25|Queuing-Stage: 5
+   86: [I 2026-12-02 16:35:20.0052] [tact] Update: 25|Executing-Stage: 5
+   87: [I 2026-12-02 16:35:20.0052] [tact] Update: 25|Skipping Priority[1] Batch
+   88: [I 2026-12-02 16:35:20.0052] [tact] Priority[1] Patch Results | Type: 0 - [0/0] | Type: 1 - [0/0] | Type: 2 - [0/0]
+   89: [I 2026-12-02 16:35:20.0053] [tact] Update: 25|Queuing-Stage: 5
+   90: [I 2026-12-02 16:35:20.0053] [tact] Update: 25|Executing-Stage: 5
+   91: [I 2026-12-02 16:35:20.0053] [tact] Update: 25|Skipping Priority[2] Batch
+   92: [I 2026-12-02 16:35:20.0053] [tact] Priority[2] Patch Results | Type: 0 - [0/0] | Type: 1 - [0/0] | Type: 2 - [0/0]
+   93: [I 2026-12-02 16:35:20.0054] [tact] Update: 25 Complete
+   94: [I 2026-12-02 16:35:20.0138] [casc] Total Estimate:   Efficiency ( 0.00)
+   95: 	- Initially Free:     0MiB
+   96: 	- Recoverable:        0MiB
+   97: 	- Unrecoverable:      0MiB
+   98: 	- Movable:            0MiB
+   99: 	- Skipping:           0MiB
+  100: 	- Avg. Move Size:     0KiB
+  101: [I 2026-12-02 16:35:20.0139] [casc] Archives: Total Compacted: 0 - Defrag: 0 - FillHoles: 0 | Merged: 0
+  102: [I 2026-12-02 16:35:20.0139] [casc] Starting Archive Merge
+  103: [I 2026-12-02 16:35:20.0140] [casc] Archive Merge Completed
+  104: [I 2026-12-02 16:35:20.0140] [casc] Starting Compaction
+  105: [I 2026-12-02 16:35:20.0384] [tact] Priority[0] | C-Files: 1113 | L-Files: 35 | O-Files: 0 | Patch: 0
+  106: [I 2026-12-02 16:35:20.0385] [tact] Priority[1] | C-Files: 120391 | L-Files: 0 | O-Files: 0 | Patch: 0
+  107: [I 2026-12-02 16:35:20.0385] [tact] Priority[2] | C-Files: 6465 | L-Files: 0 | O-Files: 0 | Patch: 0
+  108: [I 2026-12-02 16:35:20.0386] [tact] Completing UpdateInit|Op: 2993|Stage: 1 | Result: 0
+  109: [I 2026-12-02 16:35:20.0386] [tact] Update: 2992|Queuing-Stage: 3
+  110: [I 2026-12-02 16:35:20.0387] [tact] Update: 2992|Executing-Stage: 3
+  111: [I 2026-12-02 16:35:20.0387] [tact] Update: 2992|Starting Priority[0] Batch
+  112: [I 2026-12-02 16:35:20.0643] [tact] Batch container file reservation took '116 ms' -or- '0 s'
+  113: [I 2026-12-02 16:35:52.0313] [tact] Priority[0] Patch Results | Type: 0 - [0/0] | Type: 1 - [0/0] | Type: 2 - [0/0]
+  114: [I 2026-12-02 16:35:52.0317] [tact] Update: 2992|Queuing-Stage: 5
+  115: [I 2026-12-02 16:35:52.0317] [tact] Update: 2992|Executing-Stage: 5
+  116: [I 2026-12-02 16:35:52.0318] [tact] Update: 2992|Starting Priority[1] Batch
+  117: [I 2026-12-02 16:35:56.0151] [tact] Batch container file reservation took '353 ms' -or- '0 s'
+  118: [I 2026-12-02 16:39:58.0504] [tact] Priority[1] Patch Results | Type: 0 - [0/0] | Type: 1 - [0/0] | Type: 2 - [0/0]
+  119: [I 2026-12-02 16:39:58.0504] [tact] Update: 2992|Queuing-Stage: 5
+  120: [I 2026-12-02 16:39:58.0504] [tact] Update: 2992|Executing-Stage: 5
+  121: [I 2026-12-02 16:39:58.0505] [tact] Update: 2992|Starting Priority[2] Batch
+  122: [I 2026-12-02 16:39:59.0375] [tact] Batch container file reservation took '237 ms' -or- '0 s'
+  123: [I 2026-12-02 16:39:59.0405] [tact] Retiring server node 1. Server 'level3.blizzard.com' | Address '193.212.191.32'
+  124: [I 2026-12-02 16:39:59.0464] [tact] DNS resolution completed in 82ms.
+  125: [I 2026-12-02 16:41:50.0191] [tact] Priority[2] Patch Results | Type: 0 - [0/0] | Type: 1 - [0/0] | Type: 2 - [0/0]
+  126: [I 2026-12-02 16:41:50.0191] [tact] Update: 2992 Complete
+  127: [I 2026-12-02 16:41:50.0330] [casc] Total Estimate:   Efficiency ( 0.00)
+  128: 	- Initially Free:     0MiB
+  129: 	- Recoverable:        0MiB
+  130: 	- Unrecoverable:      0MiB
+  131: 	- Movable:            0MiB
+  132: 	- Skipping:           0MiB
+  133: 	- Avg. Move Size:     0KiB
+  134: [I 2026-12-02 16:41:50.0330] [casc] Archives: Total Compacted: 0 - Defrag: 0 - FillHoles: 0 | Merged: 0
+  135: [I 2026-12-02 16:41:50.0332] [casc] Starting Archive Merge
+  136: [I 2026-12-02 16:41:50.0332] [casc] Archive Merge Completed
+  137: [I 2026-12-02 16:41:50.0333] [casc] Starting Compaction
+    (137 shown, 18 masked, 0 dropped for a secret-looking word)
+--- telemetry-20261202T163450.log: 152 bytes, 2 lines ---
+    1: [I 2026-12-02 16:34:51.0121] [Telemetry] CurlHttpRequestHandler Initialize
+    2: [I 2026-12-02 16:34:51.0123] [Telemetry] ServiceThread ThreadMain: Entered
+    (2 shown, 0 masked, 0 dropped for a secret-looking word)

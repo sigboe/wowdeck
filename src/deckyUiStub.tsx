@@ -18,7 +18,8 @@ export const deckyUiStub = {
     </section>
   ),
   PanelSectionRow: box,
-  // Our own Focusable buttons (SteamPageBox): class, role and A as a click.
+  // Our own Focusable buttons (SteamPageBox): class, role and A as a click;
+  // one with an action is a focus stop.
   Focusable: ({
     children,
     className,
@@ -31,7 +32,13 @@ export const deckyUiStub = {
     "aria-disabled"?: boolean;
     onActivate?: () => void;
   }) => (
-    <div className={className} role={role} aria-disabled={ariaDisabled} onClick={onActivate}>
+    <div
+      className={className}
+      role={role}
+      aria-disabled={ariaDisabled}
+      tabIndex={onActivate ? -1 : undefined}
+      onClick={onActivate}
+    >
       {children}
     </div>
   ),
@@ -136,18 +143,25 @@ export const deckyUiStub = {
   // Steam's ProgressBarWithInfo is itself a Field row: its label and B action.
   ProgressBarWithInfo: ({
     label,
+    description,
     sOperationText,
+    nProgress,
     onCancelButton,
     onCancelActionDescription,
   }: {
     label?: ReactNode;
+    description?: ReactNode;
     sOperationText?: ReactNode;
+    nProgress?: number;
     onCancelButton?: () => void;
     onCancelActionDescription?: string;
   }) => (
     <div>
       <b>{label}</b>
-      <div role="progressbar">{sOperationText}</div>
+      <div role="progressbar" aria-valuenow={nProgress}>
+        {sOperationText}
+      </div>
+      {description && <i>{description}</i>}
       {onCancelButton && (
         <footer>
           <button onClick={onCancelButton}>B: {onCancelActionDescription}</button>

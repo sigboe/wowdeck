@@ -5,6 +5,7 @@
 - [Language](#language)
 - [Get Addons rework](#get-addons-rework)
 - [WoW clients](#wow-clients)
+- [Installing WoW](#installing-wow)
 - [Addon archives](#addon-archives)
 - [Addon recovery](#addon-recovery)
 
@@ -333,11 +334,33 @@ _Avoid_: state restore
 
 ## WoW clients
 
+**WoW client**:
+One game of the World of Warcraft family that Battle.net installs and starts
+on its own: Retail, Classic, Classic Era, Anniversary, Forever and their test
+versions.
+_Avoid_: flavor, game version (in UI text)
+
+**WoW folder**:
+The World of Warcraft folder that holds one folder per installed WoW client.
+_Avoid_: WoW install, game folder, WoW root (in UI text)
+
+**Installation**:
+One WoW client's folder inside a WoW folder, which WoWDeck manages addons for.
+_Avoid_: WoW install, flavor folder
+
+**Unavailable installation**:
+An installation whose folder can't be reached right now, such as one on an SD
+card that's out. WoWDeck keeps it and pauses its addon work until the folder
+returns. It is never removed for being unavailable.
+_Avoid_: missing, broken, offline installation
+
 **Client table**:
 The one record per WoW client in `backend/src/wow/clients.ts` (`WOW_CLIENTS`).
 Each record holds the client's flavor folder, game type, short name, full
-name, former names and Battle.net product code. Every client lookup reads it,
-so adding or renaming a client is an edit to that table alone.
+name, former names and Battle.net product code. It also says whether Install
+WoW can download the client, and gives each client it can download a patch
+product and a version UID. Every client lookup reads it, so adding or renaming
+a client is an edit to that table alone.
 _Avoid_: client map, launch table, name table
 
 **Product code**:
@@ -360,12 +383,6 @@ back too. One whose folder isn't there, such as on an SD card that's out,
 stays removed. Restoring keeps its Auto updates, Hide and display name. A name
 supplied when adding its folder replaces the saved name. No files are deleted.
 _Avoid_: blacklist, ignored installation, deleted installation
-
-**Unavailable installation**:
-An installation whose folder can't be reached right now, such as one on an SD
-card that's out. WoWDeck keeps it and pauses its addon work until the folder
-returns. It is never removed for being unavailable.
-_Avoid_: missing, broken, offline installation
 
 **Linked game**:
 A Steam library game WoWDeck adds addon updates and Play to: the section on
@@ -410,6 +427,210 @@ _Avoid_: Forever (beta), Classic Beta
 Restoring one WoW version's WTF (its current settings or one of its backups)
 into another version's installation. The source is only read; nothing moves.
 _Avoid_: migrate, transfer, cross-flavor restore
+
+## Installing WoW
+
+**Battle.net**:
+Blizzard's launcher as WoWDeck sees it: the launcher itself, the Steam
+shortcut that starts it and the Proton prefix it runs in, taken together. One
+Battle.net can install and start several WoW clients. Install WoW gives a
+card its own Battle.net, with the prefix on the card.
+_Avoid_: Battle.net install, launcher prefix
+
+**Install WoW**:
+WoWDeck's guided setup for a player with no WoW yet: it gets Battle.net
+ready and downloads the WoW client the player picks. A player who already
+has a Battle.net can use it instead of a new one; its shortcut stays as the
+player made it. A Battle.net holds one copy of each client, so one that
+already has the chosen client can't take it. The player signs in to
+Battle.net in Battle.net's own window; WoWDeck never handles the account.
+_Avoid_: WoW installer, setup wizard
+
+**Prefix runner**:
+The one part of the engine that starts a program for Install WoW. It runs
+the program through Steam Linux Runtime and Proton, in the Proton prefix of
+a Battle.net's Steam shortcut. On SteamOS it calls the runtime directly. On
+NixOS it goes through `steam-run`.
+_Avoid_: Wine runner, process launcher
+
+**Agent helper**:
+A small script WoWDeck runs inside a Battle.net's prefix. It starts
+Blizzard's Agent, the background program that downloads and updates games
+for Battle.net, and stays connected to it, because the Agent quits 10 s after
+nothing talks to it. Install WoW reaches the Agent only through the helper.
+_Avoid_: Agent driver, Agent proxy
+
+**Install form**:
+What a WoW client needs before its download starts, as Blizzard's Agent
+answers it: the space it needs, its languages and its minimum specs. Right
+after the Agent starts, the space is Blizzard's high default (11.5 GB for
+Classic Era) and the form says the Agent is still estimating; read again a
+few seconds later, it holds the estimate (4.8 GB for Classic Era, which took
+4.6 GB). The estimate still runs a little high, so WoWDeck says the client
+needs up to that much.
+_Avoid_: install dialog, download size
+
+**Client download**:
+WoWDeck downloading one WoW client into a WoW folder through Blizzard's
+Agent, from its start to its end. No account is needed. WoWDeck runs one at a
+time, and the engine keeps its state: where it is, how far it has got, and why
+it stopped. Every view reads that state, so none keeps a copy of its own.
+The download also survives an engine restart or a reboot: the engine saves it
+in the plugin's data at every step and picks it up at its next start. A
+running download gets an Agent recovery, and a paused one stays paused.
+_Avoid_: install job, download task
+
+**Playable check**:
+The last step of a client download, after Blizzard's Agent says it is done.
+WoWDeck asks the Agent whether the client is playable. If it isn't, WoWDeck
+asks Blizzard's update to repair it once and asks again for up to five
+minutes. Only a playable client is ready. One that stays unplayable ends in
+the handoff, which keeps its files so Battle.net's Scan and Repair can fix it. The Agent's own progress can say playable long before the end,
+so WoWDeck never takes that as ready.
+_Avoid_: verify, validation
+
+**Registration**:
+The step after the playable check. WoWDeck runs Find WoW's own detection on
+the WoW folder, so the new installation joins the installation list. It is
+linked to the Battle.net shortcut the download ran in. WoWDeck remembers the
+folder for that shortcut, so later scans keep the link. The client download
+is ready only after this step. A registration that finds nothing still
+leaves the client ready, and Find WoW installations can pick it up later.
+_Avoid_: import, adding the installation
+
+**Pause**:
+The player stopping a client download for a while, to pick it up later from
+where it stopped. Blizzard's Agent has no pause that WoWDeck knows of, so
+WoWDeck stops the Agent and keeps the files. Resuming starts the Agent again
+and asks Blizzard's update to carry the client on. A client download can
+pause only while the Agent downloads, never during the playable check, the
+registration or a handoff. A paused download still holds its place, so no
+other starts. A player's pause never resumes by itself.
+_Avoid_: suspend, hold
+
+**Gameplay pause**:
+A pause of a client download that WoWDeck makes itself, following Steam's
+"Allow downloads during gameplay". While a game runs and that setting is off,
+or WoWDeck can't read it, the download pauses. It resumes once no game runs.
+A game is anything Steam lists as running, so the Battle.net shortcut and WoW
+started from it count. If the player pauses during a gameplay pause, it
+becomes the player's pause and waits for the player. If the player resumes
+during a game, the download goes on until that game stops.
+_Avoid_: auto-pause, throttle
+
+**Folder wait**:
+A pause of a client download that WoWDeck makes when the WoW folder is
+missing, usually because the SD card is out or isn't mounted yet after a
+reboot. If the Agent fails while the folder is missing, WoWDeck stops the
+Agent and waits instead of handing off, and removes nothing. A download that
+finds its folder missing when the engine starts waits the same way, with no
+Agent started. Each time the frontend reports gameplay, about every 30
+seconds, WoWDeck checks the folder and resumes the download once it is back.
+If a game holds downloads by then, it becomes a gameplay pause. The player
+can pause or cancel it. Resume is refused until the folder is back. If the
+Agent won't carry the download on once the folder is back, it ends in the
+handoff with its files kept.
+_Avoid_: SD card error, missing folder handoff
+
+**Cancel**:
+The player giving up a client download. WoWDeck stops Blizzard's Agent, then
+removes the partial client from the WoW folder, as the handoff does, and keeps
+Battle.net and its shortcut, so a new download can start right away. A
+client download can be cancelled while the Agent downloads, while it is
+paused and while it resumes. The player can't cancel it while the install
+call is under way, during the playable check or the registration, or while it
+is already stopping.
+_Avoid_: abort, uninstall
+
+**Agent recovery**:
+What WoWDeck does when Blizzard's Agent, or WoWDeck's helper for it, stops
+while the Agent downloads a client. A kill, a Steam restart or a suspend can
+stop it. WoWDeck starts the Agent again and asks Blizzard's update to carry
+the client on from the files on disk, as a resume after a pause does. It
+never sends the install call a second time, because the Agent refuses it. If
+the Agent stops again three times in a row before it reports any progress,
+the download ends in the handoff. When the Agent survives a Steam restart or
+a suspend, WoWDeck has nothing to recover and the download goes on.
+_Avoid_: retry, restart, recovery (that word names the plugin's own repair)
+
+**Handoff**:
+How a client download ends when Blizzard's Agent answers something WoWDeck
+doesn't expect. WoWDeck stops the Agent, removes the partial client from the
+WoW folder and keeps Battle.net and its shortcut. It then tells the player to
+open Battle.net and install World of Warcraft there, with a button that
+starts the shortcut. A client that is fully downloaded but stays unplayable
+keeps its files, and the player repairs it in Battle.net with Scan and Repair. So
+does a download whose SD card was pulled while the Agent wrote, when the Agent
+won't carry it on after the card is back, so Battle.net can reuse what was
+downloaded. WoWDeck never retries the download, and it doesn't drive
+Battle.net's window instead. An Agent that stops while it downloads gets an
+Agent recovery first, and only a recovery that keeps failing ends in the
+handoff. A saved download whose Battle.net is gone when the engine starts
+also ends in the handoff. A missing WoW folder never does (see Folder wait).
+_Avoid_: fallback, failed download
+
+**Patch product**:
+The name Blizzard's patch servers give a WoW client's files, for example
+`wowf` for Forever or `wow_classic_era` for Classic Era. Install WoW downloads
+a client by its patch product. It is neither the product code that starts a
+client nor always the same as its version UID. Before Install WoW offers a
+client, it asks Blizzard's patch service for the patch product's versions. It
+leaves the client out as retired when the answer is a 404 or lists no build.
+_Avoid_: product code, TACT code
+
+**Region**:
+The part of Blizzard's service a client downloads from and Battle.net signs in
+to first: us (the Americas and Oceania), eu, kr or tw. Install WoW never asks
+for it. It takes the region of the country Steam places the player in, and
+sets up in the language that matches Steam's own. China has no region of its
+own in Install WoW: a player in China gets tw.
+_Avoid_: realm region, server, locale
+
+**Branding**:
+The name and artwork Install WoW gives the Steam shortcut it creates. There are
+six: World of Warcraft, Mists of Pandaria Classic, World of Warcraft Classic,
+Burning Crusade Anniversary, World of Warcraft: Forever and Battle.net. Each
+client preselects its own, and only a pick gives Battle.net. Each branding has
+one curated artwork set, except World of Warcraft Classic and World of
+Warcraft: Forever, which have two: Alliance and Horde. Alliance is preselected.
+The shortcut is created under the preselected branding. The player picks once,
+while the download already runs, and another branding renames the shortcut.
+A shortcut the player made keeps its name.
+_Avoid_: theme, skin, art pack
+
+**Card**:
+An SD card or USB drive that holds a WoW folder. A card that Install WoW set up,
+at the WoW folder it offers or at one picked through Custom, also holds its own
+Battle.net and WoWDeck's marker, which names the card with
+an id of its own. WoWDeck shows a card by its label, or as "SD card" or "USB
+drive" when it has none. The machine keeps that name with the card's shortcut.
+When the card turns up at a new mount path, after a relabel or in another mount
+order, its shortcut, installations and addon records follow it; an installation
+keeps its id, and nothing is added at the new path.
+While the card is out, the shortcut stays in the library and WoWDeck's Play on
+its page reads "Insert card" with the card's name; pressing it starts nothing.
+_Avoid_: removable drive, external drive, SD (in UI text)
+
+**WoWDeck's marker**:
+The file `wowdeck.json` in the WoW folder of a card Install WoW set up. It
+holds the shortcut's branding and artwork set, where the card's Battle.net is
+(relative to the WoW folder) and the card id, a random id written at install.
+It holds nothing about the player, the machine or the account. Each machine
+records the card id against the shortcut it made for that card, and a second
+Install WoW onto the card uses the card's Battle.net instead of setting up
+another.
+_Avoid_: card file, manifest, tag
+
+**Adopt**:
+WoWDeck creating the Steam shortcut for the Battle.net on a card that was set
+up on another machine, with the branding chosen there. It happens by itself
+when the card is inserted, and WoWDeck gets the card's Battle.net ready in the
+background. Find WoW and Play read "Getting <card> ready…" until Proton has
+re-synced the card's prefix to this machine. A machine adopts a card once: the shortcut stays while the card
+is out, follows the card to a new path, and isn't adopted again after the
+player removes it, until they run Find WoW installations. That creates the
+shortcut again with the same branding and art, and Find WoW's own toast names it.
+_Avoid_: import, restore, re-add
 
 ## Addon archives
 

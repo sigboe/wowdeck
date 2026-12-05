@@ -1059,6 +1059,39 @@ export interface LaunchState {
   busy: boolean;
 }
 
+/**
+ * The card a card Battle.net's shortcut belongs to, while it is out (ADR
+ * 0025): its prefix on the card can't be reached. `name` is the name
+ * WoWDeck shows for the card (GLOSSARY: Card), as it read it when the card
+ * was in.
+ */
+export type CardOut = { name: string };
+
+/**
+ * An adopted card whose Battle.net WoWDeck is getting ready on this machine
+ * (ADR 0025): Proton's prefix setup runs in the card's prefix, where Proton
+ * and Wine re-sync it to this machine. `appId`: the card's shortcut.
+ * `name`: the name WoWDeck shows for the card (GLOSSARY: Card).
+ */
+export type CardGettingReady = { appId: number; name: string };
+
+/**
+ * A card shortcut whose card is in at a new mount path (ADR 0025, #423):
+ * its saved exe, start folder or launch option still points into the card's
+ * prefix at the old path. `exe`, `startDir` and `launchOptions` are what
+ * they should be (install.launcher's answer for the card, unquoted). The
+ * launch option is the saved one with only its `STEAM_COMPAT_DATA_PATH`
+ * part pointing at the card's prefix: options the player added stay. `name`:
+ * the name WoWDeck shows for the card (GLOSSARY: Card).
+ */
+export type MovedCard = {
+  appId: number;
+  name: string;
+  exe: string;
+  startDir: string;
+  launchOptions: string;
+};
+
 export type LaunchCompletion = {
   appId: number;
   /**
@@ -1073,7 +1106,1018 @@ export type LaunchCompletion = {
   outcome: "confirmed" | "steam-refused" | "never-ready" | "ask-failed" | "not-started" | "unconfirmed";
 };
 
+/**
+ * A Steam shortcut as Steam saved it to `shortcuts.vdf`. Exe and start
+ * folder keep Steam's quotes. `icon`: the icon file `SetShortcutIcon` set,
+ * as Steam saved it; empty while the shortcut has Steam's default icon.
+ * `launchOptions`: the shortcut's launch options as Steam saved them; empty
+ * when it has none. A card's Battle.net sets its prefix there (ADR 0025).
+ */
+export interface SavedShortcut {
+  appId: number;
+  name: string;
+  exe: string;
+  startDir: string;
+  icon: string;
+  launchOptions: string;
+}
+
+/**
+ * A step of Install WoW (GLOSSARY: Install WoW), as `install.progress`
+ * reports it, in the order install.setupBattleNet runs them. "shortcut":
+ * the new shortcut is checked in `shortcuts.vdf`; "prefix": the shortcut's
+ * Proton prefix is being made (also install.createPrefix); "installer":
+ * Blizzard's installer is being fetched; "setup": it runs headless;
+ * "stop": the Battle.net it started at the end is being stopped.
+ */
+export type InstallStep = "shortcut" | "prefix" | "installer" | "setup" | "stop";
+
+/**
+ * Blizzard's region a new Battle.net and client download are set up for
+ * (GLOSSARY: Region): Install WoW infers it from Steam's country. China
+ * ("cn") is not one: Install WoW downloads through Blizzard's global
+ * patch service, and a Chinese country maps to "tw" (#406).
+ */
+export const BLIZZARD_REGIONS = ["us", "eu", "kr", "tw"] as const;
+export type BlizzardRegion = (typeof BLIZZARD_REGIONS)[number];
+
+/**
+ * The client download Install WoW's Start goes on with once its Battle.net
+ * is ready (install.setupBattleNet): the client's version UID and the WoW
+ * folder, an absolute host path.
+ */
+export type SetupDownload = {
+  versionUid: string;
+  folder: string;
+};
+
+/**
+ * A branding (GLOSSARY: Branding), by the id the branding catalogue
+ * (wow/install/Brandings.ts) keys it by. Stable: setup jobs carry it.
+ */
+export type BrandingId =
+  | "world-of-warcraft"
+  | "mists-of-pandaria-classic"
+  | "world-of-warcraft-classic"
+  | "burning-crusade-anniversary"
+  | "world-of-warcraft-forever"
+  | "battle-net";
+
+/**
+ * One of a branding's artwork sets: "alliance" and "horde" where it has
+ * both, else its one set, "main".
+ */
+export type ArtworkSetId = "main" | "alliance" | "horde";
+
+/**
+ * The branding a shortcut Install WoW creates gets: the shortcut takes the
+ * branding's name, and its artwork comes from `set`.
+ */
+export type ShortcutBranding = {
+  branding: BrandingId;
+  set: ArtworkSetId;
+};
+
+/**
+ * A library slot whose art Install WoW sets through Steam's
+ * `SetCustomArtworkForApp`: the portrait grid, the wide grid, the hero and
+ * the logo. The icon goes in another way (`SetShortcutIcon`), so it isn't one.
+ */
+export const CUSTOM_ARTWORK_SLOTS = ["grid", "wideGrid", "hero", "logo"] as const;
+export type CustomArtworkSlot = (typeof CUSTOM_ARTWORK_SLOTS)[number];
+
+/** A Steam library slot a shortcut's artwork fills: the custom artwork slots and the icon. */
+export type ArtworkSlot = CustomArtworkSlot | "icon";
+
+/**
+ * One artwork image as install.artwork hands it over: the file's bytes in
+ * base64, and its format as `SetCustomArtworkForApp` takes it. Data only,
+ * never run (AGENTS.md rule 6).
+ */
+export type ArtworkImage = {
+  slot: CustomArtworkSlot;
+  format: "png" | "jpg";
+  base64: string;
+};
+
+/**
+ * The Battle.net setup that is running (install.setupJob): its shortcut,
+ * the step it is on, and the installer language and region it was started
+ * with (`region` null: none given), so a re-attached view can try the same
+ * setup again and download in them. `download` is the client
+ * download Start goes on with once Battle.net is ready, so a view that
+ * re-attaches after a plugin reload carries the run on; null when the
+ * setup was started without one. `branding`: the branding the shortcut was
+ * created under, so Try again creates it under the same name and the run
+ * keeps the set; null when none was given. `card`: the card the Battle.net
+ * is set up on (ADR 0025), so Try again and a re-attached view set it up on
+ * the same card; null for a Battle.net on internal storage.
+ */
+export type InstallSetupJob = {
+  appId: number;
+  step: InstallStep;
+  lang: string;
+  region: BlizzardRegion | null;
+  download: SetupDownload | null;
+  branding: ShortcutBranding | null;
+  card: SetupCard | null;
+};
+
+/**
+ * The card a new Battle.net goes on (ADR 0025): `folder` is the card's WoW
+ * folder as install.wowFolders offers it (a WowFolderChoice of kind
+ * "card"), `name` the name WoWDeck shows for the card (GLOSSARY: Card).
+ */
+export type SetupCard = {
+  folder: string;
+  name: string;
+};
+
+/**
+ * A card with WoWDeck's marker this machine hasn't adopted (install.adoptable).
+ * `folder`: the card's WoW folder, the `card` install.launcher and
+ * install.adopt take. `name`: the name WoWDeck shows for the card
+ * (GLOSSARY: Card). `branding`: the branding and artwork set the marker
+ * holds. `writable`: false when the user can't write to the card's prefix
+ * (its files belong to another user); adopt then creates no shortcut and
+ * never changes ownership.
+ */
+export type AdoptableCard = {
+  cardId: string;
+  folder: string;
+  name: string;
+  branding: ShortcutBranding;
+  writable: boolean;
+};
+
+/** How a Battle.net setup ended (`install.setupCompleted`); `error` is null when Battle.net is ready. */
+export type InstallSetupCompletion = {
+  appId: number;
+  error: { code: string; message: string } | null;
+};
+
+/**
+ * One step of Install WoW starting, finishing or failing, for the shortcut
+ * `appId`. A failed step's reason is the error its method answers with.
+ */
+export type InstallProgress = {
+  appId: number;
+  step: InstallStep;
+  status: "running" | "done" | "failed";
+};
+
+/**
+ * A Battle.net already on this machine: a Steam shortcut whose Proton
+ * prefix holds `Program Files (x86)/Battle.net`. `name` is Steam's name
+ * for the shortcut, empty when it has none. `clients`: the version UIDs of
+ * the installable WoW clients this Battle.net has installed, as its Agent's
+ * `product.db` marks them, also when their folder is gone. A Battle.net
+ * holds one copy of each: the Agent refuses a second (#406, error 2410),
+ * so Install WoW doesn't download one of these into it. A download
+ * cancelled before it finished leaves its client listed but not installed,
+ * and the Agent takes it again (DEVICE kaptan 2026-12-03), so it isn't here.
+ * `cardFolder`: set for a card's own Battle.net (ADR 0025), its card's WoW
+ * folder as install.wowFolders offers it; Install WoW uses it only for that
+ * folder, and a WoW folder anywhere else never goes through it.
+ */
+export type ExistingBattleNet = {
+  appId: number;
+  name: string;
+  clients: string[];
+  cardFolder?: string;
+};
+
+/**
+ * A WoW client Install WoW can download (GLOSSARY: WoW client), from the
+ * client table. `versionUid` is what the Agent installs it by (GLOSSARY:
+ * Version UID); `patchProduct` names its files on Blizzard's patch service
+ * (GLOSSARY: Patch product). `folder` is the flavor folder it lands in
+ * inside the WoW folder; `name` is its short, player-facing name.
+ */
+export type InstallableClient = {
+  versionUid: string;
+  patchProduct: string;
+  folder: string;
+  name: string;
+};
+
+/**
+ * A WoW folder Install WoW can download into (install.wowFolders,
+ * install.checkWowFolder). `kind`: "default" is `~/Games/World of Warcraft`;
+ * "card" is the folder at the top of a removable drive formatted for Linux,
+ * and `card` the name to show for it (GLOSSARY: Card): its label, or "SD
+ * card" or "USB drive" without one, never the mount folder's name, which is
+ * the UUID for an unlabelled card; "custom" is the player's pick, with
+ * `card` set too when it is on such a drive: any WoW folder on a card gets
+ * the card's own Battle.net (ADR 0025).
+ * `exists` is false while nothing is there yet (the Agent makes it).
+ * `freeBytes` is the free space on the drive that would hold the folder,
+ * read on the folder or, when it is absent, its nearest existing parent;
+ * null when it can't be read.
+ */
+export type WowFolderChoice = {
+  folder: string;
+  kind: "default" | "card" | "custom";
+  card?: string;
+  exists: boolean;
+  freeBytes: number | null;
+};
+
+/**
+ * How much room a WoW client needs (install.clientSize), read before
+ * Battle.net exists, from Blizzard's public patch data: the versions
+ * table's build, its build config on Blizzard's CDN, and the size manifest
+ * that names (GLOSSARY: Patch product). `needsUpTo` is in bytes and errs
+ * high, never low: the largest total any language's Windows x86_64 files
+ * take, plus 5 %. The language is chosen later, so the largest one counts.
+ * High-resolution textures are left out: the Agent's own estimates leave
+ * them out too (Mists of Pandaria Classic: 22.5 GB, where they would add
+ * 58 GB).
+ *
+ * Against kaptan's Classic Era (1.15.9): it downloaded 4.4 GB and took
+ * 4.6 GB on disk in spike #366 (4.81 GB in the E-24 run); the Agent's own
+ * estimate was 4.8 GB, after its default of 11.5 GB while it estimated
+ * (InstallForm). This figure is 5.5 GB. The Agent estimated 6.3 GB for
+ * Anniversary (this: 7.2 GB), 22.5 GB for Mists of Pandaria Classic
+ * (24.5 GB), 48.4 GB for Forever (54.2 GB) and 140 GB for Retail
+ * (144.4 GB) on kaptan, 2026-12-03.
+ */
+export type ClientSize = {
+  versionUid: string;
+  needsUpTo: number;
+};
+
+/**
+ * Blizzard's Agent as the Agent helper reads it (install.agentStatus):
+ * from the Agent's own `GET /agent`, its `version`, `region` (`us`, `eu`,
+ * …) and `state` code (1004 when idle, spike #366), plus `polls`, how
+ * many times the helper has kept the Agent alive since it connected (about
+ * once a second, so it grows while nothing else calls the Agent). `appId`
+ * is the shortcut whose prefix the Agent runs in.
+ */
+export type AgentStatus = {
+  appId: number;
+  version: string;
+  region: string;
+  state: number;
+  polls: number;
+};
+
+/**
+ * What a WoW client needs before its download starts (install.form), from
+ * its install form on Blizzard's Agent. `needsUpTo` is the space in bytes
+ * the client needs up to: the Agent's estimate runs high (11.5 GB for
+ * Classic Era, which downloaded 4.4 GB and took 4.6 GB on disk; spike
+ * #366), so show it as "needs up to", never as the download's size.
+ * `estimating` is true while the Agent still estimates that space: then
+ * `needsUpTo` is Blizzard's high default (11.5 GB for Classic Era), and a
+ * later install.form reads the estimate (4.8 GB for Classic Era, 2 to 12 s
+ * after an Agent start's first read on kaptan) with `estimating` false.
+ * A surface that shows the number re-reads the form until `estimating` is
+ * false; the engine reads once per call and never waits for it.
+ * `languages` are Blizzard's locales the client offers (`enUS`, `deDE`, …)
+ * in the Agent's order. `minSpec` is Blizzard's minimum: Windows version,
+ * RAM in MB, CPU speed in MHz, and whether it needs a 64-bit system.
+ * `folder` is the WoW folder the form was read for: the client downloads
+ * into that folder itself, with no extra level.
+ */
+export type InstallForm = {
+  versionUid: string;
+  folder: string;
+  needsUpTo: number;
+  estimating: boolean;
+  languages: string[];
+  minSpec: { os: string; ramMb: number; cpuMhz: number; requires64bit: boolean };
+};
+
+/**
+ * Where WoWDeck's one client download is (GLOSSARY: Client download):
+ * "starting" while the Agent takes the install call; "preparing" while the
+ * Agent reads the client's file lists (about 190 MB for Classic Era, before
+ * the download's size is known); "downloading"; "checking" once the Agent
+ * reports the client downloaded, while the engine reads whether it is
+ * playable (`GET /game/<uid>`); "repairing" when it wasn't, while Blizzard's
+ * update repairs it (`POST /update`, spike #366: a flipped `playable` fixed
+ * in under 40 s); "registering" once it is playable: the engine stops the
+ * Agent helper and the Agent (nothing is left running in the prefix), then
+ * Find WoW's detection registers the new installation (GLOSSARY:
+ * Installation) from the WoW folder, linked to shortcut `appId`;
+ * "finished" after that, so ready.
+ * A failed registration never fails the download: it still ends
+ * "finished", with no `installationId`. A
+ * client that stays unplayable ends in the handoff with "not_playable",
+ * its files kept (#388): it is fully downloaded, so Battle.net's Scan and
+ * Repair reuses them.
+ * When the Agent answers
+ * something WoWDeck doesn't expect (`error`, one of AGENT_HANDOFF_CODES),
+ * the download goes "stopping" while the engine stops the Agent and
+ * removes the partial client (except after "not_playable" and
+ * "wow_folder_lost"), then ends in "handoff" (ADR 0022): the
+ * player opens Battle.net and installs World of Warcraft there. Battle.net
+ * and its shortcut stay; `appId` is that shortcut, so a surface offers a
+ * button that starts it. Never retried, with one exception: when the Agent
+ * helper or the Agent is lost while "preparing", "downloading" or
+ * "resuming" (killed, or ended with Steam or a suspend), or the Agent lost
+ * the download's operation, the engine starts it again and asks it to
+ * carry on, as install.resume does: the download goes "resuming" with no
+ * `error`, then on. A few recoveries in a row that fail end in the handoff
+ * with "agent_lost"; one the Agent can't be started for on WoWDeck's side
+ * (e.g. `agent_dat_missing`, `prefix_busy`) leaves it "paused" with
+ * `pausedBy` "agent" and that `error`, until install.resume.
+ * The player can pause it while "preparing" or "downloading"
+ * (install.pause): "paused" while the Agent is stopped and nothing
+ * downloads; install.resume moves it to "resuming" while the engine starts
+ * the Agent again and the Agent picks the download up where it stopped,
+ * then on to "downloading" (or "checking" when it was done).
+ * The player can cancel it while "preparing", "downloading", "paused" or
+ * "resuming" (install.cancel): "stopping" with no `error` while the engine
+ * stops the Agent (already stopped when paused) and removes the partial
+ * client, then "cancelled". Battle.net and its shortcut stay, and a new
+ * download can start.
+ * The download follows Steam's "Allow downloads during gameplay"
+ * (`download_while_app_running`, install.gameplay): while a game runs and
+ * the setting is off or can't be read, it pauses with `pausedBy`
+ * "gameplay", and resumes once no game runs. A player's pause
+ * (install.pause, `pausedBy` "player") never resumes by itself.
+ * The download outlives an engine restart and a reboot: the engine saves
+ * it on every phase change and reads it back at its next start. One the
+ * Agent worked on comes back "resuming" and is carried on as after a lost
+ * Agent (the same bound); "paused" stays paused; "registering" and
+ * "stopping" carry on. One whose Battle.net is gone by then comes back
+ * "stopping" and ends in the handoff ("battle_net_gone"); one whose WoW
+ * folder is missing waits "paused" for it (`pausedBy` "wow_folder").
+ */
+export type InstallDownloadPhase =
+  | "starting"
+  | "preparing"
+  | "downloading"
+  | "paused"
+  | "resuming"
+  | "checking"
+  | "repairing"
+  | "registering"
+  | "finished"
+  | "stopping"
+  | "handoff"
+  | "cancelled";
+
+/**
+ * WoWDeck's one client download (install.download, install.downloadState,
+ * the `install.download` event): the client `versionUid` going into the
+ * WoW folder `folder` through the Agent in shortcut `appId`'s prefix.
+ * `percent` is the Agent's own progress, 0 to 100. `bytes` is how much of
+ * the download is done out of its total, null until the Agent knows the
+ * total (Classic Era: 4.4 GB, while its form said up to 11.5 GB).
+ * `bytesPerSecond` is the download rate; `secondsLeft` is the Agent's
+ * estimate, null when it has none. `playable` turns true before the end
+ * (Classic Era: at 13 %, spike #366), but the client is ready only once
+ * `phase` is "finished", which is always playable. `error` is set in "stopping" and "handoff":
+ * one of AGENT_HANDOFF_CODES, why the download ended in the ADR 0022
+ * handoff; in "paused" with `pausedBy` "agent": why the engine couldn't
+ * start the Agent again; and in "paused" with `pausedBy` "wow_folder":
+ * "wow_folder_unavailable", the folder it waits for. In "handoff", `appId` is the Battle.net shortcut to start.
+ * `installationId` is set in "finished" only: the installation the client
+ * became (installations.list), linked to shortcut `appId`; null when
+ * detection didn't find it, so the player runs Find WoW installations.
+ * `pausedBy` is set in "paused" only: who paused it (DownloadPauser).
+ */
+export type InstallDownload = {
+  appId: number;
+  versionUid: string;
+  folder: string;
+  phase: InstallDownloadPhase;
+  percent: number;
+  bytes: { done: number; total: number } | null;
+  bytesPerSecond: number;
+  secondsLeft: number | null;
+  playable: boolean;
+  error: { code: string; message: string } | null;
+  installationId: string | null;
+  pausedBy: DownloadPauser | null;
+};
+
+/**
+ * Who paused the client download. "player": install.pause, or a resume
+ * whose Agent helper couldn't start; it waits for install.resume.
+ * "gameplay": Steam's "Allow downloads during gameplay" held it while a
+ * game ran (install.gameplay); it resumes once no game runs. "agent": the
+ * engine's recovery of a lost Agent (or its carry-on after an engine
+ * restart) couldn't start the Agent helper again for a reason of
+ * WoWDeck's side; `error` says why (e.g. "prefix_busy": something, such as
+ * Battle.net, runs in the prefix; "agent_dat_missing"). It waits for
+ * install.resume; gameplay reports never resume it. "wow_folder" (#393):
+ * the WoW folder is missing, usually an SD card that is out or not
+ * mounted yet; `error` is "wow_folder_unavailable", with a message a
+ * surface can show. The engine pauses so when the Agent fails while the
+ * folder is missing, or at an engine start that finds it missing; it
+ * removes nothing. Each gameplay report checks the folder (no Agent call)
+ * and resumes once it is back, unless a game holds downloads, which makes
+ * it a gameplay pause. The player's pause takes it over; install.resume
+ * is refused while the folder is still missing.
+ */
+export type DownloadPauser = "player" | "gameplay" | "agent" | "wow_folder";
+
+/**
+ * What the frontend reads from Steam for "Allow downloads during gameplay"
+ * (install.gameplay). `gameRunning`: whether any app runs in Steam's own
+ * running-app list (`SteamUIStore.RunningApps`), as Steam counts it for its
+ * own downloads; WoWDeck's Battle.net shortcut and WoW started through it
+ * count, the Agent helper (run outside Steam) doesn't. `downloadsAllowed`:
+ * Steam's client setting `download_while_app_running`. Either is null when
+ * Steam's store couldn't be read.
+ */
+export interface GameplayReport {
+  gameRunning: boolean | null;
+  downloadsAllowed: boolean | null;
+}
+
+/**
+ * The `install.*` error codes after which Install WoW stops and hands the
+ * player to Battle.net's own window (ADR 0022): the Agent's undocumented
+ * API answered with something unexpected or stopped answering, or the
+ * downloaded client stayed unplayable after Blizzard's repair
+ * ("not_playable": its files stay, for Battle.net's Scan and Repair). Never retried. "agent_lost": the Agent kept being lost
+ * under the download, and the engine's recoveries (InstallDownloadPhase)
+ * didn't keep it running. "battle_net_gone": at an engine start, the
+ * saved download's Battle.net was gone. A missing WoW folder is no
+ * handoff: the download waits paused for it (DownloadPauser "wow_folder").
+ * "wow_folder_lost": the folder went away while the Agent wrote (an SD
+ * card pulled) and, once it was back, the Agent didn't carry the download
+ * on (E-33, kaptan: error 2421 to `POST /update` after a forced eject);
+ * whatever it answered, the handoff keeps the files, so Battle.net can
+ * reuse what was downloaded.
+ */
+export const AGENT_HANDOFF_CODES = [
+  "agent_unexpected",
+  "unauthorized",
+  "agent_gone",
+  "agent_unreachable",
+  "agent_no_answer",
+  "helper_exited",
+  "not_playable",
+  "agent_lost",
+  "battle_net_gone",
+  "wow_folder_lost",
+] as const;
+export type AgentHandoffCode = (typeof AGENT_HANDOFF_CODES)[number];
+
 export interface MethodMap {
+  // ── Install WoW (GLOSSARY) ──────────────────────────────────────────────
+  /**
+   * Whether Install WoW is offered on this machine: false on DroidDeck,
+   * whose store sets up Battle.net itself (PlayOwner "droiddeck"). The
+   * frontend hides Install WoW entirely when false.
+   */
+  "install.available": {
+    params: Record<string, never>;
+    result: { available: boolean };
+  };
+
+  /**
+   * Install WoW: the Battle.nets already on this machine, offered before a
+   * new one so the player doesn't get a second launcher. Each is a Steam
+   * shortcut whose prefix in Steam's own `steamapps/compatdata` (where
+   * install.setupBattleNet makes one) holds `Program Files (x86)/Battle.net`;
+   * each appears once, in Steam's shortcut order.
+   * A card's own Battle.net (ADR 0025) comes with its `cardFolder` when this
+   * machine set it up for that shortcut and its card is in: the card's
+   * marker (GLOSSARY: WoWDeck's marker) carries the card id this machine
+   * recorded and names the prefix `<card>/WoWDeck/prefix`, which holds
+   * Battle.net. A marker that isn't a marker's shape, or whose prefix lies
+   * outside the card, also through a link, counts as none.
+   * `error.code`: "not_on_droiddeck".
+   */
+  "install.battleNets": {
+    params: Record<string, never>;
+    result: Settled<{ battleNets: ExistingBattleNet[] }>;
+  };
+
+  /**
+   * Install WoW: the player chose the existing Battle.net of the shortcut
+   * `appId` (install.battleNets) and confirmed with Start. Registers its
+   * prefix, so install.agentStart runs there (ADR 0020: the engine runs
+   * Blizzard's programs only in a prefix it made or the player chose). The
+   * shortcut is left as the player made it (ADR 0021). Registering again
+   * is harmless. `error.code`: "invalid_request" (not a shortcut appid),
+   * "not_on_droiddeck", or "no_battle_net" (no Steam shortcut with this
+   * appid has Battle.net in its prefix; nothing is registered).
+   */
+  "install.useBattleNet": {
+    params: { appId: number };
+    result: Settled<{ appId: number }>;
+  };
+
+  /**
+   * Install WoW's read-back of the Battle.net shortcut it just created
+   * through Steam's client API (ADR 0021). Steam writes `shortcuts.vdf`
+   * about 50 ms after the last setter and loses the shortcut if it is
+   * killed before that, so the frontend reports the shortcut created only
+   * once this finds it. Null while no Steam user's `shortcuts.vdf` holds
+   * the appid, including a file caught mid-write: the caller retries. The
+   * shortcut's `icon` is how the frontend sees Steam saved the icon
+   * install.icon gave it.
+   */
+  "install.shortcut": {
+    params: { appId: number };
+    result: { shortcut: SavedShortcut | null };
+  };
+
+  /**
+   * Install WoW: make the Proton prefix of the Steam shortcut `appId`
+   * (`compatdata/<appId>`) through Steam Linux Runtime and Proton
+   * Experimental, before Steam ever launches the shortcut; Steam's own
+   * launch reuses it. Takes about 6 s. Reports `install.progress` for the
+   * "prefix" step. A failure leaves no prefix behind and registers none.
+   * `error.code`: "invalid_request" (not a shortcut appid),
+   * "not_on_droiddeck" (DroidDeck owns Battle.net there), "busy" (a prefix
+   * is being made), "steam_missing" (no Steam folder), "prefix_exists" (the
+   * shortcut already has compat data; it is left as it is),
+   * "runtime_missing" (Steam Linux Runtime 4 isn't installed or can't run on
+   * this system), "proton_missing" (Proton Experimental isn't installed) or
+   * "prefix_failed" (Proton failed or left no prefix).
+   */
+  "install.createPrefix": {
+    params: { appId: number };
+    result: Settled<{ appId: number }>;
+  };
+
+  /**
+   * Install WoW: where the shortcut `appId` points once its Battle.net is
+   * set up: Battle.net's launcher in the shortcut's own prefix, unquoted.
+   * The frontend asks between AddShortcut and the setters, since the path
+   * holds the appid. `launchOptions` is empty.
+   * With `card` (a card's WoW folder, as install.wowFolders offers it), the
+   * Battle.net goes on that card (ADR 0025): the launcher in the card's
+   * prefix `<card>/WoWDeck/prefix`, and `launchOptions`
+   * `STEAM_COMPAT_DATA_PATH="<card>/WoWDeck/prefix" %command%`, which
+   * the shortcut needs, since Steam never puts a shortcut's prefix on a card.
+   * `error.code`: "invalid_request", "steam_missing" or "not_a_card" (`card`
+   * isn't a card's WoW folder install.wowFolders offers now).
+   */
+  "install.launcher": {
+    params: { appId: number; card?: string };
+    result: Settled<{ exe: string; startDir: string; launchOptions: string }>;
+  };
+
+  /**
+   * Install WoW: set up a new Battle.net for the shortcut `appId` the
+   * frontend just created (ADR 0020, 0021). Answers at once; the work runs
+   * as the engine's one setup job (about 90 s): it checks the shortcut in
+   * `shortcuts.vdf`, makes its prefix, fetches `Battle.net-Setup.exe` from
+   * https://downloader.battle.net only, runs it inside a headless gamescope
+   * with `--lang` and `--installpath`, and stops the Battle.net it starts.
+   * Each step reports `install.progress`; the end is `install.setupCompleted`.
+   * WoWDeck writes no Battle.net config, except on a card (below). A failed setup stops what it
+   * started, removes the prefix and registers nothing; the shortcut is the
+   * frontend's to remove.
+   * `lang`: Blizzard's locale (`enUS`, `deDE`, …), `enUS` when absent.
+   * `region`: passed as setup's `--region` (upper case). DEVICE (E-39):
+   * setup then installs from that region (`https://eu.version.battle.net`)
+   * and starts Battle.net with `--setregion=EU`. Absent leaves it to the
+   * installer (US on kaptan).
+   * `download`: the client download Start goes on with once Battle.net is
+   * ready; the engine only keeps it on the job (install.setupJob) and
+   * starts nothing with it.
+   * `branding`: the branding the frontend created the shortcut under; the
+   * engine only keeps it on the job, like `download`.
+   * `card`: set the Battle.net up on this card (ADR 0025), its WoW folder
+   * as install.wowFolders offers it. The prefix goes at
+   * `<card>/WoWDeck/prefix`, its `pfx/dosdevices/w:` a relative link to the
+   * card's root (`../../../..`), and before Blizzard's installer runs the
+   * engine writes Battle.net's config with one setting,
+   * `DefaultInstallPath` `W:/World of Warcraft`. The shortcut step also
+   * checks that Steam saved the shortcut's launch option naming that
+   * prefix (install.launcher). From then on every prefix runner call for
+   * this Battle.net runs in the card's prefix, never `compatdata/<appId>`.
+   * Refused at once with `error.code` "invalid_request", "not_on_droiddeck",
+   * "busy" (a setup or prefix is running), "steam_missing",
+   * "not_a_card" or "prefix_exists". A failed step ends with "shortcut_missing",
+   * "runtime_missing", "proton_missing", "prefix_failed",
+   * "installer_refused", "installer_failed", "gamescope_missing",
+   * "setup_failed", "setup_timeout" or "stop_failed".
+   */
+  "install.setupBattleNet": {
+    params: {
+      appId: number;
+      lang?: string;
+      region?: BlizzardRegion;
+      download?: SetupDownload;
+      branding?: ShortcutBranding;
+      card?: string;
+    };
+    result: Settled<{ appId: number }>;
+  };
+
+  /**
+   * Install WoW: the player settled the branding of the card Battle.net's
+   * shortcut `appId` on the branding page (ADR 0025). The engine writes it
+   * into the card's marker (`wowdeck.json` in the card's WoW folder,
+   * GLOSSARY: WoWDeck's marker), keeping its card id and prefix, so a
+   * machine that adopts the card gives its shortcut the same look. The
+   * shortcut's own name and art are the frontend's (battleNetShortcut,
+   * shortcutArtwork). `error.code`: "invalid_request" (not a shortcut
+   * appid, or not a branding and one of its sets), "not_a_card" (this
+   * machine set up no card Battle.net for the shortcut) or
+   * "card_unavailable" (the card is out, or the marker at its mount isn't
+   * that card's; nothing is written).
+   */
+  "install.cardBranding": {
+    params: { appId: number; branding: ShortcutBranding };
+    result: Settled<{ appId: number }>;
+  };
+
+  /**
+   * Adopt (GLOSSARY): the cards in now that carry WoWDeck's marker and whose
+   * card id this machine has no record of, neither from Install WoW nor an
+   * earlier adopt (ADR 0021, 0025), by mount path. A card set up by hand or
+   * by another tool has no marker and is never listed. Always empty on
+   * DroidDeck, which never adopts. The frontend creates each writable
+   * card's shortcut (battleNetShortcut, with `folder` as the card) and then
+   * calls install.adopt; a card that isn't `writable` gets no shortcut.
+   * A card whose shortcut the player removed in Steam stays removed: it
+   * isn't listed again on that machine, across inserts and restarts. With
+   * `findWow` (Find WoW installations asks), the list also holds each
+   * recorded card in now whose every recorded shortcut is gone from
+   * `shortcuts.vdf`, so its shortcut comes back, as a removed installation
+   * does.
+   */
+  "install.adoptable": {
+    params: { findWow?: boolean };
+    result: { cards: AdoptableCard[] };
+  };
+
+  /**
+   * Adopt: the frontend created shortcut `appId` for the adoptable card
+   * whose WoW folder is `card`. The engine checks that Steam saved the
+   * shortcut with the card's launch option (install.launcher), records the
+   * card id, its mount and name with the shortcut (as Install WoW does, so
+   * the card is never adopted again and Play can name it while it is out),
+   * and links the card's WoW folder to the shortcut: Find WoW's automatic
+   * scan runs, and `installations.changed` goes out. Addon records start
+   * over on this machine; the scan re-identifies the card's addons.
+   * `error.code`: "invalid_request", "not_on_droiddeck", "not_adoptable"
+   * (no card with a marker at `card`, its card id is already recorded, or
+   * its prefix isn't writable) or "shortcut_missing" (Steam didn't save
+   * the shortcut with the card's launch option). Nothing is recorded then.
+   * With `findWow`, a recorded card whose shortcut the player removed is
+   * adopted again (install.adoptable with `findWow`): the new shortcut
+   * replaces the removed one's record and link. Its Battle.net was made
+   * ready here already, so no prefix setup runs.
+   */
+  "install.adopt": {
+    params: { appId: number; card: string; findWow?: boolean };
+    result: Settled<{ appId: number }>;
+  };
+
+  /**
+   * The adopted cards whose Battle.net WoWDeck is getting ready now (ADR
+   * 0025): right after install.adopt records a card, the engine runs
+   * Proton's prefix setup in the card's prefix through the prefix runner,
+   * so the player's first Play doesn't wait minutes on Proton and Wine
+   * re-syncing it to this machine. A card leaves the list when the setup
+   * ends, also when it fails: the shortcut stays, and the first Play
+   * re-syncs as Steam would. An engine restart mid-setup runs it again
+   * while the card is in, and drops it while the card is out. The
+   * `install.cardsGettingReady` event carries every change.
+   */
+  "install.cardsGettingReady": {
+    params: Record<string, never>;
+    result: { cards: CardGettingReady[] };
+  };
+
+  /**
+   * A card at a new mount path (GLOSSARY: Card; ADR 0025): the card
+   * shortcuts the frontend should point at their card's new path. When a
+   * card this machine recorded turns up at another mount path (a relabel,
+   * another mount order, or a card back from another machine), the engine
+   * has already moved its record, its WoW folder and the installations in
+   * it, which keep their ids, addon records and links. Each shortcut whose
+   * saved exe, start folder or launch option doesn't point into its card's
+   * prefix while the card is in is listed; one the player removed isn't.
+   * The frontend rewrites the three with Steam's client API, keeping the
+   * shortcut's name, artwork and app id. The list is empty once Steam has
+   * saved them. The `install.cardsMoved` event names them after a mount.
+   */
+  "install.cardsMoved": {
+    params: Record<string, never>;
+    result: { cards: MovedCard[] };
+  };
+
+  /**
+   * Install WoW: the WoW clients it can download, in client table order.
+   * Each installable client's patch product is checked live on Blizzard's
+   * patch service (`us.version.battle.net`), and a retired one is left out.
+   * There is no unchecked fallback: when the patch service can't be
+   * reached or answers with something that isn't a versions table, the
+   * whole call fails. `error.code`: "not_on_droiddeck" or
+   * "versions_unreachable".
+   */
+  "install.clients": {
+    params: Record<string, never>;
+    result: Settled<{ clients: InstallableClient[] }>;
+  };
+
+  /**
+   * Install WoW: the WoW folders offered on the location page, in order:
+   * `~/Games/World of Warcraft` (also when it doesn't exist yet), then the
+   * folder `World of Warcraft` at the top of each removable drive mounted
+   * under the media folder (/run/media) and formatted for Linux (ext4,
+   * btrfs, xfs, f2fs; exFAT, NTFS and FAT drives are left out). A folder
+   * install.checkWowFolder would refuse is left out too.
+   * `error.code`: "not_on_droiddeck".
+   */
+  "install.wowFolders": {
+    params: Record<string, never>;
+    result: Settled<{ choices: WowFolderChoice[] }>;
+  };
+
+  /**
+   * Install WoW: check the player's own WoW folder `folder` (Custom on the
+   * location page) and read its drive's free space. `error.code`:
+   * "invalid_request" (not an absolute folder), "not_on_droiddeck",
+   * "in_prefix" (inside a Proton prefix, `compatdata/<appid>/pfx`, also
+   * through a link) or "not_a_folder" (a symlink or a file, which
+   * install.download refuses).
+   */
+  "install.checkWowFolder": {
+    params: { folder: string };
+    result: Settled<{ choice: WowFolderChoice }>;
+  };
+
+  /**
+   * Install WoW: how much room the installable client `versionUid`
+   * (install.clients) needs (ClientSize), read from Blizzard's public patch
+   * data with no account and no Battle.net: its patch product's versions on
+   * `us.version.battle.net`, then the build config and size manifest on
+   * `us.cdn.blizzard.com`. What comes back is data, never run (ADR 0020).
+   * A build's figure is kept while the engine runs, so asking again costs
+   * one versions read; a failure is not kept. The size manifest is up to
+   * about 40 MB (Retail), so the call can take seconds; it gives up after
+   * 100 s, under the bridge's 120 s.
+   * `error.code`: "not_installable", "not_on_droiddeck",
+   * "patch_unreachable" (no answer, after retries) or "patch_unexpected"
+   * (an answer that isn't the patch data's shape).
+   */
+  "install.clientSize": {
+    params: { versionUid: string };
+    result: Settled<{ size: ClientSize }>;
+  };
+
+  /**
+   * Install WoW: start the Agent helper in the prefix of the shortcut
+   * `appId` (GLOSSARY: Agent helper; ADR 0022). Through the prefix runner,
+   * in a headless gamescope, the helper starts Blizzard's Agent, takes the
+   * Agent's token from `GET /agent` inside the prefix and keeps the Agent
+   * alive until install.agentStop, or until a client download it runs
+   * reaches "registering" (InstallDownloadPhase). Answers once the Agent answers the
+   * helper (about 15 s). In a card's prefix (ADR 0025) every Wine process
+   * takes 60–70 s to start and the Agent up to about 2 minutes to answer
+   * (spike #367), so the helper there waits up to 5 minutes for the Agent
+   * and the engine up to about 7 minutes (AgentHelper CARD_START_MS) for
+   * the answer. One helper runs at a time. A failure leaves nothing
+   * running and is never retried.
+   * `error.code`: "invalid_request", "not_on_droiddeck", "unknown_prefix"
+   * (Install WoW didn't make this prefix, nor did install.useBattleNet
+   * register it), "busy" (a helper or a Battle.net
+   * setup runs), "steam_missing", "prefix_busy" (something already runs in
+   * the prefix), "runtime_missing", "proton_missing", "gamescope_missing",
+   * "agent_missing" (no `Agent.exe` in the prefix), "agent_dat_missing"
+   * (no `Agent.dat`, so no port), "unauthorized" (`GET /agent` answered
+   * 401, as it does for a caller outside the prefix), "agent_unexpected",
+   * "agent_no_answer", "helper_exited" or "stop_failed".
+   */
+  "install.agentStart": {
+    params: { appId: number };
+    result: Settled<{ appId: number }>;
+  };
+
+  /**
+   * Install WoW: the Agent's status, read through the running Agent helper
+   * with a live `GET /agent`. `agent` is null when no helper runs.
+   * `error.code`: "agent_gone" (the Agent stopped answering the helper),
+   * "helper_exited", "unauthorized", "agent_unexpected", "agent_unreachable"
+   * or "agent_no_answer".
+   */
+  "install.agentStatus": {
+    params: Record<string, never>;
+    result: Settled<{ agent: AgentStatus | null }>;
+  };
+
+  /**
+   * Install WoW: stop the Agent helper and the Agent with it; everything
+   * left in the prefix is ended too. `appId` is the stopped helper's
+   * shortcut, null when none ran. Refused while WoWDeck's client download
+   * runs through it. `error.code`: "download_running" or "stop_failed".
+   */
+  "install.agentStop": {
+    params: Record<string, never>;
+    result: Settled<{ appId: number | null }>;
+  };
+
+  /**
+   * Install WoW: the install form of the installable client `versionUid`
+   * (install.clients) for the WoW folder `folder`, an absolute host path,
+   * read through the running Agent helper (`POST /install`, which starts
+   * nothing on disk). The client needs up to `needsUpTo` bytes (see
+   * InstallForm), a placeholder while `estimating` is true: read the form
+   * again for the estimate. Battle.net's `DefaultInstallPath` plays no
+   * part: the folder given is where the client goes. One read per call,
+   * never retried. The form is read from `region`'s patch service
+   * (`http://<region>.patch.battle.net:1119`, us when absent), and the
+   * Agent downloads the client in the region that URL names (E-39).
+   * install.download downloads in the region its form was read for. In a
+   * card's Battle.net (ADR 0025) the Agent gets a folder on the card as
+   * Wine's `W:` drive sees it, so `<card>/World of Warcraft` is
+   * `W:/World of Warcraft`; any other folder is `Z:` and the host path.
+   * `error.code`: "invalid_request" (not an absolute folder or not a
+   * BlizzardRegion),
+   * "not_installable" (not an installable client's version UID),
+   * "not_on_droiddeck", "agent_not_running" (install.agentStart first), or
+   * one of AGENT_HANDOFF_CODES ("agent_unexpected" when the Agent's answer
+   * isn't a form as recorded in spike #366), which ends in the ADR 0022
+   * handoff.
+   */
+  "install.form": {
+    params: { versionUid: string; folder: string; region?: BlizzardRegion };
+    result: Settled<{ form: InstallForm }>;
+  };
+
+  /**
+   * Install WoW: start downloading the client `versionUid` into the WoW
+   * folder `folder` (an absolute host path; the client goes into that
+   * folder itself, no extra level) through the running Agent helper. A
+   * WoW folder that doesn't exist yet is created first, with its missing
+   * parents only inside the home folder (`~/Games`). No
+   * Battle.net account is needed. install.form for the same client and
+   * folder must come first on this helper: this finalizes that form
+   * (`POST /install/<uid>`) with `language`, Blizzard's locale (`enUS`
+   * when absent), as the client's language, and the form's region's
+   * countries (InstallForm.ts). Answers once the Agent took
+   * the call; the engine then follows the download and reports every change
+   * as the `install.download` event, until "finished" or "handoff". One
+   * WoWDeck download runs at a time. A failed start is never retried: it
+   * answers its handoff code once the engine has stopped the Agent and
+   * removed the partial client, with the state already in "handoff".
+   * `error.code`: "invalid_request" (not an absolute folder or not a
+   * locale), "not_installable", "not_on_droiddeck", "agent_not_running",
+   * "form_not_read" (no install.form for this client and folder on this
+   * helper), "not_a_folder" (the WoW folder is a symlink or a file: the
+   * cleanup could never remove a partial client from it safely),
+   * "wow_folder_unavailable" (the WoW folder couldn't be created: outside
+   * the home folder its parent, a drive, isn't there),
+   * "download_running" (WoWDeck's download already runs), or one of
+   * AGENT_HANDOFF_CODES.
+   */
+  "install.download": {
+    params: { versionUid: string; folder: string; language?: string };
+    result: Settled<{ download: InstallDownload }>;
+  };
+
+  /**
+   * WoWDeck's client download as the engine holds it now: the running one
+   * (also one saved by the engine before a restart, InstallDownloadPhase),
+   * or the last one to finish or end in the handoff; null when none ran since the engine
+   * started. Every view reads this rather than keeping its own copy.
+   */
+  "install.downloadState": {
+    params: Record<string, never>;
+    result: { download: InstallDownload | null };
+  };
+
+  /**
+   * Install WoW: pause WoWDeck's client download while it is "preparing"
+   * or "downloading". The engine stops the Agent (spike #366: no pause
+   * call of the Agent's was found; stopping it stops the download and
+   * keeps what is on disk) and answers the "paused" state once it is
+   * stopped. Nothing downloads while paused; the download keeps its place,
+   * so no other can start. `error.code`: "no_download" (none runs: none
+   * started, or it finished or ended in the handoff) or "not_pausable"
+   * (it is starting, already paused by the player or the engine, or
+   * resuming, or past the download: checking, repairing, registering or
+   * stopping; the message names the phase). A download paused for gameplay takes the
+   * pause: it stays paused, now the player's, and no longer resumes when
+   * the game stops.
+   */
+  "install.pause": {
+    params: Record<string, never>;
+    result: Settled<{ download: InstallDownload }>;
+  };
+
+  /**
+   * Install WoW: resume the paused client download. The engine starts the
+   * Agent helper again in the download's prefix (unless one already runs
+   * there) and asks Blizzard's update to continue the client (`POST
+   * /update`, spike #366: it continues from what is on disk, not from
+   * zero), then answers the "resuming" state and follows it as before.
+   * `error.code`: "no_download", "not_paused" (it isn't paused), "busy"
+   * (an Agent helper runs in another prefix), a start failure the helper
+   * reports ("prefix_busy", "steam_missing", "runtime_missing",
+   * "proton_missing", "gamescope_missing"), which leaves it paused,
+   * "wow_folder_unavailable" (the WoW folder is still missing: it stays
+   * paused), or one of AGENT_HANDOFF_CODES, which ends it in the ADR 0022
+   * handoff.
+   * It resumes a pause for gameplay too: the player then chose to
+   * download during this game, so the download isn't paused for gameplay
+   * again until no game runs.
+   */
+  "install.resume": {
+    params: Record<string, never>;
+    result: Settled<{ download: InstallDownload }>;
+  };
+
+  /**
+   * Install WoW: the frontend reports Steam's "Allow downloads during
+   * gameplay" and whether a game runs (GameplayReport), on every change
+   * and again now and then, since only Steam's UI holds both. While a game
+   * runs and downloads aren't allowed (`downloadsAllowed` false or null),
+   * a "preparing" or "downloading" download pauses with `pausedBy`
+   * "gameplay"; a report with no game running resumes a download paused
+   * for gameplay (also one saved paused across an engine restart). Every
+   * report also checks a download waiting for its WoW folder (`pausedBy`
+   * "wow_folder", a stat only) and resumes it once the folder is back. A
+   * player's pause stays. Answers at once with the download as it is; the
+   * pause or resume then shows in `install.download` events. Before the
+   * first report the engine pauses nothing, but a download it restored at
+   * start waits for that report (up to a minute) before it starts the
+   * Agent again, so it doesn't download during a game meanwhile.
+   */
+  "install.gameplay": {
+    params: GameplayReport;
+    result: { download: InstallDownload | null };
+  };
+
+  /**
+   * Install WoW: cancel WoWDeck's client download while it is
+   * "preparing", "downloading", "paused" or "resuming". The engine stops
+   * the Agent first (spike #366: the Agent refuses `/uninstall` while it
+   * has a job, so WoWDeck never sends it; a paused download's Agent is
+   * already stopped), then removes the partial client as the handoff does,
+   * and answers the "cancelled" state, with no `error`. Battle.net and its
+   * shortcut stay; the Agent helper is stopped, so a new download starts
+   * with install.agentStart, install.form and install.download, for the
+   * same client or another. `error.code`: "no_download" (none runs: none
+   * started, or it finished, was cancelled or ended in the handoff) or
+   * "not_cancellable" (it is starting, checking, repairing, registering or
+   * stopping; the message names the phase). A resume under way when the
+   * cancel comes answers "cancelled".
+   */
+  "install.cancel": {
+    params: Record<string, never>;
+    result: Settled<{ download: InstallDownload }>;
+  };
+
+  /**
+   * Install WoW: the image of `slot` in `branding`'s artwork set, from its
+   * pinned full-size file on `cdn2.steamgriddb.com` (ArtworkCatalogue.ts).
+   * Only the catalogue's URLs are fetched, with no API key. The bytes must
+   * be an image of the type the catalogue pins (PNG or JPEG, by its magic
+   * bytes) and at most 10 MiB; they come back as data for the frontend to
+   * hand to Steam, never run. Nothing is kept: each call downloads again.
+   * `error.code`: "invalid_request" (a set the branding doesn't have, or not
+   * a CustomArtworkSlot), "not_on_droiddeck", "artwork_vanished" (the CDN
+   * answered 4xx: the file is gone; `make check-artwork` reports it),
+   * "artwork_unreachable" (no answer, a 5xx or 429, after retries) or
+   * "artwork_unexpected" (not an image of the pinned type, or too large;
+   * or the catalogue pins a file that is neither PNG nor JPEG, a catalogue
+   * defect, and nothing is fetched).
+   */
+  "install.artwork": {
+    params: { branding: ShortcutBranding; slot: CustomArtworkSlot };
+    result: Settled<{ image: ArtworkImage }>;
+  };
+
+  /**
+   * Install WoW: the icon of `branding`'s artwork set, saved for shortcut
+   * `appId`. Steam refuses the icon in `SetCustomArtworkForApp`; its
+   * `SetShortcutIcon(appId, path)` takes a file that has to stay on disk.
+   * So the engine downloads the catalogue's pinned 256×256 PNG from
+   * `cdn2.steamgriddb.com` (no API key), checks it is a PNG by its magic
+   * bytes, and saves it as `<appId>_icon.png` in the `config/grid` folder
+   * of the one Steam user whose `shortcuts.vdf` has the shortcut (ADR 0024),
+   * one file per shortcut. Saving again replaces the file atomically; a
+   * failed download leaves any earlier file as it was. The file is data,
+   * never run. `path`: the saved file, for SetShortcutIcon.
+   * `error.code`: "invalid_request" (not a shortcut appid, or a set the
+   * branding doesn't have), "not_on_droiddeck", "no_shortcut" (no Steam
+   * user's `shortcuts.vdf` has the appid; nothing is fetched),
+   * "shortcut_ambiguous" (more than one user's has it: no user is guessed,
+   * nothing is fetched, and the shortcut keeps Steam's default icon),
+   * "artwork_vanished", "artwork_unreachable" or "artwork_unexpected" (as
+   * install.artwork; a pinned icon that isn't a PNG is refused before
+   * anything is fetched), or "artwork_unsaved" (the file couldn't be
+   * written).
+   */
+  "install.icon": {
+    params: { appId: number; branding: ShortcutBranding };
+    result: Settled<{ path: string }>;
+  };
+
+  /** The Battle.net setup running now, so a reopened view re-attaches; null when none runs. */
+  "install.setupJob": {
+    params: Record<string, never>;
+    result: { job: InstallSetupJob | null };
+  };
+
   /** Local removal and optional account cleanup have independent outcomes. */
   "tradeskillmaster.cleanupPreview": { params: { installationId: string }; result: TradeSkillMasterAccount["follows"] };
   "tradeskillmaster.removeAddons": { params: { installationId: string; cleanupFollows?: boolean; cleanupPreview?: TradeSkillMasterAccount["follows"] }; result: { operations: OperationResult[]; cleanup?: { removed: TradeSkillMasterAccount["follows"]; leftBehind: TradeSkillMasterAccount["follows"]; error?: string } } };
@@ -1367,9 +2411,18 @@ export interface MethodMap {
     params: { appId: number; targetId: string };
     result: { target: LaunchClient };
   };
+  /**
+   * The shortcut's launch state; null when WoWDeck can't launch through it.
+   * `cardOut`: set only with no state, when the shortcut is a card
+   * Battle.net's this machine knows (ADR 0025) and its card is out, so Play
+   * reads "Insert card" and starts nothing (#420).
+   * `gettingReady`: set, with no state, while the shortcut's adopted card
+   * is getting ready (install.cardsGettingReady), so Play reads "Getting
+   * <card> ready…" and starts nothing; launch.start answers no state then.
+   */
   "launch.state": {
     params: { appId: number };
-    result: { state: LaunchState | null };
+    result: { state: LaunchState | null; cardOut?: CardOut; gettingReady?: { name: string } };
   };
   "launch.start": {
     params: { appId: number; canStartSteam?: boolean; steamEntryRunning?: boolean };
@@ -1475,7 +2528,9 @@ export interface MethodMap {
   /**
    * Remove an installation from the list (never touches WoW files). A
    * recovery-required one is refused ("recovery_required"); an unavailable
-   * one is removed, its recovery information kept as it is.
+   * one is removed, its recovery information kept as it is. Fires
+   * addons.changed, and linkedGames.changed: the Steam games found for it
+   * are no longer linked.
    */
   "installations.remove": {
     params: { installationId: string };
@@ -2362,6 +3417,25 @@ export type UpdateAllProgress = {
 };
 
 export interface EventMap {
+  /** An Install WoW step started, finished or failed (InstallProgress). */
+  "install.progress": InstallProgress;
+  /** A Battle.net setup (install.setupBattleNet) ended: ready, or the failed step's error. */
+  "install.setupCompleted": InstallSetupCompletion;
+  /**
+   * Cards with WoWDeck's marker this machine hasn't adopted are in, after a
+   * drive was mounted or unmounted (install.adoptable's answer). Not sent
+   * when there are none, nor on DroidDeck.
+   */
+  "install.adoptable": { cards: AdoptableCard[] };
+  /** The adopted cards getting ready changed: a setup started or ended (install.cardsGettingReady's answer). */
+  "install.cardsGettingReady": { cards: CardGettingReady[] };
+  /**
+   * A card shortcut points at its card's old mount path, after a drive was
+   * mounted (install.cardsMoved's answer). Not sent when there are none.
+   */
+  "install.cardsMoved": { cards: MovedCard[] };
+  /** WoWDeck's client download changed (InstallDownload): its phase, progress or error. */
+  "install.download": InstallDownload;
   "launch.completed": LaunchCompletion;
   /** Preferred artwork became available for this target. No image payload. */
   "launch.iconChanged": { appId: number; targetId: string };
@@ -2381,8 +3455,9 @@ export interface EventMap {
   /**
    * An installation's availability flipped: a drive was mounted or
    * unmounted under the removable media folder (/run/media), or a read
-   * found a folder come or go. The whole list, as installations.list
-   * answers it. Not sent when nothing flipped.
+   * found a folder come or go. Also sent once Install WoW's download
+   * registered its installation (InstallDownload "registering"). The whole
+   * list, as installations.list answers it. Not sent when nothing flipped.
    */
   "installations.changed": { installations: Installation[] };
   /**

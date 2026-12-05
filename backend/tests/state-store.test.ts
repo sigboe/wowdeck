@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { FaultInjectingFs } from "../src/wow/fs/StageFs";
+import type { SavedDownload } from "../src/wow/install/ClientDownload";
 import { StateStore } from "../src/wow/storage/StateStore";
 import { defaultSettings } from "../src/wow/storage/settings";
 
@@ -286,5 +288,120 @@ describe("StateStore normalizes stored settings (RF-07)", () => {
       writeFileSync(path, JSON.stringify({ settings: { pluginUpdateBackoff: broken } }));
       expect(new StateStore(path).load().settings.pluginUpdateBackoff).toBeNull();
     }
+  });
+});
+
+describe("StateStore keeps the prefixes Install WoW made", () => {
+  test("a registered prefix survives a restart, once per appid", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    const store = new StateStore(path);
+    store.addInstallWowPrefix(3434826859);
+    store.addInstallWowPrefix(3434826859);
+
+    expect(new StateStore(path).installWowPrefixes()).toEqual([3434826859]);
+  });
+
+  test("a file from an older build has none, and a damaged list keeps only appids", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {} }));
+    expect(new StateStore(path).installWowPrefixes()).toEqual([]);
+
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowPrefixes: [7, "x", -1, 8] }));
+    expect(new StateStore(path).installWowPrefixes()).toEqual([7, 8]);
+  });
+});
+
+/** A card id as Install WoW writes it in the card's marker. */
+const CARD_ID = "5f0c1d2e-8a4b-4c6d-9e7f-0a1b2c3d4e5f";
+
+describe("StateStore keeps the card each card Battle.net's shortcut belongs to (ADR 0025)", () => {
+  test("a card is recorded once per shortcut, by its mount, card id and name, and read back after a restart", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    const store = new StateStore(path);
+    store.addInstallWowCard(3434826859, "/run/media/deck/WoWCard", CARD_ID, "WoWCard");
+    store.addInstallWowCard(3434826859, "/run/media/deck/WoWCard", CARD_ID, "WoWCard");
+
+    expect(new StateStore(path).installWowCards()).toEqual([
+      { appId: 3434826859, mount: "/run/media/deck/WoWCard", cardId: CARD_ID, name: "WoWCard" },
+    ]);
+  });
+
+  test("an entry from before card ids or names keeps its mount and gains neither", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    const cards = [
+      { appId: 7, mount: "/run/media/deck/A" },
+      { appId: 8, mount: "/run/media/deck/B", cardId: 42, name: 3 },
+      { appId: 9, mount: "/run/media/deck/C", cardId: CARD_ID },
+    ];
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowCards: cards }));
+
+    expect(new StateStore(path).installWowCards()).toEqual([
+      { appId: 7, mount: "/run/media/deck/A" },
+      { appId: 8, mount: "/run/media/deck/B" },
+      { appId: 9, mount: "/run/media/deck/C", cardId: CARD_ID },
+    ]);
+  });
+
+  test("a file from an older build has none, and damaged entries are dropped", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {} }));
+    expect(new StateStore(path).installWowCards()).toEqual([]);
+
+    const cards = [{ appId: 7, mount: "/run/media/deck/A" }, { appId: "x", mount: "/m" }, { appId: 8, mount: "relative" }, 9];
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowCards: cards }));
+    expect(new StateStore(path).installWowCards()).toEqual([{ appId: 7, mount: "/run/media/deck/A" }]);
+  });
+});
+
+describe("StateStore keeps Install WoW's running download (#393)", () => {
+  const saved: SavedDownload = {
+    appId: 3434826859,
+    versionUid: "wow_classic_era",
+    folder: "/home/deck/Games/World of Warcraft",
+    existed: false,
+    sharedExisted: [],
+    phase: "downloading",
+    percent: 42.5,
+    bytes: { done: 1_870_000_000, total: 4_401_709_011 },
+    playable: true,
+    error: null,
+    pausedBy: null,
+    folderLost: false,
+  };
+
+  test("a saved download survives a restart; clearing it leaves none", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    const store = new StateStore(path);
+    expect(store.installWowDownload()).toBeNull();
+
+    store.setInstallWowDownload(saved);
+    expect(new StateStore(path).installWowDownload()).toEqual(saved);
+
+    store.setInstallWowDownload(null);
+    expect(new StateStore(path).installWowDownload()).toBeNull();
+    expect(JSON.parse(readFileSync(path, "utf-8"))).not.toHaveProperty("installWowDownload");
+  });
+
+  test("written atomically: a write that fails before its rename leaves the download saved before", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    const fs = new FaultInjectingFs();
+    const store = new StateStore(path, fs);
+    store.setInstallWowDownload(saved);
+
+    fs.failAt("state.replace");
+    store.setInstallWowDownload({ ...saved, phase: "paused" });
+    fs.failAt("state.write");
+    store.setInstallWowDownload(null);
+
+    expect(new StateStore(path).installWowDownload()).toEqual(saved);
+    expect(readdirSync(dirname(path))).toEqual(["state.json"]);
+  });
+
+  test("a damaged record is dropped, the rest of the file read as ever", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowPrefixes: [7], installWowDownload: { ...saved, folder: "wow" } }));
+    const store = new StateStore(path);
+    expect(store.installWowDownload()).toBeNull();
+    expect(store.installWowPrefixes()).toEqual([7]);
   });
 });

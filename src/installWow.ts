@@ -1,0 +1,525 @@
+/**
+ * Install WoW's wizard (GLOSSARY: Install WoW): whether it is offered here,
+ * the WoW clients it can download, and where the player is in it.
+ *
+ * Everything lives in module scope, so it survives the QAM panel unmounting
+ * under the modal (G4, P6); the modal and the Find WoW widget read it.
+ */
+
+import type {
+  BlizzardRegion,
+  ExistingBattleNet,
+  InstallableClient,
+  SetupCard,
+  ShortcutBranding,
+  WowFolderChoice,
+} from "../backend/src/api/contracts";
+import { preselectedBranding } from "../backend/src/wow/install/Brandings";
+import { battleNetSetup, type BattleNetSetup } from "./battleNetSetup";
+import { battleNetShortcut } from "./battleNetShortcut";
+import { blizzardLocale, blizzardRegion } from "./blizzardLocale";
+import { systemClock, type Clock } from "./clock";
+import { engine } from "./engineLink";
+import { backendErrorMessage } from "./errors";
+import { pluginToast } from "./toast";
+import { createInstallRun } from "./installRun";
+import { shortcutArtwork } from "./shortcutArtwork";
+import { createKeyedResource, type KeyedResource } from "./keyedResource";
+import type { Rpc } from "./services/envelope";
+import { steamLocale, type SteamLocaleSource } from "./steamLocale";
+
+/** The one key of each read here: there is one machine. */
+export const MACHINE_KEY = "machine";
+
+/**
+ * The wizard's pages before Start, in order. "battleNet" shows only while
+ * a Battle.net is already here and the location isn't a card (`steps`): a
+ * card always gets its own Battle.net (ADR 0025). The step counter ("1 of 3")
+ * counts the pages shown. Pages after Start (the run, branding, first
+ * Play) follow the run (installRun.ts) and aren't counted.
+ */
+export const WIZARD_STEPS = ["client", "location", "battleNet", "start"] as const;
+export type WizardStep = (typeof WIZARD_STEPS)[number];
+
+/** The Battle.net Start goes on with: one already here (its shortcut), or a new one. */
+export type BattleNetChoice = { kind: "existing"; battleNet: ExistingBattleNet } | { kind: "new" };
+
+export interface WizardState {
+  step: WizardStep;
+  /** The client the player chose (its version UID); null keeps the first listed. */
+  client: string | null;
+  /**
+   * The Battle.net the player chose: an existing one's appid, or "new";
+   * null keeps the first existing one that can take the client.
+   */
+  battleNet: number | "new" | null;
+  /** The WoW folder the player chose; null keeps the default. */
+  wowFolder: WowFolderChoice | null;
+  /** Why the player's last Custom pick was refused, in a player's words; null when it wasn't. */
+  refusal: string | null;
+}
+
+const FIRST_PAGE: WizardState = {
+  step: "client",
+  client: null,
+  battleNet: null,
+  wowFolder: null,
+  refusal: null,
+};
+
+/** Why the engine refused a Custom pick (install.checkWowFolder), in a player's words (C05). */
+const FOLDER_REFUSALS: Record<string, string> = {
+  in_prefix: "That folder belongs to a game in Steam. Choose another one.",
+  not_a_folder: "That's a link or a file. Choose a folder.",
+};
+
+/** Why the client list couldn't be read, in a player's words (C05, C06). */
+const CLIENT_LIST_REASONS: Record<string, string> = {
+  versions_unreachable: "Blizzard's servers didn't answer. Check your connection and try again.",
+};
+
+/** Why the room a client needs couldn't be read, in a player's words (C05, C06). */
+const CLIENT_SIZE_REASONS: Record<string, string> = {
+  patch_unreachable: "Blizzard's servers didn't answer. Check your connection and try again.",
+  patch_unexpected: "Blizzard's answer wasn't what WoWDeck expects. Try again later.",
+};
+
+/**
+ * Whether a WoW folder has room for the chosen client: "reading" while the
+ * figure isn't known (also after a failed read), "short" when its drive has
+ * less free space than the client needs up to, else "enough" (also when the
+ * free space can't be read: the Agent checks again).
+ */
+export type Room = "reading" | "short" | "enough";
+
+/** The locale and region Install WoW sets up in, from Steam's language and country (#406). */
+export interface RunLocale {
+  lang: string;
+  region: BlizzardRegion;
+}
+
+/** A failed engine answer: its code picks the player's words. */
+class EngineRefusal extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface InstallWowDeps {
+  rpc: Rpc;
+  clock: Clock;
+  /** Battle.net's setup, which Start runs first. */
+  setup: BattleNetSetup;
+  /** Start Battle.net's shortcut through Steam (the handoff); false when Steam couldn't. */
+  openBattleNet: (appId: number) => boolean;
+  /**
+   * Rename the shortcut Install WoW made through Steam, once Steam saved it;
+   * a card's has the card's name after it. False when it didn't (the
+   * branding page).
+   */
+  renameShortcut: (appId: number, name: string, card?: SetupCard) => Promise<boolean>;
+  /** Give the shortcut Install WoW made its branding set's art (shortcutArtwork); never fails. */
+  fillArtwork: (appId: number, branding: ShortcutBranding) => Promise<unknown>;
+  /** What Steam says about the player's language and country. */
+  steam: SteamLocaleSource;
+  /** Tell the player something the wizard's pages don't show (pluginToast). */
+  toast: (title: string, body?: string) => void;
+}
+
+export function createInstallWow({
+  rpc,
+  clock,
+  setup,
+  openBattleNet,
+  renameShortcut,
+  fillArtwork,
+  steam,
+  toast,
+}: InstallWowDeps) {
+  /** Never on DroidDeck; a failed read reads as not offered. */
+  const availability: KeyedResource<boolean> = createKeyedResource<boolean>({
+    read: () => readInstallWowAvailable(rpc),
+    errorText: () => "",
+    clock,
+    // The machine doesn't change while the plugin runs.
+    revalidateOnReturn: false,
+  });
+
+  /** The clients still live on Blizzard's patch service, in the engine's order. */
+  const clients: KeyedResource<InstallableClient[]> = createKeyedResource<InstallableClient[]>({
+    async read() {
+      const { result, error } = await rpc("install.clients", {});
+      if (error) throw new EngineRefusal(error.code, error.message);
+      if (!result) throw new Error("No answer");
+      return result.clients;
+    },
+    errorText: (e) =>
+      (e instanceof EngineRefusal && CLIENT_LIST_REASONS[e.code]) || backendErrorMessage(e),
+    clock,
+    // Read once per wizard: `reset` forgets the list, so the next one reads it again.
+    revalidateOnReturn: false,
+  });
+
+  /** The WoW folders the location page offers, in the engine's order. */
+  const wowFolders: KeyedResource<WowFolderChoice[]> = createKeyedResource<WowFolderChoice[]>({
+    async read() {
+      const { result, error } = await rpc("install.wowFolders", {});
+      if (error) throw new EngineRefusal(error.code, error.message);
+      if (!result) throw new Error("No answer");
+      return result.choices;
+    },
+    errorText: backendErrorMessage,
+    clock,
+    revalidateOnReturn: false,
+  });
+
+  /** The room each client needs up to, in bytes (ClientSize), by version UID. */
+  const clientSize: KeyedResource<number> = createKeyedResource<number>({
+    async read(versionUid) {
+      const { result, error } = await rpc("install.clientSize", { versionUid });
+      if (error) throw new EngineRefusal(error.code, error.message);
+      if (!result) throw new Error("No answer");
+      return result.size.needsUpTo;
+    },
+    errorText: (e) =>
+      (e instanceof EngineRefusal && CLIENT_SIZE_REASONS[e.code]) || backendErrorMessage(e),
+    clock,
+    revalidateOnReturn: false,
+  });
+
+  /**
+   * The Battle.nets already on this machine: Start's Battle.net path is
+   * known once they are. With none, Start sets up a new one; with some,
+   * the Battle.net page offers them.
+   */
+  const battleNets: KeyedResource<ExistingBattleNet[]> = createKeyedResource<ExistingBattleNet[]>({
+    async read() {
+      const { result, error } = await rpc("install.battleNets", {});
+      if (error) throw new EngineRefusal(error.code, error.message);
+      if (!result) throw new Error("No answer");
+      return result.battleNets;
+    },
+    errorText: backendErrorMessage,
+    clock,
+    revalidateOnReturn: false,
+  });
+
+  /**
+   * The locale and region Start sets up in, inferred from Steam: no page
+   * asks. Never fails: what Steam doesn't say reads as English and us.
+   */
+  const locale: KeyedResource<RunLocale> = createKeyedResource<RunLocale>({
+    async read() {
+      const { language, country } = await steam.read();
+      return { lang: blizzardLocale(language), region: blizzardRegion(country) };
+    },
+    errorText: backendErrorMessage,
+    clock,
+    revalidateOnReturn: false,
+  });
+
+  /** What Start does; it outlives the modal and the wizard's reset. */
+  const run = createInstallRun({
+    rpc,
+    setup,
+    rename: renameShortcut,
+    artwork: fillArtwork,
+    toast,
+  });
+
+  let state: WizardState = FIRST_PAGE;
+  const listeners = new Set<() => void>();
+  function set(next: WizardState): void {
+    state = next;
+    listeners.forEach((listener) => listener());
+  }
+
+  /**
+   * The client the wizard goes on with: the player's choice, or the first
+   * listed (also when the chosen one left the list). Null while the list
+   * isn't known or is empty.
+   */
+  function chosenClient(): InstallableClient | null {
+    const listed = clients.get(MACHINE_KEY).data;
+    if (!listed?.length) return null;
+    return listed.find((c) => c.versionUid === state.client) ?? listed[0]!;
+  }
+
+  /** Whether `choice` has room for the chosen client (Room). */
+  function room(choice: WowFolderChoice): Room {
+    const needs = clientSize.get(chosenClient()?.versionUid ?? null).data;
+    if (needs === null) return "reading";
+    return choice.freeBytes !== null && choice.freeBytes < needs ? "short" : "enough";
+  }
+
+  /** The folder Start would use, once it has room for the chosen client and can take it. */
+  function startFolder(): WowFolderChoice | null {
+    const choice = state.wowFolder ?? defaultWowFolder();
+    return choice && room(choice) === "enough" && !taken(choice) ? choice : null;
+  }
+
+  /**
+   * The card's own Battle.net (ADR 0025) for `choice`, a card's WoW folder,
+   * when this machine set one up there; null for any other folder, and
+   * while WoWDeck doesn't know.
+   */
+  function cardBattleNet(choice: WowFolderChoice | null): ExistingBattleNet | null {
+    if (!setupCard(choice)) return null;
+    return battleNets.get(MACHINE_KEY).data?.find((b) => b.cardFolder === choice!.folder) ?? null;
+  }
+
+  /**
+   * Whether `choice` is a card whose own Battle.net already has the chosen
+   * client: it can't take a second copy, as for any Battle.net (#419).
+   */
+  function taken(choice: WowFolderChoice): boolean {
+    const onCard = cardBattleNet(choice);
+    return onCard !== null && hasClient(onCard);
+  }
+
+  /** The Battle.nets the Battle.net page offers: every one here but a card's own, which only its card uses. */
+  function machineBattleNets(): ExistingBattleNet[] | null {
+    return battleNets.get(MACHINE_KEY).data?.filter((b) => b.cardFolder === undefined) ?? null;
+  }
+
+  function defaultWowFolder(): WowFolderChoice | null {
+    const offered = wowFolders.get(MACHINE_KEY).data;
+    return offered?.find((c) => c.kind === "default") ?? offered?.[0] ?? null;
+  }
+
+  /**
+   * Whether `battleNet` already has the chosen client. A Battle.net holds
+   * one copy of each, and its Agent refuses a second (#406), so it can't
+   * take the download.
+   */
+  function hasClient(battleNet: ExistingBattleNet): boolean {
+    const client = chosenClient();
+    return client !== null && battleNet.clients.includes(client.versionUid);
+  }
+
+  /**
+   * The Battle.net Start goes on with: on a card (ADR 0025), the card's own
+   * when this machine set one up there (#419), else a new one on the card;
+   * elsewhere the player's choice, else the first existing one without the
+   * chosen client, else a new one. Null while WoWDeck doesn't know which
+   * Battle.nets are here.
+   */
+  function battleNetChoice(): BattleNetChoice | null {
+    const folder = state.wowFolder ?? defaultWowFolder();
+    const here = machineBattleNets();
+    if (!here) return null;
+    if (setupCard(folder)) {
+      const onCard = cardBattleNet(folder);
+      return onCard ? { kind: "existing", battleNet: onCard } : { kind: "new" };
+    }
+    if (state.battleNet === "new") return { kind: "new" };
+    const usable = here.filter((battleNet) => !hasClient(battleNet));
+    const chosen = usable.find((b) => b.appId === state.battleNet) ?? usable[0];
+    return chosen ? { kind: "existing", battleNet: chosen } : { kind: "new" };
+  }
+
+  /**
+   * The pages shown, in order, with `folder` the location: the Battle.net
+   * page only while a Battle.net is here and the location isn't a card.
+   */
+  function steps(folder = state.wowFolder ?? defaultWowFolder()): WizardStep[] {
+    const offered = (machineBattleNets()?.length ?? 0) > 0 && !setupCard(folder);
+    return WIZARD_STEPS.filter((step) => step !== "battleNet" || offered);
+  }
+
+  /** The page after `step`, with `folder` the location. */
+  function after(step: WizardStep, folder?: WowFolderChoice | null): WizardStep {
+    const shown = steps(folder);
+    return (
+      WIZARD_STEPS.slice(WIZARD_STEPS.indexOf(step) + 1).find((s) => shown.includes(s)) ?? "start"
+    );
+  }
+
+  /** Start can run: the client, a WoW folder with room, the Battle.net and the locale are known. */
+  function canStart(): boolean {
+    return (
+      state.step === "start" &&
+      chosenClient() !== null &&
+      startFolder() !== null &&
+      battleNetChoice() !== null &&
+      locale.get(MACHINE_KEY).data !== null
+    );
+  }
+
+  return {
+    availability,
+    clients,
+    wowFolders,
+    clientSize,
+    battleNets,
+    locale,
+    setup,
+    run,
+    room,
+    taken,
+    machineBattleNets,
+    canStart,
+    /** The card the chosen location is on (ADR 0025); null for internal storage. */
+    card: (): SetupCard | null => setupCard(state.wowFolder ?? defaultWowFolder()),
+    openBattleNet,
+    steps,
+    hasClient,
+    battleNet: battleNetChoice,
+
+    /** The wizard opens: show what the engine runs, if anything (installRun's attach). */
+    attach: (): Promise<void> => run.attach(),
+
+    /**
+     * Start: set up a new Battle.net, its shortcut named after the branding
+     * the client preselects, or take the chosen one; then start the client
+     * download (installRun). Does nothing until `canStart`.
+     */
+    async start(): Promise<void> {
+      const client = chosenClient();
+      const folder = startFolder();
+      const inferred = locale.get(MACHINE_KEY).data;
+      const battleNet = battleNetChoice();
+      if (!canStart() || !client || !folder || !inferred || !battleNet) return;
+      await run.start({
+        download: { versionUid: client.versionUid, folder: folder.folder },
+        branding: preselectedBranding(client.versionUid),
+        lang: inferred.lang,
+        region: inferred.region,
+        battleNet: battleNet.kind === "existing" ? battleNet.battleNet.appId : null,
+        card: setupCard(folder),
+      });
+    },
+
+    /** Where the player is (`useSyncExternalStore`). */
+    get: (): WizardState => state,
+
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    client: chosenClient,
+
+    /** A on a client: choose it and go on to the next page. */
+    chooseClient(versionUid: string): void {
+      set({ ...state, step: after("client"), client: versionUid });
+    },
+
+    /**
+     * The WoW folder the wizard goes on with: the player's choice, or the
+     * default folder (else the first offered). Null while the choices
+     * aren't known and the player chose none.
+     */
+    wowFolder(): WowFolderChoice | null {
+      return state.wowFolder ?? defaultWowFolder();
+    },
+
+    /**
+     * A on a WoW folder: choose it and go on to the next page, once the
+     * room the client needs is known and the folder has it, and a card's
+     * own Battle.net doesn't have the client yet; otherwise nothing happens.
+     */
+    chooseWowFolder(choice: WowFolderChoice): void {
+      if (room(choice) !== "enough" || taken(choice)) return;
+      set({ ...state, step: after("location", choice), wowFolder: choice, refusal: null });
+    },
+
+    /**
+     * A on a Battle.net: an existing one's appid, or "new". Choose it and
+     * go on to Start; an existing one that already has the chosen client
+     * can't be chosen, and nothing happens.
+     */
+    chooseBattleNet(choice: number | "new"): void {
+      if (choice !== "new") {
+        const existing = machineBattleNets()?.find((b) => b.appId === choice);
+        if (!existing || hasClient(existing)) return;
+      }
+      set({ ...state, step: after("battleNet"), battleNet: choice });
+    },
+
+    /**
+     * Custom: check the folder the player picked. One the engine accepts
+     * becomes the choice (the page stays, showing its free space); a
+     * refused one keeps the earlier choice and says why.
+     */
+    async pickWowFolder(folder: string): Promise<void> {
+      let choice: WowFolderChoice;
+      try {
+        const { result, error } = await rpc("install.checkWowFolder", { folder });
+        if (error) throw new EngineRefusal(error.code, error.message);
+        if (!result) throw new Error("No answer");
+        choice = result.choice;
+      } catch (e) {
+        const reason =
+          (e instanceof EngineRefusal && FOLDER_REFUSALS[e.code]) || "Couldn't check that folder";
+        set({ ...state, refusal: reason });
+        return;
+      }
+      set({ ...state, wowFolder: choice, refusal: null });
+    },
+
+    /**
+     * B: one page back. False on the first page, where B leaves the wizard
+     * (the caller closes it).
+     */
+    back(): boolean {
+      const shown = steps();
+      const at = shown.indexOf(state.step);
+      if (at <= 0) return false;
+      // A refused Start is said on the start page only.
+      run.reset();
+      set({ ...state, step: shown[at - 1]! });
+      return true;
+    },
+
+    /**
+     * Leave the wizard: the next one starts on the first page and reads
+     * everything again. A run under way carries on (G4).
+     */
+    reset(): void {
+      clients.forget(MACHINE_KEY);
+      wowFolders.forget(MACHINE_KEY);
+      battleNets.forget(MACHINE_KEY);
+      locale.forget(MACHINE_KEY);
+      clientSize.retainOnly([]);
+      run.reset();
+      set(FIRST_PAGE);
+    },
+  };
+}
+
+export type InstallWowStore = ReturnType<typeof createInstallWow>;
+
+/**
+ * The card a WoW folder choice is on (ADR 0025): a card's offered folder,
+ * or a Custom pick on a card; null for internal storage.
+ */
+function setupCard(choice: WowFolderChoice | null): SetupCard | null {
+  return choice?.card !== undefined ? { folder: choice.folder, name: choice.card } : null;
+}
+
+/**
+ * Whether Install WoW is offered on this machine: never on DroidDeck. A
+ * failed read hides it too, since nothing could be set up then.
+ */
+export async function readInstallWowAvailable(rpc: Rpc): Promise<boolean> {
+  try {
+    return (await rpc("install.available", {})).available;
+  } catch {
+    return false;
+  }
+}
+
+export const installWow = createInstallWow({
+  rpc: engine.rpc,
+  clock: systemClock,
+  setup: battleNetSetup,
+  openBattleNet: (appId) => battleNetShortcut.start(appId),
+  renameShortcut: (appId, name, card) => battleNetShortcut.rename(appId, name, card),
+  fillArtwork: (appId, branding) => shortcutArtwork.fill(appId, branding),
+  steam: steamLocale,
+  toast: pluginToast,
+});

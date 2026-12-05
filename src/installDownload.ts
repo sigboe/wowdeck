@@ -1,0 +1,143 @@
+/**
+ * Install WoW's client download as every surface shows it (GLOSSARY: Client
+ * download): the Find WoW widget, the game page's section, Play's
+ * "Installing…" and the home capsule read this one store and keep no copy
+ * of their own (P1: components never subscribe to engine events).
+ *
+ * It reads `install.downloadState` once, then follows the `install.download`
+ * event, registered at module scope so it arrives while no panel is mounted
+ * (G4, A10). A read that fails is read again by the next `load`. Pause,
+ * Resume and Cancel go to the engine; a refusal is kept to show, and the
+ * download stays as the engine reports it.
+ */
+
+import type { InstallDownload } from "../backend/src/api/contracts";
+import { engine, type EventRouter } from "./engineLink";
+import { backendErrorMessage } from "./errors";
+import type { Rpc } from "./services/envelope";
+
+export type DownloadAction = "pause" | "resume" | "cancel";
+
+export interface InstallDownloadState {
+  /** The first read: "loading" while it is out, "failed" when it failed (`readError` says why). */
+  read: "idle" | "loading" | "ready" | "failed";
+  readError: string | null;
+  /** The download the engine holds; null when none ever started (or before the read). */
+  download: InstallDownload | null;
+  /**
+   * The action whose call is out, until the engine reports a new phase: the
+   * engine emits it before it answers, and the surfaces follow the phase.
+   */
+  busy: DownloadAction | null;
+  /** The last action the engine refused, and why in a player's words, until the phase moves on. */
+  refusal: { action: DownloadAction; reason: string } | null;
+}
+
+const INITIAL: InstallDownloadState = {
+  read: "idle",
+  readError: null,
+  download: null,
+  busy: null,
+  refusal: null,
+};
+
+/** Why the engine refused an action or paused the download, in a player's words (C05, C06). */
+const REASONS: Record<string, string> = {
+  prefix_busy: "Battle.net is running. Close it, then resume.",
+  agent_dat_missing: "Couldn't find Blizzard's downloader in Battle.net.",
+  runtime_missing:
+    "Steam Linux Runtime 4 isn't installed. Install it from your Steam library, then try again.",
+  proton_missing:
+    "Proton Experimental isn't installed. Install it from your Steam library, then try again.",
+  busy: "Blizzard's downloader runs for another Battle.net. Close it, then try again.",
+};
+
+/** An engine error (`{ code, message }`) in a player's words. */
+export function downloadReason(error: { code: string; message: string }): string {
+  return REASONS[error.code] ?? backendErrorMessage(error.message);
+}
+
+export interface InstallDownloadDeps {
+  rpc: Rpc;
+  events: Pick<EventRouter, "on">;
+}
+
+export function createInstallDownload({ rpc, events }: InstallDownloadDeps) {
+  let state = INITIAL;
+  /** Counts `install.download` events: an answer that went out before one is older than it. */
+  let heard = 0;
+  /** The action whose call is out, even once `busy` gave way to the phase: one call at a time. */
+  let calling: DownloadAction | null = null;
+  const listeners = new Set<() => void>();
+
+  function set(next: Partial<InstallDownloadState>): void {
+    state = { ...state, ...next };
+    listeners.forEach((listener) => listener());
+  }
+
+  /** The engine's download now; a refusal or a pending action about an earlier phase goes. */
+  function take(download: InstallDownload | null): void {
+    const moved = download?.phase !== state.download?.phase;
+    set({ download, ...(moved ? { refusal: null, busy: null } : {}) });
+  }
+
+  events.on("install.download", (download) => {
+    heard++;
+    take(download);
+    if (state.read !== "ready") set({ read: "ready", readError: null });
+  });
+
+  async function act(action: DownloadAction): Promise<void> {
+    if (calling) return;
+    calling = action;
+    set({ busy: action, refusal: null });
+    const before = heard;
+    try {
+      const method = `install.${action}` as const;
+      const { result, error } = await rpc(method, {});
+      if (error) set({ refusal: { action, reason: downloadReason(error) } });
+      // An event that came meanwhile is at least as new as the answer.
+      else if (result && heard === before) take(result.download);
+    } catch (e) {
+      set({ refusal: { action, reason: backendErrorMessage(e) } });
+    } finally {
+      calling = null;
+      if (state.busy) set({ busy: null });
+    }
+  }
+
+  return {
+    get: (): InstallDownloadState => state,
+
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    /** Read the engine's download, unless it was read already or is being read. */
+    async load(): Promise<void> {
+      if (state.read === "loading" || state.read === "ready") return;
+      set({ read: "loading", readError: null });
+      const before = heard;
+      try {
+        const { download } = await rpc("install.downloadState", {});
+        if (heard === before) take(download);
+        set({ read: "ready" });
+      } catch (e) {
+        if (heard === before) set({ read: "failed", readError: backendErrorMessage(e) });
+      }
+    },
+
+    /** Pause while "preparing" or "downloading" (install.pause). */
+    pause: () => act("pause"),
+    /** Resume while "paused" (install.resume). */
+    resume: () => act("resume"),
+    /** Cancel while "preparing", "downloading", "paused" or "resuming" (install.cancel). */
+    cancel: () => act("cancel"),
+  };
+}
+
+export type InstallDownloadStore = ReturnType<typeof createInstallDownload>;
+
+/** The plugin's one download store, on the engine link. */
+export const installDownload = createInstallDownload({ rpc: engine.rpc, events: engine.events });

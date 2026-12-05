@@ -1,0 +1,2404 @@
+/**
+ * Install WoW's client download (install.download, install.downloadState,
+ * the `install.download` event): the engine finalizes a client's install
+ * form on Blizzard's Agent and follows its progress to the end. The fake
+ * runner runs the real helper script against the Agent's answers recorded
+ * on kaptan (spike #366): Classic Era's whole download, from finalize to
+ * done, and Retail's first two minutes. Each poll gets the next recorded
+ * answer, whatever the clock says: no Wine, no network, no wall clock
+ * (AGENTS.md rule 7).
+ */
+
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { AGENT_HANDOFF_CODES, type InstallDownload } from "../src/api/contracts";
+import { installHandlers } from "../src/api/handlers/install";
+import { JsonlServer } from "../src/bridge/jsonl";
+import { InstallWow } from "../src/wow/install/InstallWow";
+import { readSavedDownload, type SavedDownload } from "../src/wow/install/ClientDownload";
+import { FakeAgent, type FakeAgentOptions, gameRecording, progressRecording, resumeRecording, TOKEN } from "./helpers/fakeAgent";
+import { subset } from "./helpers/subset";
+
+const ROOT = "/tmp/opencode/wowdeck-tests/install-download";
+const COMPAT = join(ROOT, "steamapps/compatdata");
+const APPID = 3434826859;
+const PREFIX = join(COMPAT, String(APPID));
+/** The WoW folder: under the test's root, since the handoff removes a partial client from it. */
+const HOME = join(ROOT, "home/deck");
+const FOLDER = join(HOME, "Games/World of Warcraft");
+/** Battle.net in the shortcut's prefix, which the handoff keeps. */
+const BATTLE_NET = join(PREFIX, "pfx/drive_c/Program Files (x86)/Battle.net");
+
+const consoleError = console.error;
+let logged: string[] = [];
+
+type Answer<T> = { result: T | null; error: { code: string; message: string } | null };
+
+/** The engine's state file, as far as the download goes: the saved record, and every write of it. */
+interface SavedStore {
+  record: SavedDownload | null;
+  writes: (SavedDownload | null)[];
+}
+
+type EngineOptions = FakeAgentOptions & {
+  playOwner?: "wowdeck" | "droiddeck";
+  registerFails?: boolean;
+  /** The Agent of an engine before a restart: the same prefix, its helper maybe still running. */
+  agent?: FakeAgent;
+  /** The state file an engine before a restart wrote. */
+  saved?: SavedStore;
+};
+
+function engine(options: EngineOptions = {}) {
+  const agent = options.agent ?? new FakeAgent(PREFIX, options);
+  const saved: SavedStore = options.saved ?? { record: null, writes: [] };
+  const events: InstallDownload[] = [];
+  const listeners: ((event: InstallDownload) => void)[] = [];
+  const registered: { appId: number; folder: string; clientFolder: string }[] = [];
+  /** While set, the engine's waits hold: the download stays in the phase it reached. */
+  let held: { promise: Promise<void>; release: () => void } | null = null;
+  /** The engine process ended (exit): it starts, stops, saves and reports nothing more. */
+  let exited = false;
+  const alive = () => (exited ? new Promise<never>(() => {}) : Promise.resolve());
+  const installWow = new InstallWow({
+    runner: {
+      run: async (run) => (await alive(), agent.runner.run(run)),
+      processes: async (compatData) => (await alive(), agent.runner.processes(compatData)),
+      stop: async (compatData) => (await alive(), agent.runner.stop(compatData)),
+    },
+    compatRoot: async () => COMPAT,
+    prefixes: { add: () => {}, has: (appId) => appId === APPID },
+    progress: () => {},
+    completed: () => {},
+    download: (event) => {
+      if (exited) return;
+      events.push(event);
+      for (const listener of listeners) listener(event);
+    },
+    register: async (download) => {
+      while (held) await held.promise;
+      registered.push(download);
+      if (options.registerFails) throw new Error("state file refused the write");
+      return "ea10c2ff0f95";
+    },
+    shortcuts: { find: async () => null },
+    steamShortcuts: async () => [],
+    fetchInstaller: async () => {},
+    wait: async (ms) => {
+      while (held) await held.promise;
+      return agent.advance(ms);
+    },
+    playOwner: options.playOwner ?? "wowdeck",
+    homeDir: HOME,
+    patchStatus: async () => "live",
+    saved: {
+      // As StateStore reads it back: through readSavedDownload.
+      load: () => readSavedDownload(saved.record && structuredClone(saved.record)),
+      save: (record) => {
+        if (exited) return;
+        saved.record = record && structuredClone(record);
+        saved.writes.push(saved.record);
+      },
+    },
+  });
+  const call = async <T = Record<string, unknown>>(method: string, params: unknown = {}) => {
+    let response: { result?: unknown } = {};
+    const rpc = new JsonlServer((line) => {
+      response = JSON.parse(line);
+    });
+    rpc.handle(installHandlers(subset<Parameters<typeof installHandlers>[0]>({ installWow })));
+    await rpc.handleLine(JSON.stringify({ id: 1, method, params }));
+    return response.result as T;
+  };
+  return {
+    agent,
+    events,
+    registered,
+    saved,
+    call,
+    /** Engine start: what install.downloadState answers once it returns, the rest carried on in the background. */
+    restore: () => installWow.restore(),
+    /** The engine process ends: its waits never return, so it reads and writes nothing more; its helper may run on in the prefix. */
+    exit: () => {
+      exited = true;
+      held = { promise: new Promise<void>(() => {}), release: () => {} };
+    },
+    start: () => call<Answer<{ appId: number }>>("install.agentStart", { appId: APPID }),
+    form: (versionUid: string, folder = FOLDER, region?: string) =>
+      call<Answer<unknown>>("install.form", { versionUid, folder, ...(region ? { region } : {}) }),
+    download: (versionUid: string, folder: unknown = FOLDER, language?: unknown) =>
+      call<Answer<{ download: InstallDownload }>>("install.download", { versionUid, folder, language }),
+    state: async () => (await call<{ download: InstallDownload | null }>("install.downloadState")).download,
+    pause: () => call<Answer<{ download: InstallDownload }>>("install.pause"),
+    resume: () => call<Answer<{ download: InstallDownload }>>("install.resume"),
+    cancel: () => call<Answer<{ download: InstallDownload }>>("install.cancel"),
+    /** The frontend's report of Steam's "Allow downloads during gameplay" and whether a game runs. */
+    gameplay: (gameRunning: boolean | null, downloadsAllowed: boolean | null) =>
+      call<{ download: InstallDownload | null }>("install.gameplay", { gameRunning, downloadsAllowed }),
+    /** Hold the engine's waits from the first event that matches, until `release`: the download stays in that phase. */
+    holdAt: (match: (event: InstallDownload) => boolean) => {
+      let used = false;
+      const hold = (event: InstallDownload) => {
+        if (used || held || !match(event)) return;
+        used = true;
+        let release = () => {};
+        const promise = new Promise<void>((resolve) => (release = resolve));
+        held = { promise, release };
+      };
+      listeners.push(hold);
+    },
+    release: () => {
+      const was = held;
+      held = null;
+      was?.release();
+    },
+    /** The first event that matches; resolves at once when one already came. */
+    until: (match: (event: InstallDownload) => boolean) =>
+      new Promise<InstallDownload>((resolve) => {
+        const seen = events.find(match);
+        if (seen) return resolve(seen);
+        listeners.push((event) => match(event) && resolve(event));
+      }),
+  };
+}
+
+const ended = (event: InstallDownload) => event.phase === "finished" || event.phase === "handoff";
+
+/** The download calls the fake Agent saw, past the helper's GET /agent and the form. */
+function downloadCalls(agent: FakeAgent) {
+  return agent.requests.filter((request) => request.path.startsWith("/install/"));
+}
+
+/** A ready engine: the helper runs and Classic Era's form was read. */
+async function readyFor(versionUid: string, options: EngineOptions = {}) {
+  const e = engine(options);
+  await e.start();
+  await e.form(versionUid);
+  return e;
+}
+
+beforeEach(() => {
+  rmSync(ROOT, { recursive: true, force: true });
+  mkdirSync(BATTLE_NET, { recursive: true });
+  writeFileSync(join(BATTLE_NET, "Battle.net Launcher.exe"), "MZ");
+  // The player's WoW folder is there, as the Agent leaves it after the finalize (spike #366): a missing one means an SD card out.
+  mkdirSync(FOLDER, { recursive: true });
+  logged = [];
+  console.error = (line: string) => logged.push(String(line));
+});
+
+afterEach(() => {
+  console.error = consoleError;
+  rmSync(ROOT, { recursive: true, force: true });
+});
+
+describe("a client download (install.download)", () => {
+  test("finalizes Classic Era's form into the WoW folder itself, with no account, and answers once the Agent took it", async () => {
+    const e = await readyFor("wow_classic_era");
+
+    const answer = await e.download("wow_classic_era");
+
+    expect(answer.error).toBeNull();
+    expect(answer.result!.download).toMatchObject({
+      appId: APPID,
+      versionUid: "wow_classic_era",
+      folder: FOLDER,
+      phase: "preparing",
+      percent: 0,
+      bytes: null,
+      error: null,
+    });
+    const finalize = downloadCalls(e.agent)[0]!;
+    expect(finalize).toMatchObject({ method: "POST", path: "/install/wow_classic_era", authorization: TOKEN });
+    // As the spike's finalize on kaptan, with the folder as Wine sees it.
+    expect(JSON.parse(finalize.body)).toEqual({
+      account_country: "USA",
+      finalized: true,
+      game_dir: `Z:${FOLDER}`,
+      geo_ip_country: "US",
+      language: ["enus"],
+      selected_asset_locale: "enus",
+      selected_locale: "enus",
+      shortcut: "none",
+      tome_torrent: "",
+    });
+    await e.until(ended);
+  });
+
+  test.each([
+    ["eu", "FRA", "FR"],
+    ["kr", "KOR", "KR"],
+    ["tw", "TWN", "TW"],
+    ["us", "USA", "US"],
+  ])("a form read for region %s finalizes with that region's countries, %s and %s", async (region, account, geoIp) => {
+    const e = engine();
+    await e.start();
+    await e.form("wow_classic_era", FOLDER, region);
+
+    await e.download("wow_classic_era", FOLDER, "deDE");
+
+    expect(JSON.parse(downloadCalls(e.agent)[0]!.body)).toMatchObject({
+      account_country: account,
+      geo_ip_country: geoIp,
+      language: ["dede"],
+      selected_locale: "dede",
+    });
+    await e.until(ended);
+  });
+
+  test("follows Classic Era's recorded download to the end: preparing, downloading, finished at 4.4 GB", async () => {
+    const e = await readyFor("wow_classic_era");
+
+    await e.download("wow_classic_era");
+    const last = await e.until(ended);
+
+    expect(last).toEqual({
+      appId: APPID,
+      versionUid: "wow_classic_era",
+      folder: FOLDER,
+      phase: "finished",
+      percent: 100,
+      bytes: { done: 4_401_709_011, total: 4_401_709_011 },
+      bytesPerSecond: 0,
+      secondsLeft: null,
+      playable: true,
+      error: null,
+      installationId: "ea10c2ff0f95",
+      pausedBy: null,
+    });
+    const phases = e.events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]);
+    expect(phases).toEqual(["starting", "preparing", "downloading", "checking", "registering", "finished"]);
+    // Registered once, from the WoW folder, for the shortcut the download ran in.
+    expect(e.registered).toEqual([{ appId: APPID, folder: FOLDER, clientFolder: "_classic_era_" }]);
+    // One poll per recorded answer up to the first "done": 43 working, then 1004.
+    expect(downloadCalls(e.agent).filter((call) => call.method === "GET")).toHaveLength(44);
+    expect(await e.state()).toEqual(last);
+  });
+
+  test("reports each recorded answer's percentage, size and rate; sizes only once the Agent knows the total", async () => {
+    const e = await readyFor("wow_classic_era");
+
+    await e.download("wow_classic_era");
+    await e.until(ended);
+
+    const samples = e.events.filter((event) => event.phase === "preparing" || event.phase === "downloading");
+    // 14:19:17, the Agent reads its file lists (189 MB): no size, no estimate (it says 14 449 s).
+    expect(samples[1]).toMatchObject({ phase: "preparing", percent: 0, bytes: null, secondsLeft: null });
+    // 14:19:47, the first answer with bytes down.
+    expect(samples.find((s) => s.percent > 0)).toMatchObject({
+      phase: "downloading",
+      percent: 4.08,
+      bytes: { done: 179_419_307, total: 4_401_709_011 },
+      bytesPerSecond: 11_124_572,
+      secondsLeft: 375,
+      playable: false,
+    });
+    // 14:26:24, the last answer before done.
+    expect(samples.at(-1)).toMatchObject({ percent: 98.36, bytes: { done: 4_329_558_961, total: 4_401_709_011 }, secondsLeft: 8 });
+    const percents = samples.map((s) => s.percent);
+    expect(percents).toEqual([...percents].sort((a, b) => a - b));
+  });
+
+  test("the readable state turns playable with the Agent, at 12.89 %, before the download ends", async () => {
+    const e = await readyFor("wow_classic_era");
+    let read: InstallDownload | null = null;
+
+    await e.download("wow_classic_era");
+    await e.until((event) => event.playable);
+    read = await e.state();
+    await e.until(ended);
+
+    expect(read).toMatchObject({ phase: "downloading", percent: 12.89, playable: true });
+  });
+
+  test("Retail's recorded start: a stage of 0 bytes is no size yet, then 126 GB", async () => {
+    const e = await readyFor("wow");
+
+    await e.download("wow");
+    await e.until((event) => event.bytes !== null);
+    // Retail's recording goes on forever once the engine recovers from its 404: end it here.
+    await e.cancel();
+
+    const sized = e.events.filter((event) => event.bytes);
+    expect(e.events.some((event) => event.phase === "downloading" && event.bytes === null)).toBe(true);
+    // 14:31:26, the first answer with a total.
+    expect(sized[0]).toMatchObject({ percent: 0.23, bytes: { done: 295_081_071, total: 126_475_650_452 }, secondsLeft: 24_369 });
+  });
+
+  test("one WoWDeck download at a time: a second start is refused, the Agent helper can't be stopped under it", async () => {
+    const e = await readyFor("wow_classic_era");
+    await e.form("wow_anniversary");
+
+    await e.download("wow_classic_era");
+    const second = await e.download("wow_anniversary");
+    const again = await e.download("wow_classic_era");
+    const stop = await e.call<Answer<unknown>>("install.agentStop");
+    const last = await e.until(ended);
+
+    expect(second.error?.code).toBe("download_running");
+    expect(again.error?.code).toBe("download_running");
+    expect(stop.error?.code).toBe("download_running");
+    expect(last).toMatchObject({ versionUid: "wow_classic_era", phase: "finished" });
+    expect(downloadCalls(e.agent).filter((call) => call.method === "POST")).toHaveLength(1);
+  });
+
+  test("two starts sent together (the RPC server runs them at once): one downloads, the other is refused, and the Agent gets one install call", async () => {
+    const e = await readyFor("wow_classic_era");
+    await e.form("wow_anniversary");
+
+    const answers = await Promise.all([e.download("wow_classic_era"), e.download("wow_anniversary")]);
+    const last = await e.until(ended);
+
+    expect(answers.map((answer) => answer.error?.code ?? "ok")).toEqual(["ok", "download_running"]);
+    expect(last).toMatchObject({ versionUid: "wow_classic_era", phase: "finished" });
+    expect(downloadCalls(e.agent).filter((call) => call.method === "POST")).toHaveLength(1);
+    expect(e.events.every((event) => event.versionUid === "wow_classic_era")).toBe(true);
+  });
+
+  test("a start refused after its checks began frees the slot: the next start goes on", async () => {
+    const real = join(ROOT, "home/deck/sd/World of Warcraft");
+    mkdirSync(real, { recursive: true });
+    mkdirSync(join(FOLDER, ".."), { recursive: true });
+    const linked = join(ROOT, "home/deck/Games/Linked");
+    symlinkSync(real, linked);
+    const e = await readyFor("wow_classic_era");
+    await e.form("wow_anniversary", linked);
+
+    expect((await e.download("wow_anniversary", linked)).error?.code).toBe("not_a_folder");
+    expect((await e.download("wow_classic_era")).error).toBeNull();
+    expect(await e.until(ended)).toMatchObject({ versionUid: "wow_classic_era", phase: "finished" });
+  });
+
+  test("after one finishes, the next needs its own Agent helper and form, and then starts", async () => {
+    const e = await readyFor("wow_classic_era");
+    await e.download("wow_classic_era");
+    await e.until(ended);
+
+    // The finished download stopped its helper.
+    expect((await e.download("wow")).error?.code).toBe("agent_not_running");
+    await e.start();
+    expect((await e.download("wow")).error?.code).toBe("form_not_read");
+    await e.form("wow");
+    const next = await e.download("wow");
+
+    expect(next.error).toBeNull();
+    expect(await e.state()).toMatchObject({ versionUid: "wow" });
+    await e.until((event) => event.versionUid === "wow" && event.phase === "downloading");
+    await e.cancel();
+  });
+
+  test("by the time it is finished, the Agent helper and the Agent are stopped: nothing is left running in Battle.net's prefix", async () => {
+    const e = await readyFor("wow_classic_era");
+    let runningAtFinished = null as boolean | null;
+    const finished = e.until((event) => {
+      if (event.phase !== "finished") return false;
+      runningAtFinished = e.agent.agentRunning;
+      return true;
+    });
+
+    await e.download("wow_classic_era");
+    await finished;
+
+    expect(runningAtFinished).toBe(false);
+    expect(await e.call<Answer<unknown>>("install.agentStatus")).toEqual({ result: { agent: null }, error: null });
+    // Nothing left to stop.
+    expect(await e.call<Answer<unknown>>("install.agentStop")).toEqual({ result: { appId: null }, error: null });
+  });
+
+  test("a registration that throws still finishes the playable client, with no installation, and keeps its files", async () => {
+    const e = await readyFor("wow_classic_era", { registerFails: true, writesClient: true });
+
+    await e.download("wow_classic_era");
+    const last = await e.until(ended);
+
+    expect(last).toMatchObject({ phase: "finished", playable: true, error: null, installationId: null });
+    expect(e.registered).toHaveLength(1);
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(true);
+    expect(logged.map((line) => JSON.parse(line))).toContainEqual({ component: "install", register: "failed", client: "_classic_era_", code: "unknown" });
+  });
+
+  describe("the playable check: ready only once the Agent says the downloaded client is playable", () => {
+    const classicEra = gameRecording.game.wow_classic_era!;
+    const gameCalls = (agent: FakeAgent) => agent.requests.filter((request) => request.path === "/game/wow_classic_era");
+    const updateCalls = (agent: FakeAgent) => agent.requests.filter((request) => request.path === "/update");
+    const phasesOf = (events: InstallDownload[]) => events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]);
+
+    test("after the Agent's done, it reads GET /game once; the recorded playable client is finished without a repair", async () => {
+      const e = await readyFor("wow_classic_era");
+
+      await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "finished", playable: true, percent: 100 });
+      const installCalls = downloadCalls(e.agent);
+      // Read after the Agent's last progress answer, never before.
+      expect(gameCalls(e.agent)).toHaveLength(1);
+      expect(gameCalls(e.agent)[0]!.at).toBeGreaterThan(installCalls.at(-1)!.at);
+      expect(gameCalls(e.agent)[0]).toMatchObject({ method: "GET", authorization: TOKEN });
+      expect(updateCalls(e.agent)).toEqual([]);
+    });
+
+    test("the recorded unplayable client: the engine sends POST /update, reads again until the recorded repair, then it is finished", async () => {
+      const e = await readyFor("wow_classic_era", {
+        game: {
+          wow_classic_era: {
+            answers: [classicEra.unplayable],
+            // The Agent still reads unplayable twice while it repairs, then playable.
+            afterUpdate: [classicEra.unplayable, classicEra.unplayable, classicEra.repaired],
+          },
+        },
+      });
+
+      await e.download("wow_classic_era");
+      const repairing = await e.until((event) => event.phase === "repairing");
+      const refused = await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(repairing).toMatchObject({ playable: false, percent: 100, error: null });
+      expect(refused.error?.code).toBe("download_running");
+      expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "checking", "repairing", "registering", "finished"]);
+      expect(last).toMatchObject({ phase: "finished", playable: true, error: null });
+      expect(updateCalls(e.agent)).toHaveLength(1);
+      expect(updateCalls(e.agent)[0]).toMatchObject({ method: "POST", authorization: TOKEN });
+      // As the spike's /update on kaptan.
+      expect(JSON.parse(updateCalls(e.agent)[0]!.body)).toEqual({ uid: "wow_classic_era", priority: { insert_at_head: true, value: 900 } });
+      // The first read, then three after /update.
+      expect(gameCalls(e.agent)).toHaveLength(4);
+      expect(await e.state()).toEqual(last);
+    });
+
+    test("the Agent's playable at 13 % is not ready: the client is finished only after the download's done and the check", async () => {
+      const e = await readyFor("wow_classic_era");
+
+      await e.download("wow_classic_era");
+      await e.until(ended);
+
+      const firstPlayable = e.events.findIndex((event) => event.playable);
+      const firstFinished = e.events.findIndex((event) => event.phase === "finished");
+      expect(e.events[firstPlayable]!.phase).toBe("downloading");
+      expect(e.events.slice(firstPlayable, firstFinished).some((event) => event.phase === "checking")).toBe(true);
+    });
+
+    test("a client that stays unplayable after the repair ends in the handoff with not_playable: Agent stopped, its files kept for Battle.net's Scan and Repair", async () => {
+      const e = await readyFor("wow_classic_era", { writesClient: true, game: { wow_classic_era: { answers: [classicEra.unplayable] } } });
+      const startedAt = e.agent.now;
+
+      await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "checking", "repairing", "stopping", "handoff"]);
+      expect(last).toMatchObject({ phase: "handoff", appId: APPID, playable: false, error: { code: "not_playable" } });
+      expect(AGENT_HANDOFF_CODES).toContain(last.error!.code as (typeof AGENT_HANDOFF_CODES)[number]);
+      // /update asked once, never retried; the re-reads are bounded: the first read and 150 after /update, a poll apart.
+      expect(updateCalls(e.agent)).toHaveLength(1);
+      expect(gameCalls(e.agent)).toHaveLength(151);
+      const reads = gameCalls(e.agent);
+      expect(reads.at(-1)!.at - reads[1]!.at).toBeGreaterThanOrEqual(149 * 2000);
+      expect(e.agent.now - startedAt).toBeLessThan(10 * 60_000);
+      expect(e.agent.agentRunning).toBe(false);
+      expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+      // Fully downloaded: Battle.net's Scan and Repair reuses the files rather than downloading it all again.
+      expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(true);
+      expect(last.error!.message).toContain("Battle.net");
+      expect(last.error!.message).toContain("Scan and Repair");
+      expect(logged.join("\n")).toContain('"cleanup":"kept","reason":"not_playable"');
+      expect(existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"))).toBe(true);
+    });
+
+    const ready = JSON.parse(classicEra.ready.body) as Record<string, unknown>;
+    const gameWith = (change: (body: Record<string, unknown>) => void) => {
+      const body = structuredClone(ready);
+      change(body);
+      return JSON.stringify(body);
+    };
+    test.each([
+      ["a 404 (the Agent doesn't know the client)", 404, "{}"],
+      ["a body that isn't JSON", 200, "<html>Service Unavailable</html>"],
+      ["another client's answer", 200, gameWith((b) => (b.product = "wow_classic"))],
+      ["no playable", 200, gameWith((b) => delete b.playable)],
+    ])("an unexpected GET /game answer, %s, ends in the handoff, never retried", async (_, status, body) => {
+      const e = await readyFor("wow_classic_era", { game: { wow_classic_era: { answers: [{ status, body }] } } });
+
+      await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+      expect(gameCalls(e.agent)).toHaveLength(1);
+      expect(updateCalls(e.agent)).toEqual([]);
+    });
+
+    test.each([
+      ["refused", { status: 404, body: "{}" }],
+      ["for another client", gameRecording.update],
+      ["with no operation", { status: 200, body: "{}" }],
+    ])("an unexpected answer to POST /update, %s, ends in the handoff without a re-read", async (_, answer) => {
+      const e = await readyFor("wow_classic_era", {
+        game: { wow_classic_era: { answers: [classicEra.unplayable] } },
+        answer: (request) => (request.method === "POST" && request.path === "/update" ? { status: answer.status, text: answer.body } : undefined),
+      });
+
+      await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+      expect(updateCalls(e.agent)).toHaveLength(1);
+      expect(gameCalls(e.agent)).toHaveLength(1);
+    });
+
+    test("an Agent helper that ends during the repair ends it in the handoff with the helper's error", async () => {
+      const e = await readyFor("wow_classic_era", { game: { wow_classic_era: { answers: [classicEra.unplayable] } } });
+
+      await e.download("wow_classic_era");
+      await e.until((event) => event.phase === "repairing");
+      await e.agent.runner.stop("");
+      const last = await e.until(ended);
+
+      expect(last.phase).toBe("handoff");
+      expect(last.error!.code).not.toBe("not_playable");
+      expect(AGENT_HANDOFF_CODES).toContain(last.error!.code as (typeof AGENT_HANDOFF_CODES)[number]);
+    });
+  });
+
+  describe("refused before the Agent is called", () => {
+    test("without the client's form on this helper, or with another folder than the form's", async () => {
+      const e = engine();
+      await e.start();
+
+      expect((await e.download("wow_classic_era")).error?.code).toBe("form_not_read");
+      await e.form("wow_classic_era");
+      expect((await e.download("wow_classic_era", "/home/deck/Games/Other")).error?.code).toBe("form_not_read");
+      expect(downloadCalls(e.agent)).toEqual([]);
+      expect(await e.state()).toBeNull();
+    });
+
+    test("a WoW folder that is a symlink or a file is refused (not_a_folder), since its cleanup couldn't run; nothing reaches the Agent", async () => {
+    const real = join(ROOT, "home/deck/sd/World of Warcraft");
+    mkdirSync(real, { recursive: true });
+    rmSync(FOLDER, { recursive: true });
+    symlinkSync(real, FOLDER);
+    const e = await readyFor("wow_classic_era");
+
+    const answer = await e.download("wow_classic_era");
+
+    expect(answer.error?.code).toBe("not_a_folder");
+    expect(downloadCalls(e.agent)).toEqual([]);
+    expect(await e.state()).toBeNull();
+    expect(e.saved.writes).toEqual([]);
+
+    rmSync(FOLDER);
+    writeFileSync(FOLDER, "a file");
+    await e.form("wow_classic_era");
+    expect((await e.download("wow_classic_era")).error?.code).toBe("not_a_folder");
+    expect(downloadCalls(e.agent)).toEqual([]);
+  });
+
+  test("a client Install WoW can't download, a relative folder, a language that isn't a locale, no helper, DroidDeck", async () => {
+      const e = engine();
+      expect((await e.download("wow_classic_era")).error?.code).toBe("agent_not_running");
+      await e.start();
+      await e.form("wow_classic_era");
+
+      expect((await e.download("wow_beta")).error?.code).toBe("not_installable");
+      expect((await e.download("wow_classic_era", "Games/World of Warcraft")).error?.code).toBe("invalid_request");
+      expect((await e.download("wow_classic_era", FOLDER, "english")).error?.code).toBe("invalid_request");
+      expect(downloadCalls(e.agent)).toEqual([]);
+
+      const droid = engine({ playOwner: "droiddeck" });
+      expect((await droid.download("wow_classic_era")).error?.code).toBe("not_on_droiddeck");
+    });
+  });
+
+  describe("a WoW folder that doesn't exist yet (Install WoW's offered folders)", () => {
+    test("the default folder is created, with its missing parents in the home folder, before the Agent is asked", async () => {
+      rmSync(join(HOME, "Games"), { recursive: true });
+      const e = await readyFor("wow_classic_era");
+
+      const answer = await e.download("wow_classic_era");
+
+      expect(answer.error).toBeNull();
+      expect(lstatSync(FOLDER).isDirectory()).toBe(true);
+      expect(JSON.parse(downloadCalls(e.agent)[0]!.body).game_dir).toBe(`Z:${FOLDER}`);
+      await e.until(ended);
+    });
+
+    test("a drive's folder is created on the drive; with the drive gone nothing is created and nothing reaches the Agent", async () => {
+      const drive = join(ROOT, "run/media/deck/SD");
+      const onDrive = join(drive, "World of Warcraft");
+      mkdirSync(drive, { recursive: true });
+      const e = engine();
+      await e.start();
+      await e.form("wow_classic_era", onDrive);
+
+      expect((await e.download("wow_classic_era", onDrive)).error).toBeNull();
+      expect(lstatSync(onDrive).isDirectory()).toBe(true);
+      await e.until(ended);
+
+      rmSync(drive, { recursive: true });
+      await e.start();
+      await e.form("wow_classic_era", onDrive);
+      const calls = downloadCalls(e.agent).length;
+      const refused = await e.download("wow_classic_era", onDrive);
+
+      expect(refused.error?.code).toBe("wow_folder_unavailable");
+      expect(existsSync(drive)).toBe(false);
+      expect(downloadCalls(e.agent)).toHaveLength(calls);
+    });
+  });
+
+  test("the chosen language goes to the Agent in its lower-case form", async () => {
+    const e = await readyFor("wow_classic_era");
+
+    await e.download("wow_classic_era", FOLDER, "deDE");
+    await e.until(ended);
+
+    expect(JSON.parse(downloadCalls(e.agent)[0]!.body)).toMatchObject({
+      language: ["dede"],
+      selected_asset_locale: "dede",
+      selected_locale: "dede",
+    });
+  });
+
+  test("a folder with non-ASCII letters reaches the Agent escaped, so WinHttp sends plain ASCII", async () => {
+    const folder = join(HOME, "Spill/Wörld of Warcraft");
+    const e = engine();
+    await e.start();
+    await e.form("wow_classic_era", folder);
+
+    await e.download("wow_classic_era", folder);
+    await e.until(ended);
+
+    const body = downloadCalls(e.agent)[0]!.body;
+    expect(body).toContain("W\\u00f6rld");
+    expect(/^[\x20-\x7e]*$/.test(body)).toBe(true);
+    expect(JSON.parse(body).game_dir).toBe(`Z:${folder}`);
+  });
+
+  describe("a finalize the Agent hands back unfinalized (201) while it still estimates the folder's space", () => {
+    /** The first `times` finalizes answer as recorded on kaptan (3 of 12 starts, 2026-12-03); the rest fall through. */
+    const estimating = (times: number) => {
+      let left = times;
+      return (request: { method: string; path: string }) =>
+        request.method === "POST" && request.path === "/install/wow_classic_era" && left-- > 0
+          ? { status: progressRecording.finalizeEstimating.status, text: progressRecording.finalizeEstimating.body }
+          : undefined;
+    };
+    const finalizes = (agent: FakeAgent) => agent.requests.filter((r) => r.method === "POST" && r.path === "/install/wow_classic_era");
+
+    test("the engine asks again, the same, 2 s later, and the download starts", async () => {
+      const e = await readyFor("wow_classic_era", { answer: estimating(2) });
+
+      const answer = await e.download("wow_classic_era");
+
+      expect(answer.error).toBeNull();
+      expect(answer.result!.download.phase).toBe("preparing");
+      const sent = finalizes(e.agent);
+      expect(sent).toHaveLength(3);
+      expect(new Set(sent.map((r) => r.body)).size).toBe(1);
+      expect(sent[1]!.at - sent[0]!.at).toBeGreaterThanOrEqual(2000);
+      expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+      expect(e.events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]).slice(0, 2)).toEqual(["starting", "preparing"]);
+      expect(logged.join("\n")).toContain('"finalize":"estimating"');
+    });
+
+    test("an Agent that never takes it: after ten tries the start ends in the handoff (agent_unexpected)", async () => {
+      const e = await readyFor("wow_classic_era", { answer: estimating(Infinity) });
+
+      const answer = await e.download("wow_classic_era");
+
+      expect(answer.error?.code).toBe("agent_unexpected");
+      expect(finalizes(e.agent)).toHaveLength(10);
+      expect(await e.state()).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+    });
+
+    test("a 201 that isn't the form handed back (another client's operation) is unexpected at once", async () => {
+      const body = JSON.parse(progressRecording.finalizeEstimating.body);
+      body.response_uri = "/install/wow";
+      const e = await readyFor("wow_classic_era", {
+        answer: (r) => (r.method === "POST" && r.path === "/install/wow_classic_era" ? { status: 201, text: JSON.stringify(body) } : undefined),
+      });
+
+      expect((await e.download("wow_classic_era")).error?.code).toBe("agent_unexpected");
+      expect(finalizes(e.agent)).toHaveLength(1);
+    });
+  });
+
+  describe("an unexpected answer ends the download in the handoff, asked once and never retried", () => {
+    test("a finalize the Agent refuses: the start answers the error and the state is the handoff", async () => {
+      const e = await readyFor("wow_classic_era", {
+        answer: (request) => (request.method === "POST" && request.path === "/install/wow_classic_era" ? { status: 405, text: "{}" } : undefined),
+      });
+
+      const answer = await e.download("wow_classic_era");
+
+      expect(answer.error?.code).toBe("agent_unexpected");
+      expect(await e.state()).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+      expect(downloadCalls(e.agent)).toHaveLength(1);
+    });
+
+    test("a finalize answer that names another client", async () => {
+      const e = await readyFor("wow_classic_era", {
+        answer: (request) =>
+          request.method === "POST" && request.path === "/install/wow_classic_era"
+            ? { status: 200, text: progressRecording.finalize.wow!.body }
+            : undefined,
+      });
+
+      expect((await e.download("wow_classic_era")).error?.code).toBe("agent_unexpected");
+    });
+
+    const classicEra = progressRecording.sequences.wow_classic_era!;
+    const changed = (change: (body: Record<string, unknown>) => void) => {
+      const body = JSON.parse(classicEra[5]!.body);
+      change(body);
+      return JSON.stringify(body);
+    };
+    test.each([
+      ["a body that isn't JSON", 200, "<html>Service Unavailable</html>"],
+      ["a state never seen on kaptan", 200, changed((b) => (b.state = 1007))],
+      ["done without download_complete", 200, changed((b) => (b.state = 1004))],
+      ["no progress", 200, changed((b) => delete b.progress)],
+      ["no stage", 200, changed((b) => delete b.extended_status)],
+      ["a 500", 500, "{}"],
+    ])("%s", async (_, status, body) => {
+      const e = await readyFor("wow_classic_era", {
+        progress: { wow_classic_era: [...classicEra.slice(0, 5), { status, body }, ...classicEra.slice(5)] },
+      });
+
+      await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" }, percent: 7.58 });
+      expect(downloadCalls(e.agent).filter((call) => call.method === "GET")).toHaveLength(6);
+    });
+  });
+
+  test("the engine log names the client and the phases, never the token or the folder", async () => {
+    const e = await readyFor("wow_classic_era");
+
+    await e.download("wow_classic_era");
+    await e.until(ended);
+
+    const log = logged.join("\n");
+    expect(log).toContain('"download":"finished"');
+    expect(log).not.toContain(TOKEN);
+    expect(log).not.toContain("World of Warcraft");
+  });
+
+  describe("the handoff (ADR 0022): the engine stops the Agent, removes the partial client and keeps Battle.net", () => {
+    const classicEra = progressRecording.sequences.wow_classic_era!;
+    /** Classic Era's recording with a 500 after `at` working answers: an unexpected answer mid-progress. */
+    const unexpectedAfter = (at: number) => ({ wow_classic_era: [...classicEra.slice(0, at), { status: 500, body: "{}" }] });
+    const wowFolder = () => (existsSync(FOLDER) ? readdirSync(FOLDER).sort() : []);
+    const battleNetKept = () => existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"));
+
+    test("an unexpected answer mid-progress: stopping, then the handoff naming Battle.net's shortcut; the WoW folder is emptied", async () => {
+      const e = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+
+      await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "handoff", appId: APPID, versionUid: "wow_classic_era", error: { code: "agent_unexpected" } });
+      const phases = e.events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]);
+      expect(phases).toEqual(["starting", "preparing", "downloading", "stopping", "handoff"]);
+      // Alone in its WoW folder: the client folder and Battle.net's shared root files went; the folder stays.
+      expect(existsSync(FOLDER)).toBe(true);
+      expect(wowFolder()).toEqual([]);
+      expect(battleNetKept()).toBe(true);
+      expect(e.agent.agentRunning).toBe(false);
+      expect(await e.call<Answer<unknown>>("install.agentStatus")).toEqual({ result: { agent: null }, error: null });
+      expect(await e.state()).toEqual(last);
+    });
+
+    test("an unexpected answer to the install call, after the Agent already made the client folder: the start answers the error, in the handoff", async () => {
+      const e = await readyFor("wow_classic_era", {
+        answer: (request) => {
+          if (request.method !== "POST" || request.path !== "/install/wow_classic_era") return undefined;
+          mkdirSync(join(FOLDER, "_classic_era_"), { recursive: true });
+          writeFileSync(join(FOLDER, ".product.db"), "db");
+          return { status: 200, text: progressRecording.finalize.wow!.body };
+        },
+      });
+
+      const answer = await e.download("wow_classic_era");
+
+      expect(answer.error?.code).toBe("agent_unexpected");
+      expect(e.events.map((event) => event.phase)).toEqual(["starting", "stopping", "handoff"]);
+      expect(await e.state()).toMatchObject({ phase: "handoff", appId: APPID, error: { code: "agent_unexpected" } });
+      expect(wowFolder()).toEqual([]);
+      expect(battleNetKept()).toBe(true);
+      expect(e.agent.agentRunning).toBe(false);
+    });
+
+    test("the Agent refuses /uninstall mid-job (recorded 2410), so the engine stops the Agent before it removes a file, and never asks /uninstall", async () => {
+      const atStop: { agentRunning: boolean; folder: string[] }[] = [];
+      const e = await readyFor("wow_classic_era", {
+        writesClient: true,
+        progress: unexpectedAfter(8),
+        onStop: () => atStop.push({ agentRunning: e.agent.agentRunning, folder: wowFolder() }),
+      });
+
+      await e.download("wow_classic_era");
+      await e.until((event) => event.percent > 5);
+      const refused = e.agent.ask("POST", "/uninstall", JSON.stringify({ uid: "wow_classic_era", run_compaction: true }));
+      await e.until(ended);
+
+      expect(JSON.parse(refused.text)).toMatchObject({ error: 2410, error_details: { conflict_op: "update", requested_op: "uninstall", requested_uid: "wow_classic_era" } });
+      // By the runner's stop (the helper's stop ends the Agent first) the Agent was gone and every partial file still there.
+      expect(atStop[0]).toEqual({ agentRunning: false, folder: [".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_classic_era_"] });
+      expect(wowFolder()).toEqual([]);
+      // The only /uninstall the Agent saw was the test's own.
+      expect(e.agent.requests.filter((request) => request.path === "/uninstall")).toHaveLength(1);
+    });
+
+    test("another client in the same WoW folder stays, with the shared files it needs, and nothing outside the WoW folder is touched", async () => {
+      mkdirSync(join(FOLDER, "_retail_"), { recursive: true });
+      writeFileSync(join(FOLDER, "_retail_", "Wow.exe"), "MZ");
+      const beside = join(ROOT, "home/deck/Games/notes.txt");
+      writeFileSync(beside, "the player's");
+      const e = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+
+      await e.download("wow_classic_era");
+      await e.until(ended);
+
+      expect(wowFolder()).toEqual([".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_retail_"]);
+      expect(readdirSync(join(FOLDER, "_retail_"))).toEqual(["Wow.exe"]);
+      expect(existsSync(beside)).toBe(true);
+    });
+
+    test("a client folder that was there before the download is the player's: the handoff keeps it", async () => {
+      mkdirSync(join(FOLDER, "_classic_era_"), { recursive: true });
+      writeFileSync(join(FOLDER, "_classic_era_", "WoWClassic.exe"), "MZ");
+      const e = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+
+      await e.download("wow_classic_era");
+      const last = await e.until(ended);
+
+      expect(last.phase).toBe("handoff");
+      expect(readdirSync(join(FOLDER, "_classic_era_")).sort()).toEqual([".flavor.info", "WoWClassic.exe"]);
+      expect(existsSync(join(FOLDER, "Data"))).toBe(true);
+    });
+
+    test("Battle.net's shared root entries that were there before the download are kept, even with no client left; the ones it made go", async () => {
+      // The player chose a folder that holds their own `Data` (e.g. ~/Games).
+      mkdirSync(join(FOLDER, "Data"), { recursive: true });
+      writeFileSync(join(FOLDER, "Data", "save.dat"), "the player's");
+      const e = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+
+      await e.download("wow_classic_era");
+      await e.until(ended);
+
+      expect(wowFolder()).toEqual(["Data"]);
+      expect(readdirSync(join(FOLDER, "Data")).sort()).toEqual(["data", "save.dat"]);
+      expect(e.saved.writes[0]!.sharedExisted).toEqual(["Data"]);
+    });
+
+    test("the Agent's .battle.net and launcher in a folder that was empty go; ones a Battle.net install left there before stay", async () => {
+      const e = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+      await e.download("wow_classic_era");
+      await e.until(ended);
+      // E-25 on kaptan: these two were all that was left after a handoff.
+      expect(wowFolder()).toEqual([]);
+
+      // A WoW folder whose client the player removed in Battle.net keeps its cache and launcher.
+      mkdirSync(join(FOLDER, ".battle.net"), { recursive: true });
+      writeFileSync(join(FOLDER, ".battle.net", "old"), "theirs");
+      writeFileSync(join(FOLDER, "World of Warcraft Launcher.exe"), "theirs");
+      const again = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+      await again.download("wow_classic_era");
+      await again.until(ended);
+
+      expect(wowFolder()).toEqual([".battle.net", "World of Warcraft Launcher.exe"]);
+      expect(readdirSync(join(FOLDER, ".battle.net")).sort()).toEqual(["config", "old"]);
+      expect(again.saved.writes[0]!.sharedExisted).toEqual([".battle.net", "World of Warcraft Launcher.exe"]);
+    });
+
+    test("a WoW folder swapped for a symlink during the download: the cleanup refuses it and keeps everything, in the folder it points to too", async () => {
+      const real = join(ROOT, "home/deck/sd/World of Warcraft");
+      const e = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+      e.holdAt((event) => event.phase === "downloading");
+
+      await e.download("wow_classic_era");
+      await e.until((event) => event.phase === "downloading");
+      mkdirSync(join(real, ".."), { recursive: true });
+      renameSync(FOLDER, real);
+      symlinkSync(real, FOLDER);
+      e.release();
+      const last = await e.until(ended);
+
+      expect(last.phase).toBe("handoff");
+      expect(readdirSync(real).sort()).toEqual([".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_classic_era_"]);
+      expect(lstatSync(FOLDER).isSymbolicLink()).toBe(true);
+      expect(logged.join("\n")).toContain('"cleanup":"kept","reason":"not_a_folder"');
+    });
+
+    test("while it stops, a new download and install.agentStop are refused; after the handoff the next download needs a new Agent helper", async () => {
+      const e = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+      const refused: string[] = [];
+      let checked: Promise<void> | null = null;
+
+      await e.download("wow_classic_era");
+      await e.until((event) => {
+        if (event.phase === "stopping" && !checked) {
+          checked = (async () => {
+            refused.push((await e.download("wow_classic_era")).error!.code);
+            refused.push((await e.call<Answer<unknown>>("install.agentStop")).error!.code);
+          })();
+        }
+        return event.phase === "stopping";
+      });
+      await checked;
+      await e.until(ended);
+
+      expect(refused).toEqual(["download_running", "download_running"]);
+      expect((await e.form("wow_classic_era")).error?.code).toBe("agent_not_running");
+    });
+
+    test("the engine log says what the cleanup removed, never the folder", async () => {
+      const e = await readyFor("wow_classic_era", { writesClient: true, progress: unexpectedAfter(8) });
+
+      await e.download("wow_classic_era");
+      await e.until(ended);
+
+      const log = logged.join("\n");
+      expect(log).toContain('"download":"handoff"');
+      expect(log).toContain('"cleanup":"removed"');
+      expect(log).not.toContain(ROOT);
+      // The launcher's own name is a removed entry; the folder's name never shows.
+      expect(log.replaceAll("World of Warcraft Launcher.exe", "")).not.toContain("World of Warcraft");
+    });
+  });
+
+  test("the state is null before any download", async () => {
+    expect(await engine().state()).toBeNull();
+  });
+});
+
+describe("pause and resume (install.pause, install.resume)", () => {
+  const classicEra = progressRecording.sequences.wow_classic_era!;
+  /** Retail's first answer to GET /update/wow after the Agent was started again: the old progress, a 0-byte stage. */
+  const unsized = resumeRecording.sequences.wow![0]!;
+  const installReads = (agent: FakeAgent, uid: string) => agent.requests.filter((r) => r.method === "GET" && r.path === `/install/${uid}`);
+  const updateReads = (agent: FakeAgent, uid: string) => agent.requests.filter((r) => r.method === "GET" && r.path === `/update/${uid}`);
+  const phasesOf = (events: InstallDownload[]) => events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]);
+
+  test("downloading → paused → resuming → downloading: the Agent stops, nothing is asked while paused, and the download finishes from where it stopped", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+
+    const paused = await e.pause();
+
+    expect(paused.error).toBeNull();
+    expect(paused.result!.download).toMatchObject({ phase: "paused", bytesPerSecond: 0, secondsLeft: null, error: null });
+    const at = paused.result!.download;
+    expect(at.percent).toBeGreaterThan(20);
+    // The Agent and its helper are stopped; the client's files stay.
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(true);
+    const asked = e.agent.requests.length;
+    await e.agent.advance(60_000);
+    expect(e.agent.requests).toHaveLength(asked);
+    expect(await e.state()).toEqual(at);
+
+    // The rest of Classic Era's recording, after two of the resumed Agent's first answers.
+    const read = installReads(e.agent, "wow_classic_era").length;
+    options.update = { wow_classic_era: [unsized, unsized, ...classicEra.slice(read)] };
+    const resumed = await e.resume();
+    const last = await e.until(ended);
+
+    expect(resumed.error).toBeNull();
+    expect(resumed.result!.download).toMatchObject({ phase: "resuming", percent: at.percent, bytes: at.bytes });
+    expect(last).toMatchObject({ phase: "finished", percent: 100, bytes: { done: 4_401_709_011, total: 4_401_709_011 }, installationId: "ea10c2ff0f95" });
+    expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "paused", "resuming", "downloading", "checking", "registering", "finished"]);
+    // Resuming holds the place the pause left while the Agent repeats its old progress.
+    for (const event of e.events.filter((event) => event.phase === "resuming")) {
+      expect(event).toMatchObject({ percent: at.percent, bytes: at.bytes });
+    }
+    // A fresh helper asked Blizzard's update to carry the client on, as the spike did; nothing was finalized again.
+    expect(e.agent.started).toHaveLength(2);
+    const update = e.agent.requests.filter((r) => r.method === "POST" && r.path === "/update");
+    expect(update).toHaveLength(1);
+    expect(JSON.parse(update[0]!.body)).toEqual({ uid: "wow_classic_era", priority: { insert_at_head: true, value: 900 } });
+    expect(e.agent.requests.filter((r) => r.method === "POST" && r.path.startsWith("/install/"))).toHaveLength(1);
+    // Read from the update operation up to its first done answer: 44 reads in all, as without a pause.
+    expect(read + updateReads(e.agent, "wow_classic_era").length - 2).toBe(44);
+  });
+
+  test("Retail's recorded resume: five answers of the old progress keep the paused place, then 924 MB of 126 GB", async () => {
+    const e = await readyFor("wow");
+    await e.download("wow");
+    await e.until((event) => event.bytes !== null);
+
+    const at = (await e.pause()).result!.download;
+    await e.resume();
+    const sized = await e.until((event) => event.phase === "downloading" && event.bytes?.done === 924_317_885);
+    await e.pause();
+
+    const resuming = e.events.filter((event) => event.phase === "resuming");
+    // The resume's own state, then one per answer of the old progress (14:34:12 to 14:34:52).
+    expect(resuming).toHaveLength(6);
+    for (const event of resuming) expect(event).toMatchObject({ percent: at.percent, bytes: at.bytes, bytesPerSecond: 0 });
+    expect(sized).toMatchObject({ percent: 0.73, bytes: { done: 924_317_885, total: 126_475_650_452 } });
+    expect(updateReads(e.agent, "wow")).toHaveLength(6);
+  });
+
+  test("with no download, or once it finished, pause and resume are refused", async () => {
+    const e = await readyFor("wow_classic_era");
+
+    const before = [await e.pause(), await e.resume()];
+    await e.download("wow_classic_era");
+    await e.until(ended);
+    const after = [await e.pause(), await e.resume()];
+
+    expect([...before, ...after].map((answer) => answer.error?.code)).toEqual(["no_download", "no_download", "no_download", "no_download"]);
+    expect(await e.state()).toMatchObject({ phase: "finished" });
+  });
+
+  test("while paused: a second pause and another download are refused; resume while downloading is refused", async () => {
+    const e = await readyFor("wow_classic_era");
+    await e.form("wow_anniversary");
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+
+    const notPaused = await e.resume();
+    await e.pause();
+    const again = await e.pause();
+    const other = await e.download("wow_anniversary");
+    const stop = await e.call<Answer<{ appId: number | null }>>("install.agentStop");
+
+    expect(notPaused.error?.code).toBe("not_paused");
+    expect(again.error).toMatchObject({ code: "not_pausable" });
+    expect(again.error!.message).toContain("paused");
+    expect(other.error?.code).toBe("download_running");
+    // No helper runs while paused.
+    expect(stop).toEqual({ result: { appId: null }, error: null });
+  });
+
+  describe("refused in the phases where the Agent isn't downloading", () => {
+    const unplayable = gameRecording.game.wow_classic_era!;
+    test.each([
+      ["starting", {}],
+      ["checking", {}],
+      ["repairing", { game: { wow_classic_era: { answers: [unplayable.unplayable], afterUpdate: [unplayable.repaired] } } }],
+      ["registering", {}],
+      ["stopping", { progress: { wow_classic_era: [...classicEra.slice(0, 8), { status: 500, body: "{}" }] } }],
+    ] as const)("%s", async (phase, options) => {
+      const e = await readyFor("wow_classic_era", options as FakeAgentOptions);
+      e.holdAt((event) => event.phase === phase);
+
+      const started = e.download("wow_classic_era");
+      await e.until((event) => event.phase === phase);
+      const pause = await e.pause();
+      const resume = await e.resume();
+      e.release();
+      await started;
+      const last = await e.until(ended);
+
+      expect(pause.error).toMatchObject({ code: "not_pausable" });
+      expect(pause.error!.message).toContain(phase);
+      expect(resume.error?.code).toBe("not_paused");
+      expect(last.phase).toBe(phase === "stopping" ? "handoff" : "finished");
+      expect(e.events.some((event) => event.phase === "paused")).toBe(false);
+    });
+
+    test("resuming", async () => {
+      const e = await readyFor("wow_classic_era");
+      await e.download("wow_classic_era");
+      await e.until((event) => event.phase === "downloading");
+      await e.pause();
+      e.holdAt((event) => event.phase === "resuming");
+
+      const resumed = e.resume();
+      await e.until((event) => event.phase === "resuming");
+      const pause = await e.pause();
+      const resume = await e.resume();
+      e.release();
+      await resumed;
+      await e.until(ended);
+
+      expect(pause.error).toMatchObject({ code: "not_pausable" });
+      expect(resume.error?.code).toBe("not_paused");
+    });
+  });
+
+  test("a helper that can't start leaves it paused with its files, and a later resume goes on", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    const at = (await e.pause()).result!.download;
+    const agentDat = join(PREFIX, "pfx/drive_c/ProgramData/Battle.net/Agent/Agent.dat");
+    renameSync(agentDat, `${agentDat}.away`);
+
+    const failed = await e.resume();
+
+    expect(failed.error?.code).toBe("agent_dat_missing");
+    expect(await e.state()).toEqual(at);
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(true);
+    expect(await e.call<Answer<unknown>>("install.agentStatus")).toEqual({ result: { agent: null }, error: null });
+
+    renameSync(`${agentDat}.away`, agentDat);
+    expect((await e.resume()).error).toBeNull();
+    expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+  });
+
+  test("an Agent that refuses POST /update ends the resume in the handoff: the partial client is removed", async () => {
+    const e = await readyFor("wow_classic_era", {
+      writesClient: true,
+      answer: (request) => (request.method === "POST" && request.path === "/update" ? { status: 404, text: "{}" } : undefined),
+    });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    await e.pause();
+
+    const resumed = await e.resume();
+
+    expect(resumed.error?.code).toBe("agent_unexpected");
+    expect(await e.state()).toMatchObject({ phase: "handoff", appId: APPID, error: { code: "agent_unexpected" } });
+    expect(phasesOf(e.events).slice(-4)).toEqual(["paused", "resuming", "stopping", "handoff"]);
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(false);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+  });
+});
+
+describe("recovery: an Agent lost while it downloads is started again and asked to carry on", () => {
+  const classicEra = progressRecording.sequences.wow_classic_era!;
+  const unsized = resumeRecording.sequences.wow![0]!;
+  const wowFolder = () => (existsSync(FOLDER) ? readdirSync(FOLDER).sort() : []);
+  const phasesOf = (events: InstallDownload[]) => events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]);
+  const installReads = (agent: FakeAgent, uid: string) => agent.requests.filter((r) => r.method === "GET" && r.path === `/install/${uid}`);
+  const finalizes = (agent: FakeAgent) => agent.requests.filter((r) => r.method === "POST" && r.path.startsWith("/install/"));
+  const updates = (agent: FakeAgent) => agent.requests.filter((r) => r.method === "POST" && r.path === "/update");
+
+  test("a killed Agent (spike #366's kill -9): a fresh helper, POST /update, and the download finishes from where it got to; the install call is never repeated", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    const at = await e.until((event) => event.phase === "downloading" && event.percent > 20);
+
+    // The rest of Classic Era's recording, after two of the resumed Agent's first answers.
+    options.update = { wow_classic_era: [unsized, unsized, ...classicEra.slice(installReads(e.agent, "wow_classic_era").length)] };
+    e.agent.killAgent();
+    // Held at the playable check, while the resumed Agent still runs (it stops at "finished").
+    e.holdAt((event) => event.phase === "checking");
+    await e.until((event) => event.phase === "checking");
+    const engineFinalizes = finalizes(e.agent).length;
+    // What a second install call would have met: the Agent refuses a finalize after the kill (recorded 405).
+    const secondFinalize = e.agent.ask("POST", "/install/wow_classic_era", finalizes(e.agent)[0]!.body).status;
+    e.release();
+    const last = await e.until(ended);
+
+    expect(secondFinalize).toBe(405);
+    expect(last).toMatchObject({ phase: "finished", percent: 100, playable: true, error: null, installationId: "ea10c2ff0f95" });
+    expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "resuming", "downloading", "checking", "registering", "finished"]);
+    // Resuming keeps the place the kill left, with no rate, while the Agent repeats its old progress.
+    for (const event of e.events.filter((event) => event.phase === "resuming")) {
+      expect(event).toMatchObject({ bytesPerSecond: 0, error: null });
+      expect(event.percent).toBeGreaterThanOrEqual(at.percent);
+    }
+    expect(e.agent.started).toHaveLength(2);
+    expect(updates(e.agent)).toHaveLength(1);
+    expect(JSON.parse(updates(e.agent)[0]!.body)).toEqual({ uid: "wow_classic_era", priority: { insert_at_head: true, value: 900 } });
+    expect(engineFinalizes).toBe(1);
+    expect(wowFolder()).toEqual([".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_classic_era_"]);
+    expect(logged.join("\n")).toContain('"recover":"resumed"');
+  });
+
+  describe("an update still starting (state 1008) or queued (1000) is not yet an answer", () => {
+    // E-30 on kaptan (2026-12-03): GET /update 2 s after a recovery's POST /update answered state 1008, and the engine handed off.
+    const starting = (() => {
+      const body = JSON.parse(unsized.body);
+      body.state = 1008;
+      return { status: 200, body: JSON.stringify(body) };
+    })();
+    const bare = { status: 200, body: JSON.stringify({ state: 1008 }) };
+
+    // E-33 on kaptan: on the USB stick, GET /update 2 s after POST /update answered state 1000 ("installed": false, no stage) while the Agent's own update ran first.
+    const queued = (() => {
+      const body = JSON.parse(unsized.body);
+      body.state = 1000;
+      body.installed = false;
+      body.progress = 0;
+      body.extended_status = { current: 0, state: 0, total: 0, unit_type: "bytes" };
+      return { status: 200, body: JSON.stringify(body) };
+    })();
+
+    test.each([
+      ["the recorded answer's shape", starting],
+      ["a body with nothing but the state", bare],
+      ["state 1000, the update queued behind the Agent's own (E-33)", queued],
+    ])("after a kill: it stays resuming through %s and finishes", async (_, answer) => {
+      const options: FakeAgentOptions = { writesClient: true };
+      const e = await readyFor("wow_classic_era", options);
+      await e.download("wow_classic_era");
+      await e.until((event) => event.phase === "downloading" && event.percent > 20);
+
+      options.update = { wow_classic_era: [answer, answer, unsized, ...classicEra.slice(installReads(e.agent, "wow_classic_era").length)] };
+      e.agent.killAgent();
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "finished", error: null });
+      expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "resuming", "downloading", "checking", "registering", "finished"]);
+    });
+
+    test("an update that never gets past 1008: after a minute the download hands off (agent_unexpected)", async () => {
+      const options: FakeAgentOptions = { writesClient: true };
+      const e = await readyFor("wow_classic_era", options);
+      await e.download("wow_classic_era");
+      await e.until((event) => event.phase === "downloading" && event.percent > 20);
+
+      options.update = { wow_classic_era: [starting] };
+      e.agent.killAgent();
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+      const reads = e.agent.requests.filter((r) => r.method === "GET" && r.path === "/update/wow_classic_era");
+      expect(reads).toHaveLength(31);
+    });
+
+    test("1008 from the install operation (no update asked) is still unexpected", async () => {
+      const e = await readyFor("wow_classic_era", {
+        progress: { wow_classic_era: [...classicEra.slice(0, 3), { status: 200, body: starting.body }, ...classicEra.slice(3)] },
+      });
+      await e.download("wow_classic_era");
+
+      expect(await e.until(ended)).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+    });
+  });
+
+  test("Retail's recorded 404 after the kill: the engine sends POST /update, never the install call, and follows the recorded resume to 924 MB of 126 GB", async () => {
+    const e = await readyFor("wow");
+    await e.download("wow");
+
+    const sized = await e.until((event) => event.phase === "downloading" && event.bytes?.done === 924_317_885);
+    await e.pause();
+
+    // 12 working answers, then the 404, asked once.
+    expect(installReads(e.agent, "wow")).toHaveLength(13);
+    expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "resuming", "downloading", "paused"]);
+    expect(sized).toMatchObject({ percent: 0.73, bytes: { done: 924_317_885, total: 126_475_650_452 } });
+    expect(finalizes(e.agent)).toHaveLength(1);
+    expect(updates(e.agent)).toHaveLength(1);
+    expect(e.events.some((event) => event.phase === "stopping" || event.phase === "handoff")).toBe(false);
+  });
+
+  test("an Agent helper that ends mid-download (Steam ended everything in the prefix): started again, and the download finishes with its files", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.percent > 20);
+
+    await e.agent.runner.stop("");
+    const last = await e.until(ended);
+
+    expect(last).toMatchObject({ phase: "finished", playable: true });
+    expect(phasesOf(e.events)).toContain("resuming");
+    expect(e.agent.started).toHaveLength(2);
+    expect(finalizes(e.agent)).toHaveLength(1);
+    expect(wowFolder()).toContain("_classic_era_");
+    // The fresh helper ran it to the end, then stopped with it.
+    expect(e.agent.agentRunning).toBe(false);
+  });
+
+  test("bounded: three recoveries in a row that the Agent loses again end in the handoff (agent_lost), with the partial client removed", async () => {
+    const e = await readyFor("wow_classic_era", {
+      writesClient: true,
+      progress: { wow_classic_era: [...classicEra.slice(0, 8), { status: 404, body: "{}" }] },
+      update: { wow_classic_era: [{ status: 404, body: "{}" }] },
+    });
+    await e.download("wow_classic_era");
+
+    const last = await e.until(ended);
+
+    expect(last).toMatchObject({ phase: "handoff", appId: APPID, error: { code: "agent_lost" } });
+    expect(AGENT_HANDOFF_CODES).toContain("agent_lost");
+    // The first helper, then one per recovery.
+    expect(e.agent.started).toHaveLength(4);
+    expect(updates(e.agent)).toHaveLength(3);
+    expect(finalizes(e.agent)).toHaveLength(1);
+    expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "resuming", "stopping", "handoff"]);
+    expect(wowFolder()).toEqual([]);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+  });
+
+  test("the count is of recoveries in a row: one that reads the Agent's progress again starts it over, so four kills apart still finish", async () => {
+    const options: FakeAgentOptions = { writesClient: true, update: { wow_classic_era: classicEra.slice(10) } };
+    const e = await readyFor("wow_classic_era", options);
+    let kills = 0;
+    let downloads = 0;
+    e.events.length = 0;
+    const killed = new Promise<void>((resolve) => {
+      // Kill on the third downloading answer after each start, four times over.
+      void (async () => {
+        while (kills < 4) {
+          await e.until((event) => event.phase === "downloading" && ++downloads % 3 === 0 && kills < 4);
+          kills++;
+          e.agent.killAgent();
+          await e.until((event) => event.phase === "resuming");
+          e.events.length = 0;
+        }
+        resolve();
+      })();
+    });
+    await e.download("wow_classic_era");
+
+    await killed;
+    const last = await e.until(ended);
+
+    expect(kills).toBe(4);
+    expect(last).toMatchObject({ phase: "finished", playable: true });
+    expect(e.agent.started).toHaveLength(5);
+    expect(finalizes(e.agent)).toHaveLength(1);
+  });
+
+  test("a helper that can't start again for a reason of WoWDeck's side (Agent.dat gone) leaves it paused with its files; install.resume goes on", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    const agentDat = join(PREFIX, "pfx/drive_c/ProgramData/Battle.net/Agent/Agent.dat");
+    renameSync(agentDat, `${agentDat}.away`);
+
+    e.agent.killAgent();
+    const paused = await e.until((event) => event.phase === "paused");
+
+    // Paused by the engine itself, with why, so a surface can explain it and offer Resume.
+    expect(paused).toMatchObject({ phase: "paused", bytesPerSecond: 0, pausedBy: "agent", error: { code: "agent_dat_missing" } });
+    expect(phasesOf(e.events).slice(-3)).toEqual(["downloading", "resuming", "paused"]);
+    expect(wowFolder()).toContain("_classic_era_");
+    expect(logged.join("\n")).toContain('"recover":"paused"');
+
+    // A gameplay report with no game running doesn't retry it: it isn't a gameplay pause.
+    const started = e.agent.started.length;
+    await e.gameplay(false, false);
+    await e.agent.advance(60_000);
+    expect(e.agent.started).toHaveLength(started);
+    expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "agent" });
+
+    renameSync(`${agentDat}.away`, agentDat);
+    expect((await e.resume()).result!.download).toMatchObject({ pausedBy: null, error: null });
+    expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+  });
+
+  test("a cancel while it recovers: the recovery stops, what it started is stopped, and it ends cancelled with the files gone", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+
+    e.agent.killAgent();
+    await e.until((event) => event.phase === "resuming");
+    const cancelled = await e.cancel();
+    const asked = e.agent.requests.length;
+    await e.agent.advance(60_000);
+
+    expect(cancelled.result!.download).toMatchObject({ phase: "cancelled", error: null });
+    expect(phasesOf(e.events).slice(-3)).toEqual(["resuming", "stopping", "cancelled"]);
+    expect(e.events.some((event) => event.phase === "handoff")).toBe(false);
+    expect(e.agent.requests).toHaveLength(asked);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(wowFolder()).toEqual([]);
+  });
+
+  test("a paused download is left alone: the Agent the pause stopped is not started again", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+
+    await e.pause();
+    await e.agent.advance(60_000);
+
+    expect((await e.state())!.phase).toBe("paused");
+    expect(e.agent.started).toHaveLength(1);
+    expect(updates(e.agent)).toHaveLength(0);
+    await e.cancel();
+  });
+});
+
+describe("cancel (install.cancel): the partial client goes, Battle.net stays, and a new download can start", () => {
+  const wowFolder = () => (existsSync(FOLDER) ? readdirSync(FOLDER).sort() : []);
+  const battleNetKept = () => existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"));
+  const phasesOf = (events: InstallDownload[]) => events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]);
+
+  test("while downloading: the Agent is stopped before a file goes, the WoW folder is emptied, and it ends cancelled with no error", async () => {
+    const atStop: { agentRunning: boolean; folder: string[] }[] = [];
+    const e = await readyFor("wow_classic_era", { writesClient: true, onStop: () => atStop.push({ agentRunning: e.agent.agentRunning, folder: wowFolder() }) });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+
+    const cancelled = await e.cancel();
+
+    expect(cancelled.error).toBeNull();
+    expect(cancelled.result!.download).toMatchObject({ phase: "cancelled", appId: APPID, versionUid: "wow_classic_era", error: null, bytesPerSecond: 0 });
+    expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "stopping", "cancelled"]);
+    expect(e.events.find((event) => event.phase === "stopping")!.error).toBeNull();
+    expect(atStop[0]).toEqual({ agentRunning: false, folder: [".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_classic_era_"] });
+    expect(wowFolder()).toEqual([]);
+    expect(battleNetKept()).toBe(true);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(e.agent.requests.filter((request) => request.path === "/uninstall")).toHaveLength(0);
+    expect(await e.state()).toEqual(cancelled.result!.download);
+    // Nothing reads the Agent once it ended, and the state stays cancelled.
+    const asked = e.agent.requests.length;
+    await e.agent.advance(60_000);
+    expect(e.agent.requests).toHaveLength(asked);
+    expect((await e.state())!.phase).toBe("cancelled");
+  });
+
+  test("while paused: the Agent is already stopped, so nothing is stopped again; the partial client goes", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    const at = (await e.pause()).result!.download;
+    const stops = e.agent.stops;
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(true);
+
+    const cancelled = await e.cancel();
+
+    expect(cancelled.error).toBeNull();
+    expect(cancelled.result!.download).toMatchObject({ phase: "cancelled", percent: at.percent, error: null });
+    expect(phasesOf(e.events).slice(-3)).toEqual(["paused", "stopping", "cancelled"]);
+    expect(e.agent.stops).toBe(stops);
+    expect(e.agent.started).toHaveLength(1);
+    expect(wowFolder()).toEqual([]);
+    expect(battleNetKept()).toBe(true);
+    expect((await e.resume()).error?.code).toBe("no_download");
+  });
+
+  test("while paused, a helper the player started in the download's prefix is stopped first, since its Agent could take the job up", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    await e.pause();
+    await e.start();
+    expect(e.agent.agentRunning).toBe(true);
+
+    const cancelled = await e.cancel();
+
+    expect(cancelled.result!.download.phase).toBe("cancelled");
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(wowFolder()).toEqual([]);
+    expect(await e.call<Answer<unknown>>("install.agentStatus")).toEqual({ result: { agent: null }, error: null });
+  });
+
+  test("while resuming, before the Agent answered: the resume answers cancelled, what it started is stopped, and the files go", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    await e.pause();
+
+    const resumed = e.resume();
+    await e.until((event) => event.phase === "resuming");
+    const cancelled = await e.cancel();
+    const resume = await resumed;
+
+    expect(cancelled.error).toBeNull();
+    expect(cancelled.result!.download).toMatchObject({ phase: "cancelled", error: null });
+    expect(resume.error?.code).toBe("cancelled");
+    expect(phasesOf(e.events).slice(-4)).toEqual(["paused", "resuming", "stopping", "cancelled"]);
+    expect(e.events.some((event) => event.phase === "handoff")).toBe(false);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(wowFolder()).toEqual([]);
+    expect(battleNetKept()).toBe(true);
+  });
+
+  test("while resuming, once the Agent reads the update: its progress reads stop, and it ends cancelled", async () => {
+    const e = await readyFor("wow");
+    await e.download("wow");
+    await e.until((event) => event.bytes !== null);
+    await e.pause();
+    await e.resume();
+    await e.until((event) => event.phase === "resuming" && e.agent.requests.some((r) => r.path === "/update/wow" && r.method === "GET"));
+
+    const cancelled = await e.cancel();
+    const asked = e.agent.requests.length;
+    await e.agent.advance(60_000);
+
+    expect(cancelled.result!.download.phase).toBe("cancelled");
+    expect(e.agent.requests).toHaveLength(asked);
+    expect((await e.state())!.phase).toBe("cancelled");
+  });
+
+  test("while preparing: the Agent is stopped and it ends cancelled", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+
+    const cancelled = await e.cancel();
+
+    expect(cancelled.result!.download).toMatchObject({ phase: "cancelled", bytes: null, error: null });
+    expect(phasesOf(e.events)).toEqual(["starting", "preparing", "stopping", "cancelled"]);
+    expect(wowFolder()).toEqual([]);
+  });
+
+  test("afterwards a new download starts, of the same client or another, once the Agent helper is started again", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    await e.cancel();
+
+    expect((await e.form("wow_classic_era")).error?.code).toBe("agent_not_running");
+    expect((await e.start()).error).toBeNull();
+    await e.form("wow_classic_era");
+    const again = await e.download("wow_classic_era");
+    expect(again.error).toBeNull();
+    expect(again.result!.download).toMatchObject({ phase: "preparing", versionUid: "wow_classic_era", percent: 0, error: null });
+    expect(await e.until((event) => event.phase === "finished")).toMatchObject({ versionUid: "wow_classic_era", playable: true });
+
+    // And another client after a cancel of this one.
+    const other = await readyFor("wow_classic_era", { writesClient: true });
+    await other.download("wow_classic_era");
+    await other.cancel();
+    await other.start();
+    await other.form("wow");
+    const retail = await other.download("wow");
+    expect(retail.error).toBeNull();
+    expect(retail.result!.download).toMatchObject({ versionUid: "wow", phase: "preparing" });
+    // Retail's recording never ends: cancel it, so nothing reads on after the test.
+    expect((await other.cancel()).result!.download.phase).toBe("cancelled");
+  });
+
+  test("with no download, or once it finished or was cancelled, cancel answers no_download", async () => {
+    const e = await readyFor("wow_classic_era");
+
+    const before = await e.cancel();
+    await e.download("wow_classic_era");
+    await e.until(ended);
+    const finished = await e.cancel();
+    await e.start();
+    await e.form("wow");
+    await e.download("wow");
+    expect((await e.cancel()).error).toBeNull();
+    const again = await e.cancel();
+
+    expect([before, finished, again].map((answer) => answer.error?.code)).toEqual(["no_download", "no_download", "no_download"]);
+    expect((await e.state())!.phase).toBe("cancelled");
+  });
+
+  describe("refused where it isn't safe: the install call in flight, past the download, or already stopping", () => {
+    const classicEra = progressRecording.sequences.wow_classic_era!;
+    const unplayable = gameRecording.game.wow_classic_era!;
+    test.each([
+      ["starting", {}],
+      ["checking", {}],
+      ["repairing", { game: { wow_classic_era: { answers: [unplayable.unplayable], afterUpdate: [unplayable.repaired] } } }],
+      ["registering", {}],
+      ["stopping", { progress: { wow_classic_era: [...classicEra.slice(0, 8), { status: 500, body: "{}" }] } }],
+    ] as const)("%s", async (phase, options) => {
+      const e = await readyFor("wow_classic_era", { writesClient: true, ...(options as FakeAgentOptions) });
+      e.holdAt((event) => event.phase === phase);
+
+      const started = e.download("wow_classic_era");
+      await e.until((event) => event.phase === phase);
+      const cancel = await e.cancel();
+      e.release();
+      await started;
+      const last = await e.until(ended);
+
+      expect(cancel.error).toMatchObject({ code: "not_cancellable" });
+      expect(cancel.error!.message).toContain(phase);
+      expect(last.phase).toBe(phase === "stopping" ? "handoff" : "finished");
+      expect(e.events.some((event) => event.phase === "cancelled")).toBe(false);
+      if (last.phase === "finished") expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(true);
+    });
+  });
+
+  test("the engine log says the download was cancelled and what the cleanup removed, never the folder", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    await e.cancel();
+
+    const log = logged.join("\n");
+    expect(log).toContain('"download":"cancelled"');
+    expect(log).toContain('"cancel":"cancelled"');
+    expect(log).toContain('"cleanup":"removed"');
+    expect(log).not.toContain(ROOT);
+    // The launcher's own name is a removed entry; the folder's name never shows.
+    expect(log.replaceAll("World of Warcraft Launcher.exe", "")).not.toContain("World of Warcraft");
+  });
+});
+
+describe("an engine restart or a reboot: the download is saved and carried on (#393)", () => {
+  const classicEra = progressRecording.sequences.wow_classic_era!;
+  const unsized = resumeRecording.sequences.wow![0]!;
+  const wowFolder = () => (existsSync(FOLDER) ? readdirSync(FOLDER).sort() : []);
+  const phasesOf = (events: InstallDownload[]) => events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]);
+  const installReads = (agent: FakeAgent, uid: string) => agent.requests.filter((r) => r.method === "GET" && r.path === `/install/${uid}`);
+  const finalizes = (agent: FakeAgent) => agent.requests.filter((r) => r.method === "POST" && r.path.startsWith("/install/"));
+  const updates = (agent: FakeAgent) => agent.requests.filter((r) => r.method === "POST" && r.path === "/update");
+
+  /** The engine process ends and a new one starts over the same state file and prefix. */
+  async function restarted(before: ReturnType<typeof engine>) {
+    before.exit();
+    const after = engine({ agent: before.agent, saved: before.saved });
+    await after.restore();
+    return after;
+  }
+
+  test("saved on every phase change and every 5 points of progress, not on every read, and cleared once it ended", async () => {
+    const e = await readyFor("wow_classic_era");
+
+    await e.download("wow_classic_era");
+    await e.until(ended);
+
+    const phases = e.saved.writes.map((record) => record?.phase ?? null);
+    expect(phases.filter((phase, i) => phase !== phases[i - 1])).toEqual(["starting", "preparing", "downloading", "checking", "registering", null]);
+    // Of the recording's 41 downloading reads, the first and one per 5 points since the last save.
+    expect(e.saved.writes.filter((record) => record?.phase === "downloading").map((record) => record!.percent)).toEqual([
+      0, 7.58, 12.89, 18.27, 25.51, 30.67, 35.88, 40.99, 46.34, 51.56, 59.02, 64.9, 70.78, 76.85, 82.25, 87.33, 93.32, 98.36,
+    ]);
+    expect(e.saved.writes[2]).toEqual({
+      appId: APPID,
+      versionUid: "wow_classic_era",
+      folder: FOLDER,
+      existed: false,
+      sharedExisted: [],
+      phase: "downloading",
+      // The Agent's first answer with the download's size: 0 bytes yet.
+      percent: 0,
+      bytes: { done: 0, total: 4_401_709_011 },
+      playable: false,
+      error: null,
+      pausedBy: null,
+      folderLost: false,
+    });
+    expect(e.saved.record).toBeNull();
+  });
+
+  test("an Agent that sizes the download after its first answer (kaptan): the size is saved, and a restored update that sizes only what is left keeps the place (E-31)", async () => {
+    // E-31 on kaptan: the first downloading answer had no size, the record kept none, and after a reboot the update's 3.9 GB of what was left read as the whole, from 0 %.
+    const unsizedFirst = JSON.parse(classicEra[2]!.body);
+    unsizedFirst.extended_status.total = 0;
+    unsizedFirst.extended_status.current = 0;
+    const options: FakeAgentOptions = {
+      writesClient: true,
+      progress: { wow_classic_era: [classicEra[0]!, classicEra[1]!, { status: 200, body: JSON.stringify(unsizedFirst) }, ...classicEra.slice(2)] },
+    };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    const saved = e.saved.record!;
+    expect(saved.bytes?.total).toBe(4_401_709_011);
+    expect(saved.percent).toBeGreaterThanOrEqual(15);
+
+    // What is left, sized by the restored Agent's update: 3,934,516,530 of the 4,401,709,011.
+    const left = (current: number, progress: number) => {
+      const body = JSON.parse(classicEra[10]!.body);
+      body.progress = progress;
+      body.extended_status.current = current;
+      body.extended_status.total = 3_934_516_530;
+      return { status: 200, body: JSON.stringify(body) };
+    };
+    options.update = { wow_classic_era: [unsized, left(9_108_382, 0.0023), left(1_967_258_265, 0.5), ...classicEra.slice(-3)] };
+    const r = await restarted(e);
+
+    expect(await r.state()).toMatchObject({ phase: "resuming", percent: saved.percent, bytes: saved.bytes });
+    const again = await r.until((event) => event.phase === "downloading");
+    expect(again).toMatchObject({ percent: 10.82, bytes: { done: 476_300_863, total: 4_401_709_011 } });
+    expect(await r.until(ended)).toMatchObject({ phase: "finished", percent: 100 });
+  });
+
+  test("a running download: the helper left from before is stopped, a fresh one sends POST /update, and it finishes; the install call is never repeated", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    const saved = e.saved.record!;
+    options.update = { wow_classic_era: [unsized, unsized, ...classicEra.slice(installReads(e.agent, "wow_classic_era").length)] };
+
+    e.exit();
+    // The old engine's helper outlived it: the prefix is busy.
+    expect(await e.agent.runner.processes(PREFIX)).not.toEqual([]);
+    const r = engine({ agent: e.agent, saved: e.saved });
+    await r.restore();
+
+    expect(await r.state()).toMatchObject({ phase: "resuming", percent: saved.percent, bytes: saved.bytes, bytesPerSecond: 0, error: null });
+    const last = await r.until(ended);
+    expect(last).toMatchObject({ phase: "finished", percent: 100, playable: true, error: null, installationId: "ea10c2ff0f95" });
+    expect(phasesOf(r.events)).toEqual(["resuming", "downloading", "checking", "registering", "finished"]);
+    expect(e.agent.started).toHaveLength(2);
+    expect(e.agent.stops).toBeGreaterThan(0);
+    expect(updates(e.agent)).toHaveLength(1);
+    expect(finalizes(e.agent)).toHaveLength(1);
+    expect(wowFolder()).toContain("_classic_era_");
+    expect(r.saved.record).toBeNull();
+    expect(logged.join("\n")).toContain('"restore":"resuming"');
+  });
+
+  test("keeps the recovery's bound: an Agent lost again three times in a row ends in the handoff (agent_lost)", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    options.update = { wow_classic_era: [{ status: 404, body: "{}" }] };
+
+    const r = await restarted(e);
+    const last = await r.until(ended);
+
+    expect(last).toMatchObject({ phase: "handoff", appId: APPID, error: { code: "agent_lost" } });
+    expect(e.agent.started).toHaveLength(4);
+    expect(finalizes(e.agent)).toHaveLength(1);
+    expect(wowFolder()).toEqual([]);
+    expect(r.saved.record).toBeNull();
+  });
+
+  test("a paused download stays paused: no Agent is started and nothing is asked, and install.resume carries it on", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    const paused = (await e.pause()).result!.download;
+
+    const r = await restarted(e);
+    const asked = e.agent.requests.length;
+    await e.agent.advance(60_000);
+
+    expect(await r.state()).toEqual(paused);
+    expect(e.agent.started).toHaveLength(1);
+    expect(e.agent.requests).toHaveLength(asked);
+    expect((await r.download("wow_classic_era")).error?.code).toBe("download_running");
+
+    options.update = { wow_classic_era: [unsized, ...classicEra.slice(installReads(e.agent, "wow_classic_era").length)] };
+    expect((await r.resume()).error).toBeNull();
+    expect(await r.until(ended)).toMatchObject({ phase: "finished" });
+  });
+
+  test("paused, with the helper left running (the engine ended while its pause stopped the Agent): the helper is stopped, and it stays paused", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    e.exit();
+    e.saved.record = { ...e.saved.record!, phase: "paused" };
+
+    const r = await restarted(e);
+    expect(await r.state()).toMatchObject({ phase: "paused" });
+    // The stop runs behind the engine's start; its log line says when it is done.
+    while (!logged.some((line) => line.includes('"restore":"stopped_left_helper"'))) await new Promise((resolve) => setImmediate(resolve));
+
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(await r.state()).toMatchObject({ phase: "paused" });
+    expect(e.agent.started).toHaveLength(1);
+    await r.cancel();
+  });
+
+  test("a WoW folder that is missing (an SD card out) waits paused for it, with no Agent started and nothing removed; it carries on once the folder is back", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    e.exit();
+    renameSync(FOLDER, `${FOLDER}.out`);
+
+    const r = await restarted(e);
+
+    expect(await r.state()).toMatchObject({
+      phase: "paused",
+      pausedBy: "wow_folder",
+      error: { code: "wow_folder_unavailable", message: "Waiting for the WoW folder. Is the SD card inserted?" },
+    });
+    expect(AGENT_HANDOFF_CODES).not.toContain("wow_folder_gone");
+    // The helper left from before is stopped, as for any restored pause.
+    while (!logged.some((line) => line.includes('"restore":"stopped_left_helper"'))) await new Promise((resolve) => setImmediate(resolve));
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(e.agent.started).toHaveLength(1);
+    expect(r.saved.record).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    expect(readdirSync(`${FOLDER}.out`)).toContain("_classic_era_");
+
+    // A report while the folder is still missing starts nothing.
+    await r.gameplay(false, false);
+    await e.agent.advance(60_000);
+    expect(await r.state()).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    expect(e.agent.started).toHaveLength(1);
+
+    renameSync(`${FOLDER}.out`, FOLDER);
+    options.update = { wow_classic_era: [unsized, ...classicEra.slice(installReads(e.agent, "wow_classic_era").length)] };
+    await r.gameplay(false, false);
+    const last = await r.until(ended);
+
+    expect(last).toMatchObject({ phase: "finished", playable: true, error: null });
+    expect(e.agent.started).toHaveLength(2);
+    expect(updates(e.agent)).toHaveLength(1);
+    expect(finalizes(e.agent)).toHaveLength(1);
+  });
+
+  test("a Battle.net that is gone ends in the handoff (battle_net_gone): the partial client goes, another client and what it needs stay", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    mkdirSync(join(FOLDER, "_retail_"), { recursive: true });
+    writeFileSync(join(FOLDER, "_retail_", "Wow.exe"), "MZ");
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    e.exit();
+    rmSync(BATTLE_NET, { recursive: true, force: true });
+
+    const r = await restarted(e);
+    const last = await r.until(ended);
+
+    expect(last).toMatchObject({ phase: "handoff", appId: APPID, error: { code: "battle_net_gone" } });
+    expect(AGENT_HANDOFF_CODES).toContain("battle_net_gone");
+    expect(e.agent.started).toHaveLength(1);
+    expect(wowFolder()).toEqual([".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_retail_"]);
+    expect(existsSync(join(FOLDER, "_retail_", "Wow.exe"))).toBe(true);
+  });
+
+  test("a client folder that was there before the download is kept by that handoff", async () => {
+    mkdirSync(join(FOLDER, "_classic_era_"), { recursive: true });
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    expect(e.saved.record!.existed).toBe(true);
+    e.exit();
+    rmSync(BATTLE_NET, { recursive: true, force: true });
+
+    const r = await restarted(e);
+    await r.until(ended);
+
+    expect(wowFolder()).toContain("_classic_era_");
+  });
+
+  test("a record saved before the engine knew which shared root entries were there keeps them all: only the client folder goes", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    e.exit();
+    const { sharedExisted: _, ...older } = e.saved.record!;
+    e.saved.record = older as SavedDownload;
+    rmSync(BATTLE_NET, { recursive: true, force: true });
+
+    const r = await restarted(e);
+    await r.until(ended);
+
+    expect(wowFolder()).toEqual([".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe"]);
+  });
+
+  test("registering carries on: the client is registered and finished, with no Agent started", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    e.holdAt((event) => event.phase === "registering");
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "registering");
+    expect(e.saved.record!.phase).toBe("registering");
+
+    const r = await restarted(e);
+    const last = await r.until(ended);
+
+    expect(last).toMatchObject({ phase: "finished", playable: true, installationId: "ea10c2ff0f95" });
+    expect(r.registered).toEqual([{ appId: APPID, folder: FOLDER, clientFolder: "_classic_era_" }]);
+    expect(e.agent.started).toHaveLength(1);
+    expect(r.saved.record).toBeNull();
+  });
+
+  test("a not_playable handoff the engine ended in the middle of keeps the client's files: only the Agent is stopped", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    e.exit();
+    e.saved.record = { ...e.saved.record!, phase: "stopping", error: { code: "not_playable", message: "unplayable" } };
+
+    const r = await restarted(e);
+    const last = await r.until(ended);
+
+    expect(last).toMatchObject({ phase: "handoff", error: { code: "not_playable" } });
+    expect(wowFolder()).toContain("_classic_era_");
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+  });
+
+  test("a cancel the engine ended in the middle of finishes: the partial client goes, and it ends cancelled", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    e.exit();
+    e.saved.record = { ...e.saved.record!, phase: "stopping", error: null };
+
+    const r = await restarted(e);
+    const last = await r.until((event) => event.phase === "cancelled");
+
+    expect(last.error).toBeNull();
+    expect(wowFolder()).toEqual([]);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+  });
+
+  test("an ended download saved by an older engine is cleared, and the state is null", async () => {
+    const e = engine();
+    e.saved.record = { appId: APPID, versionUid: "wow_classic_era", folder: FOLDER, existed: false, sharedExisted: [], phase: "finished", percent: 100, bytes: null, playable: true, error: null, pausedBy: null, folderLost: false };
+
+    await e.restore();
+
+    expect(await e.state()).toBeNull();
+    expect(e.saved.record).toBeNull();
+    expect(e.events).toEqual([]);
+  });
+
+  test("with nothing saved, the start does nothing", async () => {
+    const e = engine();
+    await e.restore();
+    expect(await e.state()).toBeNull();
+    expect(e.saved.writes).toEqual([]);
+  });
+});
+
+describe("Allow downloads during gameplay (install.gameplay, #394)", () => {
+  const classicEra = progressRecording.sequences.wow_classic_era!;
+  const unsized = resumeRecording.sequences.wow![0]!;
+  const phasesOf = (events: InstallDownload[]) => events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]);
+  const installReads = (agent: FakeAgent, uid: string) => agent.requests.filter((r) => r.method === "GET" && r.path === `/install/${uid}`);
+  /** Classic Era's recording on from where the first Agent stopped reading, after one answer of the old progress. */
+  const carryOn = (options: FakeAgentOptions, agent: FakeAgent) => {
+    options.update = { wow_classic_era: [unsized, ...classicEra.slice(installReads(agent, "wow_classic_era").length)] };
+  };
+  const pausedFor = (by: "player" | "gameplay") => (event: InstallDownload) => event.phase === "paused" && event.pausedBy === by;
+
+  test("setting off: a game that starts pauses the download for gameplay; when it stops, the download resumes and finishes", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+
+    const answer = await e.gameplay(true, false);
+    const paused = await e.until(pausedFor("gameplay"));
+
+    expect(answer.download).not.toBeNull();
+    expect(paused).toMatchObject({ phase: "paused", pausedBy: "gameplay", bytesPerSecond: 0, error: null });
+    // The Agent is stopped as for a player's pause; the files stay.
+    while ((await e.agent.runner.processes(PREFIX)).length > 0) await new Promise((resolve) => setImmediate(resolve));
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(true);
+    expect(e.saved.record).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
+    // Reports that change nothing leave it paused, asking the Agent nothing.
+    const asked = e.agent.requests.length;
+    await e.gameplay(true, false);
+    await e.agent.advance(60_000);
+    expect(e.agent.requests).toHaveLength(asked);
+    expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
+
+    carryOn(options, e.agent);
+    await e.gameplay(false, false);
+    const last = await e.until(ended);
+
+    expect(last).toMatchObject({ phase: "finished", percent: 100, pausedBy: null, installationId: "ea10c2ff0f95" });
+    expect(phasesOf(e.events)).toEqual(["starting", "preparing", "downloading", "paused", "resuming", "downloading", "checking", "registering", "finished"]);
+    expect(e.agent.requests.filter((r) => r.method === "POST" && r.path === "/update")).toHaveLength(1);
+    expect(logged.join("\n")).toContain('"gameplay":"paused"');
+  });
+
+  test("setting on: a running game changes nothing, and the download finishes", async () => {
+    const e = await readyFor("wow_classic_era");
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+
+    await e.gameplay(true, true);
+    const last = await e.until(ended);
+
+    expect(last).toMatchObject({ phase: "finished" });
+    expect(e.events.some((event) => event.phase === "paused")).toBe(false);
+    expect(e.agent.started).toHaveLength(1);
+  });
+
+  test("setting unreadable: the download pauses while a game runs, and resumes when it stops", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+
+    await e.gameplay(true, null);
+    await e.until(pausedFor("gameplay"));
+    carryOn(options, e.agent);
+    await e.gameplay(false, null);
+
+    expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+    expect(phasesOf(e.events)).toContain("paused");
+  });
+
+  test("no game known to run: an unreadable running state pauses nothing, and neither does an engine that heard no report", async () => {
+    const e = await readyFor("wow_classic_era");
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+
+    await e.gameplay(null, false);
+
+    expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+    expect(e.events.some((event) => event.phase === "paused")).toBe(false);
+  });
+
+  test("a download started while a game runs pauses for gameplay once the Agent took it, and goes on when the game stops", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.gameplay(true, false);
+
+    const started = await e.download("wow_classic_era");
+    await e.until(pausedFor("gameplay"));
+    carryOn(options, e.agent);
+    await e.gameplay(false, false);
+
+    expect(started.error).toBeNull();
+    expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+    expect(phasesOf(e.events).slice(0, 4)).toEqual(["starting", "preparing", "paused", "resuming"]);
+  });
+
+  test("a player's pause outlives a game: it stays paused when the game stops, until the player resumes", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    await e.pause();
+
+    await e.gameplay(true, false);
+    await e.gameplay(false, false);
+    await e.agent.advance(60_000);
+
+    expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "player" });
+    expect(e.agent.started).toHaveLength(1);
+
+    carryOn(options, e.agent);
+    expect((await e.resume()).error).toBeNull();
+    expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+  });
+
+  test("the player's pause during a gameplay pause turns it into the player's: it doesn't resume when the game stops", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    await e.gameplay(true, false);
+    const gameplay = await e.until(pausedFor("gameplay"));
+
+    const paused = await e.pause();
+    await e.gameplay(false, false);
+    await e.agent.advance(60_000);
+
+    expect(paused.error).toBeNull();
+    expect(paused.result!.download).toEqual({ ...gameplay, pausedBy: "player" });
+    expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "player" });
+    expect(e.saved.record).toMatchObject({ phase: "paused", pausedBy: "player" });
+    expect(e.agent.started).toHaveLength(1);
+    // A second pause is still refused.
+    expect((await e.pause()).error).toMatchObject({ code: "not_pausable" });
+    await e.cancel();
+  });
+
+  test("the player resumes during a game: it downloads through that game, and pauses again for the next one", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    await e.gameplay(true, false);
+    await e.until(pausedFor("gameplay"));
+    carryOn(options, e.agent);
+
+    expect((await e.resume()).error).toBeNull();
+    await e.until((event) => event.phase === "downloading" && e.events.indexOf(event) > e.events.findIndex(pausedFor("gameplay")));
+    await e.gameplay(true, false);
+    await e.agent.advance(10_000);
+    expect((await e.state())!.phase).toBe("downloading");
+
+    await e.gameplay(false, false);
+    await e.gameplay(true, false);
+    expect(await e.until((event) => e.events.filter(pausedFor("gameplay")).length === 2 && event.phase === "paused")).toMatchObject({ pausedBy: "gameplay" });
+    await e.cancel();
+  });
+
+  test("a gameplay pause saved across an engine restart resumes at the first report with no game running", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    await e.gameplay(true, false);
+    await e.until(pausedFor("gameplay"));
+    while ((await e.agent.runner.processes(PREFIX)).length > 0) await new Promise((resolve) => setImmediate(resolve));
+
+    e.exit();
+    const r = engine({ agent: e.agent, saved: e.saved });
+    await r.restore();
+    await e.agent.advance(60_000);
+    expect(await r.state()).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
+    expect(e.agent.started).toHaveLength(1);
+
+    carryOn(options, e.agent);
+    await r.gameplay(false, false);
+    expect(await r.until(ended)).toMatchObject({ phase: "finished" });
+  });
+
+  test("a running download restored at engine start waits for the first report before it starts the Agent: a game running then pauses it for gameplay", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+
+    e.exit();
+    const r = engine({ agent: e.agent, saved: e.saved });
+    // The engine's waits hold from the restored state on: no report's bound runs out meanwhile.
+    r.holdAt((event) => event.phase === "resuming");
+    await r.restore();
+    await r.gameplay(true, false);
+    await r.until(pausedFor("gameplay"));
+    r.release();
+    await e.agent.advance(60_000);
+
+    expect(await r.state()).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
+    expect(e.agent.started).toHaveLength(1);
+    expect(e.agent.requests.filter((request) => request.method === "POST" && request.path === "/update")).toEqual([]);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+
+    carryOn(options, e.agent);
+    await r.gameplay(false, false);
+    expect(await r.until(ended)).toMatchObject({ phase: "finished" });
+  });
+
+  test("a cancel while the restored download waits for the first report ends it cancelled; the report then starts nothing", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+
+    e.exit();
+    const r = engine({ agent: e.agent, saved: e.saved });
+    r.holdAt((event) => event.phase === "resuming");
+    await r.restore();
+    expect((await r.cancel()).result!.download).toMatchObject({ phase: "cancelled" });
+    await r.gameplay(true, false);
+    r.release();
+    await e.agent.advance(60_000);
+
+    expect(phasesOf(r.events)).toEqual(["resuming", "stopping", "cancelled"]);
+    expect(e.agent.started).toHaveLength(1);
+  });
+
+  test("restored with no game running in the first report, it carries on at once", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    carryOn(options, e.agent);
+
+    e.exit();
+    const r = engine({ agent: e.agent, saved: e.saved });
+    r.holdAt((event) => event.phase === "resuming");
+    await r.restore();
+    await r.gameplay(false, false);
+    r.release();
+
+    expect(await r.until(ended)).toMatchObject({ phase: "finished" });
+    expect(phasesOf(r.events)).not.toContain("paused");
+  });
+
+  test("a report with anything but true, false or null is refused", async () => {
+    const e = engine();
+    const answer = await e.call<{ download: unknown } | undefined>("install.gameplay", { gameRunning: "yes", downloadsAllowed: false });
+    expect(answer).toBeUndefined();
+  });
+});
+
+describe("waiting for the WoW folder (#393): an SD card out pauses the download rather than handing it off", () => {
+  const classicEra = progressRecording.sequences.wow_classic_era!;
+  const unsized = resumeRecording.sequences.wow![0]!;
+  const AWAY = `${FOLDER}.out`;
+  const installReads = (agent: FakeAgent) => agent.requests.filter((r) => r.method === "GET" && r.path === "/install/wow_classic_era");
+  const finalizes = (agent: FakeAgent) => agent.requests.filter((r) => r.method === "POST" && r.path.startsWith("/install/"));
+  const carryOn = (options: FakeAgentOptions, agent: FakeAgent) => {
+    options.update = { wow_classic_era: [unsized, ...classicEra.slice(installReads(agent).length)] };
+  };
+  const waiting = (event: InstallDownload) => event.phase === "paused" && event.pausedBy === "wow_folder";
+  /** The Agent answers its progress reads unexpectedly once the WoW folder is gone, as it would with the card pulled. */
+  const failsWithoutFolder = (): FakeAgentOptions => ({
+    writesClient: true,
+    answer: (request) =>
+      request.method === "GET" && request.path === "/install/wow_classic_era" && !existsSync(FOLDER) ? { status: 500, text: "{}" } : undefined,
+  });
+
+  /** A download past 20 %, whose WoW folder then goes away, so the Agent's next read fails: it waits paused for the folder. */
+  async function cardPulled(options: FakeAgentOptions) {
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    renameSync(FOLDER, AWAY);
+    const paused = await e.until(waiting);
+    while ((await e.agent.runner.processes(PREFIX)).length > 0) await new Promise((resolve) => setImmediate(resolve));
+    return { e, paused };
+  }
+
+  test("the Agent failing with the folder gone: the Agent is stopped, nothing is removed, and it waits paused, saved", async () => {
+    const { e, paused } = await cardPulled(failsWithoutFolder());
+
+    expect(paused).toMatchObject({ pausedBy: "wow_folder", bytesPerSecond: 0, error: { code: "wow_folder_unavailable" } });
+    expect(e.events.some((event) => event.phase === "stopping" || event.phase === "handoff")).toBe(false);
+    expect(e.agent.agentRunning).toBe(false);
+    expect(readdirSync(AWAY)).toContain("_classic_era_");
+    expect(existsSync(FOLDER)).toBe(false);
+    expect(e.saved.record).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    await e.cancel();
+  });
+
+  test("an Agent lost with the folder gone waits for the folder too, rather than recovering", async () => {
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 20);
+    renameSync(FOLDER, AWAY);
+    await e.agent.runner.stop("");
+
+    expect(await e.until(waiting)).toMatchObject({ error: { code: "wow_folder_unavailable" } });
+    expect(e.agent.started).toHaveLength(1);
+    await e.cancel();
+  });
+
+  test("a gameplay report once the folder is back resumes it through POST /update, and it finishes; the install call is never repeated", async () => {
+    const options = failsWithoutFolder();
+    const { e } = await cardPulled(options);
+
+    await e.gameplay(false, false);
+    await e.agent.advance(60_000);
+    expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    expect(e.agent.started).toHaveLength(1);
+
+    renameSync(AWAY, FOLDER);
+    carryOn(options, e.agent);
+    await e.gameplay(false, false);
+    const last = await e.until(ended);
+
+    expect(last).toMatchObject({ phase: "finished", playable: true, error: null });
+    expect(e.agent.started).toHaveLength(2);
+    expect(finalizes(e.agent)).toHaveLength(1);
+  });
+
+  test("the folder back while a game holds downloads: it waits for the game instead, and goes on when the game stops", async () => {
+    const options = failsWithoutFolder();
+    const { e } = await cardPulled(options);
+    renameSync(AWAY, FOLDER);
+
+    await e.gameplay(true, false);
+    expect(await e.until((event) => event.phase === "paused" && event.pausedBy === "gameplay")).toMatchObject({ error: null });
+    expect(e.agent.started).toHaveLength(1);
+
+    carryOn(options, e.agent);
+    await e.gameplay(false, false);
+    expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+  });
+
+  test("the player's resume with the folder still missing is refused, and it stays waiting; once the folder is back it resumes", async () => {
+    const options = failsWithoutFolder();
+    const { e } = await cardPulled(options);
+
+    const refused = await e.resume();
+
+    expect(refused.error).toEqual({ code: "wow_folder_unavailable", message: "The WoW folder isn't available. Is the SD card inserted?" });
+    expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    expect(e.agent.started).toHaveLength(1);
+
+    renameSync(AWAY, FOLDER);
+    carryOn(options, e.agent);
+    expect((await e.resume()).error).toBeNull();
+    expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+  });
+
+  test("the player's pause takes a wait for the folder over: the folder coming back doesn't resume it", async () => {
+    const { e } = await cardPulled(failsWithoutFolder());
+
+    expect((await e.pause()).result!.download).toMatchObject({ phase: "paused", pausedBy: "player", error: null });
+    renameSync(AWAY, FOLDER);
+    await e.gameplay(false, false);
+    await e.agent.advance(60_000);
+
+    expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "player" });
+    expect(e.agent.started).toHaveLength(1);
+    await e.cancel();
+  });
+
+  test("a cancel while it waits ends it cancelled, and touches nothing of the missing folder", async () => {
+    const { e } = await cardPulled(failsWithoutFolder());
+
+    const answer = await e.cancel();
+
+    expect(answer.error).toBeNull();
+    expect(await e.state()).toMatchObject({ phase: "cancelled", error: null });
+    expect(readdirSync(AWAY)).toContain("_classic_era_");
+    expect(existsSync(FOLDER)).toBe(false);
+  });
+
+  test("with the folder there, the same failure still ends in the handoff", async () => {
+    const e = await readyFor("wow_classic_era", {
+      writesClient: true,
+      progress: { wow_classic_era: [...classicEra.slice(0, 8), { status: 500, body: "{}" }] },
+    });
+
+    await e.download("wow_classic_era");
+
+    expect(await e.until(ended)).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+  });
+
+  describe("the Agent refusing to carry on once the folder is back (E-33: error 2421 after a forced eject): the handoff keeps the files", () => {
+    /** As failsWithoutFolder, and the Agent answers every `POST /update` with E-33's refusal. */
+    const refusesAfterEject = (): FakeAgentOptions => {
+      const options = failsWithoutFolder();
+      const fails = options.answer!;
+      options.answer = (request) =>
+        request.method === "POST" && request.path === "/update" ? { status: 200, text: '{"error": 2421}' } : fails(request);
+      return options;
+    };
+    const kept = (last: InstallDownload) => {
+      expect(last).toMatchObject({ phase: "handoff", appId: APPID, error: { code: "wow_folder_lost" } });
+      expect(AGENT_HANDOFF_CODES).toContain("wow_folder_lost");
+      expect(last.error!.message).toContain("Battle.net");
+      expect(readdirSync(FOLDER)).toContain("_classic_era_");
+      expect(existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"))).toBe(true);
+      expect(logged.join("\n")).toContain('"cleanup":"kept","reason":"wow_folder_lost"');
+      expect(logged.join("\n")).toContain('"lost":"agent_unexpected"');
+    };
+
+    test("resumed by the folder coming back: Agent stopped, the partial client stays for Battle.net to carry on", async () => {
+      const { e } = await cardPulled(refusesAfterEject());
+      renameSync(AWAY, FOLDER);
+
+      await e.gameplay(false, false);
+      const last = await e.until(ended);
+
+      kept(last);
+      expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+      expect(e.agent.started).toHaveLength(2);
+    });
+
+    test("resumed by the player after taking the wait over: kept too", async () => {
+      const { e } = await cardPulled(refusesAfterEject());
+      await e.pause();
+      renameSync(AWAY, FOLDER);
+
+      await e.resume();
+
+      kept(await e.until(ended));
+    });
+
+    test("across an engine restart while it waits for the folder: kept too", async () => {
+      const options = refusesAfterEject();
+      const { e } = await cardPulled(options);
+      await e.pause();
+      e.exit();
+      const r = engine({ agent: e.agent, saved: e.saved });
+      await r.restore();
+      renameSync(AWAY, FOLDER);
+
+      await r.resume();
+
+      kept(await r.until(ended));
+    });
+
+    test("once the Agent carried on after the folder came back, a later unexpected answer removes the partial client as before", async () => {
+      const options = failsWithoutFolder();
+      const { e } = await cardPulled(options);
+      renameSync(AWAY, FOLDER);
+      options.update = { wow_classic_era: [unsized, classicEra.at(-4)!, { status: 500, body: "{}" }] };
+
+      await e.gameplay(false, false);
+      const last = await e.until(ended);
+
+      expect(last).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+      expect(readdirSync(FOLDER)).not.toContain("_classic_era_");
+    });
+
+    test("a plain pause and resume the Agent refuses still removes the partial client: only a folder that went away keeps it", async () => {
+      const e = await readyFor("wow_classic_era", {
+        writesClient: true,
+        answer: (request) => (request.method === "POST" && request.path === "/update" ? { status: 200, text: '{"error": 2421}' } : undefined),
+      });
+      await e.download("wow_classic_era");
+      await e.until((event) => event.phase === "downloading" && event.percent > 20);
+      await e.pause();
+
+      await e.resume();
+
+      expect(await e.until(ended)).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+      expect(readdirSync(FOLDER)).not.toContain("_classic_era_");
+    });
+  });
+});

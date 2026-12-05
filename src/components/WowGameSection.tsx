@@ -1,37 +1,21 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { settingsStore, steamLaunchMenuOn } from "../settings";
 import { openPanel } from "../openPanel";
 import { addonSession } from "../session";
 import { steamUpdates } from "../steamUpdates";
 import { steamLaunchState } from "../steamLaunchActions";
 import { useResource } from "../useResource";
-import { gamePageBoxView, type BoxText } from "../gamePageBox";
+import { gamePageBoxView } from "../gamePageBox";
 import { STEAM_PAGE_BOX_CSS } from "../sharedStyles";
-import { SteamPageBox } from "./SteamPageBox";
+import { BoxLine, SteamPageBox } from "./SteamPageBox";
 import type { AttachLaunch } from "../steamLaunchPatch";
-
-function Line({ parts }: { parts: BoxText[] }) {
-  return (
-    <>
-      {parts.map((p, i) =>
-        p.tone === "strong" ? (
-          <b key={i}>{p.text}</b>
-        ) : p.tone === "count" ? (
-          <span key={i} className="wowdeck-page-box-count">
-            {p.text}
-          </span>
-        ) : (
-          p.text
-        ),
-      )}
-    </>
-  );
-}
 
 /**
  * WoWDeck's boxes on the linked WoW entry's game page in Steam's library
  * (BEYOND-05, #252), right under Steam's Play bar where Steam puts its own
- * feedback box (steamGamePage.tsx). The addons box shows the updates
+ * feedback box (steamGamePage.tsx). On the page of the shortcut Install WoW
+ * downloads through, the download's box comes first (`children`, #413); a
+ * new shortcut with nothing linked shows it alone (`addons` off). The addons box shows the updates
  * waiting across every installation (gamePageBox.ts) with one action, Update
  * all or Check for updates, and My Addons (our QAM panel). A second box
  * shows only when the launch status can't be read, with Retry.
@@ -46,15 +30,60 @@ function Line({ parts }: { parts: BoxText[] }) {
 export function WowGameSection({
   appId,
   attachLaunch,
+  addons = true,
+  children,
 }: {
   appId: number;
   attachLaunch: AttachLaunch;
+  /** The addons boxes, on a linked game; off on a download's new shortcut (#413). */
+  addons?: boolean;
+  /** Boxes above the addons box: the client download's (#413). */
+  children?: ReactNode;
 }) {
   const anchor = useRef<HTMLDivElement>(null);
+  const hasBoxAbove = Boolean(children);
   useEffect(() => {
-    return anchor.current ? attachLaunch(anchor.current, appId) : undefined;
-  }, [appId, attachLaunch]);
+    // WoWDeck's Play is a linked game's, and the download's shortcut's
+    // while it runs (#414): the switch redraws Play as either appears.
+    return (addons || hasBoxAbove) && anchor.current
+      ? attachLaunch(anchor.current, appId)
+      : undefined;
+  }, [appId, attachLaunch, addons, hasBoxAbove]);
 
+  // Focus on the download's box when it goes falls to nothing, and Down
+  // then skips the addons box (DEVICE kaptan 2026-12-04): hand it to the
+  // addons box's first button, where the download's box was. Removing the
+  // focused element doesn't always fire focusout (FocusSlot.tsx), so focus
+  // counts as inside until it moves to an element outside.
+  const focusInBoxAbove = useRef(false);
+  useEffect(() => {
+    if (hasBoxAbove || !focusInBoxAbove.current) return;
+    focusInBoxAbove.current = false;
+    const doc = anchor.current?.ownerDocument;
+    const lost = !doc?.activeElement || doc.activeElement === doc.body;
+    if (lost) anchor.current?.querySelector<HTMLElement>(".wowdeck-page-box-button")?.focus();
+  }, [hasBoxAbove]);
+
+  return (
+    <div ref={anchor} className="wowdeck-game-section">
+      <style>{STEAM_PAGE_BOX_CSS}</style>
+      <div
+        onFocus={() => (focusInBoxAbove.current = true)}
+        onBlur={(e) => {
+          // No instanceof: Steam's windows each have their own Node (G7).
+          const to = e.relatedTarget as Node | null;
+          if (to && !e.currentTarget.contains(to)) focusInBoxAbove.current = false;
+        }}
+      >
+        {children}
+      </div>
+      {addons && <AddonBoxes appId={appId} />}
+    </div>
+  );
+}
+
+/** The addons box, and the launch box while the launch status can't be read. */
+function AddonBoxes({ appId }: { appId: number }) {
   // "Choose the WoW version from Play" off: no launch read, no launch box.
   const launchMenu = useSyncExternalStore(settingsStore.subscribe, () =>
     steamLaunchMenuOn(settingsStore.get()),
@@ -77,11 +106,10 @@ export function WowGameSection({
       : () => void steamUpdates.checkNow({ toast: true });
 
   return (
-    <div ref={anchor} className="wowdeck-game-section">
-      <style>{STEAM_PAGE_BOX_CSS}</style>
+    <>
       <SteamPageBox
         spinner={view.spinner}
-        line1={<Line parts={view.line1} />}
+        line1={<BoxLine parts={view.line1} />}
         line2={view.line2}
         percent={view.percent}
         buttons={[
@@ -103,6 +131,6 @@ export function WowGameSection({
           ]}
         />
       )}
-    </div>
+    </>
   );
 }

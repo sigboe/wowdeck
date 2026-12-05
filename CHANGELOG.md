@@ -6,9 +6,17 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- With no WoW yet, Install WoW in Find WoW downloads the client you pick in Steam's language, without signing in to Battle.net.
+- Install WoW uses your Battle.net or sets up one with the art you pick; WoW on an SD card plays on any Deck.
+- Find WoW and that Battle.net's Steam page show the client's download progress, with Pause, Resume and Cancel.
+- That Battle.net's library tile shows the download's progress, and with Play starts WoW on, its Play reads Installing…
+
 ### Fixed
 
 - A WoW installation on an SD card that's out shows Not inserted, keeps its addons and comes back with the card.
+- Removing a WoW installation takes WoWDeck off its games' Steam pages, tiles and Play without restarting Steam.
 
 ## [1.4.0] - 2026-11-29
 

@@ -54,6 +54,10 @@ import { createPanelShoulderNavigation } from "./shoulderNav";
 import { name as PLUGIN_NAME } from "../plugin.json";
 import type { StatusInfo } from "./types";
 import { rememberEngineHome } from "./pickerStart";
+import { readGameplay, type SteamGameplayReach, startGameplayReport } from "./gameplayReport";
+import { systemClock } from "./clock";
+import { installDownload } from "./installDownload";
+import { cardAdopt } from "./cardAdopt";
 
 type Tab = QamTab;
 
@@ -385,8 +389,20 @@ export default definePlugin(() => {
   // too: that unmount looks like a modal round-trip unless Decky's active
   // plugin is checked.
   const stopPluginExitWatch = startPluginExitWatch(PLUGIN_NAME);
+  // Install WoW's client download follows Steam's "Allow downloads during
+  // gameplay" (#394); only Steam's UI holds the setting and its running apps.
+  const stopGameplayReport = startGameplayReport({
+    clock: systemClock,
+    read: () => readGameplay(window as unknown as SteamGameplayReach),
+    send: (report) => engine.rpc("install.gameplay", report),
+  });
   void settingsStore.load();
   void linkedGamesStore.load();
+  // Install WoW's client download, which every surface of it reads (#373).
+  void installDownload.load();
+  // Adopt (ADR 0021, 0025): a card set up on another machine gets its
+  // shortcut by itself, now and whenever such a card is inserted.
+  const stopCardAdopt = cardAdopt.start();
   void addonSession.reloadInstallations();
 
   // Both notifications also run on wake: an engine session can last weeks on
@@ -444,6 +460,8 @@ export default definePlugin(() => {
       stopHomeBadge();
       stopQamVisibilityWatch();
       stopPluginExitWatch();
+      stopGameplayReport();
+      stopCardAdopt();
       // The whole plugin is unloading (not a modal round-trip): the next
       // opening of Get Addons must land collapsed on the nav bar.
       leaveBrowseSession();

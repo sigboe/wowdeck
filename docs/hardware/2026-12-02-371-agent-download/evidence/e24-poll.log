@@ -1,0 +1,5 @@
+== poll: install.downloadState every 30 s ==
+[17:41:04] {"download":{"appId":3988958903,"versionUid":"wow_classic_era","folder":"/home/sigurdb/Games/World of Warcraft Classic Era","phase":"downloading","percent":88.04,"bytes":{"done":3875185653,"total":4401709011},"bytesPerSecond":10538105,"secondsLeft":51,"playable":true,"error":null}} 
+[17:41:04] read 0, 63664 s after run C began
+poll: 25 min without an end; leaving the download as it is
+the poll read the end at 17:42:03.857367799, 63723 s after run C began

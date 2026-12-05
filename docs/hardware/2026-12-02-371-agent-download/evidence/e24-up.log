@@ -1,0 +1,6 @@
+local start 2026-12-02 17:30:17
+target: kaptan
+ssh: sigurdb@kaptan.local
+tunnel: opened pid 2615858 to sigurdb@kaptan.local on 18081, 9223
+up: deployed engine · backup /var/lib/decky-loader/data/wowdeck/test-backups/2026-12-02-163045-2615756 · reloaded 1.4.0, engine pid 34846→50954
+local end 2026-12-02 17:30:57 exit 0

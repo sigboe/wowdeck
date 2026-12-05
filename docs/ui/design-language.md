@@ -586,7 +586,18 @@ puts its own Deck feedback box, in that box's measured look (device-notes
 §8.4h). It starts unfocused (Play keeps the page's first focus; Down
 reaches our buttons) and keeps one height in every state. The box, the tile badge and our Play button show only on linked
 games (GLOSSARY: Linked game) and only while Show in Steam is on. Until the
-settings and the linked games have both loaded, they show nothing.
+settings and the linked games have both loaded, they show nothing. One
+exception: the client download's box (#413) also shows on the page of the
+Battle.net shortcut the download runs in, which has nothing linked until
+the download finishes. The download's mark shows on that shortcut's tile
+(#415, `homeBadge.ts`), and, with Play starts WoW on, its Play reads
+"Installing…" and does nothing while the download runs (#414, ADR 0016). All three ask
+`steamPagesDownload` in `linkedGames.ts`. The box's buttons keep their places in every phase, faded when they do nothing, so
+focus never falls off a button that went. When the whole box goes on a
+linked page, focus in it moves to the addons box's first button
+(`WowGameSection`). DEVICE (kaptan, 2026-12-04): without that, focus fell
+to nothing and Down skipped the addons box; a DOM `.focus()` on the button
+gave it Steam's focus ring and Down went on from there.
 Why: it lives on Steam's React internals; a Steam update can move them
 (protondb-decky, which used the same patch, is archived). How:
 `steamGamePage.tsx` patches `/library/app/:appid` like protondb-decky and
@@ -620,6 +631,14 @@ toast gate had last run the day before); the game page within 15 min
 showed the counts without a new check; the toggle off removed the badge, on
 restored it. Verified on the device by the owner (2026-10-16: user testing,
 BEYOND-05 accepted).
+The client download's mark (#415) takes the badge's place on the tile of
+the Battle.net shortcut the download runs in, linked or not: a blue ring
+that fills with the percent around a dark disc with a download arrow, a
+grey ring with two bars while paused, amber with "!" in the handoff
+(`downloadTileMark` in `installDownloadView.ts`). Finished or cancelled,
+the tile goes back to the usual badge. "Tile badge" and Show in Steam turn
+it off too. A shortcut with no tile of its own art (Steam's default art
+shows) gets nothing, and `homeBadge.ts` logs that once.
 
 **S35 [PROJECT] SHOULD** put every way of choosing which release of an addon
 is installed in one place, the row's Options menu, next to each other:

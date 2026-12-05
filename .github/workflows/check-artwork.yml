@@ -1,0 +1,77 @@
+name: Check artwork
+
+# Weekly `make check-artwork` (tools/check-artwork.ts): whether every image
+# Install WoW's artwork catalogue pins is still on SteamGridDB as pinned.
+# When entries vanished or changed it opens one issue listing them, or
+# rewrites the open one, so the owner can pick replacements before a player
+# gets a default tile.
+#
+# It stands alone: no push, pull_request or workflow_call trigger, nothing
+# calls it, and it builds and publishes nothing. It never runs on a PR, so
+# it can never gate a merge, a release (release.yml) or the Release gate
+# (ci.yml). Scheduled runs use the default branch (`next`).
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: check-artwork
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check pinned artwork
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The check imports only the catalogue, so it needs bun and nothing
+      # installed. Keep the version in step with ci.yml.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+          no-cache: true
+      # Exit 1 with an issue body means entries were listed; any other
+      # failure (no body written) fails the run instead of opening an issue.
+      - name: Check every pinned image
+        id: check
+        run: |
+          body="$RUNNER_TEMP/check-artwork.md"
+          status=0
+          bun tools/check-artwork.ts --markdown "$body" || status=$?
+          if [ -s "$body" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          elif [ "$status" -ne 0 ]; then
+            echo "::error::check-artwork failed before it listed anything"
+            exit "$status"
+          fi
+      # One issue at a time: the open issue whose body starts with the
+      # marker tools/check-artwork.ts writes (ISSUE_MARKER). A later run
+      # rewrites its list and comments only when the list changed; once it
+      # is closed, the next finding opens a new one.
+      - name: Open or update the issue
+        if: steps.check.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/check-artwork.md"
+          number="$(gh issue list --state open --limit 500 --json number,body \
+            --jq '[.[] | select(.body | startswith("<!-- check-artwork -->"))][0].number // empty')"
+          if [ -z "$number" ]; then
+            gh issue create --title "Install WoW: pinned artwork vanished or changed" --body-file "$body"
+            exit 0
+          fi
+          current="$(gh issue view "$number" --json body --jq .body | tr -d '\r')"
+          if [ "$current" != "$(tr -d '\r' < "$body")" ]; then
+            gh issue edit "$number" --body-file "$body"
+            gh issue comment "$number" --body "This week's check lists different entries; the description now holds the new list."
+          fi
