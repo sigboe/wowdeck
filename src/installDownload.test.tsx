@@ -25,6 +25,7 @@ mock.module("@decky/ui", () => ({
 const { FindWowWidget } = await import("./components/FindWowWidget");
 const { createInstallWow } = await import("./installWow");
 const { createInstallDownload } = await import("./installDownload");
+const { createCardsGettingReady } = await import("./cardsGettingReady");
 const { createBattleNetSetup } = await import("./battleNetSetup");
 const { createEventRouter } = await import("./engineLink");
 const { rememberFocus, rememberedFocus, forgetFocus } = await import("./focusMemory");
@@ -95,6 +96,7 @@ function widgetOn(
   const router = createEventRouter();
   fake.subscribe(router.dispatch);
   const store = createInstallDownload({ rpc: fake.rpc, events: router });
+  const gettingReady = createCardsGettingReady({ rpc: fake.rpc, events: router });
   const wizard = createInstallWow({
     rpc: fake.rpc,
     clock: createManualClock(),
@@ -135,6 +137,7 @@ function widgetOn(
               confirmCancel: (text, ok) => confirms.push({ ...text, ok }),
             }),
           }}
+          gettingReady={gettingReady}
         />,
       ),
     );
@@ -147,6 +150,8 @@ function widgetOn(
     steamRefuses: () => (steamStarts = false),
     emit: (next: InstallDownload) =>
       act(async () => fake.emit({ event: "install.download", params: next })),
+    emitGettingReady: (cards: { appId: number; name: string }[]) =>
+      act(async () => fake.emit({ event: "install.cardsGettingReady", params: { cards } })),
   };
 }
 
@@ -170,6 +175,46 @@ describe("the client download in the Find WoW widget", () => {
     expect(text()).toContain("3 minutes left");
     expect(bar()).toBe("42.6");
     expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Pause", "Cancel"]);
+  });
+});
+
+describe("an adopted card getting ready in the Find WoW widget (#422)", () => {
+  const WOWCARD = { appId: APP_ID, name: "WoWCard" };
+
+  test("shows Getting <card> ready… while the engine gets it ready, and the widget is back to normal when it ends", async () => {
+    const { render, emitGettingReady } = widgetOn(null, {
+      "install.cardsGettingReady": { cards: [WOWCARD] },
+    });
+    await render();
+    expect(text()).toContain("Getting WoWCard ready…");
+    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Install WoW"]);
+
+    await emitGettingReady([]);
+    expect(text()).not.toContain("Getting WoWCard ready…");
+    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Install WoW"]);
+  });
+
+  test("a card that starts getting ready while the widget is up shows at once", async () => {
+    const { render, emitGettingReady } = widgetOn(null, {
+      "install.cardsGettingReady": { cards: [] },
+    });
+    await render();
+    expect(text()).not.toContain("ready…");
+
+    await emitGettingReady([WOWCARD]);
+    expect(text()).toContain("Getting WoWCard ready…");
+  });
+
+  test("with the card's installation already listed, the widget shows only the card getting ready, and goes when it ends", async () => {
+    const { render, emitGettingReady } = widgetOn(null, {
+      "install.cardsGettingReady": { cards: [WOWCARD] },
+    });
+    await render(1);
+    expect(text()).toContain("Getting WoWCard ready…");
+    expect(buttons()).toEqual([]);
+
+    await emitGettingReady([]);
+    expect(text()).toBe("");
   });
 });
 

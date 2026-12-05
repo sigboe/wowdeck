@@ -6,6 +6,9 @@
  * this module says which cards are adoptable, then records a card once its
  * shortcut is saved and links the card's WoW folder to it.
  *
+ * Right after recording a card, adopt gets its Battle.net ready in the
+ * background (CardReady) and registers its prefix for the Agent helper.
+ *
  * Only a card with the marker is adopted: a card set up by hand or by
  * another tool is left alone. A card id this machine recorded, through
  * Install WoW or an earlier adopt, is never adopted again. DroidDeck never
@@ -42,6 +45,10 @@ export interface CardAdoptDeps {
   shortcuts: { find(appId: number): Promise<SavedShortcut | null> };
   /** Link the card's WoW folder to shortcut `appId` and announce the installations (InstallationService). */
   link(appId: number, wowFolder: string): Promise<void>;
+  /** Register shortcut `appId`'s prefix, so the Agent helper may run there (ADR 0020; StateStore installWowPrefixes). */
+  prefixes: { add(appId: number): void };
+  /** Get the card's Battle.net ready in the background (CardReady). */
+  ready: { start(appId: number, mount: string, name: string): void };
 }
 
 /** An adoptable card, with its mount. */
@@ -83,7 +90,10 @@ export class CardAdopt {
       throw new EngineError("shortcut_missing", "Steam didn't save the card's shortcut with its launch option");
     }
     this.deps.cards.add(appId, card.mount, card.cardId, card.name);
+    this.deps.prefixes.add(appId);
     log({ adopt: "adopted", appId, branding: card.branding.branding, set: card.branding.set });
+    // Before the link's scan, so the first Play already finds the card getting ready.
+    this.deps.ready.start(appId, card.mount, card.name);
     await this.deps.link(appId, card.folder);
     return { appId };
   }

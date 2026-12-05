@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { AdoptableCard, RpcEvent } from "../src/api/contracts";
 import { assembleEngine, configFromEnv, type EngineConfig } from "../src/engine";
+import type { ProtonRun, RunOutcome } from "../src/wow/install/PrefixRunner";
 import { writeShortcuts } from "./helpers/steamShortcuts";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
@@ -121,11 +122,23 @@ async function cardFixture(setup: CardSetup = {}) {
   const timers = manualTimers();
   const watched = new Map<string, (name: string | null) => void>();
   const events: RpcEvent[] = [];
+  // Proton stands in: each run waits until the test ends it (`finishRun`).
+  const runs: ProtonRun[] = [];
+  const ends: ((outcome: RunOutcome) => void)[] = [];
   const config: EngineConfig = {
     ...configFromEnv({ HOME: home, WOWDECK_DATA_DIR: data }, "9.9.9"),
     systemRoot: system,
     network: new ReplayNetwork(await loadCassette("wowup-hub")),
     now: () => Date.UTC(2026, 11, 5),
+    prefixRunner: {
+      run: (run) => {
+        runs.push(run);
+        return new Promise((resolve) => ends.push(resolve));
+      },
+      processes: async () => [],
+      stop: async () => {},
+    },
+    installWait: async () => {},
     out: (line) => {
       const message = JSON.parse(line) as RpcEvent;
       if ("event" in message) events.push(message);
@@ -139,14 +152,21 @@ async function cardFixture(setup: CardSetup = {}) {
       },
     },
   };
-  const engine = assembleEngine(config);
-  await engine.start();
-  let end!: () => void;
-  const ended = new Promise<void>((resolve) => (end = resolve));
-  const serving = engine.serve((async function* () { await ended; })());
-  for (let i = 0; i < 200 && !watched.has(userMedia); i++) await new Promise((r) => setImmediate(r));
+  /** One engine over the fixture's folders, serving until `stop`. */
+  async function boot() {
+    const engine = assembleEngine(config);
+    await engine.start();
+    let end!: () => void;
+    const ended = new Promise<void>((resolve) => (end = resolve));
+    const serving = engine.serve((async function* () { await ended; })());
+    for (let i = 0; i < 200 && !watched.has(userMedia); i++) await new Promise((r) => setImmediate(r));
+    return { engine, stop: async () => { end(); await serving; } };
+  }
+  let running = await boot();
   return {
-    engine,
+    get engine() {
+      return running.engine;
+    },
     root,
     steam,
     data,
@@ -168,9 +188,26 @@ async function cardFixture(setup: CardSetup = {}) {
       await timers.advance(10_000);
     },
     state: () => JSON.parse(readFileSync(join(data, "state.json"), "utf8")),
+    /** Every Proton run the engine started, oldest first. */
+    runs,
+    /** End the oldest Proton run still going, and let the engine take it. */
+    async finishRun(outcome: RunOutcome = { status: "exited", code: 0 }) {
+      const end = ends.shift();
+      if (!end) throw new Error("no Proton run is going");
+      end(outcome);
+      for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+    },
+    /** Take the card out, as an unmount does, without a mount watch firing. */
+    pull() {
+      rmSync(card, { recursive: true, force: true });
+    },
+    /** Stop the engine, as a plugin reload does, and start a new one over the same folders. */
+    async restart() {
+      await running.stop();
+      running = await boot();
+    },
     async stop() {
-      end();
-      await serving;
+      await running.stop();
     },
   };
 }
@@ -323,4 +360,94 @@ describe("a card inserted", () => {
       await f.stop();
     });
   }
+});
+
+describe("the adopted card's Battle.net getting ready", () => {
+  type Fixture = Awaited<ReturnType<typeof cardFixture>>;
+  const gettingReadyEvents = (f: Fixture) =>
+    f.events.filter((event) => event.event === "install.cardsGettingReady").map((event) => event.params);
+  /** Proton's prefix setup in the card's prefix: on a new machine, Proton and Wine re-sync it. */
+  const prefixSetup = (f: Fixture): ProtonRun => ({ compatData: f.prefix, verb: "waitforexitandrun", command: ["cmd.exe", "/c", "ver"] });
+  async function adopted(setup: CardSetup = {}) {
+    const f = await cardFixture(setup);
+    f.saveShortcut();
+    expect((await f.engine.call("install.adopt", { appId: APP_ID, card: f.wowFolder })).error).toBeNull();
+    for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+    return f;
+  }
+
+  test("starts Proton's prefix setup in the card's prefix right after adopt, and says so until it ends", async () => {
+    const f = await adopted();
+
+    expect(f.runs).toEqual([prefixSetup(f)]);
+    expect(await f.engine.call("install.cardsGettingReady", {})).toEqual({ cards: [{ appId: APP_ID, name: NAME }] });
+    expect(gettingReadyEvents(f)).toEqual([{ cards: [{ appId: APP_ID, name: NAME }] }]);
+    // Play starts nothing meanwhile: it names the card being made ready.
+    expect(await f.engine.call("launch.state", { appId: APP_ID })).toEqual({ state: null, gettingReady: { name: NAME } });
+    expect(await f.engine.call("launch.start", { appId: APP_ID, canStartSteam: true })).toEqual({ state: null });
+
+    await f.finishRun();
+
+    expect(await f.engine.call("install.cardsGettingReady", {})).toEqual({ cards: [] });
+    expect(gettingReadyEvents(f).at(-1)).toEqual({ cards: [] });
+    expect((await f.engine.call("launch.state", { appId: APP_ID })).gettingReady).toBeUndefined();
+    await f.stop();
+  });
+
+  test("a setup that fails leaves the shortcut in place: the card stays recorded and linked, and Play is no longer held", async () => {
+    for (const outcome of [{ status: "exited", code: 1 }, { status: "runtime_missing" }] as RunOutcome[]) {
+      const f = await adopted();
+
+      await f.finishRun(outcome);
+
+      expect(await f.engine.call("install.cardsGettingReady", {})).toEqual({ cards: [] });
+      expect(gettingReadyEvents(f).at(-1)).toEqual({ cards: [] });
+      expect(f.state().installWowCards).toEqual([{ appId: APP_ID, mount: f.card, cardId: CARD_ID, name: NAME }]);
+      expect((await f.engine.call("linkedGames.get", {})).games).toEqual([{ appId: APP_ID, name: "World of Warcraft", source: "found" }]);
+      expect((await f.engine.call("launch.state", { appId: APP_ID })).gettingReady).toBeUndefined();
+      await f.stop();
+    }
+  });
+
+  test("an engine restart mid-setup runs the setup again and still says the card is getting ready", async () => {
+    const f = await adopted();
+
+    await f.restart();
+
+    expect(f.runs).toEqual([prefixSetup(f), prefixSetup(f)]);
+    expect(await f.engine.call("install.cardsGettingReady", {})).toEqual({ cards: [{ appId: APP_ID, name: NAME }] });
+    // The first engine's run ended with it; the second's is the one that counts.
+    await f.finishRun({ status: "exited", code: 143 });
+    expect(await f.engine.call("install.cardsGettingReady", {})).toEqual({ cards: [{ appId: APP_ID, name: NAME }] });
+    await f.finishRun();
+    expect(await f.engine.call("install.cardsGettingReady", {})).toEqual({ cards: [] });
+
+    // Done is done: the next engine starts nothing.
+    await f.restart();
+    expect(f.runs.length).toBe(2);
+    expect(await f.engine.call("install.cardsGettingReady", {})).toEqual({ cards: [] });
+    await f.stop();
+  });
+
+  test("an engine that restarts with the card out drops the setup: the first Play re-syncs as Steam would", async () => {
+    const f = await adopted();
+    f.pull();
+
+    await f.restart();
+
+    expect(f.runs).toEqual([prefixSetup(f)]);
+    expect(await f.engine.call("install.cardsGettingReady", {})).toEqual({ cards: [] });
+    await f.stop();
+  });
+
+  test("registers the card's prefix for the Agent helper, as Install WoW does for a prefix it made", async () => {
+    const f = await cardFixture();
+    f.saveShortcut();
+    expect((await f.engine.call("install.agentStart", { appId: APP_ID })).error?.code).toBe("unknown_prefix");
+
+    await f.engine.call("install.adopt", { appId: APP_ID, card: f.wowFolder });
+
+    expect((await f.engine.call("install.agentStart", { appId: APP_ID })).error?.code).not.toBe("unknown_prefix");
+    await f.stop();
+  });
 });

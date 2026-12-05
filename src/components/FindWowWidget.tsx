@@ -12,6 +12,11 @@ import { downloadInProgress } from "../installRun";
 import { INSTALL_WOW_ROW, openInstallWowModal } from "./InstallWowModal";
 import { InstallProgress, type InstallProgressProps } from "./InstallProgress";
 import { useResource } from "../useResource";
+import {
+  cardsGettingReady as defaultGettingReady,
+  type CardsGettingReadyStore,
+} from "../cardsGettingReady";
+import { gettingReadyText } from "../steamLaunch";
 
 interface Props {
   installationCount: number;
@@ -32,6 +37,21 @@ interface Props {
     wizard: InstallWowStore;
     download?: InstallDownloadStore;
   } & Pick<InstallProgressProps, "openBattleNet" | "confirmCancel">;
+  /** The adopted cards getting ready; the plugin's own unless a test passes one. */
+  gettingReady?: CardsGettingReadyStore;
+}
+
+/** One line per adopted card whose Battle.net is getting ready (#422). */
+function GettingReadyRows({ store }: { store: CardsGettingReadyStore }) {
+  const cards = useSyncExternalStore(store.subscribe, store.get, store.get);
+  return cards.map((card) => (
+    <PanelSectionRow key={card.appId}>
+      <div role="status" style={descriptionStyle}>
+        <Spinner style={{ width: "1em", display: "inline-block", marginRight: "8px" }} />
+        {gettingReadyText(card.name)}
+      </div>
+    </PanelSectionRow>
+  ));
 }
 
 /**
@@ -39,7 +59,9 @@ interface Props {
  * flow as Options), or Install WoW. While Install WoW's client download is
  * under way its progress takes Install WoW's place (and its focus), with
  * Pause, Resume and Cancel; once the download registered its installation
- * the widget gives way to My Addons.
+ * the widget gives way to My Addons. While an adopted card's Battle.net is
+ * getting ready (#422) the widget says so, also above My Addons when the
+ * card's installation is already listed, and goes once it is ready.
  */
 export function FindWowWidget({
   installationCount,
@@ -50,8 +72,15 @@ export function FindWowWidget({
   restoreRows = true,
   addFolderDeps,
   installWow = { wizard: defaultInstallWow },
+  gettingReady = defaultGettingReady,
 }: Props) {
   const shown = installationCount === 0;
+  const readying = useSyncExternalStore(
+    gettingReady.subscribe,
+    () => gettingReady.get().length > 0,
+    () => gettingReady.get().length > 0,
+  );
+  useEffect(() => void gettingReady.load(), [gettingReady]);
   useRestoreFocus(QAM_VIEW.installed, restoreRows && shown);
   const offered = useResource(installWow.wizard.availability, shown ? MACHINE_KEY : null).data;
   const downloads = installWow.download ?? defaultDownload;
@@ -71,7 +100,12 @@ export function FindWowWidget({
   const anchor = useRef<HTMLDivElement>(null);
   useRefocusWhenLost(QAM_VIEW.installed, anchor, `${download?.phase}/${busy}`);
   if (!shown) {
-    return null;
+    // The card's installation is listed already: only the card getting ready shows.
+    return readying ? (
+      <PanelSection>
+        <GettingReadyRows store={gettingReady} />
+      </PanelSection>
+    ) : null;
   }
   return (
     <div ref={anchor}>
@@ -105,6 +139,7 @@ export function FindWowWidget({
             </div>
           </PanelSectionRow>
         )}
+        <GettingReadyRows store={gettingReady} />
         <PanelSectionRow>
           <DialogButton
             onClick={() =>
