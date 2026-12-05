@@ -5,7 +5,8 @@ import { descriptionStyle, inlineSpinnerStyle } from "../steamTheme";
 import { QAM_VIEW } from "../qamState";
 import type { AddonSession } from "../addonSession";
 import type { AddWowFolderDeps } from "../addWowFolder";
-import { FocusRow, focusTarget, useRefocusWhenLost, useRestoreFocus } from "./FocusSlot";
+import { FocusRow, focusTarget, useRefocusWhenLost } from "./FocusSlot";
+import { rememberedFocus, requestFocus, restoreFocus } from "../focusMemory";
 import { RowChevron } from "./RowGlyph";
 import { busyIcon } from "./settings/common";
 import { runAddWowFolder } from "./addWowFolderUi";
@@ -20,6 +21,7 @@ import {
   type CardsGettingReadyStore,
 } from "../cardsGettingReady";
 import { gettingReadyText } from "../steamLaunch";
+import wowdeckLogo from "../assets/wowdeck-logo.webp";
 
 interface Props {
   installationCount: number;
@@ -57,15 +59,59 @@ function GettingReadyRows({ store }: { store: CardsGettingReadyStore }) {
   ));
 }
 
+/** One of Set up WoW's rows (focus keys in QAM_VIEW.installed): Install WoW and the download's rows under its key, Find WoW installations, Add WoW folder. */
+const setupWowRow = (key: string) =>
+  key === INSTALL_WOW_ROW.key ||
+  key.startsWith(`${INSTALL_WOW_ROW.key}.`) ||
+  key === "findWow" ||
+  key === "addWowFolder";
+
 /**
- * Where Set up WoW's illustration goes (#417): above Install WoW, at the top
- * of the section. The owner supplies the art; until it exists nothing
- * renders here. The box it gets: 300 × 97 CSS px, bleeding to both edges of
- * the 300 px QAM panel (16 px past the rows' 268 px column on each side,
- * the inset `PanelSectionRow` gives its rows), in the 3840 × 1240 shape of
- * the hero art Steam's game page shows above its Install button.
+ * Where focus lands when Set up WoW opens: the row it was on, when that is
+ * one of the widget's; otherwise its first row, Install WoW when offered,
+ * else Find WoW installations. Install WoW shows once its availability is
+ * read, so the request waits for it (requestFocus keeps it pending).
+ * DEVICE kaptan 2026-12-05: restoring only the remembered row focused
+ * nothing on the first open after a plugin reload (none remembered) and on
+ * an open whose remembered row was an addon row that is gone.
  */
-const SETUP_WOW_ILLUSTRATION: ReactNode = null;
+function useOpeningFocus(enabled: boolean, notOffered: boolean): void {
+  const view = QAM_VIEW.installed;
+  useEffect(() => {
+    if (!enabled) return;
+    const key = rememberedFocus(view);
+    if (key !== undefined && setupWowRow(key)) restoreFocus(view);
+    else requestFocus(view, INSTALL_WOW_ROW.key);
+    // Once per mount: later changes of `enabled` must not pull focus.
+  }, [view]);
+  useEffect(() => {
+    // Install WoW won't show: the first row is Find WoW installations.
+    if (enabled && notOffered && rememberedFocus(view) === INSTALL_WOW_ROW.key) {
+      requestFocus(view, "findWow");
+    }
+  }, [notOffered]);
+}
+
+/**
+ * Set up WoW's illustration (#417), the owner's WoWDeck logo: above Install
+ * WoW, at the top of the section, the way Steam's game page shows its hero
+ * art above Install. 300 × 97 CSS px, bleeding to both edges of the 300 px
+ * QAM panel (16 px past the rows' 268 px column on each side, the inset
+ * `PanelSectionRow` gives its rows); drawn at 3× (900 × 291) for sharpness.
+ * Decorative: no alt text, never focusable.
+ */
+const SETUP_WOW_ILLUSTRATION: ReactNode = (
+  <img
+    src={wowdeckLogo}
+    alt=""
+    style={{
+      display: "block",
+      width: "calc(100% + 32px)",
+      margin: "0 -16px",
+      aspectRatio: "300 / 97",
+    }}
+  />
+);
 
 /**
  * Set up WoW, where a player without an installation lands: Install WoW
@@ -97,8 +143,9 @@ export function FindWowWidget({
     () => gettingReady.get().length > 0,
   );
   useEffect(() => void gettingReady.load(), [gettingReady]);
-  useRestoreFocus(QAM_VIEW.installed, restoreRows && shown);
-  const offered = useResource(installWow.wizard.availability, shown ? MACHINE_KEY : null).data;
+  const availability = useResource(installWow.wizard.availability, shown ? MACHINE_KEY : null);
+  const offered = availability.data;
+  useOpeningFocus(restoreRows && shown, offered === false || availability.error !== null);
   const downloads = installWow.download ?? defaultDownload;
   const { download, read, readError, busy } = useSyncExternalStore(
     downloads.subscribe,

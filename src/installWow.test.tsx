@@ -79,7 +79,7 @@ const { createInstallDownload } = await import("./installDownload");
 const { createBattleNetShortcut } = await import("./battleNetShortcut");
 const { createShortcutArtwork } = await import("./shortcutArtwork");
 const { createEventRouter } = await import("./engineLink");
-const { rememberedFocus, forgetFocus } = await import("./focusMemory");
+const { rememberedFocus, rememberFocus, forgetFocus } = await import("./focusMemory");
 const { QAM_VIEW } = await import("./qamState");
 const { BATTLE_NET_ROWS, BRANDING_ROWS, CLIENT_ROWS, FOLDER_ROWS, RUN_ROWS, openInstallWowModal } =
   await import("./components/InstallWowModal");
@@ -264,6 +264,33 @@ describe("Install WoW in the Set up WoW widget", () => {
     expect(buttons()).toEqual(["Install WoW", "Find WoW installations", "Add WoW folder"]);
     expect(qamAction(container, "Install WoW").hasAttribute("data-primary")).toBe(true);
     expect(container.textContent).toContain("Sets up Battle.net and downloads the game");
+  });
+
+  // DEVICE kaptan 2026-12-05: the first open after a reload, and one whose remembered row was an addon row, focused nothing.
+  test.each([
+    ["nothing is remembered", null],
+    ["the remembered row is an addon row that is gone", "addon:123"],
+  ])("opens on Install WoW when %s", async (_, remembered) => {
+    forgetFocus(QAM_VIEW.installed);
+    if (remembered) rememberFocus(QAM_VIEW.installed, remembered);
+    const { wizard } = wizardOn({ "install.available": { available: true } });
+    await renderWidget(wizard);
+
+    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow");
+  });
+
+  test("opens on Find WoW installations when Install WoW isn't offered, and on its own remembered row", async () => {
+    forgetFocus(QAM_VIEW.installed);
+    const droidDeck = wizardOn({ "install.available": { available: false } });
+    await renderWidget(droidDeck.wizard);
+    expect(rememberedFocus(QAM_VIEW.installed)).toBe("findWow");
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    rememberFocus(QAM_VIEW.installed, "addWowFolder");
+    const deck = wizardOn({ "install.available": { available: true } });
+    await renderWidget(deck.wizard);
+    expect(rememberedFocus(QAM_VIEW.installed)).toBe("addWowFolder");
   });
 
   test("hides Install WoW on DroidDeck, when the availability read fails, and with an installation", async () => {
