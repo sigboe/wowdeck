@@ -21,7 +21,7 @@ import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
 export interface CardReadyDeps {
   runner: Pick<PrefixRunner, "run">;
   /** This machine's records of cards and their shortcuts (StateStore installWowCards). */
-  cards: { list(): { appId: number; mount: string; name?: string }[] };
+  cards: { find(appId: number): { mount: string; name?: string } | undefined };
   /** The shortcuts whose card's setup hasn't ended, kept across engine restarts (StateStore). */
   pending: { list(): number[]; set(appId: number, pending: boolean): void };
   /** Whether a folder can be reached now, bounded by a timeout (availabilityProbe). */
@@ -57,7 +57,7 @@ export class CardReady {
   /** Engine start: run again each setup an earlier engine left going, while its card is in. */
   async resume(): Promise<void> {
     for (const appId of this.deps.pending.list()) {
-      const record = this.deps.cards.list().find((card) => card.appId === appId);
+      const record = this.deps.cards.find(appId);
       if (!record?.name || !(await this.deps.reachable(cardPrefix(record.mount)))) {
         log({ cardReady: "dropped", appId });
         this.deps.pending.set(appId, false);

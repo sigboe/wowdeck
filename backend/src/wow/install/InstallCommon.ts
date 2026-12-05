@@ -9,6 +9,8 @@ import { AGENT_HANDOFF_CODES, type PlayOwner } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { type InstallableWowClient, installableWowClient } from "../clients";
 
+/** The WoW folder's name, as Battle.net names it: the default one and the one at the top of a card. */
+export const WOW_FOLDER = "World of Warcraft";
 /** Battle.net's own folder inside a prefix, as setup's `--installpath` names it. */
 export const BATTLE_NET_DIR = ["pfx", "drive_c", "Program Files (x86)", "Battle.net"];
 /** Where Battle.net keeps its config in a prefix (spike #367). */

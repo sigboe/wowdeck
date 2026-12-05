@@ -9,6 +9,7 @@
 import type { FoundInstallation, Installation, InstallationAvailability, InstallationPreferences } from "../../api/contracts";
 import type { RemovedInstallation, WowInstallation } from "../models";
 import { movedPath, type StateStore } from "../storage/StateStore";
+import type { FolderMove } from "../install/CardMove";
 import { InstallationUnavailableError, NotFoundError, ValidationError } from "../errors";
 import { join } from "node:path";
 import { isDirectory } from "../fs/safe-fs";
@@ -233,7 +234,7 @@ export class InstallationService {
    * It keeps its id, so its addon records, selection and links stay with
    * it, and detection at the new path finds it, not a new one (#idAt).
    */
-  move(moves: { from: string; to: string }[]): void {
+  move(moves: FolderMove[]): void {
     const installations = this.store.installations.map((i) => ({ ...i, location: movedPath(i.location, moves) }));
     const removed = this.store.removedInstallations.map((r) => ({ ...r, location: movedPath(r.location, moves) }));
     this.store.setInstallations(installations, removed);

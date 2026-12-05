@@ -63,8 +63,8 @@ export interface InstallWowDeps extends ClientDownloadDeps {
    */
   cards?: {
     add(appId: number, mount: string, cardId: string, name: string): void;
-    mount(appId: number): string | null;
-    list(): { appId: number; mount: string; cardId?: string }[];
+    /** The card shortcut `appId` belongs to; undefined when it is no card Battle.net's. */
+    find(appId: number): { mount: string; cardId?: string } | undefined;
   };
 }
 
@@ -119,7 +119,7 @@ export class InstallWow {
       startFor: (appId) => this.#startAgentFor(appId),
       through: (agent, work) => this.#throughAgent(agent, work),
       compatData: (appId) => this.#compatData(appId),
-      card: (appId) => this.deps.cards?.mount(appId) ?? null,
+      card: (appId) => this.#cardMount(appId),
     });
   }
 
@@ -137,11 +137,10 @@ export class InstallWow {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up Battle.net itself");
     const compatRoot = await this.deps.compatRoot();
     if (!compatRoot) return { battleNets: [] };
-    const cards = this.deps.cards?.list() ?? [];
     const found = new Map<number, ExistingBattleNet>();
     for (const shortcut of await this.deps.steamShortcuts()) {
       if (found.has(shortcut.appId)) continue;
-      const record = cards.find((card) => card.appId === shortcut.appId);
+      const record = this.deps.cards?.find(shortcut.appId);
       const onCard = record ? await this.#cardBattleNet(record) : null;
       // A card Battle.net's shortcut has no prefix of its own in compatdata (ADR 0025).
       if (record && !onCard) continue;
@@ -251,7 +250,7 @@ export class InstallWow {
   async cardBranding(appId: number, branding: unknown): Promise<{ appId: number }> {
     if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
     if (!isShortcutBranding(branding)) throw new EngineError("invalid_request", "Not a branding and one of its artwork sets");
-    const record = this.deps.cards?.list().find((card) => card.appId === appId);
+    const record = this.deps.cards?.find(appId);
     if (!record) throw new EngineError("not_a_card", "This machine set up no card Battle.net for this shortcut");
     const found = await findCardMarker(record.mount);
     if (!found || found.marker.cardId !== record.cardId) {
@@ -372,7 +371,7 @@ export class InstallWow {
 
   /** Start a fresh Agent helper in appId's prefix: it is the running one while it starts, and stays so once it runs. */
   async #startAgent(appId: number): Promise<RunningAgent> {
-    const card = this.deps.cards?.mount(appId) ?? null;
+    const card = this.#cardMount(appId);
     const agent: RunningAgent = { appId, card, helper: null, forms: new Map() };
     this.#agent = agent;
     try {
@@ -453,8 +452,13 @@ export class InstallWow {
     if (this.#busy) throw new EngineError("busy", "A prefix is already being made");
   }
 
+  /** The mount of the card shortcut `appId`'s Battle.net is on; null for one on internal storage. */
+  #cardMount(appId: number): string | null {
+    return this.deps.cards?.find(appId)?.mount ?? null;
+  }
+
   async #compatData(appId: number): Promise<string> {
-    const mount = this.deps.cards?.mount(appId);
+    const mount = this.#cardMount(appId);
     if (mount) return cardPrefix(mount);
     const compatRoot = await this.deps.compatRoot();
     if (!compatRoot) throw new EngineError("steam_missing", "No Steam folder was found");

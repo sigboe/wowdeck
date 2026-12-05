@@ -16,7 +16,7 @@ import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { ArtworkSetId, BrandingId, ShortcutBranding } from "../../api/contracts";
 import { isShortcutBranding } from "./Brandings";
-import { BATTLE_NET_CONFIG, BATTLE_NET_DIR } from "./InstallCommon";
+import { BATTLE_NET_CONFIG, BATTLE_NET_DIR, WOW_FOLDER } from "./InstallCommon";
 import { isRecord } from "./Shapes";
 
 /** The marker's file name in the WoW folder. */
@@ -113,9 +113,6 @@ export async function readCardMarker(mount: string, wowFolder: string): Promise<
   return { branding: branding as BrandingId, artworkSet: artworkSet as ArtworkSetId, prefix, cardId, prefixPath };
 }
 
-/** The WoW folder Install WoW offers at the top of a card (WowFolders). */
-export const CARD_WOW_FOLDER = "World of Warcraft";
-
 /**
  * The card mounted at `mount`'s WoW folder and its marker; null when it has
  * none. The folder is `<card>/World of Warcraft`, or one the player picked
@@ -124,7 +121,7 @@ export const CARD_WOW_FOLDER = "World of Warcraft";
  * folder on the card, not a link off it (rule 6).
  */
 export async function findCardMarker(mount: string): Promise<{ wowFolder: string; marker: ReadCardMarker } | null> {
-  for (const wowFolder of [join(mount, CARD_WOW_FOLDER), await installPathOn(mount)]) {
+  for (const wowFolder of [join(mount, WOW_FOLDER), await installPathOn(mount)]) {
     if (wowFolder === null || !(await onCard(mount, wowFolder))) continue;
     // A link where the WoW folder would be leads off the card.
     if (!(await lstat(wowFolder).then((s) => s.isDirectory(), () => false))) continue;

@@ -82,8 +82,10 @@ function engine({ saved = shortcut(), inSteam = [] as { appId: number; name: str
         cardIds.set(appId, cardId);
         cardNames.set(appId, name);
       },
-      mount: (appId) => cards.get(appId) ?? null,
-      list: () => [...cards].map(([appId, mount]) => ({ appId, mount, cardId: cardIds.get(appId)! })),
+      find: (appId) => {
+        const mount = cards.get(appId);
+        return mount === undefined ? undefined : { mount, cardId: cardIds.get(appId)! };
+      },
     },
     progress: () => {},
     completed: (event) => completed(event),
@@ -413,7 +415,7 @@ function agentEngine(options: FakeAgentOptions & { saved?: SavedDownload } = {})
     compatRoot: async () => COMPAT,
     prefixes: { add: () => {}, has: (appId) => appId === APPID },
     card: async (folder) => (folder === WOW_FOLDER ? { mount: CARD, name: "WoWCard" } : null),
-    cards: { add: () => {}, mount: (appId) => (appId === APPID ? CARD : null), list: () => [{ appId: APPID, mount: CARD }] },
+    cards: { add: () => {}, find: (appId) => (appId === APPID ? { mount: CARD } : undefined) },
     progress: () => {},
     completed: () => {},
     download: (event) => {

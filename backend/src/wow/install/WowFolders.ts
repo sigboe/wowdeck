@@ -10,7 +10,7 @@ import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type { PlayOwner, WowFolderChoice } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { type CardDevices, cardName } from "../installation/CardName";
-import { log, refuseOnDroidDeck } from "./InstallCommon";
+import { log, refuseOnDroidDeck, WOW_FOLDER } from "./InstallCommon";
 import { assertWowFolder, NotAFolder } from "./PartialClient";
 import { isFolder } from "./Shapes";
 
@@ -49,9 +49,6 @@ export const FILESYSTEM = {
 
 /** Filesystems a WoW folder on a card may use: Linux ones, which keep Proton's file names and modes. */
 const LINUX_FILESYSTEMS: ReadonlySet<number> = new Set([FILESYSTEM.ext4, FILESYSTEM.btrfs, FILESYSTEM.xfs, FILESYSTEM.f2fs]);
-
-/** The WoW folder's name, as Battle.net names it. */
-const WOW_FOLDER = "World of Warcraft";
 
 export class WowFolders {
   constructor(private deps: WowFoldersDeps) {}

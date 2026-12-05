@@ -407,6 +407,9 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     availabilityFollowUp.flipped(installation, availability));
 
   const steam = new InstallationDetector({ homeDir });
+  // Where removable drives mount, and the name WoWDeck shows for a card mounted there (GLOSSARY: Card).
+  const mediaRoot = config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT;
+  const nameOfCard = (mount: string) => cardName(mount, CARD_DEVICES);
   // Checked once: DroidDeck doesn't come or go within an engine's session.
   const playOwner = detectPlayOwner(config.systemRoot ?? "/");
   const linkedGames = new LinkedGameList(
@@ -431,15 +434,15 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     // Only a linked game's page says which card to insert, as only its page launches.
     async (appId) => linkedGames.isLinked(appId)
       ? cardOut(appId, {
-        record: (id) => store.installWowCards().find((card) => card.appId === id),
+        record: (id) => store.installWowCard(id),
         reachable: async (path) => (await availability(path)) === "available",
-        cardName: (mount) => cardName(mount, CARD_DEVICES),
+        cardName: nameOfCard,
       })
       : null,
   );
   const wowFolders = new WowFolders({
     homeDir,
-    mediaRoot: config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT,
+    mediaRoot,
     playOwner,
     statfs,
     devices: CARD_DEVICES,
@@ -449,7 +452,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   // An adopted card's Battle.net, re-synced to this machine in the background (ADR 0025, #422).
   const cardReady = new CardReady({
     runner: prefixRunner,
-    cards: { list: () => store.installWowCards() },
+    cards: { find: (appId) => store.installWowCard(appId) },
     pending: {
       list: () => store.installWowCardsGettingReady(),
       set: (appId, pending) => store.setInstallWowCardGettingReady(appId, pending),
@@ -462,9 +465,9 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   // Adopt (ADR 0021, 0025): a card set up on another machine gets its shortcut here.
   const cardAdopt = new CardAdopt({
     playOwner,
-    mediaRoot: config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT,
+    mediaRoot,
     homeDir,
-    cardName: (mount) => cardName(mount, CARD_DEVICES),
+    cardName: nameOfCard,
     cards: {
       list: () => store.installWowCards(),
       add: (appId, mount, cardId, name) => store.addInstallWowCard(appId, mount, cardId, name),
@@ -481,9 +484,9 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   });
   // A card at a new mount path (ADR 0025, #423): its record, folder and installations follow it.
   const cardMove = new CardMove({
-    mediaRoot: config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT,
+    mediaRoot,
     homeDir,
-    cardName: (mount) => cardName(mount, CARD_DEVICES),
+    cardName: nameOfCard,
     cards: {
       list: () => store.installWowCards(),
       add: (appId, mount, cardId, name) => store.addInstallWowCard(appId, mount, cardId, name),
@@ -505,8 +508,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     card: async (folder) => (await wowFolders.card(folder)) ?? (await cardAdopt.card(folder)),
     cards: {
       add: (appId, mount, cardId, name) => store.addInstallWowCard(appId, mount, cardId, name),
-      mount: (appId) => store.installWowCards().find((card) => card.appId === appId)?.mount ?? null,
-      list: () => store.installWowCards(),
+      find: (appId) => store.installWowCard(appId),
     },
     progress: (event) => server.emit("install.progress", event),
     completed: (event) => server.emit("install.setupCompleted", event),

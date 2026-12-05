@@ -31,7 +31,7 @@ test("a setup whose end can't be saved still ends: the card leaves the list, Pla
   try {
     const ready = new CardReady({
       runner: { run: () => new Promise((resolve) => (end = resolve)) },
-      cards: { list: () => [] },
+      cards: { find: () => undefined },
       pending: {
         list: () => [],
         set: (_appId, pending) => {
