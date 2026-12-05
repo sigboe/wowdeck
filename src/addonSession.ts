@@ -36,6 +36,11 @@ import { retryRecoveredToast, verifiedToast } from "./recovery";
  */
 export interface AddonSessionState {
   installations: Installation[];
+  /**
+   * The engine has answered with the installation list at least once: until
+   * then an empty list means "not read yet", not "no WoW" (#426).
+   */
+  installationsRead: boolean;
   /** The engine's active installation; the addon list belongs to it. */
   selectedId: string | null;
   addons: Addon[];
@@ -232,6 +237,7 @@ export interface AddonSession extends Pick<Store<AddonSessionState>, "get" | "su
 export function createAddonSession(deps: AddonSessionDeps): AddonSession {
   const store = createStore<AddonSessionState>({
     installations: [],
+    installationsRead: false,
     selectedId: null,
     addons: [],
     loads: 0,
@@ -358,7 +364,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       // The engine is the single source of truth for the active
       // installation; never derived from list order.
       const selectedId = installations.find((i) => i.selected)?.id ?? null;
-      store.patch({ installations, selectedId });
+      store.patch({ installations, installationsRead: true, selectedId });
     } catch {
       // engine not ready
     }
@@ -592,7 +598,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
     installationsChanged(installations) {
       const before = store.get();
       const selectedId = installations.find((i) => i.selected)?.id ?? before.selectedId;
-      store.patch({ installations, selectedId });
+      store.patch({ installations, installationsRead: true, selectedId });
       const after = store.get();
       if (
         before.selectedId === selectedId &&

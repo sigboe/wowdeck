@@ -266,31 +266,32 @@ describe("Install WoW in the Set up WoW widget", () => {
     expect(container.textContent).toContain("Sets up Battle.net and downloads the game");
   });
 
-  // DEVICE kaptan 2026-12-05: the first open after a reload, and one whose remembered row was an addon row, focused nothing.
+  // DEVICE kaptan 2026-12-05: the first open after a reload focused nothing.
+  // My Addons' rows keep their own focus view (#426), so a remembered addon row is no Set up row.
   test.each([
     ["nothing is remembered", null],
-    ["the remembered row is an addon row that is gone", "addon:123"],
+    ["My Addons remembers an addon row", "addon:123"],
   ])("opens on Install WoW when %s", async (_, remembered) => {
-    forgetFocus(QAM_VIEW.installed);
+    forgetFocus(QAM_VIEW.setup);
     if (remembered) rememberFocus(QAM_VIEW.installed, remembered);
     const { wizard } = wizardOn({ "install.available": { available: true } });
     await renderWidget(wizard);
 
-    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow");
+    expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow");
   });
 
   test("opens on Find WoW installations when Install WoW isn't offered, and on its own remembered row", async () => {
-    forgetFocus(QAM_VIEW.installed);
+    forgetFocus(QAM_VIEW.setup);
     const droidDeck = wizardOn({ "install.available": { available: false } });
     await renderWidget(droidDeck.wizard);
-    expect(rememberedFocus(QAM_VIEW.installed)).toBe("findWow");
+    expect(rememberedFocus(QAM_VIEW.setup)).toBe("findWow");
 
     await act(async () => root.unmount());
     root = createRoot(container);
-    rememberFocus(QAM_VIEW.installed, "addWowFolder");
+    rememberFocus(QAM_VIEW.setup, "addWowFolder");
     const deck = wizardOn({ "install.available": { available: true } });
     await renderWidget(deck.wizard);
-    expect(rememberedFocus(QAM_VIEW.installed)).toBe("addWowFolder");
+    expect(rememberedFocus(QAM_VIEW.setup)).toBe("addWowFolder");
   });
 
   test("hides Install WoW on DroidDeck, when the availability read fails, and with an installation", async () => {
@@ -423,13 +424,13 @@ describe("moving through Install WoW", () => {
 
   test("B on the first page closes the wizard and focus goes back to Install WoW", async () => {
     const { wizard } = wizardOn(live([RETAIL, CLASSIC_ERA]));
-    forgetFocus(QAM_VIEW.installed);
+    forgetFocus(QAM_VIEW.setup);
     await openFromWidget(wizard);
 
     await pressB();
 
     expect(modal()).toBeNull();
-    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow");
+    expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow");
   });
 
   test("the wizard keeps its place while the QAM panel under it is gone (G4)", async () => {
@@ -1046,7 +1047,7 @@ describe("Start: Battle.net, then the download", () => {
 
   test("on the last page B closes the wizard and focus goes back to Install WoW; reopened, it is back on the last page while the engine downloads, and on page 1 once it doesn't", async () => {
     const { wizard, fake } = wizardOn(running());
-    forgetFocus(QAM_VIEW.installed);
+    forgetFocus(QAM_VIEW.setup);
     await toStart(wizard);
     await press("Start");
     await setupEvents(fake).done();
@@ -1056,7 +1057,7 @@ describe("Start: Battle.net, then the download", () => {
 
     await pressB();
     expect(modal()).toBeNull();
-    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow");
+    expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow");
 
     fake.answers["install.downloadState"] = { download: downloadIn("downloading") };
     await openFromWidget(wizard);

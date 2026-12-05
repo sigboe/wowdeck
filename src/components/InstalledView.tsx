@@ -30,7 +30,7 @@ import {
 import { updateAllRow } from "../text";
 import { UpdateAllRow } from "./UpdateAllRow";
 import { STEAM, descriptionStyle } from "../steamTheme";
-import { QAM_VIEW } from "../qamState";
+import { MY_ADDONS_FIRST_ROW, QAM_VIEW } from "../qamState";
 import { addonSession } from "../session";
 import { recoveryNeededFor } from "../addonSession";
 import { installedDetails } from "../installedDetails";
@@ -176,7 +176,7 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
                 disabled={loading}
                 onClick={() => void addonSession.refreshFromProviders()}
                 onOKActionDescription="Check for updates"
-                {...focusTarget(VIEW, "refresh")}
+                {...focusTarget(VIEW, MY_ADDONS_FIRST_ROW.refresh)}
               >
                 {loading ? <Spinner style={{ width: "1em" }} /> : <FaSync />}
               </DialogButton>

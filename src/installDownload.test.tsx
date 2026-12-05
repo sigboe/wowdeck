@@ -47,7 +47,7 @@ beforeEach(() => {
   });
   container = dom.window.document.getElementById("root")!;
   root = createRoot(container);
-  forgetFocus(QAM_VIEW.installed);
+  forgetFocus(QAM_VIEW.setup);
   modals.length = 0;
 });
 
@@ -454,7 +454,7 @@ describe("Pause, Resume and Cancel in the widget", () => {
       "install.cancel": { result: { download: at({ phase: "cancelled" }) }, error: null },
     });
     await widget.render();
-    rememberFocus(QAM_VIEW.installed, "installWow.cancel");
+    rememberFocus(QAM_VIEW.setup, "installWow.cancel");
 
     await press("Cancel");
     expect(widget.confirms.map(({ title, description }) => ({ title, description }))).toEqual([
@@ -468,11 +468,11 @@ describe("Pause, Resume and Cancel in the widget", () => {
     // It opens a confirmation, so its row carries the chevron (S39).
     expect(button("Cancel").querySelector("svg")).not.toBeNull();
     // The modal unmounted the panel (G4): Keep download brings focus back to Cancel (S36).
-    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow.cancel");
+    expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow.cancel");
 
     await act(async () => widget.confirms[0]!.ok());
     // Confirmed, Cancel goes with the download: focus lands where the progress was.
-    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow");
+    expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow");
     expect(widget.fake.log).toContain("install.cancel {}");
     expect(text()).not.toContain("Classic Era");
     expect(buttons()).toEqual(["Install WoW", "Find WoW installations", "Add WoW folder"]);
@@ -507,19 +507,19 @@ describe("focus as the download moves on", () => {
   test("focus on a button that goes with the phase falls back to the progress row", async () => {
     const widget = widgetOn(DOWNLOADING);
     await widget.render();
-    rememberFocus(QAM_VIEW.installed, "installWow.toggle");
+    rememberFocus(QAM_VIEW.setup, "installWow.toggle");
 
     await widget.emit(at({ phase: "checking" }));
-    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow");
+    expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow");
   });
 
   test("focus on a button that stays is left where it is", async () => {
     const widget = widgetOn(DOWNLOADING);
     await widget.render();
-    rememberFocus(QAM_VIEW.installed, "installWow.cancel");
+    rememberFocus(QAM_VIEW.setup, "installWow.cancel");
 
     await widget.emit(at({ phase: "paused", pausedBy: "gameplay" }));
-    expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow.cancel");
+    expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow.cancel");
   });
 });
 

@@ -2,7 +2,7 @@ import { DialogButtonPrimary, Field, PanelSection, PanelSectionRow, Spinner } fr
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { FaSearchLocation } from "react-icons/fa";
 import { descriptionStyle, inlineSpinnerStyle } from "../steamTheme";
-import { QAM_VIEW } from "../qamState";
+import { INSTALL_WOW_ROW, QAM_VIEW } from "../qamState";
 import type { AddonSession } from "../addonSession";
 import type { AddWowFolderDeps } from "../addWowFolder";
 import { FocusRow, focusTarget, useRefocusWhenLost } from "./FocusSlot";
@@ -13,7 +13,7 @@ import { runAddWowFolder } from "./addWowFolderUi";
 import { installWow as defaultInstallWow, MACHINE_KEY, type InstallWowStore } from "../installWow";
 import { installDownload as defaultDownload, type InstallDownloadStore } from "../installDownload";
 import { downloadInProgress } from "../installRun";
-import { INSTALL_WOW_ROW, openInstallWowModal } from "./InstallWowModal";
+import { openInstallWowModal } from "./InstallWowModal";
 import { InstallProgress, type InstallProgressProps } from "./InstallProgress";
 import { useResource } from "../useResource";
 import {
@@ -59,28 +59,19 @@ function GettingReadyRows({ store }: { store: CardsGettingReadyStore }) {
   ));
 }
 
-/** One of Set up WoW's rows (focus keys in QAM_VIEW.installed): Install WoW and the download's rows under its key, Find WoW installations, Add WoW folder. */
-const setupWowRow = (key: string) =>
-  key === INSTALL_WOW_ROW.key ||
-  key.startsWith(`${INSTALL_WOW_ROW.key}.`) ||
-  key === "findWow" ||
-  key === "addWowFolder";
-
 /**
- * Where focus lands when Set up WoW opens: the row it was on, when that is
- * one of the widget's; otherwise its first row, Install WoW when offered,
- * else Find WoW installations. Install WoW shows once its availability is
- * read, so the request waits for it (requestFocus keeps it pending).
- * DEVICE kaptan 2026-12-05: restoring only the remembered row focused
- * nothing on the first open after a plugin reload (none remembered) and on
- * an open whose remembered row was an addon row that is gone.
+ * Where focus lands when Set up WoW opens: the row it was on (Set up's own
+ * focus view holds only its rows, #426); otherwise its first row, Install
+ * WoW when offered, else Find WoW installations. Install WoW shows once its
+ * availability is read, so the request waits for it (requestFocus keeps it
+ * pending). DEVICE kaptan 2026-12-05: restoring only the remembered row
+ * focused nothing on the first open after a plugin reload (none remembered).
  */
 function useOpeningFocus(enabled: boolean, notOffered: boolean): void {
-  const view = QAM_VIEW.installed;
+  const view = QAM_VIEW.setup;
   useEffect(() => {
     if (!enabled) return;
-    const key = rememberedFocus(view);
-    if (key !== undefined && setupWowRow(key)) restoreFocus(view);
+    if (rememberedFocus(view) !== undefined) restoreFocus(view);
     else requestFocus(view, INSTALL_WOW_ROW.key);
     // Once per mount: later changes of `enabled` must not pull focus.
   }, [view]);
@@ -111,15 +102,16 @@ const SETUP_WOW_ILLUSTRATION: ReactNode = (
 );
 
 /**
- * Set up WoW, where a player without an installation lands: Install WoW
+ * Set up WoW, the Set up tab a player without an installation lands on
+ * (#426): Install WoW
  * first, as Steam's primary button (owner, 2026-12-05: Steam's game page
  * puts its blue Install under the hero art), then Find WoW installations
  * and Add WoW folder as the rows Options shows (the same flows). While
  * Install WoW's client download is under way its progress takes Install
  * WoW's place (and its focus), with Pause, Resume and Cancel as rows; once
- * the download registered its installation the widget gives way to My
- * Addons. While an adopted card's Battle.net is getting ready (#422) the
- * widget says so, also above My Addons when the card's installation is
+ * the download registered its installation the panel moves on to My Addons
+ * (qamTabs.ts). While an adopted card's Battle.net is getting ready (#422)
+ * the widget says so, also above My Addons when the card's installation is
  * already listed, and goes once it is ready.
  */
 export function FindWowWidget({
@@ -158,7 +150,7 @@ export function FindWowWidget({
   // out, Install WoW comes back after a cancel): focus left on nothing
   // goes back to the remembered row.
   const anchor = useRef<HTMLDivElement>(null);
-  useRefocusWhenLost(QAM_VIEW.installed, anchor, `${download?.phase}/${busy}`);
+  useRefocusWhenLost(QAM_VIEW.setup, anchor, `${download?.phase}/${busy}`);
   if (!shown) {
     // The card's installation is listed already: only the card getting ready shows.
     return readying ? (
@@ -213,12 +205,12 @@ export function FindWowWidget({
           </PanelSectionRow>
         )}
         {read === "failed" && (
-          <FocusRow view={QAM_VIEW.installed} id="installWow.read">
+          <FocusRow view={QAM_VIEW.setup} id="installWow.read">
             <Field focusable label="Try again" onClick={() => void downloads.load()} />
           </FocusRow>
         )}
         {/* Options' rows (InstallationsSection), with this view's focus keys. */}
-        <FocusRow view={QAM_VIEW.installed} id="findWow">
+        <FocusRow view={QAM_VIEW.setup} id="findWow">
           <Field
             focusable
             label="Find WoW installations"
@@ -241,7 +233,7 @@ export function FindWowWidget({
           </PanelSectionRow>
         )}
         <GettingReadyRows store={gettingReady} />
-        <FocusRow view={QAM_VIEW.installed} id="addWowFolder">
+        <FocusRow view={QAM_VIEW.setup} id="addWowFolder">
           <Field
             focusable
             label="Add WoW folder"
@@ -251,7 +243,7 @@ export function FindWowWidget({
               </span>
             }
             onClick={() =>
-              void runAddWowFolder(QAM_VIEW.installed, "addWowFolder", [], session, addFolderDeps)
+              void runAddWowFolder(QAM_VIEW.setup, "addWowFolder", [], session, addFolderDeps)
             }
             onOKActionDescription="Choose folder"
           >

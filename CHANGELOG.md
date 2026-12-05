@@ -15,7 +15,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ### Changed
 
-- My Addons' Find WoW is now Set up WoW, with Find WoW installations and Add WoW folder as rows like in Options.
+- With no WoW yet, a Set up tab replaces My Addons and Get Addons, with Find WoW installations and Add WoW folder as rows like in Options.
 
 ### Fixed
 

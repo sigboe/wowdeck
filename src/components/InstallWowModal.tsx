@@ -29,7 +29,7 @@ import {
   type Room,
   type WizardStep,
 } from "../installWow";
-import { QAM_VIEW } from "../qamState";
+import { INSTALL_WOW_ROW } from "../qamState";
 import { wowdeckSharedStyleCss } from "../sharedStyles";
 import { STEAM, STEAM_FONT, descriptionStyle } from "../steamTheme";
 import { formatBytes } from "../text";
@@ -39,9 +39,6 @@ import { SETUP_STEPS, StepRows } from "./BattleNetSetupView";
 import { FactLine } from "./FactLine";
 import { RowGlyph } from "./RowGlyph";
 import { ScrollBuffer } from "./ScrollBuffer";
-
-/** Find WoW's button that opens the wizard; focus goes back to it on close (S36). */
-export const INSTALL_WOW_ROW = { view: QAM_VIEW.installed, key: "installWow" } as const;
 
 /** The client rows' focus memory: B from the next page lands on the chosen client (S21). */
 export const CLIENT_ROWS = "installWow.client";
