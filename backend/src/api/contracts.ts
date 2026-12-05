@@ -1079,7 +1079,9 @@ export type CardGettingReady = { appId: number; name: string };
  * A card shortcut whose card is in at a new mount path (ADR 0025, #423):
  * its saved exe, start folder or launch option still points into the card's
  * prefix at the old path. `exe`, `startDir` and `launchOptions` are what
- * they should be (install.launcher's answer for the card, unquoted). `name`:
+ * they should be (install.launcher's answer for the card, unquoted). The
+ * launch option is the saved one with only its `STEAM_COMPAT_DATA_PATH`
+ * part pointing at the card's prefix: options the player added stay. `name`:
  * the name WoWDeck shows for the card (GLOSSARY: Card).
  */
 export type MovedCard = {
@@ -1305,7 +1307,9 @@ export type InstallableClient = {
  * "card" is the folder at the top of a removable drive formatted for Linux,
  * and `card` the name to show for it (GLOSSARY: Card): its label, or "SD
  * card" or "USB drive" without one, never the mount folder's name, which is
- * the UUID for an unlabelled card; "custom" is the player's pick.
+ * the UUID for an unlabelled card; "custom" is the player's pick, with
+ * `card` set too when it is on such a drive: any WoW folder on a card gets
+ * the card's own Battle.net (ADR 0025).
  * `exists` is false while nothing is there yet (the Agent makes it).
  * `freeBytes` is the free space on the drive that would hold the folder,
  * read on the folder or, when it is absent, its nearest existing parent;
@@ -1869,7 +1873,8 @@ export interface MethodMap {
    * helper (about 15 s). In a card's prefix (ADR 0025) every Wine process
    * takes 60–70 s to start and the Agent up to about 2 minutes to answer
    * (spike #367), so the helper there waits up to 5 minutes for the Agent
-   * and the answer can take up to 7 minutes. One helper runs at a time. A failure leaves nothing
+   * and the engine up to about 7 minutes (AgentHelper CARD_START_MS) for
+   * the answer. One helper runs at a time. A failure leaves nothing
    * running and is never retried.
    * `error.code`: "invalid_request", "not_on_droiddeck", "unknown_prefix"
    * (Install WoW didn't make this prefix, nor did install.useBattleNet

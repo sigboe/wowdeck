@@ -13,6 +13,7 @@ import { AddonRecords, type AddonCommitEvidence, type AddonRecordsState, normali
 import { realStageFs, type FsStage, type StageFs } from "../fs/StageFs";
 import { UNREADABLE_STATE_MARKER } from "../addons/TransactionMarker";
 import { readSavedDownload, type SavedDownload } from "../install/ClientDownload";
+import type { FolderMove } from "../install/CardMove";
 import { isShortcutAppId } from "../install/Shapes";
 
 /** One settings write: the settings before and after it. */
@@ -230,7 +231,7 @@ export class StateStore {
    * folder `from`, or one below it, is recorded at `to` instead, all at
    * once, so two cards that swapped paths swap their folders.
    */
-  moveInstallWowFolders(moves: { from: string; to: string }[]): void {
+  moveInstallWowFolders(moves: FolderMove[]): void {
     const state = this.load();
     if (!state.installWowFolders?.length) return;
     state.installWowFolders = state.installWowFolders.map((entry) => ({ ...entry, folder: movedPath(entry.folder, moves) }));
@@ -240,6 +241,12 @@ export class StateStore {
   /** The card Battle.nets' shortcuts and their cards (EngineState.installWowCards). */
   installWowCards(): InstallWowCard[] {
     return (this.load().installWowCards ?? []).map((entry) => ({ ...entry }));
+  }
+
+  /** The card shortcut `appId` belongs to; undefined when it is no card Battle.net's. */
+  installWowCard(appId: number): InstallWowCard | undefined {
+    const entry = this.load().installWowCards?.find((card) => card.appId === appId);
+    return entry && { ...entry };
   }
 
   /** Record the card a card Battle.net's shortcut belongs to (one per shortcut); written at once, like the prefixes. */
@@ -501,9 +508,8 @@ function downloadFrom(stored: unknown): Pick<EngineState, "installWowDownload"> 
   return saved ? { installWowDownload: saved } : {};
 }
 
-/** Stored removed installations, malformed entries dropped; nothing when there are none. */
 /** `path` at its new place when it is one of `moves`' folders or below one; as it is otherwise. */
-export function movedPath(path: string, moves: { from: string; to: string }[]): string {
+export function movedPath(path: string, moves: FolderMove[]): string {
   for (const { from, to } of moves) {
     if (path === from) return to;
     if (path.startsWith(`${from}/`)) return to + path.slice(from.length);
@@ -511,6 +517,7 @@ export function movedPath(path: string, moves: { from: string; to: string }[]): 
   return path;
 }
 
+/** Stored removed installations, malformed entries dropped; nothing when there are none. */
 function removedFrom(stored: unknown): Pick<EngineState, "removedInstallations"> {
   const removed = (Array.isArray(stored) ? stored : []).filter(
     (entry: Partial<RemovedInstallation> | null): entry is RemovedInstallation =>

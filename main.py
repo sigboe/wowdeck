@@ -45,8 +45,11 @@ REQUEST_TIMEOUT = 120.0
 # Requests that start Blizzard's Agent helper. In a card's prefix (ADR 0025)
 # every Wine process takes 60-70 s to start and the Agent answered about
 # 105 s after its start (spike #367), so the engine waits up to 400 s for
-# it (AgentHelper.ts, CARD_READY_POLLS) and bounds these itself.
-AGENT_START_TIMEOUT = 450.0
+# it (AgentHelper.ts, CARD_START_MS), and install.resume then makes one
+# Agent call of up to 100 s (AGENT_CALL_MS). The engine bounds both itself;
+# this deadline leaves 100 s over for the reads between its waits on a slow
+# card (backend/tests/install-wow-card.test.ts checks the sum).
+AGENT_START_TIMEOUT = 600.0
 AGENT_START_REQUESTS = frozenset({"install.agentStart", "install.resume"})
 RESTART_MIN_DELAY = 1.0
 RESTART_MAX_DELAY = 30.0

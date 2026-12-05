@@ -10,22 +10,20 @@
  * The shortcut is the frontend's to rewrite (Steam's client API): this
  * module lists each card shortcut whose saved exe, start folder or launch
  * option doesn't point into its card's prefix at the card's mount, with
- * what they should be. A card moved back to a machine that already adopted
+ * what they should be. Of the launch option only the prefix part
+ * (`STEAM_COMPAT_DATA_PATH="…"`) is compared and rewritten: options the
+ * player added stay. A card moved back to a machine that already adopted
  * it takes the same path.
  *
  * Only cards with WoWDeck's marker move, and only by their card id. A card
  * id found at two mounts at once (a copied card) moves neither.
  */
 
-import { lstat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import type { MovedCard, SavedShortcut } from "../../api/contracts";
-import { cardLauncher, readCardMarker } from "./CardMarker";
-import { log } from "./InstallCommon";
+import { cardLauncher, findCardMarker, withCardPrefix } from "./CardMarker";
+import { log, type Serial } from "./InstallCommon";
 import { mediaMounts } from "./WowFolders";
-
-/** The WoW folder at the top of a card (WowFolders). */
-const WOW_FOLDER = "World of Warcraft";
 
 /** A folder that moved, and where to. */
 export interface FolderMove {
@@ -50,49 +48,50 @@ export interface CardMoveDeps {
   installations: { move(moves: FolderMove[]): void };
   /** The shortcut read-back (ShortcutReadBack). */
   shortcuts: { find(appId: number): Promise<SavedShortcut | null> };
+  /** Card record changes, one at a time; shared with CardAdopt. */
+  serial: Serial;
 }
 
 export class CardMove {
-  /** The follow going on now; a later one waits for it, then reads the records again. */
-  #following: Promise<unknown> = Promise.resolve();
-
   constructor(private deps: CardMoveDeps) {}
 
   /**
    * Move what this machine keeps about each recorded card that is in now at
-   * another mount path. Answers whether anything moved. One at a time: an
-   * unmount and a mount that settle together move a card once.
+   * another mount path. Answers whether anything moved. One at a time, also
+   * with adopt's record changes: an unmount and a mount that settle
+   * together move a card once, and a record adopt replaced meanwhile isn't
+   * written back.
    */
   follow(): Promise<boolean> {
-    const next = this.#following.then(() => this.#follow(), () => this.#follow());
-    this.#following = next.catch(() => undefined);
-    return next;
+    return this.deps.serial.run(() => this.#follow());
   }
 
   async #follow(): Promise<boolean> {
     const records = this.deps.cards.list();
     const known = new Set(records.map((record) => record.cardId).filter((id) => id !== undefined));
     if (known.size === 0) return false;
-    // Each recorded card id in now, by where it is.
-    const at = new Map<string, string[]>();
+    // Each recorded card id in now, by where it is, with its WoW folder there.
+    const at = new Map<string, { mount: string; wowFolder: string }[]>();
     for (const mount of await mediaMounts(this.deps.mediaRoot, this.deps.homeDir)) {
-      const cardId = await this.#cardIdAt(mount);
-      if (cardId && known.has(cardId)) at.set(cardId, [...(at.get(cardId) ?? []), mount]);
+      const found = await findCardMarker(mount);
+      const cardId = found?.marker.cardId;
+      if (found && cardId && known.has(cardId)) at.set(cardId, [...(at.get(cardId) ?? []), { mount, wowFolder: found.wowFolder }]);
     }
     const moves: FolderMove[] = [];
     for (const record of records) {
-      const mounts = record.cardId ? at.get(record.cardId) : undefined;
+      const found = record.cardId ? at.get(record.cardId) : undefined;
       // Not in, still where it was, or in twice: nothing to follow.
-      if (!record.cardId || mounts?.length !== 1 || mounts[0] === record.mount) continue;
-      const mount = mounts[0];
+      if (!record.cardId || found?.length !== 1 || found[0]!.mount === record.mount) continue;
+      const { mount, wowFolder } = found[0]!;
       this.deps.cards.add(record.appId, mount, record.cardId, await this.deps.cardName(mount));
-      if (!moves.some((move) => move.from === record.mount)) moves.push({ from: record.mount, to: mount });
+      // The WoW folder sits at the same place on the card, wherever the card mounts.
+      const from = join(record.mount, relative(mount, wowFolder));
+      if (!moves.some((move) => move.from === from)) moves.push({ from, to: wowFolder });
       log({ card: "moved", appId: record.appId });
     }
     if (moves.length === 0) return false;
-    const folders = moves.map(({ from, to }) => ({ from: join(from, WOW_FOLDER), to: join(to, WOW_FOLDER) }));
-    this.deps.folders.move(folders);
-    this.deps.installations.move(folders);
+    this.deps.folders.move(moves);
+    this.deps.installations.move(moves);
     return true;
   }
 
@@ -104,7 +103,8 @@ export class CardMove {
       const saved = await this.deps.shortcuts.find(record.appId);
       // A shortcut the player removed stays removed.
       if (!saved) continue;
-      const target = cardLauncher(record.mount);
+      // Only the prefix part of the launch option follows the card; what the player added stays.
+      const target = { ...cardLauncher(record.mount), launchOptions: withCardPrefix(saved.launchOptions, record.mount) };
       if (unquoted(saved.exe) === target.exe && unquoted(saved.startDir) === target.startDir && saved.launchOptions === target.launchOptions) continue;
       cards.push({ appId: record.appId, name: record.name ?? (await this.deps.cardName(record.mount)), ...target });
     }
@@ -113,10 +113,7 @@ export class CardMove {
 
   /** The card id in the marker of the card mounted at `mount`; null when it has none. */
   async #cardIdAt(mount: string): Promise<string | null> {
-    const folder = join(mount, WOW_FOLDER);
-    // A link where the WoW folder would be leads off the card (CardAdopt).
-    if (!(await lstat(folder).then((s) => s.isDirectory(), () => false))) return null;
-    return (await readCardMarker(mount, folder))?.cardId ?? null;
+    return (await findCardMarker(mount))?.marker.cardId ?? null;
   }
 }
 

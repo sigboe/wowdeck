@@ -21,6 +21,7 @@ import { blizzardLocale, blizzardRegion } from "./blizzardLocale";
 import { systemClock, type Clock } from "./clock";
 import { engine } from "./engineLink";
 import { backendErrorMessage } from "./errors";
+import { pluginToast } from "./toast";
 import { createInstallRun } from "./installRun";
 import { shortcutArtwork } from "./shortcutArtwork";
 import { createKeyedResource, type KeyedResource } from "./keyedResource";
@@ -116,7 +117,7 @@ export interface InstallWowDeps {
   openBattleNet: (appId: number) => boolean;
   /**
    * Rename the shortcut Install WoW made through Steam, once Steam saved it;
-   * a card's may take the card's name after it. False when it didn't (the
+   * a card's has the card's name after it. False when it didn't (the
    * branding page).
    */
   renameShortcut: (appId: number, name: string, card?: SetupCard) => Promise<boolean>;
@@ -124,6 +125,8 @@ export interface InstallWowDeps {
   fillArtwork: (appId: number, branding: ShortcutBranding) => Promise<unknown>;
   /** What Steam says about the player's language and country. */
   steam: SteamLocaleSource;
+  /** Tell the player something the wizard's pages don't show (pluginToast). */
+  toast: (title: string, body?: string) => void;
 }
 
 export function createInstallWow({
@@ -134,6 +137,7 @@ export function createInstallWow({
   renameShortcut,
   fillArtwork,
   steam,
+  toast,
 }: InstallWowDeps) {
   /** Never on DroidDeck; a failed read reads as not offered. */
   const availability: KeyedResource<boolean> = createKeyedResource<boolean>({
@@ -223,6 +227,7 @@ export function createInstallWow({
     setup,
     rename: renameShortcut,
     artwork: fillArtwork,
+    toast,
   });
 
   let state: WizardState = FIRST_PAGE;
@@ -488,11 +493,12 @@ export function createInstallWow({
 
 export type InstallWowStore = ReturnType<typeof createInstallWow>;
 
-/** The card a WoW folder choice is on (ADR 0025): a card's offered folder; null for any other. */
+/**
+ * The card a WoW folder choice is on (ADR 0025): a card's offered folder,
+ * or a Custom pick on a card; null for internal storage.
+ */
 function setupCard(choice: WowFolderChoice | null): SetupCard | null {
-  return choice?.kind === "card" && choice.card !== undefined
-    ? { folder: choice.folder, name: choice.card }
-    : null;
+  return choice?.card !== undefined ? { folder: choice.folder, name: choice.card } : null;
 }
 
 /**
@@ -515,4 +521,5 @@ export const installWow = createInstallWow({
   renameShortcut: (appId, name, card) => battleNetShortcut.rename(appId, name, card),
   fillArtwork: (appId, branding) => shortcutArtwork.fill(appId, branding),
   steam: steamLocale,
+  toast: pluginToast,
 });

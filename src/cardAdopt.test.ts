@@ -2,7 +2,6 @@ import { describe, expect, mock, test } from "bun:test";
 import type { AdoptableCard, MovedCard } from "../backend/src/api/contracts";
 import { createBattleNetShortcut, type ShortcutApps } from "./battleNetShortcut";
 import { createShortcutArtwork, type ArtworkApps } from "./shortcutArtwork";
-import type { SteamGame } from "./steamLibrary";
 import { createFakeEngine, settle } from "./testSupport/fakeEngine";
 
 // The plugin's own toast; every test hands adopt its own.
@@ -36,9 +35,9 @@ interface Saved {
 /**
  * Steam's client API with its library: AddShortcut hands out an appid, the
  * setters change what `shortcuts.vdf` holds, and the art setters take
- * every slot. Shortcuts the player already has are in `library`.
+ * every slot.
  */
-function fakeSteam(library: SteamGame[] = []) {
+function fakeSteam() {
   const shortcuts = new Map<number, Saved>();
   const calls: string[] = [];
   let next = APP_ID;
@@ -71,7 +70,6 @@ function fakeSteam(library: SteamGame[] = []) {
     apps,
     calls,
     shortcuts,
-    library: () => [...library, ...[...shortcuts].map(([appId, { name }]) => ({ appId, name }))],
   };
 }
 
@@ -80,13 +78,8 @@ function fakeSteam(library: SteamGame[] = []) {
  * install.adopt records one, install.launcher points into the card's
  * prefix, and install.shortcut reads Steam's saved shortcut back.
  */
-function fixture({
-  cards = [card],
-  library = [] as SteamGame[],
-  adoptFails = false,
-  moved = [] as MovedCard[],
-} = {}) {
-  const steam = fakeSteam(library);
+function fixture({ cards = [card], adoptFails = false, moved = [] as MovedCard[] } = {}) {
+  const steam = fakeSteam();
   /** The engine's records: each card id with the shortcut it made. */
   const recorded = new Map<string, number>();
   const fake = createFakeEngine({
@@ -128,7 +121,11 @@ function fixture({
       };
     },
     "install.adopt": ({ appId, card: folder, findWow }) => {
-      if (adoptFails) return { result: null, error: { code: "shortcut_missing", message: "no" } };
+      if (adoptFails) {
+        const message =
+          "[shortcut_missing] Steam didn't save the card's shortcut with its launch option";
+        return { result: null, error: { code: "shortcut_missing", message } };
+      }
       const cardId = cards.find((c) => c.folder === folder)!.cardId;
       const known = recorded.get(cardId);
       if (known !== undefined && (findWow !== true || steam.shortcuts.has(known))) {
@@ -159,7 +156,6 @@ function fixture({
         apps: () => steam.apps,
         rpc: fake.rpc,
         wait,
-        library: steam.library,
       }),
       artwork: createShortcutArtwork({ apps: () => steam.apps, rpc: fake.rpc, wait }),
       toast: (title, body = "") => void toasts.push(body ? `${title} | ${body}` : title),
@@ -176,7 +172,7 @@ describe("adopting a card set up on another machine", () => {
 
     const saved = f.steam.shortcuts.get(APP_ID)!;
     expect({ ...saved, art: [...saved.art].sort() }).toEqual({
-      name: "World of Warcraft Classic",
+      name: "World of Warcraft Classic (WoWCard)",
       exe: `"${BATTLE_NET}/Battle.net Launcher.exe"`,
       startDir: `"${BATTLE_NET}"`,
       launchOptions: LAUNCH_OPTIONS,
@@ -190,15 +186,6 @@ describe("adopting a card set up on another machine", () => {
     expect(f.fake.paramsOf("install.artwork").map((p) => p?.branding)).toEqual(
       Array(4).fill(card.branding),
     );
-    expect(f.toasts).toEqual(["Added World of Warcraft Classic to your library | From WoWCard"]);
-  });
-
-  test("puts the card's name after the branding's when another shortcut already has it", async () => {
-    const f = fixture({ library: [{ appId: 2596113170, name: "World of Warcraft Classic" }] });
-
-    await f.adopt.run();
-
-    expect(f.steam.shortcuts.get(APP_ID)?.name).toBe("World of Warcraft Classic (WoWCard)");
     expect(f.toasts).toEqual([
       "Added World of Warcraft Classic (WoWCard) to your library | From WoWCard",
     ]);
@@ -210,7 +197,7 @@ describe("adopting a card set up on another machine", () => {
     await Promise.all([f.adopt.run(), f.adopt.run()]);
     await f.adopt.run();
 
-    expect(f.steam.calls).toEqual(["AddShortcut World of Warcraft Classic"]);
+    expect(f.steam.calls).toEqual(["AddShortcut World of Warcraft Classic (WoWCard)"]);
     expect(f.toasts).toHaveLength(1);
   });
 
@@ -221,7 +208,7 @@ describe("adopting a card set up on another machine", () => {
     f.fake.emit({ event: "install.adoptable", params: { cards: [card] } });
     for (let i = 0; i < 20; i++) await settle();
 
-    expect(f.steam.calls).toEqual(["AddShortcut World of Warcraft Classic"]);
+    expect(f.steam.calls).toEqual(["AddShortcut World of Warcraft Classic (WoWCard)"]);
     stop();
   });
 
@@ -243,17 +230,19 @@ describe("adopting a card set up on another machine", () => {
     expect(f.toasts).toHaveLength(2);
   });
 
-  test("a shortcut the engine won't record goes again, and the player is told", async () => {
+  test("a shortcut the engine won't record goes again, and the player is told why", async () => {
     const f = fixture({ adoptFails: true });
 
     await f.adopt.run();
 
     expect(f.steam.shortcuts.size).toBe(0);
     expect(f.steam.calls).toEqual([
-      "AddShortcut World of Warcraft Classic",
+      "AddShortcut World of Warcraft Classic (WoWCard)",
       `RemoveShortcut ${APP_ID}`,
     ]);
-    expect(f.toasts).toEqual(["Couldn't add WoW from WoWCard"]);
+    expect(f.toasts).toEqual([
+      "Couldn't add WoW from WoWCard | Steam didn't save the card's shortcut with its launch option",
+    ]);
   });
 
   test("a Steam that can't create the shortcut records nothing, and the player is told", async () => {
@@ -362,11 +351,11 @@ describe("an adopted shortcut the player removed", () => {
   test("Find WoW installations recreates it once, with the branding, art and card's prefix, and leaves the toast to Find WoW", async () => {
     const f = await adoptedThenRemoved();
 
-    expect(await f.adopt.findWow()).toEqual(["World of Warcraft Classic"]);
+    expect(await f.adopt.findWow()).toEqual(["World of Warcraft Classic (WoWCard)"]);
     expect(await f.adopt.findWow()).toEqual([]);
     await f.adopt.run();
 
-    expect(f.steam.calls).toEqual(["AddShortcut World of Warcraft Classic"]);
+    expect(f.steam.calls).toEqual(["AddShortcut World of Warcraft Classic (WoWCard)"]);
     const saved = f.steam.shortcuts.get(NEW_APP_ID)!;
     expect(saved.launchOptions).toBe(LAUNCH_OPTIONS);
     expect(saved.compatTool).toBe("proton_experimental");

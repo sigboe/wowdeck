@@ -12,11 +12,11 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { ArtworkSetId, BrandingId, ShortcutBranding } from "../../api/contracts";
 import { isShortcutBranding } from "./Brandings";
-import { BATTLE_NET_DIR } from "./InstallCommon";
+import { BATTLE_NET_CONFIG, BATTLE_NET_DIR, WOW_FOLDER } from "./InstallCommon";
 import { isRecord } from "./Shapes";
 
 /** The marker's file name in the WoW folder. */
@@ -30,6 +30,21 @@ export function cardPrefix(mount: string): string {
 /** The launch option that sets a card Battle.net's shortcut's prefix (ADR 0025). */
 export function cardLaunchOptions(mount: string): string {
   return `STEAM_COMPAT_DATA_PATH="${cardPrefix(mount)}" %command%`;
+}
+
+/** The prefix part of a launch option: `STEAM_COMPAT_DATA_PATH="…"`, or unquoted. */
+const COMPAT_DATA_PATH = /STEAM_COMPAT_DATA_PATH=(?:"[^"]*"|\S*)/;
+
+/**
+ * The launch option `saved` with its prefix part set to the card mounted
+ * at `mount` (ADR 0025), whatever else the player added kept as it is.
+ * Without a prefix part, the card's goes in front of Steam's command.
+ */
+export function withCardPrefix(saved: string, mount: string): string {
+  const part = `STEAM_COMPAT_DATA_PATH="${cardPrefix(mount)}"`;
+  if (COMPAT_DATA_PATH.test(saved)) return saved.replace(COMPAT_DATA_PATH, () => part);
+  if (saved.includes("%command%")) return `${part} ${saved}`;
+  return saved.trim() ? `${cardLaunchOptions(mount)} ${saved.trim()}` : cardLaunchOptions(mount);
 }
 
 /**
@@ -96,6 +111,41 @@ export async function readCardMarker(mount: string, wowFolder: string): Promise<
   const prefixPath = resolve(wowFolder, prefix);
   if (!(await onCard(mount, prefixPath))) return null;
   return { branding: branding as BrandingId, artworkSet: artworkSet as ArtworkSetId, prefix, cardId, prefixPath };
+}
+
+/**
+ * The card mounted at `mount`'s WoW folder and its marker; null when it has
+ * none. The folder is `<card>/World of Warcraft`, or one the player picked
+ * elsewhere on the card, which the card Battle.net's DefaultInstallPath
+ * names as `W:/<its path on the card>` (InstallWow). Either must be a
+ * folder on the card, not a link off it (rule 6).
+ */
+export async function findCardMarker(mount: string): Promise<{ wowFolder: string; marker: ReadCardMarker } | null> {
+  for (const wowFolder of [join(mount, WOW_FOLDER), await installPathOn(mount)]) {
+    if (wowFolder === null || !(await onCard(mount, wowFolder))) continue;
+    // A link where the WoW folder would be leads off the card.
+    if (!(await lstat(wowFolder).then((s) => s.isDirectory(), () => false))) continue;
+    const marker = await readCardMarker(mount, wowFolder);
+    if (marker) return { wowFolder, marker };
+  }
+  return null;
+}
+
+/** The folder on the card at `mount` its Battle.net's DefaultInstallPath names (`W:/…`); null for none or one off the card. */
+async function installPathOn(mount: string): Promise<string | null> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(join(cardPrefix(mount), ...BATTLE_NET_CONFIG), "utf8"));
+  } catch {
+    return null;
+  }
+  const client = isRecord(parsed) ? parsed.Client : null;
+  const install = isRecord(client) ? client.Install : null;
+  const path = isRecord(install) ? install.DefaultInstallPath : null;
+  if (typeof path !== "string" || !/^w:[\\/]/i.test(path)) return null;
+  const parts = path.slice(3).split(/[\\/]/).filter((part) => part !== "" && part !== ".");
+  if (parts.length === 0 || parts.includes("..")) return null;
+  return join(mount, ...parts);
 }
 
 /** Rewrite the branding and artwork set of the marker in `wowFolder`; false when it has no marker. */

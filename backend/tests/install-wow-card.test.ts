@@ -13,6 +13,7 @@ import type { EventMap, InstallDownload, SavedShortcut } from "../src/api/contra
 import type { SavedDownload } from "../src/wow/install/ClientDownload";
 import { installHandlers } from "../src/api/handlers/install";
 import { JsonlServer } from "../src/bridge/jsonl";
+import { AGENT_CALL_MS, CARD_START_MS } from "../src/wow/install/AgentHelper";
 import { InstallWow } from "../src/wow/install/InstallWow";
 import type { PrefixRunner, ProtonRun } from "../src/wow/install/PrefixRunner";
 import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
@@ -73,15 +74,18 @@ function engine({ saved = shortcut(), inSteam = [] as { appId: number; name: str
     runner: { run: (run) => runner.run(run), processes: (c) => runner.processes(c), stop: (c) => runner.stop(c) },
     compatRoot: async () => COMPAT,
     prefixes: { add: (appId) => void registered.push(appId), has: (appId) => registered.includes(appId) },
-    card: async (folder) => (folder === WOW_FOLDER ? { mount: CARD, name: "WoWCard" } : null),
+    // Any folder on the card is the card's (WowFolders.card): the offered one or a Custom pick.
+    card: async (folder) => (folder === CARD || folder.startsWith(`${CARD}/`) ? { mount: CARD, name: "WoWCard" } : null),
     cards: {
       add: (appId, mount, cardId, name) => {
         cards.set(appId, mount);
         cardIds.set(appId, cardId);
         cardNames.set(appId, name);
       },
-      mount: (appId) => cards.get(appId) ?? null,
-      list: () => [...cards].map(([appId, mount]) => ({ appId, mount, cardId: cardIds.get(appId)! })),
+      find: (appId) => {
+        const mount = cards.get(appId);
+        return mount === undefined ? undefined : { mount, cardId: cardIds.get(appId)! };
+      },
     },
     progress: () => {},
     completed: (event) => completed(event),
@@ -318,7 +322,7 @@ describe("a card's Battle.net (install.setupBattleNet with a card)", () => {
     expect(job?.card).toEqual({ folder: WOW_FOLDER, name: "WoWCard" });
   });
 
-  test("a folder that isn't a card's offered WoW folder is refused before anything starts", async () => {
+  test("a folder that isn't on a card is refused before anything starts", async () => {
     const e = engine();
 
     const refused = await e.setup({ card: join(ROOT, "elsewhere/World of Warcraft") });
@@ -335,6 +339,43 @@ describe("a card's Battle.net (install.setupBattleNet with a card)", () => {
 
     expect(refused.error?.code).toBe("prefix_exists");
     expect(readFileSync(join(PREFIX, "pfx/system.reg"), "utf8")).toBe("kept");
+  });
+});
+
+describe("a WoW folder the player picked elsewhere on the card (Custom)", () => {
+  const PICKED = join(CARD, "Games/WoW");
+
+  test("gets the card's own Battle.net, which installs there as W:/<its path on the card>", async () => {
+    const e = engine();
+    let configAtSetup: string | null = null;
+    const run = e.runner.run;
+    e.runner.run = async (proton) => {
+      if (proton.headless) configAtSetup = existsSync(CONFIG) ? readFileSync(CONFIG, "utf8") : null;
+      return run(proton);
+    };
+
+    expect((await e.setup({ card: PICKED })).error).toBeNull();
+    expect(await e.done).toEqual({ appId: APPID, error: null });
+
+    expect(e.runs.map((run) => run.compatData)).toEqual([PREFIX, PREFIX]);
+    expect(JSON.parse(configAtSetup!)).toEqual({ Client: { Install: { DefaultInstallPath: "W:/Games/WoW" } } });
+    expect(e.cards.get(APPID)).toBe(CARD);
+  });
+
+  test("its marker names the card's prefix relative to it, and a second Install WoW finds the card's Battle.net there", async () => {
+    const e = engine({ inSteam: [{ appId: APPID, name: "World of Warcraft" }] });
+
+    await e.setup({ card: PICKED });
+    await e.done;
+
+    const written = JSON.parse(readFileSync(join(PICKED, "wowdeck.json"), "utf8"));
+    expect(written.prefix).toBe("../../WoWDeck/prefix");
+    expect(existsSync(MARKER)).toBe(false);
+    expect((await e.battleNets()).result).toEqual({
+      battleNets: [{ appId: APPID, name: "World of Warcraft", clients: [], cardFolder: PICKED }],
+    });
+    expect(await e.brand({ branding: "battle-net", set: "main" })).toEqual({ result: { appId: APPID }, error: null });
+    expect(JSON.parse(readFileSync(join(PICKED, "wowdeck.json"), "utf8"))).toMatchObject({ branding: "battle-net", artworkSet: "main" });
   });
 });
 
@@ -374,7 +415,7 @@ function agentEngine(options: FakeAgentOptions & { saved?: SavedDownload } = {})
     compatRoot: async () => COMPAT,
     prefixes: { add: () => {}, has: (appId) => appId === APPID },
     card: async (folder) => (folder === WOW_FOLDER ? { mount: CARD, name: "WoWCard" } : null),
-    cards: { add: () => {}, mount: (appId) => (appId === APPID ? CARD : null), list: () => [{ appId: APPID, mount: CARD }] },
+    cards: { add: () => {}, find: (appId) => (appId === APPID ? { mount: CARD } : undefined) },
     progress: () => {},
     completed: () => {},
     download: (event) => {
@@ -427,6 +468,26 @@ describe("the Agent helper in a card's Battle.net", () => {
 
     expect(e.agent.started).toHaveLength(1);
     expect(e.agent.agentRunning).toBe(true);
+  });
+});
+
+describe("how long a card's Agent start may take", () => {
+  /** main.py's deadline for install.agentStart and install.resume, in ms. */
+  const bridgeDeadlineMs = () => {
+    const main = readFileSync(join(import.meta.dir, "../../main.py"), "utf8");
+    return Number(/^AGENT_START_TIMEOUT = ([\d.]+)/m.exec(main)![1]) * 1000;
+  };
+
+  test("a helper that never comes up ends the start within the card's bound, plus the seconds its stop takes", async () => {
+    const e = agentEngine({ startsAfterMs: 3_600_000 });
+
+    expect((await e.start()).error?.code).toBe("agent_no_answer");
+
+    expect(e.agent.now).toBeLessThanOrEqual(CARD_START_MS + 5_000);
+  });
+
+  test("the bridge waits for the slowest card start plus a resume's update call, with a minute to spare", () => {
+    expect(bridgeDeadlineMs()).toBeGreaterThanOrEqual(CARD_START_MS + AGENT_CALL_MS + 60_000);
   });
 });
 

@@ -252,10 +252,7 @@ describe("a card's Battle.net shortcut (ADR 0025)", () => {
     launchOptions: onCard.launchOptions,
   });
 
-  function cardShortcut(
-    library: { appId: number; name: string }[],
-    saves: (name: string) => SavedShortcut | null,
-  ) {
+  function cardShortcut(saves: (name: string) => SavedShortcut | null) {
     const steam = fakeSteam();
     const fake = createFakeEngine({
       "install.launcher": { result: onCard, error: null },
@@ -269,17 +266,16 @@ describe("a card's Battle.net shortcut (ADR 0025)", () => {
       apps: () => steam.apps,
       rpc: fake.rpc,
       wait: fakeWait().wait,
-      library: () => library,
     });
     return { steam, fake, shortcut };
   }
 
   test("points it at Battle.net in the card's prefix, sets the launch option naming that prefix, and fixes Proton Experimental", async () => {
-    const { steam, fake, shortcut } = cardShortcut([], savedAs);
+    const { steam, fake, shortcut } = cardShortcut(savedAs);
 
     expect(await shortcut.create({ name: "World of Warcraft", card: CARD })).toEqual({
       ok: true,
-      shortcut: savedAs("World of Warcraft"),
+      shortcut: savedAs("World of Warcraft (WoWCard)"),
     });
     expect(fake.paramsOf("install.launcher")).toEqual([{ appId: APP_ID, card: CARD.folder }]);
     expect(steam.calls).toContainEqual(["SetShortcutLaunchOptions", APP_ID, onCard.launchOptions]);
@@ -288,7 +284,7 @@ describe("a card's Battle.net shortcut (ADR 0025)", () => {
   });
 
   test("a Steam that never saves the launch option doesn't count: the shortcut goes", async () => {
-    const { steam, shortcut } = cardShortcut([], (name) => ({
+    const { steam, shortcut } = cardShortcut((name) => ({
       ...savedAs(name),
       launchOptions: "",
     }));
@@ -312,11 +308,9 @@ describe("a card's Battle.net shortcut (ADR 0025)", () => {
     expect((await shortcut.create({ name: "World of Warcraft", card: CARD })).ok).toBe(false);
   });
 
-  test("when another shortcut already has the branding's name, the card's gets the card's name after it", async () => {
-    const { steam, shortcut } = cardShortcut(
-      [{ appId: 2552495226, name: "World of Warcraft" }],
-      savedAs,
-    );
+  test("the card's shortcut always has the card's name after the branding's, also with no other shortcut by that name", async () => {
+    // Story 11: whichever comes first, a card's shortcut and one on internal storage never share a name.
+    const { steam, shortcut } = cardShortcut(savedAs);
 
     expect(await shortcut.create({ name: "World of Warcraft", card: CARD })).toEqual({
       ok: true,
@@ -331,43 +325,24 @@ describe("a card's Battle.net shortcut (ADR 0025)", () => {
     ]);
   });
 
-  test("the name is taken whatever its case; another branding's name isn't", async () => {
-    const taken = cardShortcut([{ appId: 2552495226, name: "world of warcraft" }], savedAs);
-    const free = cardShortcut([{ appId: 2552495226, name: "World of Warcraft Classic" }], savedAs);
-
-    expect(await taken.shortcut.create({ name: "World of Warcraft", card: CARD })).toMatchObject({
-      shortcut: { name: "World of Warcraft (WoWCard)" },
-    });
-    expect(await free.shortcut.create({ name: "World of Warcraft", card: CARD })).toMatchObject({
-      shortcut: { name: "World of Warcraft" },
-    });
-  });
-
-  test("a rename on the branding page follows the same rule, never counting the card's own shortcut as taken", async () => {
-    const { steam, shortcut } = cardShortcut(
-      [
-        { appId: APP_ID, name: "World of Warcraft" },
-        { appId: 2552495226, name: "World of Warcraft Classic" },
-      ],
-      savedAs,
-    );
+  test("a rename on the branding page keeps the card's name after the new branding's", async () => {
+    const { steam, shortcut } = cardShortcut(savedAs);
 
     expect(await shortcut.rename(APP_ID, "World of Warcraft Classic", CARD)).toBe(true);
     expect(await shortcut.rename(APP_ID, "World of Warcraft", CARD)).toBe(true);
     expect(steam.calls.filter((c) => c[0] === "SetShortcutName")).toEqual([
       ["SetShortcutName", APP_ID, "World of Warcraft Classic (WoWCard)"],
-      ["SetShortcutName", APP_ID, "World of Warcraft"],
+      ["SetShortcutName", APP_ID, "World of Warcraft (WoWCard)"],
     ]);
   });
 
-  test("a shortcut on internal storage keeps the branding's name even when it is taken", async () => {
+  test("a shortcut on internal storage keeps the branding's own name", async () => {
     const steam = fakeSteam();
     const fake = engineWith({ "install.shortcut": { shortcut: saved } });
     const shortcut = createBattleNetShortcut({
       apps: () => steam.apps,
       rpc: fake.rpc,
       wait: fakeWait().wait,
-      library: () => [{ appId: 2552495226, name: request.name }],
     });
 
     expect(await shortcut.create(request)).toEqual({ ok: true, shortcut: saved });

@@ -7,7 +7,6 @@
 import type { SavedShortcut, SetupCard } from "../backend/src/api/contracts";
 import { engine } from "./engineLink";
 import type { Rpc } from "./services/envelope";
-import { listSteamShortcuts, type SteamGame } from "./steamLibrary";
 
 /** The part of `SteamClient.Apps` that creates a shortcut. */
 export interface ShortcutApps {
@@ -47,28 +46,16 @@ export interface BattleNetShortcutDeps {
   apps(): ShortcutApps | undefined;
   rpc: Rpc;
   wait(ms: number): Promise<void>;
-  /** The non-Steam shortcuts in Steam's library (steamLibrary.ts), for a card shortcut's name; none when absent. */
-  library?(): SteamGame[];
 }
 
 /**
- * A card shortcut's name (ADR 0025): the branding's name, or, when another
- * shortcut in the library already has it (whatever its case), the branding's
- * name with the card's name after it: "World of Warcraft (WoWCard)", so a
- * Battle.net on internal storage and one on a card can be told apart. The
- * shortcut `self` never counts as taken.
+ * A card shortcut's name (ADR 0025): the branding's name with the card's
+ * name after it, "World of Warcraft (WoWCard)", always. A Battle.net on
+ * internal storage keeps the branding's own name, so the two never share a
+ * name, whichever came first.
  */
-export function cardShortcutName(
-  name: string,
-  card: string,
-  library: SteamGame[],
-  self?: number,
-): string {
-  const wanted = name.toLocaleLowerCase();
-  const taken = library.some(
-    (game) => game.appId !== self && game.name.toLocaleLowerCase() === wanted,
-  );
-  return taken ? `${name} (${card})` : name;
+export function cardShortcutName(name: string, card: string): string {
+  return `${name} (${card})`;
 }
 
 /**
@@ -89,12 +76,7 @@ const quoted = (path: string) => `"${path}"`;
 const PLACEHOLDER_EXE = "/usr/bin/true";
 const PLACEHOLDER_START_DIR = "/tmp";
 
-export function createBattleNetShortcut({
-  apps,
-  rpc,
-  wait,
-  library = () => [],
-}: BattleNetShortcutDeps) {
+export function createBattleNetShortcut({ apps, rpc, wait }: BattleNetShortcutDeps) {
   /** The saved shortcut once it holds what was set, else null (not yet, or the read failed). */
   async function readBack(
     appId: number,
@@ -164,7 +146,7 @@ export function createBattleNetShortcut({
       if (!steam) return FAILED;
       const { card } = request;
       if (card && typeof steam.SetShortcutLaunchOptions !== "function") return FAILED;
-      const name = card ? cardShortcutName(request.name, card.name, library()) : request.name;
+      const name = card ? cardShortcutName(request.name, card.name) : request.name;
       let appId: number;
       try {
         appId = await steam.AddShortcut(name, PLACEHOLDER_EXE, PLACEHOLDER_START_DIR, "");
@@ -211,7 +193,7 @@ export function createBattleNetShortcut({
     async rename(appId: number, branded: string, card?: SetupCard): Promise<boolean> {
       const steam = apps();
       if (!steam) return false;
-      const name = card ? cardShortcutName(branded, card.name, library(), appId) : branded;
+      const name = card ? cardShortcutName(branded, card.name) : branded;
       try {
         steam.SetShortcutName(appId, name);
       } catch {
@@ -320,5 +302,4 @@ export const battleNetShortcut = createBattleNetShortcut({
   apps: steamShortcutApps,
   rpc: engine.rpc,
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  library: listSteamShortcuts,
 });

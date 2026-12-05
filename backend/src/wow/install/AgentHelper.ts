@@ -50,13 +50,17 @@ const READY_POLLS = 400;
  * Wine process took 60–70 s to start, so the helper itself comes up that
  * late, and the Agent answered about 105 s after the helper started it.
  * The helper gives the Agent CARD_ANSWER_MS, and a start waits for that
- * plus the helper's own start: 1 600 × 250 ms, under the bridge's
- * deadline for install.agentStart and install.resume (main.py).
+ * plus the helper's own start: CARD_START_MS (about 7 minutes). The
+ * bridge's deadline for install.agentStart and install.resume (main.py
+ * AGENT_START_TIMEOUT) covers that plus one Agent call, with room to spare.
  */
 const CARD_ANSWER_MS = 300_000;
-const CARD_READY_POLLS = 1600;
+export const CARD_START_MS = 400_000;
+const CARD_READY_POLLS = CARD_START_MS / POLL_MS;
 /** An Agent call: the helper's own HTTP timeouts total 80 s at most. */
 const CALL_POLLS = 400;
+/** How long the engine waits for one Agent call's answer. */
+export const AGENT_CALL_MS = CALL_POLLS * POLL_MS;
 /** How long a stopped helper gets to end by itself before the runner ends the prefix. */
 const STOP_POLLS = 20;
 

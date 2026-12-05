@@ -23,17 +23,14 @@
  */
 
 import { constants } from "node:fs";
-import { access, lstat } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import { join } from "node:path";
 import type { AdoptableCard, PlayOwner, SavedShortcut } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
-import { cardLaunchOptions, readCardMarker } from "./CardMarker";
-import { log, refuseOnDroidDeck } from "./InstallCommon";
+import { cardLaunchOptions, findCardMarker } from "./CardMarker";
+import { log, refuseOnDroidDeck, type Serial } from "./InstallCommon";
 import { isFolder, isShortcutAppId } from "./Shapes";
 import { mediaMounts } from "./WowFolders";
-
-/** The WoW folder at the top of a card (WowFolders). */
-const WOW_FOLDER = "World of Warcraft";
 
 export interface CardAdoptDeps {
   playOwner: PlayOwner;
@@ -57,6 +54,8 @@ export interface CardAdoptDeps {
   prefixes: { add(appId: number): void };
   /** Get the card's Battle.net ready in the background (CardReady). */
   ready: { start(appId: number, mount: string, name: string): void };
+  /** Card record changes, one at a time; shared with CardMove. */
+  serial: Serial;
 }
 
 /** An adoptable card, with its mount. */
@@ -87,6 +86,14 @@ export class CardAdopt {
     if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
     if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck adds its games itself");
+    // The records are read and changed in one turn, so a card's move never writes back one replaced here.
+    const card = await this.deps.serial.run(() => this.#record(appId, folder, findWow));
+    await this.deps.link(appId, card.folder);
+    return { appId };
+  }
+
+  /** Record the adoptable card whose WoW folder is `folder` with shortcut `appId`; throws when it can't be. */
+  async #record(appId: number, folder: string, findWow: boolean): Promise<Found> {
     const card = (await this.#found(findWow)).find((found) => found.folder === folder);
     if (!card || !card.writable) {
       log({ adopt: "refused", reason: card ? "not_writable" : "not_adoptable" });
@@ -107,8 +114,7 @@ export class CardAdopt {
     // Before the link's scan, so the first Play already finds the card getting ready. A card
     // adopted here before was made ready here already.
     if (!removed.length) this.deps.ready.start(appId, card.mount, card.name);
-    await this.deps.link(appId, card.folder);
-    return { appId };
+    return card;
   }
 
   /**
@@ -125,11 +131,10 @@ export class CardAdopt {
     }
     const found: Found[] = [];
     for (const mount of await mediaMounts(this.deps.mediaRoot, this.deps.homeDir)) {
-      const folder = join(mount, WOW_FOLDER);
-      // A link where the WoW folder would be leads off the card: not a card Install WoW set up.
-      if (!(await lstat(folder).then((s) => s.isDirectory(), () => false))) continue;
-      const marker = await readCardMarker(mount, folder);
-      if (!marker || known.has(marker.cardId)) continue;
+      // Its WoW folder at the top of the card, or where the player picked it on the card.
+      const onCard = await findCardMarker(mount);
+      if (!onCard || known.has(onCard.marker.cardId)) continue;
+      const { marker, wowFolder: folder } = onCard;
       found.push({
         cardId: marker.cardId,
         folder,

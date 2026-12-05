@@ -6,11 +6,11 @@
  */
 
 import { readdir, realpath, stat } from "node:fs/promises";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type { PlayOwner, WowFolderChoice } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { type CardDevices, cardName } from "../installation/CardName";
-import { log, refuseOnDroidDeck } from "./InstallCommon";
+import { log, refuseOnDroidDeck, WOW_FOLDER } from "./InstallCommon";
 import { assertWowFolder, NotAFolder } from "./PartialClient";
 import { isFolder } from "./Shapes";
 
@@ -50,9 +50,6 @@ export const FILESYSTEM = {
 /** Filesystems a WoW folder on a card may use: Linux ones, which keep Proton's file names and modes. */
 const LINUX_FILESYSTEMS: ReadonlySet<number> = new Set([FILESYSTEM.ext4, FILESYSTEM.btrfs, FILESYSTEM.xfs, FILESYSTEM.f2fs]);
 
-/** The WoW folder's name, as Battle.net names it. */
-const WOW_FOLDER = "World of Warcraft";
-
 export class WowFolders {
   constructor(private deps: WowFoldersDeps) {}
 
@@ -82,14 +79,17 @@ export class WowFolders {
   }
 
   /**
-   * The card whose WoW folder install.wowFolders offers as `folder`: the
-   * card's mount and the name WoWDeck shows for it; null for any other
-   * folder. A card's own Battle.net goes on that card (ADR 0025).
+   * The card a WoW folder `folder` is on, the one install.wowFolders offers
+   * or one the player picked (install.checkWowFolder): the card's mount and
+   * the name WoWDeck shows for it; null for a folder on internal storage,
+   * on a drive not formatted for Linux, or one either call refuses. A WoW
+   * folder on a card gets the card's own Battle.net (ADR 0025).
    */
   async card(folder: string): Promise<{ mount: string; name: string } | null> {
-    const { choices } = await this.list();
-    const offered = choices.find((choice) => choice.kind === "card" && choice.folder === folder);
-    return offered?.card === undefined ? null : { mount: dirname(folder), name: offered.card };
+    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
+    if (!isFolder(folder)) return null;
+    const usable = await refuseUnusable(folder).then(() => true, () => false);
+    return usable ? this.#cardOf(folder) : null;
   }
 
   /** install.checkWowFolder (contracts.ts). */
@@ -97,7 +97,17 @@ export class WowFolders {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
     if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
     await refuseUnusable(folder);
-    return { choice: { folder, kind: "custom", ...(await this.#drive(folder)) } };
+    const card = await this.#cardOf(folder);
+    return { choice: { folder, kind: "custom", ...(card ? { card: card.name } : {}), ...(await this.#drive(folder)) } };
+  }
+
+  /** The card formatted for Linux with `folder` below its mount, with its name; null when none has. */
+  async #cardOf(folder: string): Promise<{ mount: string; name: string } | null> {
+    for (const mount of await this.#mounts()) {
+      if (!below(mount, folder) || !LINUX_FILESYSTEMS.has(await this.#filesystem(mount))) continue;
+      return { mount, name: await cardName(mount, this.deps.devices) };
+    }
+    return null;
   }
 
   /** Whether `folder` is there, and the free space on the drive that would hold it. */
@@ -151,6 +161,12 @@ async function refuseUnusable(folder: string): Promise<void> {
 function inPrefix(path: string): boolean {
   const parts = path.split("/");
   return parts.some((part, i) => part === "compatdata" && parts[i + 2] === "pfx");
+}
+
+/** Whether `path` lies below `root`. */
+function below(root: string, path: string): boolean {
+  const inside = relative(root, path);
+  return inside !== "" && !inside.startsWith("..") && !isAbsolute(inside);
 }
 
 /** `path` itself when it is there, else its nearest parent that is; null when none is. */

@@ -188,6 +188,18 @@ describe("install.checkWowFolder", () => {
     expect(answer).toEqual({ result: { choice: { folder: picked, kind: "custom", exists: true, freeBytes: 120 * GB } }, error: null });
   });
 
+  test("names the card a folder the player picked on an ext4 card is on; a folder on an exFAT drive is no card's", async () => {
+    const mount = card("WoWCard", FILESYSTEM.ext4, 60 * GB);
+    const stick = card("Stick", FILESYSTEM.exfat, 30 * GB, { device: "sdb1" });
+
+    expect((await engine().check(join(mount, "Games/WoW"))).result).toEqual({
+      choice: { folder: join(mount, "Games/WoW"), kind: "custom", card: "WoWCard", exists: false, freeBytes: 60 * GB },
+    });
+    expect((await engine().check(join(stick, "Games/WoW"))).result).toEqual({
+      choice: { folder: join(stick, "Games/WoW"), kind: "custom", exists: false, freeBytes: 30 * GB },
+    });
+  });
+
   test("refuses a folder inside a Proton prefix, also through a link, saying why", async () => {
     const pfx = join(home, ".local/share/Steam/steamapps/compatdata/3434826859/pfx");
     mkdirSync(join(pfx, "drive_c/Games"), { recursive: true });
@@ -245,12 +257,21 @@ describe("the card a new Battle.net goes on (WowFolders.card, ADR 0025)", () => 
     expect(await wowFolders().card(join(mount, "World of Warcraft"))).toEqual({ mount, name: "WoWCard" });
   });
 
-  test("the default folder, a folder elsewhere on a card and a card the page leaves out are no card's", async () => {
+  test("a folder the player picked elsewhere on a card is that card's too: a WoW folder on a card gets the card's Battle.net", async () => {
+    const mount = card("WoWCard", FILESYSTEM.ext4, 60 * GB);
+
+    expect(await wowFolders().card(join(mount, "Games/World of Warcraft"))).toEqual({ mount, name: "WoWCard" });
+  });
+
+  test("the default folder, a folder a card refuses and a card the page leaves out are no card's", async () => {
     const mount = card("WoWCard", FILESYSTEM.ext4, 60 * GB);
     const stick = card("Stick", FILESYSTEM.exfat, 60 * GB, { device: "sdb1" });
+    mkdirSync(join(mount, "Real"));
+    symlinkSync(join(mount, "Real"), join(mount, "Linked"));
 
     expect(await wowFolders().card(DEFAULT())).toBeNull();
-    expect(await wowFolders().card(join(mount, "Games/World of Warcraft"))).toBeNull();
+    expect(await wowFolders().card(join(mount, "Linked"))).toBeNull();
     expect(await wowFolders().card(join(stick, "World of Warcraft"))).toBeNull();
+    expect(await wowFolders().card(join(stick, "Games/World of Warcraft"))).toBeNull();
   });
 });

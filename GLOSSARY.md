@@ -599,8 +599,9 @@ A shortcut the player made keeps its name.
 _Avoid_: theme, skin, art pack
 
 **Card**:
-An SD card or USB drive that holds a WoW folder. A card that Install WoW set up
-also holds its own Battle.net and WoWDeck's marker, which names the card with
+An SD card or USB drive that holds a WoW folder. A card that Install WoW set up,
+at the WoW folder it offers or at one picked through Custom, also holds its own
+Battle.net and WoWDeck's marker, which names the card with
 an id of its own. WoWDeck shows a card by its label, or as "SD card" or "USB
 drive" when it has none. The machine keeps that name with the card's shortcut.
 When the card turns up at a new mount path, after a relabel or in another mount
