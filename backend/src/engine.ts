@@ -465,6 +465,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     cards: {
       list: () => store.installWowCards(),
       add: (appId, mount, cardId, name) => store.addInstallWowCard(appId, mount, cardId, name),
+      remove: (appId) => store.removeInstallWowCard(appId),
     },
     shortcuts: shortcutReadBack,
     link: async (appId, wowFolder) => {

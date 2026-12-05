@@ -1730,9 +1730,15 @@ export interface MethodMap {
    * DroidDeck, which never adopts. The frontend creates each writable
    * card's shortcut (battleNetShortcut, with `folder` as the card) and then
    * calls install.adopt; a card that isn't `writable` gets no shortcut.
+   * A card whose shortcut the player removed in Steam stays removed: it
+   * isn't listed again on that machine, across inserts and restarts. With
+   * `findWow` (Find WoW installations asks), the list also holds each
+   * recorded card in now whose every recorded shortcut is gone from
+   * `shortcuts.vdf`, so its shortcut comes back, as a removed installation
+   * does.
    */
   "install.adoptable": {
-    params: Record<string, never>;
+    params: { findWow?: boolean };
     result: { cards: AdoptableCard[] };
   };
 
@@ -1749,9 +1755,13 @@ export interface MethodMap {
    * (no card with a marker at `card`, its card id is already recorded, or
    * its prefix isn't writable) or "shortcut_missing" (Steam didn't save
    * the shortcut with the card's launch option). Nothing is recorded then.
+   * With `findWow`, a recorded card whose shortcut the player removed is
+   * adopted again (install.adoptable with `findWow`): the new shortcut
+   * replaces the removed one's record and link. Its Battle.net was made
+   * ready here already, so no prefix setup runs.
    */
   "install.adopt": {
-    params: { appId: number; card: string };
+    params: { appId: number; card: string; findWow?: boolean };
     result: Settled<{ appId: number }>;
   };
 

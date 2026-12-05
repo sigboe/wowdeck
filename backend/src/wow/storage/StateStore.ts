@@ -253,6 +253,14 @@ export class StateStore {
     void this.persist();
   }
 
+  /** Forget shortcut `appId`'s card record (a removed shortcut Find WoW replaced); written at once, like the prefixes. */
+  removeInstallWowCard(appId: number): void {
+    const state = this.load();
+    if (!state.installWowCards?.some((entry) => entry.appId === appId)) return;
+    state.installWowCards = state.installWowCards.filter((entry) => entry.appId !== appId);
+    void this.persist();
+  }
+
   /** The adopted cards' shortcuts still getting ready (EngineState.installWowCardsGettingReady). */
   installWowCardsGettingReady(): number[] {
     return [...(this.load().installWowCardsGettingReady ?? [])];

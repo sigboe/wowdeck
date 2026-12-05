@@ -23,8 +23,8 @@ export function installHandlers({
     "install.setupBattleNet": ({ appId, lang, region, download, branding, card }) =>
       settle(() => installWow.setupBattleNet(appId, lang, download, region, branding, card)),
     "install.cardBranding": ({ appId, branding }) => settle(() => installWow.cardBranding(appId, branding)),
-    "install.adoptable": () => cardAdopt.adoptable(),
-    "install.adopt": ({ appId, card }) => settle(() => cardAdopt.adopt(appId, card)),
+    "install.adoptable": (params) => cardAdopt.adoptable(params?.findWow === true),
+    "install.adopt": ({ appId, card, findWow }) => settle(() => cardAdopt.adopt(appId, card, findWow === true)),
     "install.cardsGettingReady": async () => ({ cards: cardReady.cards() }),
     "install.cardsMoved": () => cardMove.moved(),
     "install.clients": () => settle(() => installWow.clients()),

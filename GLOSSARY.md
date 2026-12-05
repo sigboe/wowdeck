@@ -627,7 +627,8 @@ when the card is inserted, and WoWDeck gets the card's Battle.net ready in the
 background. Find WoW and Play read "Getting <card> ready…" until Proton has
 re-synced the card's prefix to this machine. A machine adopts a card once: the shortcut stays while the card
 is out, follows the card to a new path, and isn't adopted again after the
-player removes it, until they run Find WoW installations.
+player removes it, until they run Find WoW installations. That creates the
+shortcut again with the same branding and art, and Find WoW's own toast names it.
 _Avoid_: import, restore, re-add
 
 ## Addon archives
