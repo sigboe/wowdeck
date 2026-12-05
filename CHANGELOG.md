@@ -8,10 +8,14 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ### Added
 
-- With no WoW yet, Install WoW in Find WoW downloads the client you pick in Steam's language, without signing in to Battle.net.
+- With no WoW yet, Install WoW at the top of Set up WoW downloads the client you pick in Steam's language, without signing in to Battle.net.
 - Install WoW uses your Battle.net or sets up one with the art you pick; WoW on an SD card plays on any Deck.
-- Find WoW and that Battle.net's Steam page show the client's download progress, with Pause, Resume and Cancel.
+- Set up WoW and that Battle.net's Steam page show the client's download progress, with Pause, Resume and Cancel.
 - That Battle.net's library tile shows the download's progress, and with Play starts WoW on, its Play reads Installing…
+
+### Changed
+
+- My Addons' Find WoW is now Set up WoW, with Find WoW installations and Add WoW folder as rows like in Options.
 
 ### Fixed
 

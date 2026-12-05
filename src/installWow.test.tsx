@@ -17,6 +17,7 @@ import type { ArtworkApps } from "./shortcutArtwork";
 import type { SteamLocale } from "./steamLocale";
 import { createFakeEngine, engineFailure, settle, type Answers } from "./testSupport/fakeEngine";
 import { createManualClock } from "./testSupport/manualClock";
+import { qamAction, qamActionNames } from "./testSupport/qamActions";
 
 /** What Steam's folder picker answers next: a folder, or a rejection when the player backs out. */
 let picker: (type: number, start: string) => Promise<{ path: string }> = () =>
@@ -32,6 +33,12 @@ type CancelProps = { children?: ReactNode; onCancelButton?: () => void };
 // onCancel and closes the modal (DEVICE kaptan 2026-12-03).
 mock.module("@decky/ui", () => ({
   ...deckyUiStub,
+  // Steam's primary (blue) button, told apart from its plain one.
+  DialogButtonPrimary: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => (
+    <button data-primary="" onClick={onClick}>
+      {children}
+    </button>
+  ),
   ModalRoot: ({
     children,
     onCancel,
@@ -215,7 +222,8 @@ const downloads = new WeakMap<
   ReturnType<typeof createInstallDownload>
 >();
 
-const buttons = () => [...container.querySelectorAll("button")].map((b) => b.textContent);
+/** The widget's actions in order: buttons and Field rows (testSupport/qamActions). */
+const buttons = () => qamActionNames(container);
 
 /** Show the modal the way Steam's showModal does: in its own root, closed by Close. */
 const show = (element: ReactNode) => {
@@ -248,22 +256,25 @@ function renderWidget(
   );
 }
 
-describe("Install WoW in the Find WoW widget", () => {
-  test("shows Install WoW below Add WoW folder while there is no installation", async () => {
+describe("Install WoW in the Set up WoW widget", () => {
+  test("shows Install WoW first, as Steam's primary button with what it does under it, while there is no installation", async () => {
     const { wizard } = wizardOn({ "install.available": { available: true } });
     await renderWidget(wizard);
 
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Install WoW"]);
+    expect(buttons()).toEqual(["Install WoW", "Find WoW installations", "Add WoW folder"]);
+    expect(qamAction(container, "Install WoW").hasAttribute("data-primary")).toBe(true);
+    expect(container.textContent).toContain("Sets up Battle.net and downloads the game");
   });
 
   test("hides Install WoW on DroidDeck, when the availability read fails, and with an installation", async () => {
     const droidDeck = wizardOn({ "install.available": { available: false } });
     await renderWidget(droidDeck.wizard);
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder"]);
+    expect(buttons()).toEqual(["Find WoW installations", "Add WoW folder"]);
+    expect(container.textContent).not.toContain("Sets up Battle.net");
 
     const failed = wizardOn({ "install.available": engineFailure("lost") });
     await renderWidget(failed.wizard);
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder"]);
+    expect(buttons()).toEqual(["Find WoW installations", "Add WoW folder"]);
 
     const deck = wizardOn({ "install.available": { available: true } });
     await renderWidget(deck.wizard, 1);
@@ -312,10 +323,7 @@ const press = (label: string) =>
 
 async function openFromWidget(wizard: ReturnType<typeof createInstallWow>): Promise<void> {
   await renderWidget(wizard);
-  const install = [...container.querySelectorAll("button")].find(
-    (b) => b.textContent === "Install WoW",
-  )!;
-  await act(async () => install.click());
+  await act(async () => qamAction(container, "Install WoW").click());
 }
 
 describe("Install WoW's client page", () => {

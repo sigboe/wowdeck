@@ -6,6 +6,7 @@ import { deckyUiStub } from "./deckyUiStub";
 import type { InstallDownload } from "../backend/src/api/contracts";
 import { createFakeEngine, engineFailure, type Answers } from "./testSupport/fakeEngine";
 import { createManualClock } from "./testSupport/manualClock";
+import { qamAction, qamActionNames } from "./testSupport/qamActions";
 
 mock.module("@decky/api", () => ({
   toaster: { toast: () => {} },
@@ -157,14 +158,18 @@ function widgetOn(
 }
 
 const text = () => container.textContent ?? "";
-const buttons = () => [...container.querySelectorAll("button")].map((b) => b.textContent);
-const button = (label: string) =>
-  [...container.querySelectorAll("button")].find((b) => b.textContent === label)!;
+/** The widget's actions in order: buttons and Field rows (testSupport/qamActions). */
+const buttons = () => qamActionNames(container);
+const button = (label: string) => qamAction(container, label);
 const press = (label: string) => act(async () => button(label).click());
+/** Whether the action is greyed out: a Field row that takes no focus. */
+const greyed = (label: string) => button(label).getAttribute("data-disabled") === "true";
+/** Whether the action shows Steam's spinner in place of its glyph. */
+const spinning = (label: string) => button(label).querySelector("[role=progressbar]") !== null;
 /** The progress row's bar, as the stub renders Steam's ProgressBarWithInfo. */
 const bar = () => container.querySelector("[aria-valuenow]")?.getAttribute("aria-valuenow");
 
-describe("the client download in the Find WoW widget", () => {
+describe("the client download in the Set up WoW widget", () => {
   test("a running download shows its phase, percent, bytes, rate and time left", async () => {
     const { render } = widgetOn(DOWNLOADING);
     await render();
@@ -175,11 +180,11 @@ describe("the client download in the Find WoW widget", () => {
     expect(text()).toContain("12 MB/s");
     expect(text()).toContain("3 minutes left");
     expect(bar()).toBe("42.6");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Pause", "Cancel"]);
+    expect(buttons()).toEqual(["Pause", "Cancel", "Find WoW installations", "Add WoW folder"]);
   });
 });
 
-describe("an adopted card getting ready in the Find WoW widget (#422)", () => {
+describe("an adopted card getting ready in the Set up WoW widget (#422)", () => {
   const WOWCARD = { appId: APP_ID, name: "WoWCard" };
 
   test("shows Getting <card> ready… while the engine gets it ready, and the widget is back to normal when it ends", async () => {
@@ -188,11 +193,11 @@ describe("an adopted card getting ready in the Find WoW widget (#422)", () => {
     });
     await render();
     expect(text()).toContain("Getting WoWCard ready…");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Install WoW"]);
+    expect(buttons()).toEqual(["Install WoW", "Find WoW installations", "Add WoW folder"]);
 
     await emitGettingReady([]);
     expect(text()).not.toContain("Getting WoWCard ready…");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Install WoW"]);
+    expect(buttons()).toEqual(["Install WoW", "Find WoW installations", "Add WoW folder"]);
   });
 
   test("a card that starts getting ready while the widget is up shows at once", async () => {
@@ -221,18 +226,22 @@ describe("an adopted card getting ready in the Find WoW widget (#422)", () => {
 
 describe("each phase of the client download in the widget", () => {
   test("phases with nothing to measure show a spinner and the phase in a player's words", async () => {
-    const { render, emit } = widgetOn(at({ phase: "preparing", percent: 0, bytes: null }));
+    const { render, emit, fake } = widgetOn(at({ phase: "preparing", percent: 0, bytes: null }));
     await render();
     expect(text()).toContain("Preparing");
     expect(bar()).toBeUndefined();
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Pause", "Cancel"]);
+    expect(buttons()).toEqual(["Pause", "Cancel", "Find WoW installations", "Add WoW folder"]);
 
-    // Resume's button stays, greyed, so focus on it stays too (DEVICE kaptan 2026-12-04).
+    // Resume's row stays, with Steam's spinner, so focus on it stays too
+    // (DEVICE kaptan 2026-12-04); A on it does nothing until the phase moves on.
     await emit(at({ phase: "resuming" }));
     expect(text()).toContain("Resuming");
     expect(text()).not.toContain("1.9 GB");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Resuming…", "Cancel"]);
-    expect(button("Resuming…").disabled).toBe(true);
+    expect(buttons()).toEqual(["Resuming…", "Cancel", "Find WoW installations", "Add WoW folder"]);
+    expect(greyed("Resuming…")).toBe(false);
+    expect(spinning("Resuming…")).toBe(true);
+    await press("Resuming…");
+    expect(fake.log.filter((call) => /install\.(pause|resume)/.test(call))).toEqual([]);
 
     for (const [phase, words] of [
       ["checking", "Checking"],
@@ -242,7 +251,7 @@ describe("each phase of the client download in the widget", () => {
     ] as const) {
       await emit(at({ phase }));
       expect(text()).toContain(words);
-      expect(buttons()).toEqual(["Find WoW", "Add WoW folder"]);
+      expect(buttons()).toEqual(["Find WoW installations", "Add WoW folder"]);
     }
   });
 
@@ -253,7 +262,7 @@ describe("each phase of the client download in the widget", () => {
     expect(text()).toContain("Paused · 42%");
     expect(text()).toContain("You paused it");
     expect(bar()).toBe("42.6");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Resume", "Cancel"]);
+    expect(buttons()).toEqual(["Resume", "Cancel", "Find WoW installations", "Add WoW folder"]);
   });
 
   test("a download paused for a running game says it goes on once the game closes", async () => {
@@ -261,7 +270,7 @@ describe("each phase of the client download in the widget", () => {
     await render();
 
     expect(text()).toContain("Paused while a game runs. It goes on once the game closes.");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Resume", "Cancel"]);
+    expect(buttons()).toEqual(["Resume", "Cancel", "Find WoW installations", "Add WoW folder"]);
   });
 
   test("a download waiting for its WoW folder asks for the SD card", async () => {
@@ -311,7 +320,12 @@ describe("each phase of the client download in the widget", () => {
       "Couldn't start the downloadOpen Battle.net and install World of Warcraft there.",
     );
     expect(text()).not.toContain("Agent");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Open Battle.net", "Install WoW"]);
+    expect(buttons()).toEqual([
+      "Install WoW",
+      "Open Battle.net",
+      "Find WoW installations",
+      "Add WoW folder",
+    ]);
 
     await press("Open Battle.net");
     expect(widget.opened).toEqual([APP_ID]);
@@ -330,7 +344,7 @@ describe("each phase of the client download in the widget", () => {
     await widget.emit(at({ phase: "starting", percent: 0, bytes: null }));
     expect(text()).not.toContain("Couldn't start the download");
     expect(text()).toContain("Starting");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder"]);
+    expect(buttons()).toEqual(["Find WoW installations", "Add WoW folder"]);
   });
 
   test("a cancelled download shows nothing, and Install WoW is back", async () => {
@@ -339,7 +353,7 @@ describe("each phase of the client download in the widget", () => {
     await widget.emit(at({ phase: "cancelled" }));
 
     expect(text()).not.toContain("Classic Era");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Install WoW"]);
+    expect(buttons()).toEqual(["Install WoW", "Find WoW installations", "Add WoW folder"]);
   });
 
   test("a finished download gives way to My Addons once its installation is listed", async () => {
@@ -353,20 +367,24 @@ describe("each phase of the client download in the widget", () => {
 });
 
 describe("Pause, Resume and Cancel in the widget", () => {
-  test("Pause asks the engine, greys the button while it answers, then shows the paused state", async () => {
+  test("Pause asks the engine, spins on its row while it answers, then shows the paused state", async () => {
     const widget = widgetOn(DOWNLOADING);
     await widget.render();
 
     await press("Pause");
-    expect(button("Pausing…").disabled).toBe(true);
-    expect(button("Cancel").disabled).toBe(true);
+    // The row the player pressed keeps focus, with Steam's spinner; Cancel waits, greyed.
+    expect(greyed("Pausing…")).toBe(false);
+    expect(spinning("Pausing…")).toBe(true);
+    expect(greyed("Cancel")).toBe(true);
+    await press("Pausing…");
+    expect(widget.fake.log.filter((call) => call.startsWith("install.pause"))).toHaveLength(1);
 
     await widget.fake.next("install.pause").resolve({
       result: { download: at({ phase: "paused", pausedBy: "player" }) },
       error: null,
     });
     expect(text()).toContain("You paused it");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Resume", "Cancel"]);
+    expect(buttons()).toEqual(["Resume", "Cancel", "Find WoW installations", "Add WoW folder"]);
   });
 
   test("once the engine reports paused, the button says Resume while the call still answers", async () => {
@@ -377,14 +395,14 @@ describe("Pause, Resume and Cancel in the widget", () => {
     // The engine emits the phase before its answer (ClientDownloadRunner).
     await widget.emit(at({ phase: "paused", pausedBy: "player" }));
     expect(text()).toContain("Paused · 42%");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Resume", "Cancel"]);
-    expect(button("Resume").disabled).toBe(false);
+    expect(buttons()).toEqual(["Resume", "Cancel", "Find WoW installations", "Add WoW folder"]);
+    expect(greyed("Resume")).toBe(false);
 
     await widget.fake.next("install.pause").resolve({
       result: { download: at({ phase: "paused", pausedBy: "player" }) },
       error: null,
     });
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Resume", "Cancel"]);
+    expect(buttons()).toEqual(["Resume", "Cancel", "Find WoW installations", "Add WoW folder"]);
   });
 
   test("Resume asks the engine and shows resuming", async () => {
@@ -415,7 +433,7 @@ describe("Pause, Resume and Cancel in the widget", () => {
       "Couldn't resume the downloadWaiting for the WoW folder. Is the SD card inserted?",
     );
     expect(text()).toContain("Paused · 42%");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Resume", "Cancel"]);
+    expect(buttons()).toEqual(["Resume", "Cancel", "Find WoW installations", "Add WoW folder"]);
 
     // The refusal was about the paused download: it goes once the phase moves on.
     await widget.emit(at({ phase: "resuming" }));
@@ -428,7 +446,7 @@ describe("Pause, Resume and Cancel in the widget", () => {
 
     await press("Pause");
     expect(text()).toContain("Couldn't pause the download");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Pause", "Cancel"]);
+    expect(buttons()).toEqual(["Pause", "Cancel", "Find WoW installations", "Add WoW folder"]);
   });
 
   test("Cancel asks first, naming what is deleted and what stays, and cancels on OK", async () => {
@@ -447,6 +465,8 @@ describe("Pause, Resume and Cancel in the widget", () => {
       },
     ]);
     expect(widget.fake.log).not.toContain("install.cancel {}");
+    // It opens a confirmation, so its row carries the chevron (S39).
+    expect(button("Cancel").querySelector("svg")).not.toBeNull();
     // The modal unmounted the panel (G4): Keep download brings focus back to Cancel (S36).
     expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow.cancel");
 
@@ -455,7 +475,7 @@ describe("Pause, Resume and Cancel in the widget", () => {
     expect(rememberedFocus(QAM_VIEW.installed)).toBe("installWow");
     expect(widget.fake.log).toContain("install.cancel {}");
     expect(text()).not.toContain("Classic Era");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Install WoW"]);
+    expect(buttons()).toEqual(["Install WoW", "Find WoW installations", "Add WoW folder"]);
   });
 
   test("Steam's confirmation opens on Keep download, so a stray A deletes nothing (S12)", async () => {
@@ -539,7 +559,12 @@ describe("the download store", () => {
     await widget.render();
 
     expect(text()).toContain("Couldn't check the WoW download");
-    expect(buttons()).toEqual(["Find WoW", "Add WoW folder", "Try again", "Install WoW"]);
+    expect(buttons()).toEqual([
+      "Install WoW",
+      "Try again",
+      "Find WoW installations",
+      "Add WoW folder",
+    ]);
 
     widget.fake.answers["install.downloadState"] = { download: DOWNLOADING };
     await press("Try again");

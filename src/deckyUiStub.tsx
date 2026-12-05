@@ -82,8 +82,15 @@ export const deckyUiStub = {
       {description && <small>{description}</small>}
     </button>
   ),
-  DialogButtonPrimary: ({ children, disabled }: Kids & { disabled?: boolean }) => (
-    <button disabled={disabled}>{children}</button>
+  DialogButtonPrimary: ({
+    children,
+    disabled,
+    onClick,
+    ref,
+  }: Kids & { disabled?: boolean; onClick?: () => void; ref?: Ref<HTMLButtonElement> }) => (
+    <button ref={ref} disabled={disabled} onClick={onClick}>
+      {children}
+    </button>
   ),
   Field: ({
     label,
@@ -106,7 +113,12 @@ export const deckyUiStub = {
     onCancelActionDescription?: string;
     onClick?: () => void;
   }) => (
-    <div data-disabled={disabled ? "true" : undefined} onClick={onClick}>
+    // A row with an action (A runs onClick) is marked, so a test can list a view's actions.
+    <div
+      data-disabled={disabled ? "true" : undefined}
+      data-action={onClick ? "" : undefined}
+      onClick={onClick}
+    >
       <b>{label}</b>
       <i>{description}</i>
       {children}
