@@ -165,8 +165,8 @@ function wizardOn(
     rpc: fake.rpc,
     events: router,
     shortcut: real ?? {
-      async create({ name }) {
-        log.push(`shortcut.create ${name}`);
+      async create({ name, card }) {
+        log.push(`shortcut.create ${name}${card ? ` on ${card.name}` : ""}`);
         return {
           ok: true,
           shortcut: {
@@ -193,9 +193,9 @@ function wizardOn(
           return steamStarts;
         },
     renameShortcut: real
-      ? (appId, name) => real.rename(appId, name)
-      : async (appId, name) => {
-          log.push(`shortcut.rename ${appId} ${name}`);
+      ? (appId, name, card) => real.rename(appId, name, card)
+      : async (appId, name, card) => {
+          log.push(`shortcut.rename ${appId} ${name}${card ? ` on ${card.name}` : ""}`);
           return true;
         },
     fillArtwork: artwork
@@ -804,7 +804,9 @@ describe("Install WoW's start page", () => {
     expect(modal()!.textContent).toContain("3 of 3");
     expect(startRow("Classic Era")).toBeDefined();
     expect(description(startRow("SD card")!)).toBe("Needs up to 5.6 GB · 58 GB free");
-    expect(description(startRow("Battle.net")!)).toBe("WoWDeck sets up a new Battle.net");
+    expect(description(startRow("Battle.net")!)).toBe(
+      "WoWDeck sets up a new Battle.net on SD card",
+    );
   });
 
   test("Start is disabled until WoWDeck knows whether there is a Battle.net, and pressing it meanwhile does nothing", async () => {
@@ -1040,6 +1042,74 @@ describe("Start: Battle.net, then the download", () => {
     await press("Classic Era is downloading");
 
     expect(modal()).toBeNull();
+  });
+});
+
+/** The last page's line for a card (ADR 0025). */
+const LEND =
+  "Anyone with this card can open your Battle.net. Sign out in Battle.net before you lend it.";
+
+describe("Install WoW onto a card: the card gets its own Battle.net (ADR 0025)", () => {
+  test("a card location skips the Battle.net page, even with a Battle.net here, and Start sets up a new one on the card", async () => {
+    const { wizard, fake, log } = wizardOn({
+      ...running(),
+      "install.battleNets": { result: { battleNets: [OWN] }, error: null },
+    });
+    await toStart(wizard, "Classic Era", "SD card");
+
+    expect(modal()!.textContent).toContain("3 of 3");
+    expect(battleNetRows()).toEqual([]);
+    expect(description(startRow("Battle.net")!)).toBe(
+      "WoWDeck sets up a new Battle.net on SD card",
+    );
+
+    await press("Start");
+    await setupEvents(fake).done();
+
+    expect(runLog(log).slice(0, 2)).toEqual([
+      "shortcut.create World of Warcraft Classic on SD card",
+      `install.setupBattleNet {"appId":${APP_ID},"lang":"enUS","region":"us","download":{"versionUid":"wow_classic_era","folder":"${SD_WOW.folder}"},"branding":{"branding":"world-of-warcraft-classic","set":"alliance"},"card":"${SD_WOW.folder}"}`,
+    ]);
+  });
+
+  test("B from Start on a card goes back to the location page, past no Battle.net page", async () => {
+    const { wizard } = wizardOn(withBattleNets([OWN]));
+    await toStart(wizard, "Classic Era", "SD card");
+
+    await pressB();
+
+    expect(modal()!.textContent).toContain("2 of 3");
+    expect(folderRows().length).toBeGreaterThan(0);
+  });
+
+  test("another branding on the branding page renames the card's shortcut for the card", async () => {
+    const { wizard, fake, log } = wizardOn(running());
+    await toStart(wizard, "Classic Era", "SD card");
+    await press("Start");
+    await setupEvents(fake).done();
+
+    await press("Battle.net");
+
+    expect(log).toContain(`shortcut.rename ${APP_ID} Battle.net on SD card`);
+  });
+
+  test("the last page warns about lending the card, only for a card", async () => {
+    const card = wizardOn(running());
+    await toStart(card.wizard, "Classic Era", "SD card");
+    await press("Start");
+    await setupEvents(card.fake).done();
+    await pressB();
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()!.textContent).toContain(LEND);
+    await press("Classic Era is downloading");
+
+    const internal = wizardOn(running());
+    await toStart(internal.wizard);
+    await press("Start");
+    await setupEvents(internal.fake).done();
+    await pressB();
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()!.textContent).not.toContain(LEND);
   });
 });
 

@@ -13,6 +13,7 @@ import type {
   InstallSetupCompletion,
   InstallSetupJob,
   InstallStep,
+  SetupCard,
   SetupDownload,
   ShortcutBranding,
 } from "../backend/src/api/contracts";
@@ -41,6 +42,8 @@ export interface BattleNetSetupRequest {
   region?: BlizzardRegion;
   /** The client download Install WoW goes on with; the engine keeps it on its setup job. */
   download?: SetupDownload;
+  /** The card the Battle.net goes on (ADR 0025); absent for internal storage. The engine keeps it on its setup job. */
+  card?: SetupCard;
 }
 
 export interface BattleNetSetupDeps {
@@ -134,7 +137,10 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
       if (view.phase === "running") return;
       last = request;
       set({ phase: "running", step: "shortcut" });
-      const created = await shortcut.create({ name: brandingName(request.branding) });
+      const created = await shortcut.create({
+        name: brandingName(request.branding),
+        ...(request.card ? { card: request.card } : {}),
+      });
       if (!created.ok) {
         fail(REASONS.shortcut_missing!);
         return;
@@ -147,6 +153,7 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
           ...(request.region ? { region: request.region } : {}),
           ...(request.download ? { download: request.download } : {}),
           branding: request.branding,
+          ...(request.card ? { card: request.card.folder } : {}),
         });
         if (error) fail(reasonFor(error));
       } catch (e) {
@@ -177,6 +184,7 @@ export function createBattleNetSetup({ rpc, events, shortcut }: BattleNetSetupDe
           lang: job.lang,
           ...(job.region ? { region: job.region } : {}),
           ...(job.download ? { download: job.download } : {}),
+          ...(job.card ? { card: job.card } : {}),
         };
         set({ phase: "running", step: job.step });
         // The job may have ended while its snapshot was on the way.

@@ -34,6 +34,7 @@ function fakeSteam(overrides: Partial<ShortcutApps> = {}) {
     SetShortcutStartDir: (...args) => void calls.push(["SetShortcutStartDir", ...args]),
     SpecifyCompatTool: (...args) => void calls.push(["SpecifyCompatTool", ...args]),
     RemoveShortcut: (...args) => void calls.push(["RemoveShortcut", ...args]),
+    SetShortcutLaunchOptions: (...args) => void calls.push(["SetShortcutLaunchOptions", ...args]),
     ...overrides,
   };
   return { apps, calls };
@@ -231,5 +232,145 @@ describe("starting the Battle.net shortcut (the handoff's Open Battle.net)", () 
       throw new Error("no");
     });
     expect(refusing.shortcut.start(APP_ID)).toBe(false);
+  });
+});
+
+describe("a card's Battle.net shortcut (ADR 0025)", () => {
+  const CARD = { folder: "/run/media/deck/WoWCard/World of Warcraft", name: "WoWCard" };
+  const PREFIX = "/run/media/deck/WoWCard/WoWDeck/prefix";
+  const onCard = {
+    exe: `${PREFIX}/pfx/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe`,
+    startDir: `${PREFIX}/pfx/drive_c/Program Files (x86)/Battle.net`,
+    launchOptions: `STEAM_COMPAT_DATA_PATH="${PREFIX}" %command%`,
+  };
+  const savedAs = (name: string): SavedShortcut => ({
+    appId: APP_ID,
+    name,
+    exe: `"${onCard.exe}"`,
+    startDir: `"${onCard.startDir}"`,
+    icon: "",
+    launchOptions: onCard.launchOptions,
+  });
+
+  function cardShortcut(
+    library: { appId: number; name: string }[],
+    saves: (name: string) => SavedShortcut | null,
+  ) {
+    const steam = fakeSteam();
+    const fake = createFakeEngine({
+      "install.launcher": { result: onCard, error: null },
+      "install.shortcut": () => ({
+        shortcut: saves(
+          steam.calls.filter((c) => c[0] === "SetShortcutName").slice(-1)[0]![2] as string,
+        ),
+      }),
+    });
+    const shortcut = createBattleNetShortcut({
+      apps: () => steam.apps,
+      rpc: fake.rpc,
+      wait: fakeWait().wait,
+      library: () => library,
+    });
+    return { steam, fake, shortcut };
+  }
+
+  test("points it at Battle.net in the card's prefix, sets the launch option naming that prefix, and fixes Proton Experimental", async () => {
+    const { steam, fake, shortcut } = cardShortcut([], savedAs);
+
+    expect(await shortcut.create({ name: "World of Warcraft", card: CARD })).toEqual({
+      ok: true,
+      shortcut: savedAs("World of Warcraft"),
+    });
+    expect(fake.paramsOf("install.launcher")).toEqual([{ appId: APP_ID, card: CARD.folder }]);
+    expect(steam.calls).toContainEqual(["SetShortcutLaunchOptions", APP_ID, onCard.launchOptions]);
+    expect(steam.calls).toContainEqual(["SpecifyCompatTool", APP_ID, "proton_experimental"]);
+    expect(steam.calls).toContainEqual(["SetShortcutExe", APP_ID, `"${onCard.exe}"`]);
+  });
+
+  test("a Steam that never saves the launch option doesn't count: the shortcut goes", async () => {
+    const { steam, shortcut } = cardShortcut([], (name) => ({
+      ...savedAs(name),
+      launchOptions: "",
+    }));
+
+    expect((await shortcut.create({ name: "World of Warcraft", card: CARD })).ok).toBe(false);
+    expect(steam.calls[steam.calls.length - 1]).toEqual(["RemoveShortcut", APP_ID]);
+  });
+
+  test("a Steam without SetShortcutLaunchOptions can't make a card's shortcut", async () => {
+    const steam = fakeSteam({ SetShortcutLaunchOptions: undefined });
+    const fake = createFakeEngine({
+      "install.launcher": { result: onCard, error: null },
+      "install.shortcut": { shortcut: savedAs("World of Warcraft") },
+    });
+    const shortcut = createBattleNetShortcut({
+      apps: () => steam.apps,
+      rpc: fake.rpc,
+      wait: fakeWait().wait,
+    });
+
+    expect((await shortcut.create({ name: "World of Warcraft", card: CARD })).ok).toBe(false);
+  });
+
+  test("when another shortcut already has the branding's name, the card's gets the card's name after it", async () => {
+    const { steam, shortcut } = cardShortcut(
+      [{ appId: 2552495226, name: "World of Warcraft" }],
+      savedAs,
+    );
+
+    expect(await shortcut.create({ name: "World of Warcraft", card: CARD })).toEqual({
+      ok: true,
+      shortcut: savedAs("World of Warcraft (WoWCard)"),
+    });
+    expect(steam.calls[0]).toEqual([
+      "AddShortcut",
+      "World of Warcraft (WoWCard)",
+      "/usr/bin/true",
+      "/tmp",
+      "",
+    ]);
+  });
+
+  test("the name is taken whatever its case; another branding's name isn't", async () => {
+    const taken = cardShortcut([{ appId: 2552495226, name: "world of warcraft" }], savedAs);
+    const free = cardShortcut([{ appId: 2552495226, name: "World of Warcraft Classic" }], savedAs);
+
+    expect(await taken.shortcut.create({ name: "World of Warcraft", card: CARD })).toMatchObject({
+      shortcut: { name: "World of Warcraft (WoWCard)" },
+    });
+    expect(await free.shortcut.create({ name: "World of Warcraft", card: CARD })).toMatchObject({
+      shortcut: { name: "World of Warcraft" },
+    });
+  });
+
+  test("a rename on the branding page follows the same rule, never counting the card's own shortcut as taken", async () => {
+    const { steam, shortcut } = cardShortcut(
+      [
+        { appId: APP_ID, name: "World of Warcraft" },
+        { appId: 2552495226, name: "World of Warcraft Classic" },
+      ],
+      savedAs,
+    );
+
+    expect(await shortcut.rename(APP_ID, "World of Warcraft Classic", CARD)).toBe(true);
+    expect(await shortcut.rename(APP_ID, "World of Warcraft", CARD)).toBe(true);
+    expect(steam.calls.filter((c) => c[0] === "SetShortcutName")).toEqual([
+      ["SetShortcutName", APP_ID, "World of Warcraft Classic (WoWCard)"],
+      ["SetShortcutName", APP_ID, "World of Warcraft"],
+    ]);
+  });
+
+  test("a shortcut on internal storage keeps the branding's name even when it is taken", async () => {
+    const steam = fakeSteam();
+    const fake = engineWith({ "install.shortcut": { shortcut: saved } });
+    const shortcut = createBattleNetShortcut({
+      apps: () => steam.apps,
+      rpc: fake.rpc,
+      wait: fakeWait().wait,
+      library: () => [{ appId: 2552495226, name: request.name }],
+    });
+
+    expect(await shortcut.create(request)).toEqual({ ok: true, shortcut: saved });
+    expect(steam.calls.map((c) => c[0])).not.toContain("SetShortcutLaunchOptions");
   });
 });

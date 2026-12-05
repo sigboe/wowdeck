@@ -385,11 +385,25 @@ const START_ROW = { view: "installWow.start", key: "start" } as const;
 
 /**
  * The Battle.net row: whether WoWDeck is still checking for a Battle.net,
- * couldn't (why, and Try again), uses the player's own, or sets up a new one.
+ * couldn't (why, and Try again), uses the player's own, or sets up a new one,
+ * on the card when the location is one.
  */
 function BattleNetRow({ wizard }: { wizard: InstallWowStore }) {
   const { data, error, refresh } = useResource(wizard.battleNets, MACHINE_KEY);
   const choice = wizard.battleNet();
+  const card = wizard.card();
+  if (card) {
+    // A card always gets its own Battle.net (ADR 0025): no check to wait for.
+    return (
+      <Field
+        label="Battle.net"
+        focusable
+        description={
+          <span style={descriptionStyle}>WoWDeck sets up a new Battle.net on {card.name}</span>
+        }
+      />
+    );
+  }
   if (!data && error) {
     return (
       <>
@@ -721,16 +735,20 @@ const FIRST_PLAY_ROW = { view: "installWow.firstPlay", key: "firstPlay" } as con
  * The last page, once the engine took the download: how Battle.net's
  * first Play goes. WoWDeck's patched Play (ADR 0016) is unchanged.
  * `keptName`: Steam didn't rename the shortcut, which kept this name.
+ * `onCard`: Battle.net was set up on a card, which carries its "Keep me
+ * logged in" (ADR 0025), so the page warns about lending the card.
  */
 function FirstPlayPage({
   wizard,
   versionUid,
   keptName,
+  onCard,
   close,
 }: {
   wizard: InstallWowStore;
   versionUid: string;
   keptName: string | null;
+  onCard: boolean;
   close: () => void;
 }) {
   const client = useClientName(wizard, versionUid);
@@ -752,6 +770,12 @@ function FirstPlayPage({
           <span style={descriptionStyle}>
             Tick Keep me logged in when Battle.net asks you to sign in, then press Play in
             Battle.net.
+            {onCard && (
+              <span style={{ display: "block" }}>
+                Anyone with this card can open your Battle.net. Sign out in Battle.net before you
+                lend it.
+              </span>
+            )}
           </span>
         }
         focusable
@@ -836,6 +860,7 @@ export function InstallWowModal({
         wizard={wizard}
         versionUid={run.versionUid}
         keptName={run.keptName}
+        onCard={run.card !== null}
         close={closeModal}
       />
     );

@@ -24,6 +24,7 @@ import {
   AGENT_HANDOFF_CODES,
   type BlizzardRegion,
   type InstallDownload,
+  type SetupCard,
   type SetupDownload,
   type ShortcutBranding,
 } from "../backend/src/api/contracts";
@@ -49,7 +50,8 @@ export type InstallRunView =
    * The engine downloads `versionUid` through the new Battle.net of
    * shortcut `appId`, created under `preselected`: the branding page.
    * `renaming`: the player picked another branding, and Steam is saving
-   * the shortcut's new name.
+   * the shortcut's new name. `card`: the card the Battle.net is on (ADR
+   * 0025), whose name a rename may add; null for internal storage.
    */
   | {
       phase: "branding";
@@ -57,19 +59,24 @@ export type InstallRunView =
       appId: number;
       preselected: ShortcutBranding;
       renaming: boolean;
+      card: SetupCard | null;
     }
   /**
    * The engine downloads `versionUid` and follows it now. `branded`: the
    * new shortcut and the branding it settled on; null when the run made
    * none (an existing Battle.net, or a download the wizard found running).
    * `keptName`: the name the shortcut kept because Steam didn't rename it,
-   * said once on the last page; null when nothing went wrong.
+   * said once on the last page; null when nothing went wrong. `card`: the
+   * card the run set Battle.net up on (ADR 0025), so the last page warns
+   * about lending it; null for internal storage, an existing Battle.net or
+   * a download the wizard found running.
    */
   | {
       phase: "started";
       versionUid: string;
       branded: BrandedShortcut | null;
       keptName: string | null;
+      card: SetupCard | null;
     }
   /**
    * Battle.net's setup failed, with the setup's reason. The setup already
@@ -100,6 +107,8 @@ export interface RunRequest {
   lang: string;
   region: BlizzardRegion | null;
   battleNet: number | null;
+  /** The card a new Battle.net goes on (ADR 0025); null for internal storage. */
+  card: SetupCard | null;
 }
 
 /** A shortcut Install WoW made, and the branding (name and artwork set) it settled on. */
@@ -111,8 +120,12 @@ export interface BrandedShortcut {
 export interface InstallRunDeps {
   rpc: Rpc;
   setup: BattleNetSetup;
-  /** Rename shortcut `appId` through Steam and wait for Steam to save it (battleNetShortcut); false when it didn't. */
-  rename: (appId: number, name: string) => Promise<boolean>;
+  /**
+   * Rename shortcut `appId` through Steam and wait for Steam to save it
+   * (battleNetShortcut); a card's shortcut may take the card's name after
+   * it. False when it didn't.
+   */
+  rename: (appId: number, name: string, card?: SetupCard) => Promise<boolean>;
   /** Set the art of `branding`'s set on shortcut `appId` (shortcutArtwork); a slot that fails keeps Steam's default. */
   artwork: (appId: number, branding: ShortcutBranding) => Promise<unknown>;
 }
@@ -243,8 +256,15 @@ export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps
               appId,
               preselected: request.branding,
               renaming: false,
+              card: request.card,
             }
-          : { phase: "started", versionUid: downloading, branded: null, keptName: null },
+          : {
+              phase: "started",
+              versionUid: downloading,
+              branded: null,
+              keptName: null,
+              card: null,
+            },
       );
     } catch (e) {
       // A download that handed off stopped its helper already; any other
@@ -291,6 +311,7 @@ export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps
       lang,
       ...(region ? { region } : {}),
       ...(download ? { download } : {}),
+      ...(request.card ? { card: request.card } : {}),
     });
     await afterSetup(request);
   }
@@ -305,8 +326,13 @@ export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps
    * shortcut gets its set's art (#410) in the background. Art that fails
    * keeps Steam's default and never touches the download or the page.
    */
-  function settle(versionUid: string, branded: BrandedShortcut, keptName: string | null): void {
-    set({ phase: "started", versionUid, branded, keptName });
+  function settle(
+    versionUid: string,
+    branded: BrandedShortcut,
+    keptName: string | null,
+    card: SetupCard | null,
+  ): void {
+    set({ phase: "started", versionUid, branded, keptName, card });
     void artwork(branded.appId, branded.branding).catch(() => undefined);
   }
 
@@ -342,7 +368,13 @@ export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps
       set({ phase: "checking" });
       const download = await runningDownload();
       if (download) {
-        set({ phase: "started", versionUid: download.versionUid, branded: null, keptName: null });
+        set({
+          phase: "started",
+          versionUid: download.versionUid,
+          branded: null,
+          keptName: null,
+          card: null,
+        });
         return;
       }
       const job = await setup.attach();
@@ -358,6 +390,7 @@ export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps
         lang: job.lang || ENGLISH,
         region: job.region,
         battleNet: null,
+        card: job.card,
       };
       set({
         phase: "running",
@@ -376,22 +409,22 @@ export function createInstallRun({ rpc, setup, rename, artwork }: InstallRunDeps
      */
     async chooseBranding(choice: ShortcutBranding): Promise<void> {
       if (view.phase !== "branding" || view.renaming) return;
-      const { versionUid, appId, preselected } = view;
+      const { versionUid, appId, preselected, card } = view;
       const name = brandingName(choice);
       if (name === brandingName(preselected)) {
-        settle(versionUid, { appId, branding: choice }, null);
+        settle(versionUid, { appId, branding: choice }, null, card);
         return;
       }
       set({ ...view, renaming: true });
-      const renamed = await rename(appId, name);
-      if (renamed) settle(versionUid, { appId, branding: choice }, null);
-      else settle(versionUid, { appId, branding: preselected }, brandingName(preselected));
+      const renamed = await rename(appId, name, card ?? undefined);
+      if (renamed) settle(versionUid, { appId, branding: choice }, null, card);
+      else settle(versionUid, { appId, branding: preselected }, brandingName(preselected), card);
     },
 
     /** B on the branding page: keep the preselection. */
     keepBranding(): void {
       if (view.phase !== "branding" || view.renaming) return;
-      settle(view.versionUid, { appId: view.appId, branding: view.preselected }, null);
+      settle(view.versionUid, { appId: view.appId, branding: view.preselected }, null, view.card);
     },
 
     /** Forget a run that ended; one that runs, or waits for its branding, carries on. */

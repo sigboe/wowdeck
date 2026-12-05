@@ -9,7 +9,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 ### Added
 
 - With no WoW yet, Install WoW in Find WoW downloads the client you pick in Steam's language, without signing in to Battle.net.
-- Install WoW uses your Battle.net or sets up a new one with the name, library art and icon you pick.
+- Install WoW uses your Battle.net or sets up a new one with the name, library art and icon you pick; installing to an SD card or USB drive puts a Battle.net on it.
 - Find WoW and that Battle.net's Steam page show the client's download progress, with Pause, Resume and Cancel.
 - That Battle.net's library tile shows the download's progress, and with Play starts WoW on, its Play reads Installing…
 
