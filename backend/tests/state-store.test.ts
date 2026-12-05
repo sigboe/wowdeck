@@ -315,25 +315,30 @@ describe("StateStore keeps the prefixes Install WoW made", () => {
 const CARD_ID = "5f0c1d2e-8a4b-4c6d-9e7f-0a1b2c3d4e5f";
 
 describe("StateStore keeps the card each card Battle.net's shortcut belongs to (ADR 0025)", () => {
-  test("a card is recorded once per shortcut, by its mount and card id, and read back after a restart", () => {
+  test("a card is recorded once per shortcut, by its mount, card id and name, and read back after a restart", () => {
     const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
     const store = new StateStore(path);
-    store.addInstallWowCard(3434826859, "/run/media/deck/WoWCard", CARD_ID);
-    store.addInstallWowCard(3434826859, "/run/media/deck/WoWCard", CARD_ID);
+    store.addInstallWowCard(3434826859, "/run/media/deck/WoWCard", CARD_ID, "WoWCard");
+    store.addInstallWowCard(3434826859, "/run/media/deck/WoWCard", CARD_ID, "WoWCard");
 
     expect(new StateStore(path).installWowCards()).toEqual([
-      { appId: 3434826859, mount: "/run/media/deck/WoWCard", cardId: CARD_ID },
+      { appId: 3434826859, mount: "/run/media/deck/WoWCard", cardId: CARD_ID, name: "WoWCard" },
     ]);
   });
 
-  test("an entry from before card ids keeps its mount and gains none", () => {
+  test("an entry from before card ids or names keeps its mount and gains neither", () => {
     const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
-    const cards = [{ appId: 7, mount: "/run/media/deck/A" }, { appId: 8, mount: "/run/media/deck/B", cardId: 42 }];
+    const cards = [
+      { appId: 7, mount: "/run/media/deck/A" },
+      { appId: 8, mount: "/run/media/deck/B", cardId: 42, name: 3 },
+      { appId: 9, mount: "/run/media/deck/C", cardId: CARD_ID },
+    ];
     writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowCards: cards }));
 
     expect(new StateStore(path).installWowCards()).toEqual([
       { appId: 7, mount: "/run/media/deck/A" },
       { appId: 8, mount: "/run/media/deck/B" },
+      { appId: 9, mount: "/run/media/deck/C", cardId: CARD_ID },
     ]);
   });
 

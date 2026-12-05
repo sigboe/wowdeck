@@ -43,6 +43,7 @@ function engine({ saved = shortcut(), inSteam = [] as { appId: number; name: str
   const registered: number[] = [];
   const cards = new Map<number, string>();
   const cardIds = new Map<number, string>();
+  const cardNames = new Map<number, string>();
   let running: string[] = [];
   let endSetup: (() => void) | null = null;
   let completed!: (event: EventMap["install.setupCompleted"]) => void;
@@ -74,9 +75,10 @@ function engine({ saved = shortcut(), inSteam = [] as { appId: number; name: str
     prefixes: { add: (appId) => void registered.push(appId), has: (appId) => registered.includes(appId) },
     card: async (folder) => (folder === WOW_FOLDER ? { mount: CARD, name: "WoWCard" } : null),
     cards: {
-      add: (appId, mount, cardId) => {
+      add: (appId, mount, cardId, name) => {
         cards.set(appId, mount);
         cardIds.set(appId, cardId);
+        cardNames.set(appId, name);
       },
       mount: (appId) => cards.get(appId) ?? null,
       list: () => [...cards].map(([appId, mount]) => ({ appId, mount, cardId: cardIds.get(appId)! })),
@@ -115,6 +117,7 @@ function engine({ saved = shortcut(), inSteam = [] as { appId: number; name: str
     registered,
     cards,
     cardIds,
+    cardNames,
   };
 }
 
@@ -156,6 +159,15 @@ describe("WoWDeck's marker on the card", () => {
     await e.done;
 
     expect(e.cardIds.get(APPID)).toBe(marker().cardId as string);
+  });
+
+  test("the machine records the card's name, so Play can name the card while it is out", async () => {
+    const e = engine();
+
+    await e.setup();
+    await e.done;
+
+    expect(e.cardNames.get(APPID)).toBe("WoWCard");
   });
 
   test("the log never carries the marker, its card id or the card's paths (rule 8)", async () => {

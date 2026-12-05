@@ -9,7 +9,12 @@ export function launchHandlers({ launch, store }: Pick<HandlerDeps, "launch" | "
         store.updateSettings({ steamLaunchTargets: { ...store.settings.steamLaunchTargets, [appId]: target.id } });
       }),
     }),
-    "launch.state": async ({ appId }) => ({ state: await launch.state(appId) }),
+    "launch.state": async ({ appId }) => {
+      const state = await launch.state(appId);
+      // A card's shortcut resolves no launch state while its card is out.
+      const cardOut = state ? null : await launch.cardOut(appId);
+      return cardOut ? { state, cardOut } : { state };
+    },
     "launch.start": ({ appId, canStartSteam, steamEntryRunning }) =>
       launch.start(appId, canStartSteam, steamEntryRunning),
     "launch.steamRefused": async ({ attemptId }) => launch.steamRefused(attemptId),

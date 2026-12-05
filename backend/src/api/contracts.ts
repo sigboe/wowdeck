@@ -1059,6 +1059,14 @@ export interface LaunchState {
   busy: boolean;
 }
 
+/**
+ * The card a card Battle.net's shortcut belongs to, while it is out (ADR
+ * 0025): its prefix on the card can't be reached. `name` is the name
+ * WoWDeck shows for the card (GLOSSARY: Card), as it read it when the card
+ * was in.
+ */
+export type CardOut = { name: string };
+
 export type LaunchCompletion = {
   appId: number;
   /**
@@ -2281,9 +2289,15 @@ export interface MethodMap {
     params: { appId: number; targetId: string };
     result: { target: LaunchClient };
   };
+  /**
+   * The shortcut's launch state; null when WoWDeck can't launch through it.
+   * `cardOut`: set only with no state, when the shortcut is a card
+   * Battle.net's this machine knows (ADR 0025) and its card is out, so Play
+   * reads "Insert card" and starts nothing (#420).
+   */
   "launch.state": {
     params: { appId: number };
-    result: { state: LaunchState | null };
+    result: { state: LaunchState | null; cardOut?: CardOut };
   };
   "launch.start": {
     params: { appId: number; canStartSteam?: boolean; steamEntryRunning?: boolean };

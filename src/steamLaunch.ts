@@ -38,6 +38,9 @@ export function launchControl(
 /** Play's first line while a client download runs in the shortcut (#414). */
 export const INSTALLING = "Installing…";
 
+/** Play's first line while the shortcut's card is out (#420); the card's name goes on the second. */
+export const INSERT_CARD = "Insert card";
+
 /**
  * How Steam's Play button looks on a page with launch state. The Steam
  * entry is Battle.net, so it running isn't WoW running: Steam's labels
@@ -93,6 +96,8 @@ export function createLaunchActions(
     select: async (appId: number, targetId: string) =>
       (await rpc("launch.select", { appId, targetId })).target,
     state: async (appId: number) => (await rpc("launch.state", { appId })).state,
+    /** The launch state and, without one, the card to insert (launch.state). */
+    page: (appId: number) => rpc("launch.state", { appId }),
     icon: async (appId: number, targetId: string) =>
       (await rpc("launch.icon", { appId, targetId })).icon,
     canStartSteam: () => Boolean(steam.getRunGame?.()),
