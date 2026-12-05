@@ -8,7 +8,7 @@
  * clock, AGENTS.md rule 7).
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { installableWowClients } from "../../src/wow/clients";
 import type { PrefixRunner, ProtonRun, RunOutcome } from "../../src/wow/install/PrefixRunner";
@@ -79,9 +79,9 @@ interface Helper {
 }
 
 /** The helper script, loaded the way cscript would run it but without WScript, so its main loop stays off. */
-function helperFactory(): (io: unknown, mailbox: string) => Helper {
+function helperFactory(): (io: unknown, mailbox: string, answerMs?: number) => Helper {
   const source = readFileSync(join(import.meta.dir, "../../src/wow/install/agent-helper.jscript"), "utf8");
-  return new Function(`${source}\nreturn AgentHelper;`)() as (io: unknown, mailbox: string) => Helper;
+  return new Function(`${source}\nreturn AgentHelper;`)() as (io: unknown, mailbox: string, answerMs?: number) => Helper;
 }
 
 export interface AgentRequest {
@@ -120,6 +120,17 @@ export interface FakeAgentOptions {
   game?: Record<string, { answers: RecordedAnswer[]; afterUpdate?: RecordedAnswer[] }>;
   /** The answers to GET /update/<uid> after a POST /update in this Agent run, one per call, the last one repeating. Default: the recording. */
   update?: Record<string, RecordedAnswer[]>;
+  /**
+   * How long after the runner starts it the helper's own process comes up
+   * and ticks. Default 0. DEVICE (spike #367): 60–70 s in a prefix on a
+   * slow USB stick, where every Wine process starts that late.
+   */
+  startsAfterMs?: number;
+  /**
+   * How long after its start the Agent answers. Default: ANSWERS_AFTER_MS.
+   * DEVICE (spike #367): about 105 s in a prefix on a slow USB stick.
+   */
+  answersAfterMs?: number;
 }
 
 export class FakeAgent {
@@ -146,6 +157,12 @@ export class FakeAgent {
   /** Finalized clients' GET /game answers so far, before and after their POST /update. */
   #games = new Map<string, { reads: number; updated: boolean; readsAfterUpdate: number }>();
   #end: ((outcome: RunOutcome) => void) | null = null;
+  /** When the helper's process comes up (FakeAgentOptions startsAfterMs). */
+  #helperUpAt = 0;
+
+  get #answersAfter(): number {
+    return this.options.answersAfterMs ?? ANSWERS_AFTER_MS;
+  }
 
   constructor(
     readonly compatData: string,
@@ -163,7 +180,7 @@ export class FakeAgent {
   /** The Agent runs: it was started, and it hasn't idled out or been stopped. */
   get agentRunning(): boolean {
     if (this.#agentStartedAt === null) return false;
-    const idleSince = Math.max(this.#lastRequest, this.#agentStartedAt + ANSWERS_AFTER_MS);
+    const idleSince = Math.max(this.#lastRequest, this.#agentStartedAt + this.#answersAfter);
     if (this.now - idleSince > IDLE_EXIT_MS) this.#agentStartedAt = null;
     return this.#agentStartedAt !== null;
   }
@@ -186,7 +203,7 @@ export class FakeAgent {
   async advance(ms: number): Promise<void> {
     for (let passed = 0; passed < ms; passed += TICK_MS) {
       this.now += TICK_MS;
-      if (this.#helper && this.#helper.tick()) this.#finish({ status: "exited", code: 0 });
+      if (this.#helper && this.now >= this.#helperUpAt && this.#helper.tick()) this.#finish({ status: "exited", code: 0 });
     }
   }
 
@@ -200,11 +217,14 @@ export class FakeAgent {
     const parts = windowsPath.slice(3).split("\\").filter(Boolean);
     if (/^c:/i.test(windowsPath)) return join(this.compatData, "pfx/drive_c", ...parts);
     if (/^z:/i.test(windowsPath)) return join("/", ...parts);
+    // Any other drive: where the prefix's dosdevices link for it leads (a card's W:, ADR 0025).
+    const drive = join(this.compatData, "pfx/dosdevices", `${windowsPath[0]!.toLowerCase()}:`);
+    if (/^[a-y]:/i.test(windowsPath) && existsSync(drive)) return join(realpathSync(drive), ...parts);
     throw new Error(`not a drive path: ${windowsPath}`);
   }
 
   #http(port: number, method: string, path: string, body: string, authorization: string): { status: number; text: string } {
-    if (port !== recording.port || !this.agentRunning || this.now < this.#agentStartedAt! + ANSWERS_AFTER_MS) {
+    if (port !== recording.port || !this.agentRunning || this.now < this.#agentStartedAt! + this.#answersAfter) {
       throw new Error("connection refused");
     }
     this.requests.push({ method, path, body, authorization, at: this.now });
@@ -357,9 +377,12 @@ export class FakeAgent {
   readonly runner: PrefixRunner = {
     run: async (run) => {
       this.runs.push(run);
-      const mailbox = run.command[run.command.length - 1]!;
+      // cscript //nologo <script> <mailbox> [<answerMs>]
+      const mailbox = run.command[3]!;
+      const answerMs = run.command[4] === undefined ? undefined : Number(run.command[4]);
       mkdirSync(dirname(this.#host(mailbox)), { recursive: true });
-      this.#helper = helperFactory()(this.#io(), mailbox);
+      this.#helper = helperFactory()(this.#io(), mailbox, answerMs);
+      this.#helperUpAt = this.now + (this.options.startsAfterMs ?? 0);
       return new Promise((resolve) => (this.#end = resolve));
     },
     processes: async () => {

@@ -45,6 +45,16 @@ const POLL_MS = 250;
  * (spike #366: it answered after 6–7 s); Proton starts in about 6 s.
  */
 const READY_POLLS = 400;
+/**
+ * In a card's prefix (ADR 0025; spike #367, a USB stick on kaptan): every
+ * Wine process took 60–70 s to start, so the helper itself comes up that
+ * late, and the Agent answered about 105 s after the helper started it.
+ * The helper gives the Agent CARD_ANSWER_MS, and a start waits for that
+ * plus the helper's own start: 1 600 × 250 ms, under the bridge's
+ * deadline for install.agentStart and install.resume (main.py).
+ */
+const CARD_ANSWER_MS = 300_000;
+const CARD_READY_POLLS = 1600;
 /** An Agent call: the helper's own HTTP timeouts total 80 s at most. */
 const CALL_POLLS = 400;
 /** How long a stopped helper gets to end by itself before the runner ends the prefix. */
@@ -108,9 +118,10 @@ export class AgentHelper {
   /**
    * Start the helper in `compatData`'s prefix and wait until the Agent
    * answers it. A failure (an error the helper reports is never retried)
-   * leaves nothing running.
+   * leaves nothing running. `onCard`: the prefix is on a card, where the
+   * helper and the Agent start far slower (CARD_READY_POLLS).
    */
-  static async start(deps: AgentHelperDeps, compatData: string): Promise<AgentHelper> {
+  static async start(deps: AgentHelperDeps, compatData: string, onCard = false): Promise<AgentHelper> {
     if ((await deps.runner.processes(compatData)).length > 0) {
       throw new EngineError("prefix_busy", "Something is already running in this Battle.net's prefix");
     }
@@ -119,11 +130,16 @@ export class AgentHelper {
     await mkdir(mailbox, { recursive: true });
     await writeFile(join(mailbox, SCRIPT), helperScript);
     const run = deps.runner
-      .run({ compatData, verb: "run", headless: true, command: [...CSCRIPT, windowsPath(join(mailbox, SCRIPT)), windowsPath(mailbox)] })
+      .run({
+        compatData,
+        verb: "run",
+        headless: true,
+        command: [...CSCRIPT, windowsPath(join(mailbox, SCRIPT)), windowsPath(mailbox), ...(onCard ? [String(CARD_ANSWER_MS)] : [])],
+      })
       .catch((): RunOutcome => ({ status: "exited", code: -1 }));
     const helper = new AgentHelper(deps, compatData, mailbox, run);
     try {
-      await helper.#ready();
+      await helper.#ready(onCard ? CARD_READY_POLLS : READY_POLLS);
     } catch (err) {
       log({ agent: "failed", code: errorCode(err) });
       await helper.shutDown().catch(() => {});
@@ -157,8 +173,8 @@ export class AgentHelper {
     return state;
   }
 
-  async #ready(): Promise<void> {
-    for (let poll = 0; poll < READY_POLLS; poll++) {
+  async #ready(polls: number): Promise<void> {
+    for (let poll = 0; poll < polls; poll++) {
       if ((await this.#alive())?.state === "ready") return;
       await this.deps.wait(POLL_MS);
     }

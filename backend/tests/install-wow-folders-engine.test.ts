@@ -235,3 +235,22 @@ test("DroidDeck refuses both, since its store sets up WoW", async () => {
   expect((await droidDeck.list()).error?.code).toBe("not_on_droiddeck");
   expect((await droidDeck.check(DEFAULT())).error?.code).toBe("not_on_droiddeck");
 });
+
+describe("the card a new Battle.net goes on (WowFolders.card, ADR 0025)", () => {
+  const wowFolders = () => new WowFolders({ homeDir: home, mediaRoot: media, playOwner: "wowdeck", statfs, devices });
+
+  test("a card's WoW folder the location page offers: the card's mount and its name", async () => {
+    const mount = card("WoWCard", FILESYSTEM.ext4, 60 * GB);
+
+    expect(await wowFolders().card(join(mount, "World of Warcraft"))).toEqual({ mount, name: "WoWCard" });
+  });
+
+  test("the default folder, a folder elsewhere on a card and a card the page leaves out are no card's", async () => {
+    const mount = card("WoWCard", FILESYSTEM.ext4, 60 * GB);
+    const stick = card("Stick", FILESYSTEM.exfat, 60 * GB, { device: "sdb1" });
+
+    expect(await wowFolders().card(DEFAULT())).toBeNull();
+    expect(await wowFolders().card(join(mount, "Games/World of Warcraft"))).toBeNull();
+    expect(await wowFolders().card(join(stick, "World of Warcraft"))).toBeNull();
+  });
+});

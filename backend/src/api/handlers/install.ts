@@ -16,9 +16,9 @@ export function installHandlers({
     "install.useBattleNet": ({ appId }) => settle(() => installWow.useBattleNet(appId)),
     "install.shortcut": async ({ appId }) => ({ shortcut: await shortcutReadBack.find(appId) }),
     "install.createPrefix": ({ appId }) => settle(() => installWow.createPrefix(appId)),
-    "install.launcher": ({ appId }) => settle(() => installWow.launcher(appId)),
-    "install.setupBattleNet": ({ appId, lang, region, download, branding }) =>
-      settle(() => installWow.setupBattleNet(appId, lang, download, region, branding)),
+    "install.launcher": ({ appId, card }) => settle(() => installWow.launcher(appId, card)),
+    "install.setupBattleNet": ({ appId, lang, region, download, branding, card }) =>
+      settle(() => installWow.setupBattleNet(appId, lang, download, region, branding, card)),
     "install.clients": () => settle(() => installWow.clients()),
     "install.setupJob": async () => ({ job: installWow.setupJob() }),
     "install.wowFolders": () => settle(() => wowFolders.list()),

@@ -43,8 +43,19 @@ test("the read-back finds the new shortcut by appid in shortcuts.vdf", async () 
   ]);
 
   expect(await engine.call("install.shortcut", { appId: NEW_SHORTCUT })).toEqual({
-    shortcut: { appId: NEW_SHORTCUT, name: "World of Warcraft Classic", exe: `"${exe}"`, startDir: `"${folder}"`, icon: "" },
+    shortcut: { appId: NEW_SHORTCUT, name: "World of Warcraft Classic", exe: `"${exe}"`, startDir: `"${folder}"`, icon: "", launchOptions: "" },
   });
+});
+
+test("the read-back gives the launch options Steam saved, so a card's shortcut is checked to name the card's prefix", async () => {
+  const { engine, steam } = await engineOverHome();
+  const prefix = "/run/media/deck/WoWCard/WoWDeck/prefix";
+  const launchOptions = `STEAM_COMPAT_DATA_PATH="${prefix}" %command%`;
+  writeShortcuts(steam, [
+    { appId: NEW_SHORTCUT, name: "World of Warcraft", exe: `${prefix}/pfx/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe`, launchOptions },
+  ]);
+
+  expect((await engine.call("install.shortcut", { appId: NEW_SHORTCUT })).shortcut?.launchOptions).toBe(launchOptions);
 });
 
 test("the read-back gives the icon path SetShortcutIcon saved, unquoted as Steam keeps it", async () => {

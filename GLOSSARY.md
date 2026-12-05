@@ -433,7 +433,8 @@ _Avoid_: migrate, transfer, cross-flavor restore
 **Battle.net**:
 Blizzard's launcher as WoWDeck sees it: the launcher itself, the Steam
 shortcut that starts it and the Proton prefix it runs in, taken together. One
-Battle.net can install and start several WoW clients.
+Battle.net can install and start several WoW clients. Install WoW gives a
+card its own Battle.net, with the prefix on the card.
 _Avoid_: Battle.net install, launcher prefix
 
 **Install WoW**:

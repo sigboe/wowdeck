@@ -21,6 +21,7 @@ const SAVED: SavedShortcut = {
   exe: '"x"',
   startDir: '"y"',
   icon: "",
+  launchOptions: "",
 };
 
 let dom: JSDOM;
@@ -140,6 +141,7 @@ describe("the Battle.net setup view", () => {
         region: null,
         download: null,
         branding: null,
+        card: null,
       },
     };
 

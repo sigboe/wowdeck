@@ -10,6 +10,7 @@ import type {
   BlizzardRegion,
   ExistingBattleNet,
   InstallableClient,
+  SetupCard,
   ShortcutBranding,
   WowFolderChoice,
 } from "../backend/src/api/contracts";
@@ -31,7 +32,8 @@ export const MACHINE_KEY = "machine";
 
 /**
  * The wizard's pages before Start, in order. "battleNet" shows only while
- * a Battle.net is already here (`steps`). The step counter ("1 of 3")
+ * a Battle.net is already here and the location isn't a card (`steps`): a
+ * card always gets its own Battle.net (ADR 0025). The step counter ("1 of 3")
  * counts the pages shown. Pages after Start (the run, branding, first
  * Play) follow the run (installRun.ts) and aren't counted.
  */
@@ -112,8 +114,12 @@ export interface InstallWowDeps {
   setup: BattleNetSetup;
   /** Start Battle.net's shortcut through Steam (the handoff); false when Steam couldn't. */
   openBattleNet: (appId: number) => boolean;
-  /** Rename the shortcut Install WoW made through Steam, once Steam saved it; false when it didn't (the branding page). */
-  renameShortcut: (appId: number, name: string) => Promise<boolean>;
+  /**
+   * Rename the shortcut Install WoW made through Steam, once Steam saved it;
+   * a card's may take the card's name after it. False when it didn't (the
+   * branding page).
+   */
+  renameShortcut: (appId: number, name: string, card?: SetupCard) => Promise<boolean>;
   /** Give the shortcut Install WoW made its branding set's art (shortcutArtwork); never fails. */
   fillArtwork: (appId: number, branding: ShortcutBranding) => Promise<unknown>;
   /** What Steam says about the player's language and country. */
@@ -266,11 +272,13 @@ export function createInstallWow({
   }
 
   /**
-   * The Battle.net Start goes on with: the player's choice, else the first
-   * existing one without the chosen client, else a new one. Null while
-   * WoWDeck doesn't know which Battle.nets are here.
+   * The Battle.net Start goes on with: a new one on a card (ADR 0025), else
+   * the player's choice, else the first existing one without the chosen
+   * client, else a new one. Null while WoWDeck doesn't know which
+   * Battle.nets are here.
    */
   function battleNetChoice(): BattleNetChoice | null {
+    if (setupCard(state.wowFolder ?? defaultWowFolder())) return { kind: "new" };
     const here = battleNets.get(MACHINE_KEY).data;
     if (!here) return null;
     if (state.battleNet === "new") return { kind: "new" };
@@ -279,15 +287,19 @@ export function createInstallWow({
     return chosen ? { kind: "existing", battleNet: chosen } : { kind: "new" };
   }
 
-  /** The pages shown, in order: the Battle.net page only while a Battle.net is here. */
-  function steps(): WizardStep[] {
+  /**
+   * The pages shown, in order, with `folder` the location: the Battle.net
+   * page only while a Battle.net is here and the location isn't a card.
+   */
+  function steps(folder = state.wowFolder ?? defaultWowFolder()): WizardStep[] {
     const here = battleNets.get(MACHINE_KEY).data;
-    return WIZARD_STEPS.filter((step) => step !== "battleNet" || (here?.length ?? 0) > 0);
+    const offered = (here?.length ?? 0) > 0 && !setupCard(folder);
+    return WIZARD_STEPS.filter((step) => step !== "battleNet" || offered);
   }
 
-  /** The page after `step`. */
-  function after(step: WizardStep): WizardStep {
-    const shown = steps();
+  /** The page after `step`, with `folder` the location. */
+  function after(step: WizardStep, folder?: WowFolderChoice | null): WizardStep {
+    const shown = steps(folder);
     return (
       WIZARD_STEPS.slice(WIZARD_STEPS.indexOf(step) + 1).find((s) => shown.includes(s)) ?? "start"
     );
@@ -315,6 +327,8 @@ export function createInstallWow({
     run,
     room,
     canStart,
+    /** The card the chosen location is on (ADR 0025); null for internal storage. */
+    card: (): SetupCard | null => setupCard(state.wowFolder ?? defaultWowFolder()),
     openBattleNet,
     steps,
     hasClient,
@@ -340,6 +354,7 @@ export function createInstallWow({
         lang: inferred.lang,
         region: inferred.region,
         battleNet: battleNet.kind === "existing" ? battleNet.battleNet.appId : null,
+        card: setupCard(folder),
       });
     },
 
@@ -374,7 +389,7 @@ export function createInstallWow({
      */
     chooseWowFolder(choice: WowFolderChoice): void {
       if (room(choice) !== "enough") return;
-      set({ ...state, step: after("location"), wowFolder: choice, refusal: null });
+      set({ ...state, step: after("location", choice), wowFolder: choice, refusal: null });
     },
 
     /**
@@ -443,6 +458,13 @@ export function createInstallWow({
 
 export type InstallWowStore = ReturnType<typeof createInstallWow>;
 
+/** The card a WoW folder choice is on (ADR 0025): a card's offered folder; null for any other. */
+function setupCard(choice: WowFolderChoice | null): SetupCard | null {
+  return choice?.kind === "card" && choice.card !== undefined
+    ? { folder: choice.folder, name: choice.card }
+    : null;
+}
+
 /**
  * Whether Install WoW is offered on this machine: never on DroidDeck. A
  * failed read hides it too, since nothing could be set up then.
@@ -460,7 +482,7 @@ export const installWow = createInstallWow({
   clock: systemClock,
   setup: battleNetSetup,
   openBattleNet: (appId) => battleNetShortcut.start(appId),
-  renameShortcut: (appId, name) => battleNetShortcut.rename(appId, name),
+  renameShortcut: (appId, name, card) => battleNetShortcut.rename(appId, name, card),
   fillArtwork: (appId, branding) => shortcutArtwork.fill(appId, branding),
   steam: steamLocale,
 });

@@ -54,6 +54,7 @@ function engineWith(
         exe: '"x"',
         startDir: '"y"',
         icon: steam.savedIcons.get(appId) ?? "",
+        launchOptions: "",
       },
     }),
   };

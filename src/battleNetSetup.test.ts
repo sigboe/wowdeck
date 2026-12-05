@@ -8,12 +8,14 @@ import { createFakeEngine, settle, type Answers } from "./testSupport/fakeEngine
 const APP_ID = 3434826859;
 /** The branding named "Battle.net" (Brandings.ts). */
 const BATTLE_NET: ShortcutBranding = { branding: "battle-net", set: "main" };
+const CARD = { folder: "/run/media/deck/WoWCard/World of Warcraft", name: "WoWCard" };
 const SAVED: SavedShortcut = {
   appId: APP_ID,
   name: "Battle.net",
   exe: '"x"',
   startDir: '"y"',
   icon: "",
+  launchOptions: "",
 };
 
 function setup(answers: Answers = {}, created: ShortcutResult = { ok: true, shortcut: SAVED }) {
@@ -30,7 +32,9 @@ function setup(answers: Answers = {}, created: ShortcutResult = { ok: true, shor
     events: router,
     shortcut: {
       create: async (request) => {
-        shortcutCalls.push(`create ${request.name}`);
+        shortcutCalls.push(
+          `create ${request.name}${request.card ? ` on ${request.card.name}` : ""}`,
+        );
         return created;
       },
       remove: (appId) => void shortcutCalls.push(`remove ${appId}`),
@@ -212,6 +216,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
           region: null,
           download: null,
           branding: null,
+          card: null,
         },
       },
     });
@@ -238,6 +243,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
         region: null,
         download: null,
         branding: null,
+        card: null,
       },
     });
     await attached;
@@ -255,6 +261,7 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
           region: null,
           download: null,
           branding: null,
+          card: null,
         },
       },
     });
@@ -269,6 +276,42 @@ describe("setting up a new Battle.net, once the player confirmed", () => {
       { appId: APP_ID, lang: "frFR", branding: BATTLE_NET },
     ]);
     expect(flow.get()).toEqual({ phase: "running", step: "shortcut" });
+  });
+
+  test("on a card: the shortcut is created for the card, and the engine sets Battle.net up on it (ADR 0025)", async () => {
+    const { fake, flow, shortcutCalls } = setup();
+
+    await flow.start({ branding: BATTLE_NET, card: CARD });
+
+    expect(shortcutCalls).toEqual(["create Battle.net on WoWCard"]);
+    expect(fake.paramsOf("install.setupBattleNet")).toEqual([
+      { appId: APP_ID, branding: BATTLE_NET, card: CARD.folder },
+    ]);
+  });
+
+  test("a re-attached setup on a card is tried again on the same card", async () => {
+    const { fake, flow, shortcutCalls, complete } = setup({
+      "install.setupJob": {
+        job: {
+          appId: APP_ID,
+          step: "setup",
+          lang: "enUS",
+          region: null,
+          download: null,
+          branding: BATTLE_NET,
+          card: CARD,
+        },
+      },
+    });
+
+    await flow.attach();
+    complete({ code: "setup_failed", message: "x" });
+    await flow.retry();
+
+    expect(shortcutCalls).toEqual([`remove ${APP_ID}`, "create Battle.net on WoWCard"]);
+    expect(fake.paramsOf("install.setupBattleNet")).toEqual([
+      { appId: APP_ID, lang: "enUS", branding: BATTLE_NET, card: CARD.folder },
+    ]);
   });
 
   test("reset goes back to idle", async () => {

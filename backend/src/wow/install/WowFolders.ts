@@ -81,6 +81,17 @@ export class WowFolders {
     return { choices };
   }
 
+  /**
+   * The card whose WoW folder install.wowFolders offers as `folder`: the
+   * card's mount and the name WoWDeck shows for it; null for any other
+   * folder. A card's own Battle.net goes on that card (ADR 0025).
+   */
+  async card(folder: string): Promise<{ mount: string; name: string } | null> {
+    const { choices } = await this.list();
+    const offered = choices.find((choice) => choice.kind === "card" && choice.folder === folder);
+    return offered?.card === undefined ? null : { mount: dirname(folder), name: offered.card };
+  }
+
   /** install.checkWowFolder (contracts.ts). */
   async check(folder: unknown): Promise<{ choice: WowFolderChoice }> {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
