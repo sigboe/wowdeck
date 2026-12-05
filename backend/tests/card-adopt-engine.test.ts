@@ -11,7 +11,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import type { AdoptableCard, RpcEvent } from "../src/api/contracts";
 import { assembleEngine, configFromEnv, type EngineConfig } from "../src/engine";
 import type { ProtonRun, RunOutcome } from "../src/wow/install/PrefixRunner";
@@ -70,6 +70,11 @@ interface CardSetup {
   droidDeck?: boolean;
   /** Start with no card in; `insert` mounts it. */
   out?: boolean;
+  /**
+   * Where on the card the WoW folder is, when the player picked it through
+   * Custom: the card's Battle.net names it as its DefaultInstallPath.
+   */
+  wowAt?: string;
 }
 
 /**
@@ -87,21 +92,27 @@ async function cardFixture(setup: CardSetup = {}) {
   const media = join(root, "run/media");
   const userMedia = join(media, "deck");
   const card = join(userMedia, "WoWCard");
-  const wowFolder = join(card, "World of Warcraft");
+  const wowAt = setup.wowAt ?? "World of Warcraft";
+  const wowFolder = join(card, wowAt);
   const prefix = join(card, "WoWDeck/prefix");
   const write = (at: string) => {
     const battleNet = join(at, "WoWDeck/prefix/pfx/drive_c/Program Files (x86)/Battle.net");
     mkdirSync(battleNet, { recursive: true });
     writeFileSync(join(battleNet, "Battle.net Launcher.exe"), "MZ");
-    const retail = join(at, "World of Warcraft/_retail_");
+    if (setup.wowAt) {
+      const config = join(at, "WoWDeck/prefix/pfx/drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config");
+      mkdirSync(dirname(config), { recursive: true });
+      writeFileSync(config, JSON.stringify({ Client: { Install: { DefaultInstallPath: `W:/${setup.wowAt}` } } }));
+    }
+    const retail = join(at, wowAt, "_retail_");
     mkdirSync(join(retail, "Interface/AddOns/RetailOnly"), { recursive: true });
     writeFileSync(join(retail, "Interface/AddOns/RetailOnly/RetailOnly.toc"), "## Title: RetailOnly\n## Interface: 110002\n");
     writeFileSync(join(retail, ".flavor.info"), "Product Flavor!STRING:0\nwow\n");
-    writeFileSync(join(at, "World of Warcraft/.build.info"), "Product!STRING:0|Version!STRING:0\nwow|11.0.2\n");
+    writeFileSync(join(at, wowAt, ".build.info"), "Product!STRING:0|Version!STRING:0\nwow|11.0.2\n");
     if (setup.marker !== null) {
       writeFileSync(
-        join(at, "World of Warcraft/wowdeck.json"),
-        JSON.stringify({ branding: "world-of-warcraft-classic", artworkSet: "horde", prefix: "../WoWDeck/prefix", cardId: CARD_ID, ...setup.marker }),
+        join(at, wowAt, "wowdeck.json"),
+        JSON.stringify({ branding: "world-of-warcraft-classic", artworkSet: "horde", prefix: relative(join(at, wowAt), join(at, "WoWDeck/prefix")), cardId: CARD_ID, ...setup.marker }),
       );
     }
   };
@@ -627,6 +638,46 @@ describe("an adopted card at a new mount path", () => {
 
     expect(f.state().installWowCards).toEqual([{ appId: APP_ID, mount: f.card, cardId: CARD_ID, name: NAME }]);
     expect((await f.engine.call("installations.list", {})).installations.map((i) => i.id)).toContain(f.retail);
+    await f.stop();
+  });
+});
+
+describe("a card whose WoW folder the player picked elsewhere on it (Custom)", () => {
+  const AT = "Games/WoW";
+
+  test("is adopted from the folder its Battle.net installs into, and its installation is linked", async () => {
+    const f = await cardFixture({ wowAt: AT });
+
+    expect(await f.engine.call("install.adoptable", {})).toEqual({ cards: [adoptable(f)] });
+    f.saveShortcut();
+    expect((await f.engine.call("install.adopt", { appId: APP_ID, card: f.wowFolder })).error).toBeNull();
+
+    expect(f.state().installWowFolders).toEqual([{ appId: APP_ID, folder: join(f.card, AT) }]);
+    const { installations } = await f.engine.call("installations.list", {});
+    expect(installations.map((i) => i.path)).toEqual([join(f.card, AT, "_retail_")]);
+    await f.stop();
+  });
+
+  test("moves with its card to a new mount path, keeping its installation's id", async () => {
+    const f = await cardFixture({ wowAt: AT });
+    f.saveShortcut();
+    await f.engine.call("install.adopt", { appId: APP_ID, card: f.wowFolder });
+    await f.finishRun();
+    const [before] = (await f.engine.call("installations.list", {})).installations;
+
+    const moved = await f.relabel("Relabelled");
+
+    const { installations } = await f.engine.call("installations.list", {});
+    expect(installations.map((i) => [i.id, i.path, i.availability])).toEqual([[before!.id, join(moved, AT, "_retail_"), "available"]]);
+    expect(f.state().installWowFolders).toEqual([{ appId: APP_ID, folder: join(moved, AT) }]);
+    expect(f.state().installWowCards).toEqual([{ appId: APP_ID, mount: moved, cardId: CARD_ID, name: NAME }]);
+    await f.stop();
+  });
+
+  test("a DefaultInstallPath that leads off the card finds no WoW folder: the card isn't adopted", async () => {
+    const f = await cardFixture({ wowAt: "../Elsewhere" });
+
+    expect(await f.engine.call("install.adoptable", {})).toEqual({ cards: [] });
     await f.stop();
   });
 });

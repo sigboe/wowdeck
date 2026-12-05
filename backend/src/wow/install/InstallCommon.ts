@@ -11,6 +11,8 @@ import { type InstallableWowClient, installableWowClient } from "../clients";
 
 /** Battle.net's own folder inside a prefix, as setup's `--installpath` names it. */
 export const BATTLE_NET_DIR = ["pfx", "drive_c", "Program Files (x86)", "Battle.net"];
+/** Where Battle.net keeps its config in a prefix (spike #367). */
+export const BATTLE_NET_CONFIG = ["pfx", "drive_c", "users", "steamuser", "AppData", "Roaming", "Battle.net", "Battle.net.config"];
 
 /**
  * A host folder as the Agent in a Battle.net's prefix sees it. In a card's

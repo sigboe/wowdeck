@@ -19,15 +19,11 @@
  * id found at two mounts at once (a copied card) moves neither.
  */
 
-import { lstat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import type { MovedCard, SavedShortcut } from "../../api/contracts";
-import { cardLauncher, readCardMarker, withCardPrefix } from "./CardMarker";
+import { cardLauncher, findCardMarker, withCardPrefix } from "./CardMarker";
 import { log, type Serial } from "./InstallCommon";
 import { mediaMounts } from "./WowFolders";
-
-/** The WoW folder at the top of a card (WowFolders). */
-const WOW_FOLDER = "World of Warcraft";
 
 /** A folder that moved, and where to. */
 export interface FolderMove {
@@ -74,26 +70,28 @@ export class CardMove {
     const records = this.deps.cards.list();
     const known = new Set(records.map((record) => record.cardId).filter((id) => id !== undefined));
     if (known.size === 0) return false;
-    // Each recorded card id in now, by where it is.
-    const at = new Map<string, string[]>();
+    // Each recorded card id in now, by where it is, with its WoW folder there.
+    const at = new Map<string, { mount: string; wowFolder: string }[]>();
     for (const mount of await mediaMounts(this.deps.mediaRoot, this.deps.homeDir)) {
-      const cardId = await this.#cardIdAt(mount);
-      if (cardId && known.has(cardId)) at.set(cardId, [...(at.get(cardId) ?? []), mount]);
+      const found = await findCardMarker(mount);
+      const cardId = found?.marker.cardId;
+      if (found && cardId && known.has(cardId)) at.set(cardId, [...(at.get(cardId) ?? []), { mount, wowFolder: found.wowFolder }]);
     }
     const moves: FolderMove[] = [];
     for (const record of records) {
-      const mounts = record.cardId ? at.get(record.cardId) : undefined;
+      const found = record.cardId ? at.get(record.cardId) : undefined;
       // Not in, still where it was, or in twice: nothing to follow.
-      if (!record.cardId || mounts?.length !== 1 || mounts[0] === record.mount) continue;
-      const mount = mounts[0];
+      if (!record.cardId || found?.length !== 1 || found[0]!.mount === record.mount) continue;
+      const { mount, wowFolder } = found[0]!;
       this.deps.cards.add(record.appId, mount, record.cardId, await this.deps.cardName(mount));
-      if (!moves.some((move) => move.from === record.mount)) moves.push({ from: record.mount, to: mount });
+      // The WoW folder sits at the same place on the card, wherever the card mounts.
+      const from = join(record.mount, relative(mount, wowFolder));
+      if (!moves.some((move) => move.from === from)) moves.push({ from, to: wowFolder });
       log({ card: "moved", appId: record.appId });
     }
     if (moves.length === 0) return false;
-    const folders = moves.map(({ from, to }) => ({ from: join(from, WOW_FOLDER), to: join(to, WOW_FOLDER) }));
-    this.deps.folders.move(folders);
-    this.deps.installations.move(folders);
+    this.deps.folders.move(moves);
+    this.deps.installations.move(moves);
     return true;
   }
 
@@ -115,10 +113,7 @@ export class CardMove {
 
   /** The card id in the marker of the card mounted at `mount`; null when it has none. */
   async #cardIdAt(mount: string): Promise<string | null> {
-    const folder = join(mount, WOW_FOLDER);
-    // A link where the WoW folder would be leads off the card (CardAdopt).
-    if (!(await lstat(folder).then((s) => s.isDirectory(), () => false))) return null;
-    return (await readCardMarker(mount, folder))?.cardId ?? null;
+    return (await findCardMarker(mount))?.marker.cardId ?? null;
   }
 }
 

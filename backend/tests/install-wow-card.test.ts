@@ -74,7 +74,8 @@ function engine({ saved = shortcut(), inSteam = [] as { appId: number; name: str
     runner: { run: (run) => runner.run(run), processes: (c) => runner.processes(c), stop: (c) => runner.stop(c) },
     compatRoot: async () => COMPAT,
     prefixes: { add: (appId) => void registered.push(appId), has: (appId) => registered.includes(appId) },
-    card: async (folder) => (folder === WOW_FOLDER ? { mount: CARD, name: "WoWCard" } : null),
+    // Any folder on the card is the card's (WowFolders.card): the offered one or a Custom pick.
+    card: async (folder) => (folder === CARD || folder.startsWith(`${CARD}/`) ? { mount: CARD, name: "WoWCard" } : null),
     cards: {
       add: (appId, mount, cardId, name) => {
         cards.set(appId, mount);
@@ -319,7 +320,7 @@ describe("a card's Battle.net (install.setupBattleNet with a card)", () => {
     expect(job?.card).toEqual({ folder: WOW_FOLDER, name: "WoWCard" });
   });
 
-  test("a folder that isn't a card's offered WoW folder is refused before anything starts", async () => {
+  test("a folder that isn't on a card is refused before anything starts", async () => {
     const e = engine();
 
     const refused = await e.setup({ card: join(ROOT, "elsewhere/World of Warcraft") });
@@ -336,6 +337,43 @@ describe("a card's Battle.net (install.setupBattleNet with a card)", () => {
 
     expect(refused.error?.code).toBe("prefix_exists");
     expect(readFileSync(join(PREFIX, "pfx/system.reg"), "utf8")).toBe("kept");
+  });
+});
+
+describe("a WoW folder the player picked elsewhere on the card (Custom)", () => {
+  const PICKED = join(CARD, "Games/WoW");
+
+  test("gets the card's own Battle.net, which installs there as W:/<its path on the card>", async () => {
+    const e = engine();
+    let configAtSetup: string | null = null;
+    const run = e.runner.run;
+    e.runner.run = async (proton) => {
+      if (proton.headless) configAtSetup = existsSync(CONFIG) ? readFileSync(CONFIG, "utf8") : null;
+      return run(proton);
+    };
+
+    expect((await e.setup({ card: PICKED })).error).toBeNull();
+    expect(await e.done).toEqual({ appId: APPID, error: null });
+
+    expect(e.runs.map((run) => run.compatData)).toEqual([PREFIX, PREFIX]);
+    expect(JSON.parse(configAtSetup!)).toEqual({ Client: { Install: { DefaultInstallPath: "W:/Games/WoW" } } });
+    expect(e.cards.get(APPID)).toBe(CARD);
+  });
+
+  test("its marker names the card's prefix relative to it, and a second Install WoW finds the card's Battle.net there", async () => {
+    const e = engine({ inSteam: [{ appId: APPID, name: "World of Warcraft" }] });
+
+    await e.setup({ card: PICKED });
+    await e.done;
+
+    const written = JSON.parse(readFileSync(join(PICKED, "wowdeck.json"), "utf8"));
+    expect(written.prefix).toBe("../../WoWDeck/prefix");
+    expect(existsSync(MARKER)).toBe(false);
+    expect((await e.battleNets()).result).toEqual({
+      battleNets: [{ appId: APPID, name: "World of Warcraft", clients: [], cardFolder: PICKED }],
+    });
+    expect(await e.brand({ branding: "battle-net", set: "main" })).toEqual({ result: { appId: APPID }, error: null });
+    expect(JSON.parse(readFileSync(join(PICKED, "wowdeck.json"), "utf8"))).toMatchObject({ branding: "battle-net", artworkSet: "main" });
   });
 });
 

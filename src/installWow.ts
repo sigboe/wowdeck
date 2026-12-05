@@ -488,11 +488,12 @@ export function createInstallWow({
 
 export type InstallWowStore = ReturnType<typeof createInstallWow>;
 
-/** The card a WoW folder choice is on (ADR 0025): a card's offered folder; null for any other. */
+/**
+ * The card a WoW folder choice is on (ADR 0025): a card's offered folder,
+ * or a Custom pick on a card; null for internal storage.
+ */
 function setupCard(choice: WowFolderChoice | null): SetupCard | null {
-  return choice?.kind === "card" && choice.card !== undefined
-    ? { folder: choice.folder, name: choice.card }
-    : null;
+  return choice?.card !== undefined ? { folder: choice.folder, name: choice.card } : null;
 }
 
 /**

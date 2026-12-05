@@ -19,6 +19,13 @@ So a WoW folder on a card gets its own Battle.net on that card:
 <card>/World of Warcraft/     installed by the Agent as W:/World of Warcraft
 ```
 
+That holds for the folder Install WoW offers at the top of the card and for
+one the player picks elsewhere on it through Custom. A Custom folder
+`<card>/<path>` installs as `W:/<path>`, and Battle.net's
+`DefaultInstallPath` names it so. Adopt and a card's move find the WoW folder
+and its marker at `<card>/World of Warcraft`, else where `DefaultInstallPath`
+points on the card. A card holds one Battle.net, so it has one such folder.
+
 The Agent can't start without its card, and none of the paths it records
 names the mount path. In #367 we moved a card to a new mount path on
 kaptan, then to the owner's Deck. Battle.net stayed signed in, showed Play

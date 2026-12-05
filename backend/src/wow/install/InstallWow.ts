@@ -28,12 +28,12 @@ import { installableWowClient, installableWowClients } from "../clients";
 import { installedProducts } from "../launch/BattleNetInstalls";
 import { AgentHelper } from "./AgentHelper";
 import { type ClientDownloadDeps, ClientDownloadRunner, type RunningAgent } from "./ClientDownloadRunner";
-import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
+import { agentFolder, BATTLE_NET_CONFIG, BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import { readInstallForm } from "./InstallForm";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
 import { isShortcutBranding, preselectedBranding } from "./Brandings";
-import { cardLauncher, cardLaunchOptions, cardPrefix, newCardId, readCardMarker, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
+import { cardLauncher, cardLaunchOptions, cardPrefix, findCardMarker, newCardId, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
 import { isBlizzardRegion, isFolder, isSetupDownload, isShortcutAppId, LOCALE } from "./Shapes";
 
 export interface InstallWowDeps extends ClientDownloadDeps {
@@ -68,12 +68,6 @@ export interface InstallWowDeps extends ClientDownloadDeps {
   };
 }
 
-/** Where Battle.net keeps its config in a prefix (spike #367). */
-const BATTLE_NET_CONFIG = ["pfx", "drive_c", "users", "steamuser", "AppData", "Roaming", "Battle.net", "Battle.net.config"];
-/** The WoW folder at the top of a card (WowFolders). */
-const WOW_FOLDER = "World of Warcraft";
-/** The card's WoW folder as Wine sees it through the prefix's W: drive. */
-const CARD_WOW_FOLDER = "W:/World of Warcraft";
 
 /** Battle.net's own folder inside a prefix, as setup's `--installpath` names it. */
 const BATTLE_NET_WINDOWS = "C:\\Program Files (x86)\\Battle.net";
@@ -172,14 +166,13 @@ export class InstallWow {
    * prefix. Null otherwise; the reason is logged without a path (rule 8).
    */
   async #cardBattleNet(record: { mount: string; cardId?: string }): Promise<{ prefix: string; wowFolder: string } | null> {
-    const wowFolder = join(record.mount, WOW_FOLDER);
-    const marker = record.cardId ? await readCardMarker(record.mount, wowFolder) : null;
+    const found = record.cardId ? await findCardMarker(record.mount) : null;
     const prefix = cardPrefix(record.mount);
-    if (!marker || marker.cardId !== record.cardId || marker.prefixPath !== prefix) {
+    if (!found || found.marker.cardId !== record.cardId || found.marker.prefixPath !== prefix) {
       log({ check: "cardBattleNet", outcome: "no_marker" });
       return null;
     }
-    return { prefix, wowFolder };
+    return { prefix, wowFolder: found.wowFolder };
   }
 
   /**
@@ -260,12 +253,11 @@ export class InstallWow {
     if (!isShortcutBranding(branding)) throw new EngineError("invalid_request", "Not a branding and one of its artwork sets");
     const record = this.deps.cards?.list().find((card) => card.appId === appId);
     if (!record) throw new EngineError("not_a_card", "This machine set up no card Battle.net for this shortcut");
-    const wowFolder = join(record.mount, WOW_FOLDER);
-    const marker = await readCardMarker(record.mount, wowFolder);
-    if (!marker || marker.cardId !== record.cardId) {
+    const found = await findCardMarker(record.mount);
+    if (!found || found.marker.cardId !== record.cardId) {
       throw new EngineError("card_unavailable", "The card isn't in, or isn't the one this shortcut belongs to");
     }
-    await updateCardMarkerBranding(record.mount, wowFolder, branding);
+    await updateCardMarkerBranding(record.mount, found.wowFolder, branding);
     log({ marker: "branded", branding: branding.branding, set: branding.set });
     return { appId };
   }
@@ -529,7 +521,7 @@ export class InstallWow {
       });
       await this.#step(appId, "prefix", async () => {
         await this.#makePrefix(compatData);
-        if (card) await prepareCardPrefix(compatData);
+        if (onCard) await prepareCardPrefix(compatData, agentFolder(onCard.wowFolder, onCard.mount));
       });
       const installer = join(compatData, INSTALLER_DIR, "Battle.net-Setup.exe");
       await this.#step(appId, "installer", async () => {
@@ -659,11 +651,11 @@ export class InstallWow {
  * Make a fresh card prefix the card's own (ADR 0025): its W: drive is a
  * relative link to the card's root (`pfx/dosdevices` → `prefix` → `WoWDeck`
  * → the card), so it holds at any mount path, and Battle.net's
- * DefaultInstallPath names the card's WoW folder through it (spike #367
- * wrote it before setup, and Battle.net kept it). Nothing on the card names
- * the mount path.
+ * DefaultInstallPath names the card's WoW folder through it, `wowFolder`
+ * (`W:/<its path on the card>`; spike #367 wrote it before setup, and
+ * Battle.net kept it). Nothing on the card names the mount path.
  */
-async function prepareCardPrefix(compatData: string): Promise<void> {
+async function prepareCardPrefix(compatData: string, wowFolder: string): Promise<void> {
   try {
     const dosdevices = join(compatData, "pfx", "dosdevices");
     await mkdir(dosdevices, { recursive: true });
@@ -671,7 +663,7 @@ async function prepareCardPrefix(compatData: string): Promise<void> {
     await symlink("../../../..", join(dosdevices, "w:"));
     const config = join(compatData, ...BATTLE_NET_CONFIG);
     await mkdir(dirname(config), { recursive: true });
-    const settings = { Client: { Install: { DefaultInstallPath: CARD_WOW_FOLDER } } };
+    const settings = { Client: { Install: { DefaultInstallPath: wowFolder } } };
     await writeFile(config, `${JSON.stringify(settings, null, 4)}\n`);
   } catch {
     throw new EngineError("prefix_failed", "Couldn't prepare the card's prefix");

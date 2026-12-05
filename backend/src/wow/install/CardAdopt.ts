@@ -23,17 +23,14 @@
  */
 
 import { constants } from "node:fs";
-import { access, lstat } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import { join } from "node:path";
 import type { AdoptableCard, PlayOwner, SavedShortcut } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
-import { cardLaunchOptions, readCardMarker } from "./CardMarker";
+import { cardLaunchOptions, findCardMarker } from "./CardMarker";
 import { log, refuseOnDroidDeck, type Serial } from "./InstallCommon";
 import { isFolder, isShortcutAppId } from "./Shapes";
 import { mediaMounts } from "./WowFolders";
-
-/** The WoW folder at the top of a card (WowFolders). */
-const WOW_FOLDER = "World of Warcraft";
 
 export interface CardAdoptDeps {
   playOwner: PlayOwner;
@@ -134,11 +131,10 @@ export class CardAdopt {
     }
     const found: Found[] = [];
     for (const mount of await mediaMounts(this.deps.mediaRoot, this.deps.homeDir)) {
-      const folder = join(mount, WOW_FOLDER);
-      // A link where the WoW folder would be leads off the card: not a card Install WoW set up.
-      if (!(await lstat(folder).then((s) => s.isDirectory(), () => false))) continue;
-      const marker = await readCardMarker(mount, folder);
-      if (!marker || known.has(marker.cardId)) continue;
+      // Its WoW folder at the top of the card, or where the player picked it on the card.
+      const onCard = await findCardMarker(mount);
+      if (!onCard || known.has(onCard.marker.cardId)) continue;
+      const { marker, wowFolder: folder } = onCard;
       found.push({
         cardId: marker.cardId,
         folder,
