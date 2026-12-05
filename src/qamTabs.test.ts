@@ -6,6 +6,7 @@ import {
   shownTab,
   shownTabs,
   startQamTabSwitching,
+  steppedTab,
   subscribeQamTab,
 } from "./qamTabs";
 import { createStore } from "./store";
@@ -40,46 +41,69 @@ describe("a remembered tab the bar doesn't show (#426)", () => {
   });
 });
 
+describe("L1/R1 through the tabs shown (#426)", () => {
+  test.each([
+    ["setup", false, 1, "settings"],
+    ["settings", false, -1, "setup"],
+    ["setup", false, -1, "setup"],
+    ["settings", false, 1, "settings"],
+    ["installed", true, 1, "browse"],
+    ["browse", true, 1, "settings"],
+    ["settings", true, -1, "browse"],
+    ["installed", true, -1, "installed"],
+    ["settings", true, 1, "settings"],
+    // A remembered hidden tab steps from the tab that replaces it.
+    ["browse", false, 1, "settings"],
+  ] as const)("%s with installation=%p, %p opens %s", (tab, hasInstallation, direction, opens) => {
+    expect(steppedTab(tab, hasInstallation, direction)).toBe(opens);
+  });
+});
+
 describe("the panel moving between Set up and My Addons (#426)", () => {
+  type Listed = { installations: { id: string }[]; installationsRead: boolean };
   const installation = (id: string) => ({ id });
-  let session: ReturnType<typeof createStore<{ installations: { id: string }[] }>>;
+  const listed = (...ids: string[]) => ({
+    installations: ids.map(installation),
+    installationsRead: true,
+  });
+  let session: ReturnType<typeof createStore<Listed>>;
   let stop: () => void;
-  const start = (tab: QamTab, installations: { id: string }[]) => {
+  const start = (tab: QamTab, state: Listed) => {
     stop?.();
     qamState.tab = tab;
-    session = createStore({ installations });
+    session = createStore(state);
     stop = startQamTabSwitching(session);
   };
 
   beforeEach(() => resetFocusMemory());
 
   test("the first installation listed moves Set up to My Addons, focus on its first row", () => {
-    start("setup", []);
-    session.set({ installations: [installation("retail")] });
+    start("setup", listed());
+    session.set(listed("retail"));
 
     expect(qamState.tab).toBe("installed");
     expect(rememberedFocus(QAM_VIEW.installed)).toBe("refresh");
   });
 
   test("several found at once land on My Addons' Installation picker", () => {
-    start("setup", []);
-    session.set({ installations: [installation("retail"), installation("classic")] });
+    start("setup", listed());
+    session.set(listed("retail", "classic"));
 
     expect(qamState.tab).toBe("installed");
     expect(rememberedFocus(QAM_VIEW.installed)).toBe("installation");
   });
 
   test("a remembered My Addons shown as Set up moves the same way", () => {
-    start("installed", []);
-    session.set({ installations: [installation("retail")] });
+    start("installed", listed());
+    session.set(listed("retail"));
 
     expect(qamState.tab).toBe("installed");
     expect(rememberedFocus(QAM_VIEW.installed)).toBe("refresh");
   });
 
   test("Options stays when Options' own rows find the first installation", () => {
-    start("settings", []);
-    session.set({ installations: [installation("retail")] });
+    start("settings", listed());
+    session.set(listed("retail"));
 
     expect(qamState.tab).toBe("settings");
     expect(rememberedFocus(QAM_VIEW.installed)).toBeUndefined();
@@ -88,27 +112,38 @@ describe("the panel moving between Set up and My Addons (#426)", () => {
   test.each(["settings", "installed", "browse"] as const)(
     "removing the last installation from %s moves the panel to Set up, focus on Install WoW",
     (tab) => {
-      start(tab, [installation("retail")]);
-      session.set({ installations: [] });
+      start(tab, listed("retail"));
+      session.set(listed());
 
       expect(qamState.tab).toBe("setup");
       expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow");
     },
   );
 
+  test("the engine's first list moves nothing: before it, no installation means not read yet", () => {
+    start("setup", { installations: [], installationsRead: false });
+    session.set(listed("retail"));
+    expect(qamState.tab).toBe("setup");
+    expect(rememberedFocus(QAM_VIEW.installed)).toBeUndefined();
+
+    start("settings", { installations: [], installationsRead: false });
+    session.set(listed());
+    expect(qamState.tab).toBe("settings");
+  });
+
   test("a second installation or one of two removed moves nothing", () => {
-    start("browse", [installation("retail")]);
-    session.set({ installations: [installation("retail"), installation("classic")] });
-    session.set({ installations: [installation("classic")] });
+    start("browse", listed("retail"));
+    session.set(listed("retail", "classic"));
+    session.set(listed("classic"));
 
     expect(qamState.tab).toBe("browse");
   });
 
   test("the panel hears every move, its own and the switches'", () => {
-    start("setup", []);
+    start("setup", listed());
     const heard: QamTab[] = [];
     const unsubscribe = subscribeQamTab(() => heard.push(qamState.tab));
-    session.set({ installations: [installation("retail")] });
+    session.set(listed("retail"));
     selectQamTab("browse");
     selectQamTab("browse");
     unsubscribe();

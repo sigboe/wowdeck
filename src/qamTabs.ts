@@ -1,6 +1,6 @@
 import { leaveBrowseSession } from "./browseSessionState";
 import { requestFocus } from "./focusMemory";
-import { INSTALL_WOW_ROW, QAM_VIEW, qamState, type QamTab } from "./qamState";
+import { INSTALL_WOW_ROW, MY_ADDONS_FIRST_ROW, QAM_VIEW, qamState, type QamTab } from "./qamState";
 import type { Store } from "./store";
 
 /**
@@ -20,6 +20,16 @@ export function shownTabs(hasInstallation: boolean): QamTab[] {
 export function shownTab(tab: QamTab, hasInstallation: boolean): QamTab {
   if (shownTabs(hasInstallation).includes(tab)) return tab;
   return hasInstallation ? "installed" : "setup";
+}
+
+/**
+ * The tab L1 (-1) or R1 (+1) opens from `tab`: the neighbour on the bar
+ * shown, clamped at its ends like Steam's friends nav (no wrap, S15).
+ */
+export function steppedTab(tab: QamTab, hasInstallation: boolean, direction: -1 | 1): QamTab {
+  const bar = shownTabs(hasInstallation);
+  const i = bar.indexOf(shownTab(tab, hasInstallation));
+  return bar[Math.min(Math.max(i + direction, 0), bar.length - 1)]!;
 }
 
 const listeners = new Set<() => void>();
@@ -58,19 +68,34 @@ export function selectQamTab(next: QamTab): void {
  * remembered rows are what the panel opens on.
  */
 export function startQamTabSwitching(
-  session: Pick<Store<{ installations: readonly unknown[] }>, "get" | "subscribe">,
+  session: Pick<
+    Store<{ installations: readonly unknown[]; installationsRead: boolean }>,
+    "get" | "subscribe"
+  >,
 ): () => void {
-  let had = session.get().installations.length > 0;
+  // Unknown (null) until the engine's first list: that first read is no switch.
+  const listed = () => {
+    const { installations, installationsRead } = session.get();
+    return installationsRead ? installations.length > 0 : null;
+  };
+  let had = listed();
   return session.subscribe(() => {
     const { installations } = session.get();
-    const has = installations.length > 0;
+    const has = listed();
+    if (has === null) return;
+    if (had === null) {
+      had = has;
+      return;
+    }
     if (has === had) return;
     had = has;
     if (has) {
       if (shownTab(qamState.tab, false) !== "setup") return;
       selectQamTab("installed");
-      // My Addons' first row: the Installation picker when there are several, else Check for updates.
-      requestFocus(QAM_VIEW.installed, installations.length > 1 ? "installation" : "refresh");
+      requestFocus(
+        QAM_VIEW.installed,
+        installations.length > 1 ? MY_ADDONS_FIRST_ROW.picker : MY_ADDONS_FIRST_ROW.refresh,
+      );
     } else {
       selectQamTab("setup");
       requestFocus(INSTALL_WOW_ROW.view, INSTALL_WOW_ROW.key);

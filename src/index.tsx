@@ -28,6 +28,7 @@ import {
   shownTab,
   shownTabs,
   startQamTabSwitching,
+  steppedTab,
   subscribeQamTab,
 } from "./qamTabs";
 import { pluginToast } from "./toast";
@@ -36,7 +37,7 @@ import { pluginUpdateDot } from "./pluginUpdate";
 import { addonSession } from "./session";
 import { InstallationSelect } from "./components/InstallationSelect";
 import { askUntilAnswered } from "./askUntilAnswered";
-import { QAM_VIEW, qamState, type QamTab } from "./qamState";
+import { MY_ADDONS_FIRST_ROW, QAM_VIEW, qamState, type QamTab } from "./qamState";
 import { CURSE_KEY_ROW, startSourceJump, startInstallationJump } from "./optionsJump";
 import { FocusRow } from "./components/FocusSlot";
 import { RecoveryNotice } from "./components/RecoveryNotice";
@@ -116,7 +117,7 @@ function Content() {
   // Set up in place of My Addons and Get Addons while there is no WoW (#426);
   // a remembered tab the bar doesn't show opens the one that replaces it.
   const hasInstallation = installations.length > 0;
-  const shown = shownTab(tab, hasInstallation);
+  const visibleTab = shownTab(tab, hasInstallation);
   // The active installation when its folder is out of reach (GLOSSARY: Unavailable installation).
   const unavailable = unavailableActive(sessionState);
   // After a card swap the list doesn't pull focus back to its row: the hook moved it only if it was lost.
@@ -165,12 +166,9 @@ function Content() {
   // this panel. Plugin tab navigation clamps (UI-02 ticket 04, spec story
   // 8: "both clamp") like the friends nav does — no wrap past the edges.
   const stepTab = (direction: -1 | 1) => {
-    const bar = shownTabs(hasInstallation);
-    const i = bar.indexOf(shown);
-    const next = Math.min(Math.max(i + direction, 0), bar.length - 1);
     setRestoreRows(true);
     bumperEntry.current = true;
-    setTab(bar[next]!);
+    setTab(steppedTab(qamState.tab, hasInstallation, direction));
   };
   const stepTabRef = useRef(stepTab);
   stepTabRef.current = stepTab;
@@ -188,7 +186,7 @@ function Content() {
   // like the panel's Update button it leads to (same shared state).
   const selfUpdate = useSyncExternalStore(selfUpdateStore.subscribe, selfUpdateStore.get);
   const allTabs: Record<QamTab, NavTab> = {
-    // Set up something, the owner's pick to confirm on device (#426).
+    // FaTools reads as setting something up; the owner confirms the glyph on device (#426).
     setup: { id: "setup", label: "Set up", icon: <FaTools /> },
     installed: { id: "installed", label: "My Addons", icon: <FaDiceD6 /> },
     browse: { id: "browse", label: "Get Addons", icon: <FaSearch /> },
@@ -245,7 +243,7 @@ function Content() {
       <div className="wowdeck-float-pane">
         <TopNav
           tabs={tabs}
-          activeId={shown}
+          activeId={visibleTab}
           compact={wide}
           selectedRef={selectedTabRef}
           onSelect={(id) => {
@@ -254,13 +252,13 @@ function Content() {
             setTab(id as Tab);
           }}
         />
-        {shown === "installed" && installations.length > 1 && (
+        {visibleTab === "installed" && installations.length > 1 && (
           // A QAM row needs Steam's row context (PanelSectionRow via FocusRow):
           // it sets --field-negative-horizontal-margin, which keeps the label
           // and the dropdown 16 px inside the row's focus highlight. In a plain
           // div both touched the highlight's edges (guide S27; DEVICE audit).
           <div style={{ padding: "0 16px 8px" }}>
-            <FocusRow view={QAM_VIEW.installed} id="installation">
+            <FocusRow view={QAM_VIEW.installed} id={MY_ADDONS_FIRST_ROW.picker}>
               <InstallationSelect
                 session={addonSession}
                 // No label: the button is the whole row (owner, 2026-10-23).
@@ -272,17 +270,17 @@ function Content() {
             </FocusRow>
           </div>
         )}
-        {shown === "settings" && <SelfUpdatePanel />}
+        {visibleTab === "settings" && <SelfUpdatePanel />}
       </div>
 
       {/* One recovery notice for every tab, from the module session (#107). */}
-      <RecoveryNotice view={QAM_VIEW[shown]} />
+      <RecoveryNotice view={QAM_VIEW[visibleTab]} />
 
-      {(shown === "setup" || shown === "installed") && (
+      {(visibleTab === "setup" || visibleTab === "installed") && (
         // Set up WoW on Set up; above My Addons only the cards getting ready (#422).
         <FindWowWidget
           // A fresh mount per tab: Set up opens on its own rows (useOpeningFocus).
-          key={shown}
+          key={visibleTab}
           installationCount={installations.length}
           detecting={findingWow}
           result={findWowResult}
@@ -291,7 +289,7 @@ function Content() {
           restoreRows={restoreRows}
         />
       )}
-      {shown === "installed" && (
+      {visibleTab === "installed" && (
         <>
           {/* An active installation that's out of reach explains itself in place of the list. */}
           {installations.length > 0 && unavailable && (
@@ -311,7 +309,7 @@ function Content() {
           )}
         </>
       )}
-      {shown === "browse" && (
+      {visibleTab === "browse" && (
         <GetAddonsBrowseTab
           installations={installations}
           selectedId={selectedId}
@@ -343,7 +341,7 @@ function Content() {
           }}
         />
       )}
-      {shown === "settings" && (
+      {visibleTab === "settings" && (
         <SettingsView
           installations={installations}
           selectedId={selectedId}
