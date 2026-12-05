@@ -87,9 +87,16 @@ function fixture({
   moved = [] as MovedCard[],
 } = {}) {
   const steam = fakeSteam(library);
-  const recorded = new Set<string>();
+  /** The engine's records: each card id with the shortcut it made. */
+  const recorded = new Map<string, number>();
   const fake = createFakeEngine({
-    "install.adoptable": () => ({ cards: cards.filter((c) => !recorded.has(c.cardId)) }),
+    // A recorded card stays off the list; Find WoW also gets one whose shortcut the player removed.
+    "install.adoptable": ({ findWow }) => ({
+      cards: cards.filter((c) => {
+        const appId = recorded.get(c.cardId);
+        return appId === undefined || (findWow === true && !steam.shortcuts.has(appId));
+      }),
+    }),
     // A moved card's shortcut is listed until Steam saved it pointing at the card's new path.
     "install.cardsMoved": () => ({
       cards: moved.filter((m) => {
@@ -120,9 +127,14 @@ function fixture({
           : null,
       };
     },
-    "install.adopt": ({ appId, card: folder }) => {
+    "install.adopt": ({ appId, card: folder, findWow }) => {
       if (adoptFails) return { result: null, error: { code: "shortcut_missing", message: "no" } };
-      recorded.add(cards.find((c) => c.folder === folder)!.cardId);
+      const cardId = cards.find((c) => c.folder === folder)!.cardId;
+      const known = recorded.get(cardId);
+      if (known !== undefined && (findWow !== true || steam.shortcuts.has(known))) {
+        return { result: null, error: { code: "not_adoptable", message: "no" } };
+      }
+      recorded.set(cardId, appId);
       return { result: { appId }, error: null };
     },
     "install.artwork": ({ branding, slot }) => ({
@@ -135,22 +147,25 @@ function fixture({
   });
   const wait = async () => {};
   const toasts: string[] = [];
-  const adopt = createCardAdopt({
-    rpc: fake.rpc,
-    events: {
-      on: (event, handler) =>
-        fake.subscribe((e) => e.event === event && handler(e.params as never)),
-    },
-    shortcut: createBattleNetShortcut({
-      apps: () => steam.apps,
+  /** Adopt as a plugin load makes it, over the same Steam and engine. */
+  const load = () =>
+    createCardAdopt({
       rpc: fake.rpc,
-      wait,
-      library: steam.library,
-    }),
-    artwork: createShortcutArtwork({ apps: () => steam.apps, rpc: fake.rpc, wait }),
-    toast: (title, body = "") => void toasts.push(body ? `${title} | ${body}` : title),
-  });
-  return { steam, fake, adopt, toasts, cards, moved };
+      events: {
+        on: (event, handler) =>
+          fake.subscribe((e) => e.event === event && handler(e.params as never)),
+      },
+      shortcut: createBattleNetShortcut({
+        apps: () => steam.apps,
+        rpc: fake.rpc,
+        wait,
+        library: steam.library,
+      }),
+      artwork: createShortcutArtwork({ apps: () => steam.apps, rpc: fake.rpc, wait }),
+      toast: (title, body = "") => void toasts.push(body ? `${title} | ${body}` : title),
+    });
+  const adopt = load();
+  return { steam, fake, adopt, load, toasts, cards, moved };
 }
 
 describe("adopting a card set up on another machine", () => {
@@ -312,5 +327,54 @@ describe("a card at a new mount path", () => {
     await f.adopt.run();
 
     expect(f.steam.shortcuts.get(APP_ID)).toEqual(before);
+  });
+});
+
+describe("an adopted shortcut the player removed", () => {
+  const NEW_APP_ID = APP_ID + 1;
+  /** The card adopted here, then its shortcut removed in Steam. */
+  async function adoptedThenRemoved() {
+    const f = fixture();
+    await f.adopt.run();
+    f.steam.apps.RemoveShortcut(APP_ID);
+    f.steam.calls.splice(0);
+    f.toasts.splice(0);
+    return f;
+  }
+
+  test("stays removed across reinserts and plugin reloads: no shortcut, no toast", async () => {
+    const f = await adoptedThenRemoved();
+    const stop = f.adopt.start();
+
+    // Out and in again: the engine names no card to adopt.
+    f.cards.splice(0);
+    await f.adopt.run();
+    f.cards.push(card);
+    f.fake.emit({ event: "install.cardsMoved", params: { cards: [] } });
+    for (let i = 0; i < 20; i++) await settle();
+    stop();
+    await f.load().run();
+
+    expect(f.steam.calls).toEqual([]);
+    expect(f.toasts).toEqual([]);
+  });
+
+  test("Find WoW installations recreates it once, with the branding, art and card's prefix, and leaves the toast to Find WoW", async () => {
+    const f = await adoptedThenRemoved();
+
+    expect(await f.adopt.findWow()).toEqual(["World of Warcraft Classic"]);
+    expect(await f.adopt.findWow()).toEqual([]);
+    await f.adopt.run();
+
+    expect(f.steam.calls).toEqual(["AddShortcut World of Warcraft Classic"]);
+    const saved = f.steam.shortcuts.get(NEW_APP_ID)!;
+    expect(saved.launchOptions).toBe(LAUNCH_OPTIONS);
+    expect(saved.compatTool).toBe("proton_experimental");
+    expect([...saved.art].sort()).toEqual([0, 1, 2, 3]);
+    expect(f.fake.paramsOf("install.adopt")).toEqual([
+      { appId: APP_ID, card: card.folder },
+      { appId: NEW_APP_ID, card: card.folder, findWow: true },
+    ]);
+    expect(f.toasts).toEqual([]);
   });
 });

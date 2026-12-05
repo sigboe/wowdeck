@@ -11,6 +11,11 @@
  * shortcut: each run first points the shortcuts the engine names
  * (install.cardsMoved) at their card's new path, with no toast.
  *
+ * A card whose shortcut the player removed in Steam stays removed: the
+ * engine doesn't name it again. Find WoW installations asks for it
+ * (findWow) and gets its shortcut back, as a removed installation comes
+ * back; Find WoW's own toast says so, so adopt shows none (#424).
+ *
  * Runs one at a time: a plugin load and a mount that ask at once never
  * make two shortcuts for one card, since each run reads the engine's list
  * again, and a card it recorded is never listed again.
@@ -57,11 +62,12 @@ export function createCardAdopt({ rpc, events, shortcut, artwork, toast }: CardA
     toast(`Couldn't add WoW from ${card.name}`, body);
   };
 
-  async function adoptOne(card: AdoptableCard): Promise<void> {
+  /** Adopt `card`; answers its shortcut's name, or null when it got none. `findWow`: Find WoW asked, and toasts. */
+  async function adoptOne(card: AdoptableCard, findWow = false): Promise<string | null> {
     if (!card.writable) {
       // WoWDeck never changes who owns a card's files.
       couldnt(card, "Its files belong to another user.");
-      return;
+      return null;
     }
     const created = await shortcut.create({
       name: brandingName(card.branding),
@@ -69,12 +75,13 @@ export function createCardAdopt({ rpc, events, shortcut, artwork, toast }: CardA
     });
     if (!created.ok) {
       couldnt(card);
-      return;
+      return null;
     }
     const { appId, name } = created.shortcut;
     let recorded = false;
     try {
-      recorded = (await rpc("install.adopt", { appId, card: card.folder })).error === null;
+      const params = findWow ? { appId, card: card.folder, findWow } : { appId, card: card.folder };
+      recorded = (await rpc("install.adopt", params)).error === null;
     } catch {
       recorded = false;
     }
@@ -82,11 +89,12 @@ export function createCardAdopt({ rpc, events, shortcut, artwork, toast }: CardA
       console.warn("wowdeck: the engine didn't record the adopted card's shortcut");
       shortcut.remove(appId);
       couldnt(card);
-      return;
+      return null;
     }
     told.delete(card.cardId);
-    toast(`Added ${name} to your library`, `From ${card.name}`);
+    if (!findWow) toast(`Added ${name} to your library`, `From ${card.name}`);
     await artwork.fill(appId, card.branding).catch(() => undefined);
+    return name;
   }
 
   /** Point each moved card's shortcut at its new path; one Steam refuses is named again on the next run. */
@@ -117,14 +125,43 @@ export function createCardAdopt({ rpc, events, shortcut, artwork, toast }: CardA
     for (const card of cards) await adoptOne(card);
   }
 
+  /** Find WoW installations: adopt every card, also one whose shortcut the player removed; the names added. */
+  async function findAll(): Promise<string[]> {
+    await retargetAll();
+    let cards: AdoptableCard[];
+    try {
+      ({ cards } = await rpc("install.adoptable", { findWow: true }));
+    } catch {
+      return [];
+    }
+    const added: string[] = [];
+    for (const card of cards) {
+      const name = await adoptOne(card, true);
+      if (name !== null) added.push(name);
+    }
+    return added;
+  }
+
   /** Adopt every adoptable card, after any run going on now. Never throws. */
   function run(): Promise<void> {
     running = running.then(adoptAll, adoptAll).catch(() => undefined);
     return running;
   }
 
+  /**
+   * Find WoW installations: adopt every card, a removed shortcut's too,
+   * after any run going on now, with no toast of adopt's own. Answers the
+   * names of the shortcuts added, for Find WoW's toast. Never throws.
+   */
+  function findWow(): Promise<string[]> {
+    const found = running.then(findAll, findAll).catch(() => []);
+    running = found.then(() => undefined);
+    return found;
+  }
+
   return {
     run,
+    findWow,
     /** Adopt now, and whenever the engine says an adoptable or a moved card came in; returns the stop. */
     start(): () => void {
       void run();

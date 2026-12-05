@@ -146,6 +146,39 @@ describe("addon session: installations", () => {
     expect(log).toContain("toast Found 3 installations, including 1 you removed");
   });
 
+  test("Find WoW brings back a card's shortcut the player removed before it detects, and says so in its one toast", async () => {
+    const { session, log, fake } = await harness({
+      "installations.detect": { installations: [installation("i1", true)], restored: 0 },
+      "installations.list": { installations: [installation("i1", true)] },
+      "addons.list": { addons: [] },
+    });
+    const cards = createAddonSession({
+      rpc: fake.rpc,
+      toast: (title, body = "") => log.push(body ? `toast ${title} | ${body}` : `toast ${title}`),
+      toastError: () => {},
+      autoUpdateOn: () => false,
+      findCards: async () => {
+        log.push("findCards");
+        return ["World of Warcraft Classic (WoWCard)"];
+      },
+    });
+    log.length = 0;
+
+    await cards.findWow();
+
+    expect(
+      log.filter(
+        (line) =>
+          line === "findCards" || line === "installations.detect" || line.startsWith("toast"),
+      ),
+    ).toEqual([
+      "findCards",
+      "installations.detect",
+      "toast Found 1 installation | Added World of Warcraft Classic (WoWCard) to your library",
+    ]);
+    expect(session.get().findingWow).toBe(false);
+  });
+
   test("the engine says which installation is active, not the list order", async () => {
     const { session } = await harness({
       "installations.list": { installations: [installation("i1"), installation("i2", true)] },
