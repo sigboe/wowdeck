@@ -25,13 +25,16 @@ plugin occupies one section.
 _Avoid_: QAM tab
 
 **Plugin tab**:
-One of the plugin's three top-level tabs: My Addons, Get Addons, Options.
+One of the plugin's top-level tabs: My Addons, Get Addons, Options, and Set
+up, which takes the place of My Addons and Get Addons while WoWDeck lists no
+installation. Set up holds Set up WoW.
 _Avoid_: section, page
 
 **Nav bar**:
-The plugin tab bar (My Addons, Get Addons, Options) rendered by Decky at the
-top of the QAM section. Navigation is clamped: L1/R1 never wrap past the first
-or last plugin tab.
+The plugin tab bar rendered by Decky at the top of the QAM section: Set up
+and Options while WoWDeck lists no installation, My Addons, Get Addons and
+Options once it lists one. Navigation is clamped: L1/R1 never wrap past the
+first or last plugin tab shown.
 _Avoid_: tab row, pill row, browse nav bar
 
 **Pill bar**:
