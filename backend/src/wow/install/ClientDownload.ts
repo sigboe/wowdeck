@@ -531,29 +531,32 @@ const unexpected = (detail: string) => unexpectedAnswer("download", detail);
 const count = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
 /**
- * DEVICE: an update operation that hasn't begun answers state 1008 (still
+ * DEVICE: an operation that hasn't begun answers state 1008 (still
  * starting) or 1000 (queued). Spike #366 read 1008 once in an Agent's
  * first second; on kaptan (2026-12-03) GET /update answered 1008 2 s after
  * a recovery's POST /update (E-30), and 1000, `installed` false, while the
  * update waited behind the Agent's own self-update on a slow USB stick
- * (E-33). Read while following an update, either is no answer yet: the
- * download stays as it is, for at most UPDATE_STARTING_READS reads in a
- * row (updateNeverStarted after that). Only the state is read.
+ * (E-33). On kaptan (2026-12-05, E-49) GET /install answered 1008 3 s
+ * after a first install's finalize, from a Battle.net just set up on the
+ * USB stick, and 1000 on the next try. Read while following an update, or
+ * an install before its first progress, either is no answer yet: the
+ * download stays as it is, for at most STARTING_READS reads in a row
+ * (neverStarted after that). Only the state is read.
  */
-const UPDATE_NOT_BEGUN: readonly number[] = [1008, 1000];
-export const UPDATE_STARTING_READS = 30;
+const NOT_BEGUN: readonly number[] = [1008, 1000];
+export const STARTING_READS = 30;
 
-export function updateStarting(answer: AgentAnswer): boolean {
+export function operationStarting(answer: AgentAnswer): boolean {
   if (answer.status !== 200) return false;
   try {
     const body: unknown = JSON.parse(answer.body);
-    return isRecord(body) && typeof body.state === "number" && UPDATE_NOT_BEGUN.includes(body.state);
+    return isRecord(body) && typeof body.state === "number" && NOT_BEGUN.includes(body.state);
   } catch {
     return false;
   }
 }
 
-export const updateNeverStarted = (): EngineError => unexpected("progress state: the update never began");
+export const neverStarted = (): EngineError => unexpected("progress state: the operation never began");
 
 /** The Agent's answer to `GET /install/<uid>` or `GET /update/<uid>`; throws "operation_lost", "agent_unexpected" or "unauthorized". */
 export function readAgentProgress(answer: AgentAnswer): AgentProgress {

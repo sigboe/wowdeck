@@ -10,7 +10,7 @@
  * through AgentAccess.
  */
 
-import { lstat, mkdir, stat } from "node:fs/promises";
+import { mkdir, readdir, stat } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import type { BlizzardRegion, GameplayReport, InstallDownload, PlayOwner } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
@@ -32,10 +32,10 @@ import {
   type SavedDownload,
   savedDownload,
   startDownload,
-  UPDATE_STARTING_READS,
-  updateNeverStarted,
+  STARTING_READS,
+  neverStarted,
   updateRequest,
-  updateStarting,
+  operationStarting,
   wowFolderLost,
   wowFolderStillMissing,
   wowFolderUnavailable,
@@ -453,8 +453,10 @@ export class ClientDownloadRunner {
       throw err instanceof NotAFolder ? new EngineError(err.code, err.message) : err;
     });
     await this.#createWowFolder(wowFolder);
-    const existed = await lstat(join(wowFolder, clientFolder)).then(
-      () => true,
+    // DEVICE (kaptan, 2026-12-05, E-49): the Agent made an empty `_classic_era_` while it read the install form, so a client folder
+    // counts as the player's own only when it holds something; an empty one goes with a handoff's partial client.
+    const existed = await readdir(join(wowFolder, clientFolder)).then(
+      (entries) => entries.length > 0,
       () => false,
     );
     return { wowFolder, clientFolder, existed, sharedExisted: await existingSharedEntries(wowFolder), folderLost: false };
@@ -837,8 +839,10 @@ export class ClientDownloadRunner {
   async #follow(agent: RunningAgent, versionUid: string, operation: string): Promise<void> {
     const helper = agent.helper!;
     const superseded = this.#superseded();
-    /** GET /update answers in a row that said the update is still starting (state 1008). */
+    /** Answers in a row that said the operation hasn't begun (operationStarting). */
     let starting = 0;
+    /** The install operation answered progress once: a later 1008 there is unexpected. */
+    let begun = false;
     try {
       while (downloadProgressing(this.#download)) {
         if (this.#gameplayPauses()) {
@@ -851,12 +855,13 @@ export class ClientDownloadRunner {
         if (superseded()) return;
         const answer = await this.agents.through(agent, () => helper.call("GET", operation));
         if (superseded()) return;
-        if (operation.startsWith("/update/") && updateStarting(answer)) {
-          if (++starting > UPDATE_STARTING_READS) throw updateNeverStarted();
+        if ((operation.startsWith("/update/") || !begun) && operationStarting(answer)) {
+          if (++starting > STARTING_READS) throw neverStarted();
           continue;
         }
         starting = 0;
         this.#apply({ type: "progress", progress: readAgentProgress(answer) });
+        begun = true;
         this.#recoveries = 0;
         if (this.#current!.target.folderLost) {
           // The Agent carried on after the WoW folder came back: a later handoff removes the partial client again.

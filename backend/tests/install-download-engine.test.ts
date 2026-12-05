@@ -1257,7 +1257,29 @@ describe("recovery: an Agent lost while it downloads is started again and asked 
       expect(reads).toHaveLength(31);
     });
 
-    test("1008 from the install operation (no update asked) is still unexpected", async () => {
+    // E-49 on kaptan (2026-12-05): a Battle.net just set up on the USB stick answered GET /install with 1008, then 1000 on a second try, before any progress.
+    test.each([
+      ["1008", starting],
+      ["1000", queued],
+    ])("a fresh install whose operation answers %s before its first progress waits and finishes", async (_, answer) => {
+      const e = await readyFor("wow_classic_era", {
+        writesClient: true,
+        progress: { wow_classic_era: [answer, answer, ...classicEra] },
+      });
+      await e.download("wow_classic_era");
+
+      expect(await e.until(ended)).toMatchObject({ phase: "finished", error: null });
+    });
+
+    test("an install operation that never begins: after a minute the download hands off (agent_unexpected)", async () => {
+      const e = await readyFor("wow_classic_era", { progress: { wow_classic_era: [starting] } });
+      await e.download("wow_classic_era");
+
+      expect(await e.until(ended)).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+      expect(installReads(e.agent, "wow_classic_era")).toHaveLength(31);
+    });
+
+    test("1008 from the install operation after its first progress is still unexpected", async () => {
       const e = await readyFor("wow_classic_era", {
         progress: { wow_classic_era: [...classicEra.slice(0, 3), { status: 200, body: starting.body }, ...classicEra.slice(3)] },
       });
@@ -1838,8 +1860,20 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
     expect(existsSync(join(FOLDER, "_retail_", "Wow.exe"))).toBe(true);
   });
 
+  // E-49 on kaptan (2026-12-05): the Agent made an empty `_classic_era_` while it read the form, and the handoff kept it as the player's.
+  test("an empty client folder before the download is not the player's: the download counts it as new", async () => {
+    mkdirSync(join(FOLDER, "_classic_era_"), { recursive: true });
+    const e = await readyFor("wow_classic_era", { writesClient: true });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+
+    expect(e.saved.record!.existed).toBe(false);
+    expect(await e.until(ended)).toMatchObject({ phase: "finished" });
+  });
+
   test("a client folder that was there before the download is kept by that handoff", async () => {
     mkdirSync(join(FOLDER, "_classic_era_"), { recursive: true });
+    writeFileSync(join(FOLDER, "_classic_era_", "WowClassic.exe"), "MZ");
     const e = await readyFor("wow_classic_era", { writesClient: true });
     await e.download("wow_classic_era");
     await e.until((event) => event.phase === "downloading");
