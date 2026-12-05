@@ -53,6 +53,7 @@ import { availabilityProbe, REMOVABLE_MEDIA_ROOT, type AvailabilityProbeOptions 
 import { AvailabilityFollowUp } from "./wow/installation/AvailabilityFollowUp";
 import { watchMounts, type MountWatchOptions } from "./wow/installation/MountWatch";
 import { CardAdopt } from "./wow/install/CardAdopt";
+import { CardReady } from "./wow/install/CardReady";
 import { Catalogue } from "./wow/catalogue/Catalogue";
 import { getGameTypeForClientType } from "./wow/utils/gametype";
 import { RecentErrorsBuffer } from "./diagnostics/RecentErrors";
@@ -442,6 +443,18 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     devices: CARD_DEVICES,
   });
   const shortcutReadBack = new ShortcutReadBack(() => steam.steamHomes());
+  const prefixRunner = config.prefixRunner ?? localPrefixRunner(localRunnerHost(homeDir, steam));
+  // An adopted card's Battle.net, re-synced to this machine in the background (ADR 0025, #422).
+  const cardReady = new CardReady({
+    runner: prefixRunner,
+    cards: { list: () => store.installWowCards() },
+    pending: {
+      list: () => store.installWowCardsGettingReady(),
+      set: (appId, pending) => store.setInstallWowCardGettingReady(appId, pending),
+    },
+    reachable: async (path) => (await availability(path)) === "available",
+    changed: (cards) => server.emit("install.cardsGettingReady", { cards }),
+  });
   // Adopt (ADR 0021, 0025): a card set up on another machine gets its shortcut here.
   const cardAdopt = new CardAdopt({
     playOwner,
@@ -457,9 +470,11 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       await installationService.link(homeDir, { appId, folder: wowFolder });
       server.emit("installations.changed", { installations: await installationService.listed() });
     },
+    prefixes: { add: (appId) => store.addInstallWowPrefix(appId) },
+    ready: cardReady,
   });
   const installWow = new InstallWow({
-    runner: config.prefixRunner ?? localPrefixRunner(localRunnerHost(homeDir, steam)),
+    runner: prefixRunner,
     // Steam keeps a shortcut's prefix in its own folder's library.
     compatRoot: async () => {
       const client = await steamClientFolder(steam);
@@ -497,6 +512,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     installWow,
     wowFolders,
     cardAdopt,
+    cardReady,
     clientSizes,
     artwork,
     launch,
@@ -542,6 +558,10 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     // first request, its Agent work carried on in the background. Never throws.
     await installWow.restore().catch(() => {
       console.error(JSON.stringify({ component: "install", restore: "failed" }));
+    });
+    // An adopted card's setup an earlier engine left going runs again, in the background.
+    await cardReady.resume().catch(() => {
+      console.error(JSON.stringify({ component: "install", cardReady: "resume_failed" }));
     });
     // One health check at startup, not on every screen open; fire and
     // forget so a slow CurseForge never delays the first answer. The

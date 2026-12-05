@@ -1067,6 +1067,14 @@ export interface LaunchState {
  */
 export type CardOut = { name: string };
 
+/**
+ * An adopted card whose Battle.net WoWDeck is getting ready on this machine
+ * (ADR 0025): Proton's prefix setup runs in the card's prefix, where Proton
+ * and Wine re-sync it to this machine. `appId`: the card's shortcut.
+ * `name`: the name WoWDeck shows for the card (GLOSSARY: Card).
+ */
+export type CardGettingReady = { appId: number; name: string };
+
 export type LaunchCompletion = {
   appId: number;
   /**
@@ -1733,6 +1741,22 @@ export interface MethodMap {
   };
 
   /**
+   * The adopted cards whose Battle.net WoWDeck is getting ready now (ADR
+   * 0025): right after install.adopt records a card, the engine runs
+   * Proton's prefix setup in the card's prefix through the prefix runner,
+   * so the player's first Play doesn't wait minutes on Proton and Wine
+   * re-syncing it to this machine. A card leaves the list when the setup
+   * ends, also when it fails: the shortcut stays, and the first Play
+   * re-syncs as Steam would. An engine restart mid-setup runs it again
+   * while the card is in, and drops it while the card is out. The
+   * `install.cardsGettingReady` event carries every change.
+   */
+  "install.cardsGettingReady": {
+    params: Record<string, never>;
+    result: { cards: CardGettingReady[] };
+  };
+
+  /**
    * Install WoW: the WoW clients it can download, in client table order.
    * Each installable client's patch product is checked live on Blizzard's
    * patch service (`us.version.battle.net`), and a retired one is left out.
@@ -2344,10 +2368,13 @@ export interface MethodMap {
    * `cardOut`: set only with no state, when the shortcut is a card
    * Battle.net's this machine knows (ADR 0025) and its card is out, so Play
    * reads "Insert card" and starts nothing (#420).
+   * `gettingReady`: set, with no state, while the shortcut's adopted card
+   * is getting ready (install.cardsGettingReady), so Play reads "Getting
+   * <card> ready…" and starts nothing; launch.start answers no state then.
    */
   "launch.state": {
     params: { appId: number };
-    result: { state: LaunchState | null; cardOut?: CardOut };
+    result: { state: LaunchState | null; cardOut?: CardOut; gettingReady?: { name: string } };
   };
   "launch.start": {
     params: { appId: number; canStartSteam?: boolean; steamEntryRunning?: boolean };
@@ -3352,6 +3379,8 @@ export interface EventMap {
    * when there are none, nor on DroidDeck.
    */
   "install.adoptable": { cards: AdoptableCard[] };
+  /** The adopted cards getting ready changed: a setup started or ended (install.cardsGettingReady's answer). */
+  "install.cardsGettingReady": { cards: CardGettingReady[] };
   /** WoWDeck's client download changed (InstallDownload): its phase, progress or error. */
   "install.download": InstallDownload;
   "launch.completed": LaunchCompletion;

@@ -60,6 +60,12 @@ export interface EngineState {
    */
   installWowCards?: InstallWowCard[];
   /**
+   * The adopted cards' shortcuts whose Battle.net WoWDeck is still getting
+   * ready (CardReady): an engine that stops mid-setup runs it again at its
+   * next start. Absent when none is.
+   */
+  installWowCardsGettingReady?: number[];
+  /**
    * Install WoW's client download while it runs or waits paused, saved on
    * every phase change so an engine restart or a reboot carries it on
    * (ClientDownload: SavedDownload). Absent when none runs.
@@ -137,6 +143,7 @@ export class StateStore {
         ...prefixesFrom(parsed.installWowPrefixes),
         ...foldersFrom(parsed.installWowFolders),
         ...cardsFrom(parsed.installWowCards),
+        ...gettingReadyFrom(parsed.installWowCardsGettingReady),
         ...downloadFrom(parsed.installWowDownload),
       };
       // The migration runs once: its result is written now, so the next
@@ -231,6 +238,22 @@ export class StateStore {
       entry.appId === appId && entry.mount === mount && entry.cardId === cardId && entry.name === name;
     if (known.some(same)) return;
     state.installWowCards = [...known.filter((entry) => entry.appId !== appId), { appId, mount, cardId, name }];
+    void this.persist();
+  }
+
+  /** The adopted cards' shortcuts still getting ready (EngineState.installWowCardsGettingReady). */
+  installWowCardsGettingReady(): number[] {
+    return [...(this.load().installWowCardsGettingReady ?? [])];
+  }
+
+  /** Mark or clear an adopted card's shortcut as getting ready; written at once, like the prefixes. */
+  setInstallWowCardGettingReady(appId: number, gettingReady: boolean): void {
+    const state = this.load();
+    const known = state.installWowCardsGettingReady ?? [];
+    if (known.includes(appId) === gettingReady) return;
+    const next = gettingReady ? [...known, appId] : known.filter((id) => id !== appId);
+    if (next.length) state.installWowCardsGettingReady = next;
+    else delete state.installWowCardsGettingReady;
     void this.persist();
   }
 
@@ -444,6 +467,12 @@ function cardsFrom(stored: unknown): Pick<EngineState, "installWowCards"> {
     ...(typeof name === "string" && name ? { name } : {}),
   }));
   return cards.length ? { installWowCards: cards } : {};
+}
+
+/** Stored shortcuts getting ready, anything but a shortcut appid dropped; nothing when there are none. */
+function gettingReadyFrom(stored: unknown): Pick<EngineState, "installWowCardsGettingReady"> {
+  const appIds = (Array.isArray(stored) ? stored : []).filter((appId): appId is number => isShortcutAppId(appId));
+  return appIds.length ? { installWowCardsGettingReady: appIds } : {};
 }
 
 /** A stored client download, dropped when damaged; nothing when there is none. */
