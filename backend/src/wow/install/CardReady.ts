@@ -78,9 +78,18 @@ export class CardReady {
       .then((outcome) => {
         const ready = outcome.status === "exited" && outcome.code === 0;
         log({ cardReady: ready ? "ready" : "failed", appId, outcome: outcome.status, ...(outcome.status === "exited" ? { code: outcome.code } : {}) });
-        this.deps.pending.set(appId, false);
+        // Ended either way: a record that can't be saved must not keep Play waiting on the card.
+        try {
+          this.deps.pending.set(appId, false);
+        } catch {
+          log({ cardReady: "unsaved", appId });
+        }
         this.#running.delete(appId);
-        this.deps.changed(this.cards());
+        try {
+          this.deps.changed(this.cards());
+        } catch {
+          log({ cardReady: "unannounced", appId });
+        }
       });
   }
 }
