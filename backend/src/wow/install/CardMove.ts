@@ -3,8 +3,9 @@
  * or another mount order, brings a card this machine recorded back at
  * another path. WoWDeck knows it by the card id in its marker, and moves
  * what it keeps about the card to the new path: the card's record (mount
- * and name), the WoW folder linked to its shortcut, and the installations
- * in that folder, which keep their ids, addon records and links. Nothing is
+ * and name), the WoW folder linked to its shortcut, the installations in
+ * that folder, which keep their ids, addon records and links, and the
+ * client download into it (#430). Nothing is
  * added beside them, so no unavailable duplicate is left at the old path.
  *
  * The shortcut is the frontend's to rewrite (Steam's client API): this
@@ -46,6 +47,8 @@ export interface CardMoveDeps {
   folders: { move(moves: FolderMove[]): void };
   /** Move the installations in these folders, keeping their ids (InstallationService). */
   installations: { move(moves: FolderMove[]): void };
+  /** Move the client download into one of these folders: saved, paused or waiting for its folder (InstallWow, #430). */
+  download: { move(moves: FolderMove[]): void };
   /** The shortcut read-back (ShortcutReadBack). */
   shortcuts: { find(appId: number): Promise<SavedShortcut | null> };
   /** Card record changes, one at a time; shared with CardAdopt. */
@@ -92,6 +95,7 @@ export class CardMove {
     if (moves.length === 0) return false;
     this.deps.folders.move(moves);
     this.deps.installations.move(moves);
+    this.deps.download.move(moves);
     return true;
   }
 

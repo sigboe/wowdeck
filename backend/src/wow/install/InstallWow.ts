@@ -33,6 +33,7 @@ import { readInstallForm } from "./InstallForm";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
 import { isShortcutBranding, preselectedBranding } from "./Brandings";
+import type { FolderMove } from "./CardMove";
 import { cardLauncher, cardLaunchOptions, cardPrefix, findCardMarker, newCardId, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
 import { isBlizzardRegion, isFolder, isSetupDownload, isShortcutAppId, LOCALE } from "./Shapes";
 
@@ -386,6 +387,11 @@ export class InstallWow {
   /** Engine start (#393): carry on the download an earlier engine saved (ClientDownloadRunner.restore). */
   restore(): Promise<void> {
     return this.#downloads.restore();
+  }
+
+  /** A card at a new mount path (CardMove, #430): the client download into its WoW folder follows it. */
+  moveDownload(moves: readonly FolderMove[]): void {
+    this.#downloads.move(moves);
   }
 
   /** install.downloadState (contracts.ts). */

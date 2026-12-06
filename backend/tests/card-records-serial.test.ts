@@ -68,6 +68,7 @@ test("an adopt that replaces a removed shortcut while the card's move waits on i
     cards,
     folders: { move: () => {} },
     installations: { move: () => {} },
+    download: { move: () => {} },
     shortcuts,
     serial,
   });

@@ -1,0 +1,355 @@
+/**
+ * A card at a new mount path takes its client download along (#430; GLOSSARY:
+ * Card, Client download; ADR 0025). The real engine over a temporary home
+ * and media folder, with a card Install WoW set up on this machine: its
+ * Battle.net in `WoWDeck/prefix`, the marker in its WoW folder and its
+ * record in the state file. The fake Agent runs the real helper script in
+ * the card's prefix against the Agent's answers recorded on kaptan; the
+ * mount watcher and its clock are fakes the test drives (AGENTS.md rule 7).
+ */
+
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
+import type { InstallDownload, RpcEvent } from "../src/api/contracts";
+import { assembleEngine, configFromEnv, type EngineConfig } from "../src/engine";
+import type { SavedDownload } from "../src/wow/install/ClientDownload";
+import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
+import { loadCassette, ReplayNetwork } from "./providers/cassette";
+
+const CARD_ID = "5f0c1d2e-8a4b-4c6d-9e7f-0a1b2c3d4e5f";
+const APP_ID = 3434826859;
+/** A Battle.net on internal storage, in Steam's own compatdata. */
+const INTERNAL_APP_ID = 3434826860;
+/** The fixture's mount isn't in the mount table: the card's name falls back to its device kind. */
+const NAME = "USB drive";
+const BATTLE_NET_DIR = "pfx/drive_c/Program Files (x86)/Battle.net";
+
+const consoleError = console.error;
+const roots: string[] = [];
+afterEach(() => {
+  console.error = consoleError;
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+type Task = () => void | Promise<void>;
+
+/** Timers that run only when the test advances them. */
+function manualTimers() {
+  let now = 0;
+  const tasks = new Map<Task, number>();
+  return {
+    clock: {
+      setTimeout(task: Task, ms: number) {
+        tasks.set(task, now + ms);
+        return task;
+      },
+      clearTimeout(task: unknown) {
+        tasks.delete(task as Task);
+      },
+    },
+    async advance(ms: number) {
+      const until = now + ms;
+      for (;;) {
+        const next = [...tasks].sort(([, a], [, b]) => a - b)[0];
+        if (!next || next[1] > until) break;
+        tasks.delete(next[0]);
+        now = next[1];
+        await next[0]();
+        for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+      }
+      now = until;
+    },
+  };
+}
+
+interface Setup {
+  /** The fake Agent's options; `wowFolder` is the card's WoW folder at its first mount. */
+  agent?: (wowFolder: string) => FakeAgentOptions;
+  /** A download an earlier engine saved (installWowDownload); `wowFolder` is where the record says the card's is. */
+  saved?: (paths: { home: string; wowFolder: string }) => SavedDownload;
+  /** The card's label now; the record names WoWCard. Another label: relabelled while no engine ran. */
+  label?: string;
+}
+
+/**
+ * The engine serving, with a card Install WoW set up here mounted at
+ * `<media>/deck/WoWCard`, its Battle.net registered for the Agent helper.
+ */
+async function cardFixture(setup: Setup = {}) {
+  const root = mkdtempSync(join(tmpdir(), "wowdeck-card-move-download-"));
+  roots.push(root);
+  // The engine's structured log goes to stderr; these tests read state, not log lines.
+  console.error = () => {};
+  const home = join(root, "home/deck");
+  const data = join(root, "data");
+  const media = join(root, "run/media");
+  const userMedia = join(media, "deck");
+  const recorded = join(userMedia, "WoWCard");
+  const card = join(userMedia, setup.label ?? "WoWCard");
+  const wowFolder = join(card, "World of Warcraft");
+  const prefixOf = (mount: string) => join(mount, "WoWDeck/prefix");
+  mkdirSync(join(prefixOf(card), BATTLE_NET_DIR), { recursive: true });
+  writeFileSync(join(prefixOf(card), BATTLE_NET_DIR, "Battle.net Launcher.exe"), "MZ");
+  // The card's W: drive is the card itself (ADR 0025), through a link that moves with it.
+  mkdirSync(join(prefixOf(card), "pfx/dosdevices"), { recursive: true });
+  symlinkSync("../../../..", join(prefixOf(card), "pfx/dosdevices/w:"));
+  mkdirSync(wowFolder, { recursive: true });
+  writeFileSync(
+    join(wowFolder, "wowdeck.json"),
+    JSON.stringify({ branding: "world-of-warcraft-classic", artworkSet: "horde", prefix: relative(wowFolder, prefixOf(card)), cardId: CARD_ID }),
+  );
+  // Steam's own compatdata, with a Battle.net on internal storage.
+  const internalPrefix = join(home, ".local/share/Steam/steamapps/compatdata", String(INTERNAL_APP_ID));
+  mkdirSync(join(internalPrefix, BATTLE_NET_DIR), { recursive: true });
+  mkdirSync(data, { recursive: true });
+  const saved = setup.saved?.({ home, wowFolder: join(recorded, "World of Warcraft") });
+  writeFileSync(
+    join(data, "state.json"),
+    JSON.stringify({
+      installations: [],
+      addons: [],
+      settings: {},
+      installWowCards: [{ appId: APP_ID, mount: recorded, cardId: CARD_ID, name: NAME }],
+      installWowPrefixes: [APP_ID, INTERNAL_APP_ID],
+      ...(saved ? { installWowDownload: saved } : {}),
+    }),
+  );
+  const agent = new FakeAgent(prefixOf(card), { writesClient: true, ...setup.agent?.(wowFolder) });
+  const timers = manualTimers();
+  const watched = new Map<string, (name: string | null) => void>();
+  const events: RpcEvent[] = [];
+  const listeners: (() => void)[] = [];
+  const config: EngineConfig = {
+    ...configFromEnv({ HOME: home, WOWDECK_DATA_DIR: data }, "9.9.9"),
+    network: new ReplayNetwork(await loadCassette("wowup-hub")),
+    now: () => Date.UTC(2026, 11, 5),
+    prefixRunner: agent.runner,
+    installWait: (ms) => agent.advance(ms),
+    out: (line) => {
+      const message = JSON.parse(line) as RpcEvent;
+      if (!("event" in message)) return;
+      events.push(message);
+      for (const listener of listeners) listener();
+    },
+    removableMedia: {
+      root: media,
+      clock: timers.clock,
+      watchDirectory: (path, onChange) => {
+        watched.set(path, onChange);
+        return { close: () => watched.delete(path) };
+      },
+    },
+  };
+  const engine = assembleEngine(config);
+  await engine.start();
+  let end!: () => void;
+  const ended = new Promise<void>((resolve) => (end = resolve));
+  const serving = engine.serve((async function* () { await ended; })());
+  for (let i = 0; i < 200 && !watched.has(userMedia); i++) await new Promise((r) => setImmediate(r));
+  const downloads = () => events.filter((event) => event.event === "install.download").map((event) => event.params as InstallDownload);
+  const call = (method: string, params: unknown = {}) =>
+    engine.call(method as never, params as never) as unknown as Promise<Record<string, unknown>>;
+  /** What the RPC answers, as the frontend reads it: a result, or an error. */
+  const answer = async (method: string, params: unknown = {}) => {
+    try {
+      return { result: await call(method, params), error: null };
+    } catch (err) {
+      return { result: null, error: { code: (err as { code?: string }).code, message: (err as Error).message } };
+    }
+  };
+  /** Tell the watch about `name` in the user's media folder, as inotify would, and let its checks run. */
+  const tell = async (...names: string[]) => {
+    for (const name of names) watched.get(userMedia)?.(name);
+    await timers.advance(10_000);
+  };
+  return {
+    agent,
+    card,
+    wowFolder,
+    prefixOf,
+    events,
+    downloads,
+    call,
+    answer,
+    state: () => JSON.parse(readFileSync(join(data, "state.json"), "utf8")),
+    downloadState: async () => (await call("install.downloadState")).download as InstallDownload | null,
+    /** The first download event that matches; at once when one already came. */
+    until: (match: (event: InstallDownload) => boolean) =>
+      new Promise<InstallDownload>((resolve) => {
+        const check = () => {
+          const seen = downloads().find(match);
+          if (seen) resolve(seen);
+          return seen !== undefined;
+        };
+        if (!check()) listeners.push(check);
+      }),
+    /** Start the Agent helper in the card's Battle.net and download `versionUid` into its WoW folder. */
+    async download(versionUid: string) {
+      expect((await answer("install.agentStart", { appId: APP_ID })).error).toBeNull();
+      expect((await answer("install.form", { versionUid, folder: wowFolder })).error).toBeNull();
+      expect((await answer("install.download", { versionUid, folder: wowFolder })).error).toBeNull();
+    },
+    /** Unmount the card and mount it again at `<media>/deck/<label>`, as a relabel does. */
+    async relabel(label: string) {
+      const to = join(userMedia, label);
+      renameSync(card, to);
+      await tell(basename(card), label);
+      return to;
+    },
+    /** Take the card out, as an unmount does: it lies at `away` meanwhile. */
+    async pull(away: string) {
+      renameSync(card, away);
+      await tell(basename(card));
+    },
+    /** Mount the card that lies at `away` at `<media>/deck/<label>`. */
+    async insert(away: string, label: string) {
+      const to = join(userMedia, label);
+      renameSync(away, to);
+      await tell(label);
+      return to;
+    },
+    async stop() {
+      end();
+      await serving;
+    },
+  };
+}
+
+const ended = (event: InstallDownload) => event.phase === "finished" || event.phase === "handoff";
+
+describe("a card relabelled under a paused download", () => {
+  test("the download names the card's new WoW folder, saved too, and Resume starts the Agent in the card's own Battle.net there", async () => {
+    const f = await cardFixture();
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 20);
+    expect((await f.answer("install.pause")).error).toBeNull();
+
+    const moved = await f.relabel("WoWCardB");
+
+    const newFolder = join(moved, "World of Warcraft");
+    expect(await f.downloadState()).toMatchObject({ phase: "paused", pausedBy: "player", folder: newFolder });
+    expect(f.state().installWowDownload).toMatchObject({ phase: "paused", folder: newFolder });
+    expect(f.downloads().at(-1)).toMatchObject({ folder: newFolder });
+    // The card's prefix moved with it: the fake Agent is there now.
+    f.agent.compatData = f.prefixOf(moved);
+    const runs = f.agent.runs.length;
+
+    const resumed = await f.answer("install.resume");
+
+    expect(resumed.error).toBeNull();
+    expect(f.agent.runs.slice(runs).map((run) => run.compatData)).toEqual([f.prefixOf(moved)]);
+    expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: newFolder });
+    expect(existsSync(join(newFolder, "_classic_era_"))).toBe(true);
+    await f.stop();
+  });
+});
+
+describe("a card relabelled while no engine ran, under a saved paused download", () => {
+  test("the next engine restores the download at the card's new WoW folder, saved there too", async () => {
+    const f = await cardFixture({
+      label: "WoWCardB",
+      saved: ({ wowFolder }) => ({
+        appId: APP_ID,
+        versionUid: "wow_classic_era",
+        folder: wowFolder,
+        existed: false,
+        sharedExisted: [],
+        phase: "paused",
+        percent: 30,
+        bytes: { done: 1_320_512_703, total: 4_401_709_011 },
+        playable: false,
+        error: null,
+        pausedBy: "player",
+        folderLost: false,
+      }),
+    });
+
+    expect(await f.downloadState()).toMatchObject({ phase: "paused", pausedBy: "player", folder: f.wowFolder });
+    expect(f.state().installWowDownload).toMatchObject({ phase: "paused", folder: f.wowFolder });
+    await f.stop();
+  });
+});
+
+describe("a card relabelled while its download waits for the WoW folder", () => {
+  test("the download names the card's new WoW folder, and the next gameplay report resumes it there in the card's own Battle.net", async () => {
+    // The Agent answers its progress reads unexpectedly once the WoW folder is gone, as it did with the card pulled on kaptan.
+    const f = await cardFixture({
+      agent: (wowFolder) => ({
+        answer: (request) =>
+          request.method === "GET" && request.path === "/install/wow_classic_era" && !existsSync(wowFolder) ? { status: 500, text: "{}" } : undefined,
+      }),
+    });
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 20);
+    // Outside the media folder: no mount while it is out.
+    const away = join(dirname(f.card), "../../../WoWCard.out");
+    await f.pull(away);
+    await f.until((event) => event.phase === "paused" && event.pausedBy === "wow_folder");
+    // What ran from the card's prefix ended with the pull.
+    await f.agent.runner.stop(f.agent.compatData);
+
+    const moved = await f.insert(away, "WoWCardB");
+
+    const newFolder = join(moved, "World of Warcraft");
+    expect(await f.downloadState()).toMatchObject({ phase: "paused", pausedBy: "wow_folder", folder: newFolder });
+    expect(f.state().installWowDownload).toMatchObject({ pausedBy: "wow_folder", folder: newFolder });
+    f.agent.compatData = f.prefixOf(moved);
+    const runs = f.agent.runs.length;
+
+    await f.call("install.gameplay", { gameRunning: false, downloadsAllowed: false });
+
+    expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: newFolder });
+    expect(f.agent.runs.slice(runs).map((run) => run.compatData)).toEqual([f.prefixOf(moved)]);
+    expect(f.downloads().some((event) => event.phase === "handoff")).toBe(false);
+    await f.stop();
+  });
+});
+
+describe("a card relabelled with no download onto it", () => {
+  test("with no download, none appears: nothing is announced or saved", async () => {
+    const f = await cardFixture();
+
+    await f.relabel("WoWCardB");
+
+    expect(await f.downloadState()).toBeNull();
+    expect(f.downloads()).toEqual([]);
+    expect(f.state().installWowDownload).toBeUndefined();
+    await f.stop();
+  });
+
+  test("a download on internal storage stays as it was: its folder, its state and its saved record", async () => {
+    const f = await cardFixture({
+      saved: ({ home }) => {
+        const folder = join(home, "Games/World of Warcraft");
+        mkdirSync(folder, { recursive: true });
+        return {
+          appId: INTERNAL_APP_ID,
+          versionUid: "wow_classic_era",
+          folder,
+          existed: false,
+          sharedExisted: [],
+          phase: "paused",
+          percent: 30,
+          bytes: { done: 1_320_512_703, total: 4_401_709_011 },
+          playable: false,
+          error: null,
+          pausedBy: "player",
+          folderLost: false,
+        };
+      },
+    });
+    const before = await f.downloadState();
+    const saved = f.state().installWowDownload;
+    const announced = f.downloads().length;
+    expect(before).toMatchObject({ phase: "paused", appId: INTERNAL_APP_ID });
+
+    await f.relabel("WoWCardB");
+
+    expect(await f.downloadState()).toEqual(before);
+    expect(f.state().installWowDownload).toEqual(saved);
+    expect(f.downloads()).toHaveLength(announced);
+    await f.stop();
+  });
+});

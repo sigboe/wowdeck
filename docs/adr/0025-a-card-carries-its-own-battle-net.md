@@ -45,6 +45,9 @@ created:
   duplicate. The card's installations move to the new path too and keep
   their ids, so an installation's id no longer always derives from its
   current path: it derives from the path where WoWDeck first found it.
+  A client download into the card's WoW folder, paused or waiting for the
+  folder, follows the card as well, so Resume finds it at the new path
+  (#430).
 - A card's shortcut always has the card's name after the branding's, for
   example "World of Warcraft (WoWCard)", and a shortcut on internal storage
   keeps the branding's own name. The two never share a name, whichever was
