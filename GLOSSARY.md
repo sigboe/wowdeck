@@ -608,8 +608,9 @@ Battle.net and WoWDeck's marker, which names the card with
 an id of its own. WoWDeck shows a card by its label, or as "SD card" or "USB
 drive" when it has none. The machine keeps that name with the card's shortcut.
 When the card turns up at a new mount path, after a relabel or in another mount
-order, its shortcut, installations and addon records follow it; an installation
-keeps its id, and nothing is added at the new path.
+order, its shortcut, installations, addon records and a client download into
+its WoW folder follow it; an installation keeps its id, and nothing is added at
+the new path.
 While the card is out, the shortcut stays in the library and WoWDeck's Play on
 its page reads "Insert card" with the card's name; pressing it starts nothing.
 _Avoid_: removable drive, external drive, SD (in UI text)
