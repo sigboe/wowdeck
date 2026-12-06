@@ -117,7 +117,7 @@ export class InstallWow {
       release: (agent) => {
         if (agent && this.#agent === agent) this.#agent = null;
       },
-      startFor: (appId) => this.#startAgentFor(appId),
+      startFor: (appId, cutShort) => this.#startAgentFor(appId, cutShort),
       through: (agent, work) => this.#throughAgent(agent, work),
       compatData: (appId) => this.#compatData(appId),
       card: (appId) => this.#cardMount(appId),
@@ -376,22 +376,26 @@ export class InstallWow {
   }
 
   /** The download's Agent helper: a fresh one, or the one running in its prefix. Another prefix's is "busy". */
-  async #startAgentFor(appId: number): Promise<RunningAgent> {
+  async #startAgentFor(appId: number, cutShort?: () => boolean): Promise<RunningAgent> {
     const running = this.#agent;
     if (running) {
       if (running.appId === appId && running.helper) return running;
       throw new EngineError("busy", "The Agent helper runs for another Battle.net");
     }
-    return this.#startAgent(appId);
+    return this.#startAgent(appId, cutShort);
   }
 
-  /** Start a fresh Agent helper in appId's prefix: it is the running one while it starts, and stays so once it runs. */
-  async #startAgent(appId: number): Promise<RunningAgent> {
+  /**
+   * Start a fresh Agent helper in appId's prefix: it is the running one while
+   * it starts, and stays so once it runs. `cutShort` ends the start early
+   * (AgentHelper.start).
+   */
+  async #startAgent(appId: number, cutShort?: () => boolean): Promise<RunningAgent> {
     const card = this.#cardMount(appId);
     const agent: RunningAgent = { appId, card, helper: null, forms: new Map() };
     this.#agent = agent;
     try {
-      agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId), card !== null);
+      agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId), card !== null, cutShort);
     } catch (err) {
       if (this.#agent === agent) this.#agent = null;
       throw err;

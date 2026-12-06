@@ -94,8 +94,12 @@ export interface AgentAccess {
   running(): RunningAgent | null;
   /** `agent` is no longer the running one; nothing changes when another is, or for null. */
   release(agent: RunningAgent | null): void;
-  /** The download's Agent helper: a fresh one, or the one running in its prefix. Another prefix's is "busy". */
-  startFor(appId: number): Promise<RunningAgent>;
+  /**
+   * The download's Agent helper: a fresh one, or the one running in its
+   * prefix. Another prefix's is "busy". A fresh start ends once `cutShort`
+   * turns true, with what it started stopped (AgentHelper.start).
+   */
+  startFor(appId: number, cutShort?: () => boolean): Promise<RunningAgent>;
   /** One call through the running helper; a helper that ended is gone for good, so it is cleared and a new start can run. */
   through<T>(agent: RunningAgent, work: () => Promise<T>): Promise<T>;
   /** The shortcut's compat data folder; throws "steam_missing" when no Steam is found. */
@@ -732,7 +736,7 @@ export class ClientDownloadRunner {
   async #restartAgentAndFollow(appId: number, versionUid: string, superseded: () => boolean, resumed: () => void): Promise<Restart> {
     let agent: RunningAgent;
     try {
-      agent = await this.agents.startFor(appId);
+      agent = await this.agents.startFor(appId, superseded);
     } catch (error) {
       return superseded() ? { outcome: "superseded" } : { outcome: "start_failed", error };
     }

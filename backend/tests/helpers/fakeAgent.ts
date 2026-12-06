@@ -139,6 +139,11 @@ export class FakeAgent {
   readonly requests: AgentRequest[] = [];
   readonly started: string[] = [];
   stops = 0;
+  /**
+   * A process in the prefix that outlives every stop, as a Wine process
+   * blocked on a slow card's I/O would; null when there is none.
+   */
+  stuck: string | null = null;
   #agentStartedAt: number | null = null;
   #lastRequest = 0;
   #helper: Helper | null = null;
@@ -390,6 +395,7 @@ export class FakeAgent {
       const running: string[] = [];
       if (this.#helper) running.push("C:\\windows\\system32\\cscript.exe //nologo agent-helper.js");
       if (this.agentRunning) running.push(AGENT_PROCESS);
+      if (this.stuck) running.push(this.stuck);
       return running;
     },
     stop: async () => {

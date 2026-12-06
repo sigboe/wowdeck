@@ -126,9 +126,12 @@ export class AgentHelper {
    * Start the helper in `compatData`'s prefix and wait until the Agent
    * answers it. A failure (an error the helper reports is never retried)
    * leaves nothing running. `onCard`: the prefix is on a card, where the
-   * helper and the Agent start far slower (CARD_READY_POLLS).
+   * helper and the Agent start far slower (CARD_READY_POLLS). `cutShort`:
+   * checked at every poll while the start waits for the Agent; once true
+   * the start ends what it started, as a failed one does, and throws
+   * "cancelled" (#434: a cancel or a pause doesn't wait out a card's start).
    */
-  static async start(deps: AgentHelperDeps, compatData: string, onCard = false): Promise<AgentHelper> {
+  static async start(deps: AgentHelperDeps, compatData: string, onCard = false, cutShort: () => boolean = () => false): Promise<AgentHelper> {
     if (await AgentHelper.stopLeft(deps.runner, compatData)) log({ agent: "stopped_left_helper" });
     if ((await deps.runner.processes(compatData)).length > 0) {
       throw new EngineError("prefix_busy", "Something is already running in this Battle.net's prefix");
@@ -147,7 +150,7 @@ export class AgentHelper {
       .catch((): RunOutcome => ({ status: "exited", code: -1 }));
     const helper = new AgentHelper(deps, compatData, mailbox, run);
     try {
-      await helper.#ready(onCard ? CARD_READY_POLLS : READY_POLLS);
+      await helper.#ready(onCard ? CARD_READY_POLLS : READY_POLLS, cutShort);
     } catch (err) {
       log({ agent: "failed", code: errorCode(err) });
       await helper.shutDown().catch(() => {});
@@ -195,8 +198,9 @@ export class AgentHelper {
     return state;
   }
 
-  async #ready(polls: number): Promise<void> {
+  async #ready(polls: number, cutShort: () => boolean): Promise<void> {
     for (let poll = 0; poll < polls; poll++) {
+      if (cutShort()) throw new EngineError("cancelled", "The Agent's start was cut short");
       if ((await this.#alive())?.state === "ready") return;
       await this.deps.wait(POLL_MS);
     }
