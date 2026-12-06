@@ -61,6 +61,9 @@ const CARD_READY_POLLS = CARD_START_MS / POLL_MS;
 const CALL_POLLS = 400;
 /** How long the engine waits for one Agent call's answer. */
 export const AGENT_CALL_MS = CALL_POLLS * POLL_MS;
+/** The helper's command line names its script: how one an earlier engine left running in a prefix is known. */
+const LEFT_HELPER = /\bagent-helper\.js\b/i;
+
 /** How long a stopped helper gets to end by itself before the runner ends the prefix. */
 const STOP_POLLS = 20;
 
@@ -126,6 +129,7 @@ export class AgentHelper {
    * helper and the Agent start far slower (CARD_READY_POLLS).
    */
   static async start(deps: AgentHelperDeps, compatData: string, onCard = false): Promise<AgentHelper> {
+    if (await AgentHelper.stopLeft(deps.runner, compatData)) log({ agent: "stopped_left_helper" });
     if ((await deps.runner.processes(compatData)).length > 0) {
       throw new EngineError("prefix_busy", "Something is already running in this Battle.net's prefix");
     }
@@ -151,6 +155,20 @@ export class AgentHelper {
     }
     log({ agent: "ready" });
     return helper;
+  }
+
+  /**
+   * Stop a helper left running in `compatData`'s prefix, and the Agent with
+   * it: the helper outlives the engine that started it (#433: a plugin
+   * reload between the Agent's start and the download), and a new engine
+   * holds nothing of it. Anything else running there (Battle.net the
+   * player opened) stays. True when one was stopped.
+   */
+  static async stopLeft(runner: PrefixRunner, compatData: string): Promise<boolean> {
+    const running = await runner.processes(compatData);
+    if (!running.some((command) => LEFT_HELPER.test(command))) return false;
+    await runner.stop(compatData);
+    return true;
   }
 
   async #state(): Promise<HelperState | null> {

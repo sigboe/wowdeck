@@ -2534,4 +2534,26 @@ describe("a Start again between the Agent's start and the download (#433): the f
     await e.until(ended);
   });
 
+  test("a helper an earlier engine left in the prefix is stopped, a fresh one starts, and the download then starts", async () => {
+    const before = engine();
+    await before.start();
+    await before.form("wow_classic_era");
+    // The plugin reloads here: the engine ends, and its helper runs on in the prefix with nothing saved.
+    before.exit();
+    const after = engine({ agent: before.agent, saved: before.saved });
+    await after.restore();
+    expect(await after.agent.runner.processes(PREFIX)).toContainEqual(expect.stringMatching(/agent-helper\.js/));
+
+    const started = await after.start();
+
+    expect(started.error).toBeNull();
+    expect(started.result).toEqual({ appId: APPID });
+    expect(after.agent.stops).toBe(1);
+    expect(after.agent.runs).toHaveLength(2);
+    expect((await after.form("wow_classic_era")).error).toBeNull();
+    const answer = await after.download("wow_classic_era");
+    expect(answer.error).toBeNull();
+    expect(answer.result!.download).toMatchObject({ appId: APPID, versionUid: "wow_classic_era", phase: "preparing" });
+    await after.until(ended);
+  });
 });
