@@ -138,16 +138,6 @@ export interface InstallRunDeps {
   toast: (title: string, body?: string) => void;
 }
 
-/** The phases in which WoWDeck's client download is still under way (InstallDownloadPhase). */
-export function downloadInProgress(download: InstallDownload | null): download is InstallDownload {
-  return (
-    download !== null &&
-    download.phase !== "finished" &&
-    download.phase !== "handoff" &&
-    download.phase !== "cancelled"
-  );
-}
-
 /** A Settled answer's error, kept whole so its code picks what the run shows. */
 class RunRefusal extends Error {
   constructor(
@@ -201,7 +191,7 @@ export function createInstallRun({ rpc, setup, rename, artwork, toast }: Install
   async function runningDownload(): Promise<InstallDownload | null> {
     try {
       const { download } = await rpc("install.downloadState", {});
-      return downloadInProgress(download) ? download : null;
+      return download?.running ? download : null;
     } catch {
       return null;
     }

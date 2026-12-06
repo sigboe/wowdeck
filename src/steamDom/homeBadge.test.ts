@@ -3,6 +3,7 @@ import { JSDOM } from "jsdom";
 import type { InstallDownload, LinkedGames, PluginSettings } from "../../backend/src/api/contracts";
 import { defaultSettings } from "../../backend/src/wow/storage/settings";
 import { connectEngine } from "../engineLink";
+import { DOWNLOAD_APP_ID, downloadStates } from "../testSupport/downloadStates";
 import { createFakeEngine, type FakeEngine } from "../testSupport/fakeEngine";
 
 // Steam's window, holding the library with linked app 42's tile.
@@ -147,23 +148,11 @@ test("turning Tile badge off removes the badge; the tile stays seen, so it start
 // The client download (#415) on its Battle.net shortcut's tile.
 
 /** The new Battle.net shortcut the download runs in (kaptan, #416). */
-const SHORTCUT = 3838588476;
-/** Classic Era downloading on kaptan (spike #366). */
-const DOWNLOADING: InstallDownload = {
-  appId: SHORTCUT,
-  versionUid: "wow_classic_era",
-  folder: "/home/deck/Games/World of Warcraft",
-  phase: "downloading",
-  percent: 42.6,
-  bytes: { done: 1_870_000_000, total: 4_400_000_000 },
-  bytesPerSecond: 12_400_000,
-  secondsLeft: 205,
-  playable: false,
-  error: null,
-  installationId: null,
-  pausedBy: null,
-};
-const at = (changes: Partial<InstallDownload>): InstallDownload => ({ ...DOWNLOADING, ...changes });
+const SHORTCUT = DOWNLOAD_APP_ID;
+/** Classic Era downloading on kaptan (spike #366), at 43 %. */
+const DOWNLOADING = downloadStates.downloading();
+/** The download in `state`, on another shortcut. */
+const on = (appId: number, state: InstallDownload): InstallDownload => ({ ...state, appId });
 
 /** Adds a library tile showing app `appId`'s custom art. */
 function addTile(appId: number) {
@@ -202,7 +191,7 @@ describe("the client download on its shortcut's tile", () => {
     const asked = checks().length;
 
     await emit(DOWNLOADING);
-    expect(badgeOn(SHORTCUT)?.getAttribute("aria-label")).toBe("Classic Era · Downloading · 42%");
+    expect(badgeOn(SHORTCUT)?.getAttribute("aria-label")).toBe("Classic Era · Downloading · 43%");
     expect(badgeOn(42)?.getAttribute("aria-label")).toBe("WoW addon updates available");
     expect(checks()).toHaveLength(asked);
   });
@@ -211,24 +200,17 @@ describe("the client download on its shortcut's tile", () => {
     const emit = startWithDownload();
     await load({ enabled: true, games: [WOW], removed: [], playOwner: "wowdeck" });
     await settle();
-    const linkedDownload = at({ appId: WOW.appId });
-
-    await emit({ ...linkedDownload, percent: 12 });
-    expect(badgeOn(42)?.getAttribute("aria-label")).toBe("Classic Era · Downloading · 12%");
-    await emit({ ...linkedDownload, phase: "paused", pausedBy: "player", percent: 30 });
-    expect(badgeOn(42)?.getAttribute("aria-label")).toBe("Classic Era · Paused · 30%");
-    await emit({ ...linkedDownload, phase: "resuming", percent: 30 });
+    await emit(on(WOW.appId, downloadStates.downloading(3)));
+    expect(badgeOn(42)?.getAttribute("aria-label")).toBe("Classic Era · Downloading · 4%");
+    await emit(on(WOW.appId, downloadStates.pausedByPlayer()));
+    expect(badgeOn(42)?.getAttribute("aria-label")).toBe("Classic Era · Paused · 43%");
+    await emit(on(WOW.appId, downloadStates.resuming()));
     expect(badgeOn(42)?.getAttribute("aria-label")).toBe("Classic Era · Resuming");
-    await emit({ ...linkedDownload, percent: 75 });
-    expect(badgeOn(42)?.getAttribute("aria-label")).toBe("Classic Era · Downloading · 75%");
+    await emit(on(WOW.appId, downloadStates.downloading(28)));
+    expect(badgeOn(42)?.getAttribute("aria-label")).toBe("Classic Era · Downloading · 67%");
     expect(dom.window.document.querySelectorAll(".wowdeck-tile-badge")).toHaveLength(1);
 
-    await emit({
-      ...linkedDownload,
-      phase: "finished",
-      percent: 100,
-      installationId: "ea10c2ff0f95",
-    });
+    await emit(on(WOW.appId, downloadStates.finished()));
     expect(badgeOn(42)?.getAttribute("aria-label")).toBe("WoW addon updates available");
   });
 
@@ -237,13 +219,13 @@ describe("the client download on its shortcut's tile", () => {
     const emit = startWithDownload();
     await load({ enabled: true, games: [WOW], removed: [], playOwner: "wowdeck" });
     await emit(DOWNLOADING);
-    await emit(at({ phase: "handoff", error: { code: "agent_lost", message: "lost" } }));
+    await emit(downloadStates.handoff());
     expect(badgeOn(SHORTCUT)?.getAttribute("aria-label")).toBe("Couldn't start the download");
 
-    await emit(at({ phase: "cancelled" }));
+    await emit(downloadStates.cancelled());
     expect(badgeOn(SHORTCUT)).toBeNull();
     await emit(DOWNLOADING);
-    await emit(at({ phase: "finished", percent: 100, installationId: "ea10c2ff0f95" }));
+    await emit(downloadStates.finished());
     expect(badgeOn(SHORTCUT)).toBeNull();
   });
 
@@ -277,8 +259,8 @@ describe("the client download on its shortcut's tile", () => {
       const emit = startWithDownload();
       await load({ enabled: true, games: [WOW], removed: [], playOwner: "wowdeck" });
       await emit(DOWNLOADING);
-      await emit(at({ percent: 50 }));
-      await emit(at({ phase: "paused", pausedBy: "player" }));
+      await emit(downloadStates.downloading(22));
+      await emit(downloadStates.pausedByPlayer());
       expect(dom.window.document.querySelectorAll(".wowdeck-tile-badge")).toHaveLength(1);
       expect(badgeOn(42)?.getAttribute("aria-label")).toBe("WoW addon updates available");
       const missing = warn.mock.calls.filter((call) => String(call[0]).includes(String(SHORTCUT)));

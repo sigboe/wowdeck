@@ -5,18 +5,18 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import type { InstallDownload } from "../src/api/contracts";
+import type { DownloadActions } from "../src/api/contracts";
 import { EngineError } from "../src/bridge/jsonl";
 import {
   type AgentProgress,
-  downloadCancellable,
-  downloadPausable,
+  type DownloadState,
   downloadProgressing,
   downloadRecoverable,
   downloadRunning,
   gameplayHolds,
   IllegalTransition,
   nextDownload,
+  publishedDownload,
   readAgentProgress,
   readSavedDownload,
   restoreDownload,
@@ -47,7 +47,7 @@ const done: AgentProgress = {
 };
 const failure = new EngineError("agent_gone", "The Agent stopped answering");
 
-function run(...events: Parameters<typeof nextDownload>[1][]): InstallDownload {
+function run(...events: Parameters<typeof nextDownload>[1][]): DownloadState {
   return events.reduce(nextDownload, startDownload(start));
 }
 
@@ -274,19 +274,9 @@ describe("the client download's transitions", () => {
       expect(nextDownload(nextDownload(paused(), { type: "resumed" }), { type: "progress", progress: done })).toMatchObject({ phase: "checking", percent: 100 });
     });
 
-    test("only preparing and downloading can pause; a failure while resuming stops and hands off", () => {
-      const checking = run({ type: "accepted" }, { type: "progress", progress: done });
+    test("a failure while resuming stops and hands off", () => {
       const resuming = nextDownload(paused(), { type: "resumed" });
 
-      expect([startDownload(start), run({ type: "accepted" }), downloading(), paused(), resuming, checking].map(downloadPausable)).toEqual([
-        false,
-        true,
-        true,
-        false,
-        false,
-        false,
-      ]);
-      expect(downloadPausable(null)).toBe(false);
       expect(nextDownload(resuming, { type: "failed", error: failure })).toMatchObject({ phase: "stopping", percent: 25, error: { code: "agent_gone" } });
     });
 
@@ -322,20 +312,14 @@ describe("the client download's transitions", () => {
       expect(downloadRunning(cancelled)).toBe(false);
     });
 
-    test("preparing, downloading, paused and resuming can cancel; starting and everything past the download can't", () => {
+    test("starting and everything past the download take no cancel", () => {
       const checking = run({ type: "accepted" }, { type: "progress", progress: done });
-      const repairing = nextDownload(checking, { type: "checked", playable: false });
       const registering = nextDownload(checking, { type: "checked", playable: true });
       const finished = nextDownload(registering, { type: "registered", installationId: "a" });
       const stopping = run({ type: "failed", error: failure });
       const handoff = nextDownload(stopping, { type: "cleaned" });
       const cancelled = nextDownload(nextDownload(paused(), { type: "cancelled" }), { type: "cleaned" });
 
-      expect([run({ type: "accepted" }), downloading(), paused(), resuming()].map(downloadCancellable)).toEqual([true, true, true, true]);
-      expect([startDownload(start), checking, repairing, registering, finished, stopping, handoff, cancelled].map(downloadCancellable)).toEqual([
-        false, false, false, false, false, false, false, false,
-      ]);
-      expect(downloadCancellable(null)).toBe(false);
       for (const state of [startDownload(start), checking, registering, finished, stopping, handoff, cancelled]) {
         expect(() => nextDownload(state, { type: "cancelled" })).toThrow(IllegalTransition);
       }
@@ -418,7 +402,7 @@ describe("the client download's transitions", () => {
 });
 
 describe("the saved download: what an engine restart reads back (#393)", () => {
-  const downloading: InstallDownload = {
+  const downloading: DownloadState = {
     ...startDownload(start),
     phase: "downloading",
     percent: 42.5,
@@ -667,5 +651,82 @@ describe("waiting for the WoW folder (#393): an SD card out is a pause, not a ha
 
     expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
     expect(restoreDownload(saved, null)).toMatchObject({ phase: "paused", pausedBy: "wow_folder", error: { code: "wow_folder_unavailable" } });
+  });
+});
+
+describe("which actions the engine accepts, as every view reads them (#437)", () => {
+  const preparing = () => run({ type: "accepted" });
+  const downloading = () => run({ type: "accepted" }, { type: "progress", progress: working(0.25, 1_100_000_000) });
+  const pausedBy = (by: "player" | "gameplay") => nextDownload(downloading(), { type: "paused", by });
+  const agentPaused = () =>
+    nextDownload(nextDownload(pausedBy("player"), { type: "resumed" }), { type: "paused", by: "agent", error: new EngineError("prefix_busy", "busy") });
+  const folderWait = () =>
+    nextDownload(downloading(), { type: "paused", by: "wow_folder", error: new EngineError("wow_folder_unavailable", "Waiting for the WoW folder. Is the SD card inserted?") });
+  const resuming = () => nextDownload(pausedBy("player"), { type: "resumed" });
+  const checking = () => run({ type: "accepted" }, { type: "progress", progress: done });
+  const repairing = () => nextDownload(checking(), { type: "checked", playable: false });
+  const registering = () => nextDownload(checking(), { type: "checked", playable: true });
+  const finished = () => nextDownload(registering(), { type: "registered", installationId: "a" });
+  const stopping = () => run({ type: "failed", error: failure });
+  const handoff = () => nextDownload(stopping(), { type: "cleaned" });
+  const cancelled = () => nextDownload(nextDownload(downloading(), { type: "cancelled" }), { type: "cleaned" });
+
+  /** Each action as accepted, or as the code it is refused with. */
+  const accepted = (actions: DownloadActions) =>
+    Object.fromEntries(Object.entries(actions).map(([action, { accepted, reason }]) => [action, accepted ? "accepted" : reason!.code]));
+
+  test.each([
+    ["starting", () => startDownload(start), { pause: "not_pausable", resume: "not_paused", cancel: "not_cancellable" }],
+    ["preparing", preparing, { pause: "accepted", resume: "not_paused", cancel: "accepted" }],
+    ["downloading", downloading, { pause: "accepted", resume: "not_paused", cancel: "accepted" }],
+    ["paused by the player", () => pausedBy("player"), { pause: "not_pausable", resume: "accepted", cancel: "accepted" }],
+    ["paused for gameplay", () => pausedBy("gameplay"), { pause: "accepted", resume: "accepted", cancel: "accepted" }],
+    ["paused by the engine", agentPaused, { pause: "not_pausable", resume: "accepted", cancel: "accepted" }],
+    ["waiting for its WoW folder, back now", folderWait, { pause: "accepted", resume: "accepted", cancel: "accepted" }],
+    ["resuming", resuming, { pause: "not_pausable", resume: "not_paused", cancel: "accepted" }],
+    ["checking", checking, { pause: "not_pausable", resume: "not_paused", cancel: "not_cancellable" }],
+    ["repairing", repairing, { pause: "not_pausable", resume: "not_paused", cancel: "not_cancellable" }],
+    ["registering", registering, { pause: "not_pausable", resume: "not_paused", cancel: "not_cancellable" }],
+    ["stopping", stopping, { pause: "not_pausable", resume: "not_paused", cancel: "not_cancellable" }],
+    ["finished", finished, { pause: "no_download", resume: "no_download", cancel: "no_download" }],
+    ["handed off", handoff, { pause: "no_download", resume: "no_download", cancel: "no_download" }],
+    ["cancelled", cancelled, { pause: "no_download", resume: "no_download", cancel: "no_download" }],
+  ] as const)("%s, with its WoW folder there", (_, state, expected) => {
+    expect(accepted(publishedDownload(state()).actions)).toEqual(expected);
+  });
+
+  test("it runs until it finished, was cancelled or ended in the handoff", () => {
+    const running = [startDownload(start), preparing(), downloading(), pausedBy("player"), resuming(), checking(), repairing(), registering(), stopping()];
+    expect(running.map((state) => publishedDownload(state).running)).toEqual(running.map(() => true));
+    expect([finished(), handoff(), cancelled()].map((state) => publishedDownload(state).running)).toEqual([false, false, false]);
+  });
+
+  test("with the card out, no pause can resume, and the refusal names the card to insert", () => {
+    const out = { there: false, card: "WoWCard" } as const;
+
+    for (const state of [pausedBy("player"), pausedBy("gameplay"), agentPaused()]) {
+      expect(publishedDownload(state, out).actions.resume).toEqual({
+        accepted: false,
+        reason: { code: "wow_folder_unavailable", message: "Insert WoWCard to resume" },
+      });
+    }
+    expect(publishedDownload(folderWait(), out).actions.resume).toEqual({
+      accepted: false,
+      reason: { code: "wow_folder_unavailable", message: "Insert WoWCard. The download goes on once it's in." },
+    });
+    // The player can still take a folder wait over, and cancel either.
+    expect(accepted(publishedDownload(folderWait(), out).actions)).toEqual({ pause: "accepted", resume: "wow_folder_unavailable", cancel: "accepted" });
+    expect(accepted(publishedDownload(pausedBy("player"), out).actions)).toEqual({ pause: "not_pausable", resume: "wow_folder_unavailable", cancel: "accepted" });
+  });
+
+  test("a WoW folder missing on no card WoWDeck knows asks whether the SD card is inserted", () => {
+    const out = { there: false, card: null } as const;
+
+    expect(publishedDownload(pausedBy("player"), out).actions.resume.reason?.message).toBe("The WoW folder isn't available. Is the SD card inserted?");
+    expect(publishedDownload(folderWait(), out).actions.resume.reason?.message).toBe("Waiting for the WoW folder. Is the SD card inserted?");
+  });
+
+  test("a missing WoW folder changes nothing while it downloads: the Agent's own failure says so", () => {
+    expect(accepted(publishedDownload(downloading(), { there: false, card: "WoWCard" }).actions)).toEqual({ pause: "accepted", resume: "not_paused", cancel: "accepted" });
   });
 });

@@ -3,7 +3,6 @@ import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { FaBoxOpen, FaChevronDown } from "react-icons/fa";
 import type { InstallDownload, LaunchClient, LaunchState } from "../../backend/src/api/contracts";
 import type { InstallDownloadStore } from "../installDownload";
-import { downloadInProgress } from "../installRun";
 import { settingsStore, steamLaunchMenuOn } from "../settings";
 import type { SettingsState } from "../settingsStore";
 import {
@@ -123,7 +122,7 @@ export function installingIn(
 ): boolean {
   const shown = steamPagesDownload(settings, linked, download);
   // The handoff shows on the page and the tile, not on Play.
-  return shown?.appId === appId && downloadInProgress(shown);
+  return shown?.appId === appId && shown.running;
 }
 
 /**

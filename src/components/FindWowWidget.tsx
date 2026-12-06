@@ -12,7 +12,6 @@ import { busyIcon } from "./settings/common";
 import { runAddWowFolder } from "./addWowFolderUi";
 import { installWow as defaultInstallWow, MACHINE_KEY, type InstallWowStore } from "../installWow";
 import { installDownload as defaultDownload, type InstallDownloadStore } from "../installDownload";
-import { downloadInProgress } from "../installRun";
 import { openInstallWowModal } from "./InstallWowModal";
 import { InstallProgress, type InstallProgressProps } from "./InstallProgress";
 import { useResource } from "../useResource";
@@ -145,7 +144,7 @@ export function FindWowWidget({
   useEffect(() => {
     if (shown) void downloads.load();
   }, [shown, downloads]);
-  const running = downloadInProgress(download);
+  const running = download?.running === true;
   // The progress swaps rows in and out (a button greys while its call is
   // out, Install WoW comes back after a cancel): focus left on nothing
   // goes back to the remembered row.

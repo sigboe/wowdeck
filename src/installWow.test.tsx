@@ -7,7 +7,6 @@ import { deckyUiStub } from "./deckyUiStub";
 import type {
   ExistingBattleNet,
   InstallableClient,
-  InstallDownload,
   InstallStep,
   SavedShortcut,
   WowFolderChoice,
@@ -15,6 +14,7 @@ import type {
 import type { ShortcutApps } from "./battleNetShortcut";
 import type { ArtworkApps } from "./shortcutArtwork";
 import type { SteamLocale } from "./steamLocale";
+import { downloadStates } from "./testSupport/downloadStates";
 import { createFakeEngine, engineFailure, settle, type Answers } from "./testSupport/fakeEngine";
 import { createManualClock } from "./testSupport/manualClock";
 import { qamAction, qamActionNames } from "./testSupport/qamActions";
@@ -889,20 +889,8 @@ const BRANDING_PAGE = "Library name and artwork";
 const FIRST_PLAY =
   "Tick Keep me logged in when Battle.net asks you to sign in, then press Play in Battle.net.";
 
-const PREPARING: InstallDownload = {
-  appId: APP_ID,
-  versionUid: "wow_classic_era",
-  folder: HOME_WOW.folder,
-  phase: "preparing",
-  percent: 0,
-  bytes: null,
-  bytesPerSecond: 0,
-  secondsLeft: null,
-  playable: false,
-  error: null,
-  installationId: null,
-  pausedBy: null,
-};
+/** The download as install.download answers it, built by the engine's state machine (testSupport/downloadStates). */
+const PREPARING = downloadStates.preparing();
 
 /** The languages Classic Era's form offers on kaptan (spike #366): no Italian. */
 const CLASSIC_ERA_LANGUAGES = [
@@ -1059,12 +1047,12 @@ describe("Start: Battle.net, then the download", () => {
     expect(modal()).toBeNull();
     expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow");
 
-    fake.answers["install.downloadState"] = { download: downloadIn("downloading") };
+    fake.answers["install.downloadState"] = { download: downloadStates.downloading() };
     await openFromWidget(wizard);
     expect(modal()!.textContent).toContain(FIRST_PLAY);
     await pressB();
 
-    fake.answers["install.downloadState"] = { download: downloadIn("cancelled") };
+    fake.answers["install.downloadState"] = { download: downloadStates.cancelled() };
     await openFromWidget(wizard);
     expect(modal()!.textContent).toContain("1 of 3");
   });
@@ -1375,13 +1363,12 @@ describe("Start: the language and region follow Steam (#406)", () => {
 });
 
 /** The client download as the engine holds it, `phase` aside. */
-const downloadIn = (phase: InstallDownload["phase"]): InstallDownload => ({ ...PREPARING, phase });
 
 describe("reopening Install WoW mid-run: the engine's state decides the page", () => {
   test("while the engine downloads, a wizard opened after a reload shows the last page, not the client page", async () => {
     const { wizard } = wizardOn({
       ...ready(),
-      "install.downloadState": { download: downloadIn("downloading") },
+      "install.downloadState": { download: downloadStates.downloading() },
     });
     // The widget shows the download's progress in Install WoW's place (#416);
     // opened anyway (a reload mid-run), the wizard shows the run it finds.
@@ -1608,7 +1595,7 @@ describe("Start's failures", () => {
     await toStart(wizard);
     // It started after the wizard opened.
     fake.answers["install.downloadState"] = {
-      download: { ...downloadIn("paused"), versionUid: "wow", pausedBy: "player" },
+      download: { ...downloadStates.pausedByPlayer(), versionUid: "wow" },
     };
 
     await press("Start");
@@ -1629,7 +1616,7 @@ describe("Start's failures", () => {
     await toStart(wizard);
     await press("Start");
     fake.answers["install.downloadState"] = {
-      download: { ...downloadIn("paused"), versionUid: "wow" },
+      download: { ...downloadStates.pausedByPlayer(), versionUid: "wow" },
     };
     await setupEvents(fake).done();
 
@@ -2011,7 +1998,7 @@ describe("Install WoW names the shortcut after its branding (#408)", () => {
 
     // Once: the last page shown again doesn't repeat it.
     await pressB();
-    fake.answers["install.downloadState"] = { download: downloadIn("downloading") };
+    fake.answers["install.downloadState"] = { download: downloadStates.downloading() };
     await openFromWidget(wizard);
     expect(modal()!.textContent).toContain(FIRST_PLAY);
     expect(startRow("Couldn't rename the shortcut")).toBeUndefined();
@@ -2031,7 +2018,7 @@ describe("Install WoW names the shortcut after its branding (#408)", () => {
 
   test("closed on the branding page and opened again, it shows the branding page again", async () => {
     const { fake, wizard } = await toBranding();
-    fake.answers["install.downloadState"] = { download: downloadIn("downloading") };
+    fake.answers["install.downloadState"] = { download: downloadStates.downloading() };
 
     await act(async () =>
       [...modalContainer.querySelectorAll("button")]

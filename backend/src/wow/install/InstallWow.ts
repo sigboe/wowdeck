@@ -65,7 +65,7 @@ export interface InstallWowDeps extends ClientDownloadDeps {
   cards?: {
     add(appId: number, mount: string, cardId: string, name: string): void;
     /** The card shortcut `appId` belongs to; undefined when it is no card Battle.net's. */
-    find(appId: number): { mount: string; cardId?: string } | undefined;
+    find(appId: number): { mount: string; cardId?: string; name?: string } | undefined;
   };
 }
 
@@ -121,6 +121,7 @@ export class InstallWow {
       through: (agent, work) => this.#throughAgent(agent, work),
       compatData: (appId) => this.#compatData(appId),
       card: (appId) => this.#cardMount(appId),
+      cardName: (appId) => this.deps.cards?.find(appId)?.name ?? null,
     });
   }
 

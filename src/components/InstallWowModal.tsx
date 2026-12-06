@@ -21,6 +21,7 @@ import type {
 } from "../../backend/src/api/contracts";
 import { brandingChoices } from "../../backend/src/wow/install/Brandings";
 import { localeName } from "../blizzardLocale";
+import { handoffText } from "../installDownloadView";
 import { registerFocusElement, rememberFocus, requestFocus } from "../focusMemory";
 import {
   installWow as defaultWizard,
@@ -555,7 +556,8 @@ function RunAction({
   onClick,
 }: {
   label: string;
-  description: string;
+  /** What the row does, or why it didn't; null for none. */
+  description: string | null;
   onClick: () => void;
 }) {
   useEffect(() => {
@@ -564,7 +566,9 @@ function RunAction({
   return (
     <Field
       label={label}
-      description={<span style={descriptionStyle}>{description}</span>}
+      description={
+        description === null ? undefined : <span style={descriptionStyle}>{description}</span>
+      }
       focusable
       highlightOnFocus
       preferredFocus
@@ -612,24 +616,16 @@ function HandoffPage({
     if (wizard.openBattleNet(appId)) close();
     else setRefused(true);
   };
+  // The same handoff as the QAM, the game page and the tile (installDownloadView).
+  const handoff = handoffText(refused);
   return (
     <DialogControlsSection>
       <Field
         focusable
-        label="Couldn't start the download"
-        description={
-          <span style={descriptionStyle}>Open Battle.net and install World of Warcraft there.</span>
-        }
+        label={handoff.title}
+        description={<span style={descriptionStyle}>{handoff.text}</span>}
       />
-      <RunAction
-        label="Open Battle.net"
-        description={
-          refused
-            ? "Couldn't open Battle.net. Start it from your library."
-            : "Battle.net stays installed"
-        }
-        onClick={open}
-      />
+      <RunAction label={handoff.button} description={handoff.refused} onClick={open} />
     </DialogControlsSection>
   );
 }
