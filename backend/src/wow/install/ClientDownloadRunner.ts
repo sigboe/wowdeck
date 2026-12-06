@@ -82,7 +82,8 @@ export interface ClientDownloadDeps {
   /**
    * The client download saved in the engine's state file (StateStore
    * `installWowDownload`), so an engine restart carries it on: `save` on
-   * every phase change (null once it ended), `load` once at start.
+   * every phase change and every SAVE_EVERY_PERCENT points of progress
+   * (null once it ended), `load` once at start.
    */
   saved: { load(): SavedDownload | null; save(saved: SavedDownload | null): void };
 }
@@ -122,10 +123,11 @@ const LEFT_HELPER = /\bagent-helper\.js\b/i;
 const PROGRESS_POLL_MS = 2000;
 
 /**
- * Progress is saved every this many points as well as on every phase
- * change: a restored download shows about where it was, and keeps the
- * size a resumed update may not give again (E-31 on kaptan: the update
- * sized only what was left).
+ * Progress is saved once it moved this many points from the saved record,
+ * up or down, as well as on every phase change: a restored download shows
+ * about where it was, and keeps the size a resumed update may not give
+ * again (E-31 on kaptan: the update sized only what was left). A drop is
+ * saved too (#432): a read that rose wrongly is corrected by the next one.
  */
 const SAVE_EVERY_PERCENT = 5;
 
@@ -1048,7 +1050,8 @@ export class ClientDownloadRunner {
   /**
    * The one place the download state changes: every view hears of it, and
    * a new phase, a pause that changed hands, a size the Agent now gives,
-   * or SAVE_EVERY_PERCENT more progress is saved for an engine restart. A
+   * or progress SAVE_EVERY_PERCENT points up or down from the saved record
+   * is saved for an engine restart. A
    * new download comes with its `target`; a change to the current one
    * keeps the current target.
    */
@@ -1059,7 +1062,7 @@ export class ClientDownloadRunner {
       before?.phase !== download.phase ||
       before?.pausedBy !== download.pausedBy ||
       before?.bytes?.total !== download.bytes?.total ||
-      download.percent - this.#savedPercent >= SAVE_EVERY_PERCENT
+      Math.abs(download.percent - this.#savedPercent) >= SAVE_EVERY_PERCENT
     ) {
       this.#save();
     }

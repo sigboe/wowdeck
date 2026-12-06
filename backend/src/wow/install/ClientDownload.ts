@@ -127,7 +127,9 @@
  *
  * Saved across an engine restart or a reboot (#393): ClientDownloadRunner saves the
  * download (`savedDownload`) in the engine's state file on every phase
- * change and every change of who paused it, never on a progress read, and reads it back at the next start
+ * change, every change of who paused it or of the download's size, and on
+ * a progress read that moved the percent 5 points up or down from the
+ * saved one (its SAVE_EVERY_PERCENT), and reads it back at the next start
  * (`restoreDownload`). What the Agent worked on comes back "resuming" and
  * is recovered as a lost Agent is; "paused" stays paused, by whoever
  * paused it (a gameplay pause resumes at the first report with no game
