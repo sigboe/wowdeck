@@ -532,9 +532,9 @@ missing, usually because the SD card is out or isn't mounted yet after a
 reboot. If the Agent fails while the folder is missing, WoWDeck stops the
 Agent and waits instead of handing off, and removes nothing. A download that
 finds its folder missing when the engine starts waits the same way, with no
-Agent started. Each time the frontend reports gameplay, about every 30
-seconds, WoWDeck checks the folder and resumes the download once it is back.
-If a game holds downloads by then, it becomes a gameplay pause. The player
+Agent started. Whenever a drive is mounted, WoWDeck checks the folder and
+resumes the download once it is back. If a game holds downloads by then, it
+becomes a gameplay pause. The player
 can pause or cancel it. Resume is refused until the folder is back. If the
 Agent won't carry the download on once the folder is back, it ends in the
 handoff with its files kept.
