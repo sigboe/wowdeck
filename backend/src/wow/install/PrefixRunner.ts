@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { X_OK } from "node:constants";
 import { dirname, join } from "node:path";
 import { readDiagnostic, runtimeFailedToStart } from "../utils/steamRuntime";
+import { log } from "./InstallCommon";
 
 /** One Proton run in a shortcut's compat data. */
 export interface ProtonRun {
@@ -60,6 +61,10 @@ export interface PrefixRunner {
 export interface PrefixProcess {
   pid: number;
   command: string;
+  /** The kernel's name for it (`/proc/<pid>/comm`): what a log names, never its command line. */
+  name?: string;
+  /** Its state letter from `/proc/<pid>/stat`: "D" is blocked in I/O, where even SIGKILL waits until the I/O ends. */
+  state?: string;
 }
 
 /** What the local runner needs from the machine; tests fake `spawn`. */
@@ -101,6 +106,12 @@ const HEADLESS = ["--backend", "headless", "-w", "640", "-h", "480", "--"];
 /** How long `stop` waits for asked processes before it kills them: 10 × 0.5 s. */
 const STOP_POLLS = 10;
 const STOP_POLL_MS = 500;
+/**
+ * How long `stop` waits for killed processes to go: 10 × 0.5 s. A process
+ * blocked in I/O (a slow card) ends only once the I/O does (#434: a pause
+ * on kaptan logged "stop_failed" when the stop checked at once).
+ */
+const KILL_POLLS = 10;
 
 async function firstExecutable(paths: string[]): Promise<string | undefined> {
   for (const path of paths) {
@@ -151,12 +162,26 @@ export async function prefixProcesses(procRoot: string, compatData: string): Pro
     try {
       if (!hasEntry(await readFile(join(procRoot, name, "environ")), wanted)) continue;
       const cmdline = (await readFile(join(procRoot, name, "cmdline"), "utf8")).split("\0").filter(Boolean);
-      found.push({ pid: Number(name), command: cmdline.join(" ") });
+      found.push({ pid: Number(name), command: cmdline.join(" "), ...(await kernelView(procRoot, name)) });
     } catch {
       // Gone, or not ours to read.
     }
   }
   return found;
+}
+
+/** The kernel's name and state letter of a process, where it still has them. */
+async function kernelView(procRoot: string, pid: string): Promise<{ name?: string; state?: string }> {
+  const comm = await readFile(join(procRoot, pid, "comm"), "utf8").catch(() => null);
+  const stat = await readFile(join(procRoot, pid, "stat"), "utf8").catch(() => null);
+  // `pid (comm) S ...`: the name may hold spaces and parentheses, so the state follows the last ")".
+  const state = stat === null ? undefined : /^\s*(\S)/.exec(stat.slice(stat.lastIndexOf(")") + 1))?.[1];
+  return { ...(comm ? { name: comm.trim() } : {}), ...(state ? { state } : {}) };
+}
+
+/** How a log names a process: its kernel name and state, never its command line. */
+function described(p: PrefixProcess): string {
+  return [p.name ?? "?", p.state].filter(Boolean).join(" ");
 }
 
 /** This machine, for localPrefixRunner. */
@@ -208,7 +233,17 @@ export function localPrefixRunner(host: RunnerHost): PrefixRunner {
         if ((await host.processes(compatData)).length === 0) return;
         await host.wait(STOP_POLL_MS);
       }
-      for (const p of await host.processes(compatData)) host.kill(p.pid, "SIGKILL");
+      const killed = await host.processes(compatData);
+      if (killed.length === 0) return;
+      for (const p of killed) host.kill(p.pid, "SIGKILL");
+      let left = killed;
+      let polls = 0;
+      for (; polls < KILL_POLLS; polls++) {
+        left = await host.processes(compatData);
+        if (left.length === 0) break;
+        await host.wait(STOP_POLL_MS);
+      }
+      log({ prefix: "kill", killed: killed.map(described), left: left.map(described), waitedMs: polls * STOP_POLL_MS });
     },
     async run(run) {
       const libraries = await host.libraries();
