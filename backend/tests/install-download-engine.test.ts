@@ -138,6 +138,8 @@ function engine(options: EngineOptions = {}) {
     /** The frontend's report of Steam's "Allow downloads during gameplay" and whether a game runs. */
     gameplay: (gameRunning: boolean | null, downloadsAllowed: boolean | null) =>
       call<{ download: InstallDownload | null }>("install.gameplay", { gameRunning, downloadsAllowed }),
+    /** The engine's mount watcher saw a drive mounted or unmounted (#438). */
+    mounted: () => installWow.learn({ type: "mounts" }),
     /** Hold the engine's waits from the first event that matches, until `release`: the download stays in that phase. */
     holdAt: (match: (event: InstallDownload) => boolean) => {
       let used = false;
@@ -1894,15 +1896,15 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
     expect(r.saved.record).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
     expect(readdirSync(`${FOLDER}.out`)).toContain("_classic_era_");
 
-    // A report while the folder is still missing starts nothing.
-    await r.gameplay(false, false);
+    // A drive mounted while the folder is still missing starts nothing.
+    r.mounted();
     await e.agent.advance(60_000);
     expect(await r.state()).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
     expect(e.agent.started).toHaveLength(1);
 
     renameSync(`${FOLDER}.out`, FOLDER);
     options.update = { wow_classic_era: [unsized, ...classicEra.slice(installReads(e.agent, "wow_classic_era").length)] };
-    await r.gameplay(false, false);
+    r.mounted();
     const last = await r.until(ended);
 
     expect(last).toMatchObject({ phase: "finished", playable: true, error: null });
@@ -2348,18 +2350,18 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
     await e.cancel();
   });
 
-  test("a gameplay report once the folder is back resumes it through POST /update, and it finishes; the install call is never repeated", async () => {
+  test("a drive mounted once the folder is back resumes it through POST /update, and it finishes; the install call is never repeated", async () => {
     const options = failsWithoutFolder();
     const { e } = await cardPulled(options);
 
-    await e.gameplay(false, false);
+    e.mounted();
     await e.agent.advance(60_000);
     expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
     expect(e.agent.started).toHaveLength(1);
 
     renameSync(AWAY, FOLDER);
     carryOn(options, e.agent);
-    await e.gameplay(false, false);
+    e.mounted();
     const last = await e.until(ended);
 
     expect(last).toMatchObject({ phase: "finished", playable: true, error: null });
@@ -2370,9 +2372,10 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
   test("the folder back while a game holds downloads: it waits for the game instead, and goes on when the game stops", async () => {
     const options = failsWithoutFolder();
     const { e } = await cardPulled(options);
+    await e.gameplay(true, false);
     renameSync(AWAY, FOLDER);
 
-    await e.gameplay(true, false);
+    e.mounted();
     expect(await e.until((event) => event.phase === "paused" && event.pausedBy === "gameplay")).toMatchObject({ error: null });
     expect(e.agent.started).toHaveLength(1);
 
@@ -2409,7 +2412,7 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
 
     expect((await e.pause()).result!.download).toMatchObject({ phase: "paused", pausedBy: "player", error: null });
     renameSync(AWAY, FOLDER);
-    await e.gameplay(false, false);
+    e.mounted();
     await e.agent.advance(60_000);
 
     expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "player" });
@@ -2462,7 +2465,7 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
       const { e } = await cardPulled(refusesAfterEject());
       renameSync(AWAY, FOLDER);
 
-      await e.gameplay(false, false);
+      e.mounted();
       const last = await e.until(ended);
 
       kept(last);
@@ -2500,7 +2503,7 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
       renameSync(AWAY, FOLDER);
       options.update = { wow_classic_era: [unsized, classicEra.at(-4)!, { status: 500, body: "{}" }] };
 
-      await e.gameplay(false, false);
+      e.mounted();
       const last = await e.until(ended);
 
       expect(last).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });

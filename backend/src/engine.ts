@@ -494,7 +494,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     folders: { move: (moves) => store.moveInstallWowFolders(moves) },
     installations: { move: (moves) => installationService.move(moves) },
     // Called only once the engine is assembled (start, mounts), so installWow is there by then.
-    download: { move: (moves) => installWow.moveDownload(moves) },
+    download: { move: (moves) => installWow.learn({ type: "moved", moves }) },
     shortcuts: shortcutReadBack,
     serial: cardRecords,
   });
@@ -660,6 +660,8 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       await cardMove.follow().catch(() => {
         console.error(JSON.stringify({ component: "install", cardMove: "failed" }));
       });
+      // A client download waiting for its card resumes now, not at the next gameplay report (#438).
+      installWow.learn({ type: "mounts" });
       await installationService.recheck().catch(() => {});
       await availabilityFollowUp.settled();
       // A card set up on another machine came in: the frontend adopts it (ADR 0021, 0025).
@@ -669,6 +671,8 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       const moved = await cardMove.moved().catch(() => ({ cards: [] }));
       if (moved.cards.length > 0) server.emit("install.cardsMoved", moved);
     }, config.removableMedia);
+    // A card mounted while the engine started, before the watch began, made no event: the download looks once (#438).
+    void closeMounts.ready.then(() => installWow.learn({ type: "mounts" }));
     try {
       watchSelection();
       await server.run(input);

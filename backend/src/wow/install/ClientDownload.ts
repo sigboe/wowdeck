@@ -106,9 +106,10 @@
  * the Agent's: the engine stops the Agent and the download waits paused,
  * with `wowFolderUnavailable` as its `error`, instead of a recovery or a
  * handoff, and nothing is removed. A gameplay pause whose resume finds
- * the folder missing waits the same way. Each gameplay report checks the
- * folder (a stat, no Agent call) and resumes the download once it is
- * back; a game holding downloads then makes it a gameplay pause instead.
+ * the folder missing waits the same way. Each drive mounted or unmounted
+ * checks the folder (a stat, no Agent call; #438) and resumes the download
+ * once it is back; a game holding downloads then makes it a gameplay pause
+ * instead.
  * The player's pause takes it over, and the player's resume is refused
  * while the folder is still missing, as under any pause (downloadActions).
  *
@@ -133,7 +134,7 @@
  * (`restoreDownload`). What the Agent worked on comes back "resuming" and
  * is recovered as a lost Agent is; "paused" stays paused, by whoever
  * paused it (a gameplay pause resumes at the first report with no game
- * running, ClientDownloadRunner.gameplay); "registering"
+ * running, ClientDownloadRunner.learn); "registering"
  * and "stopping" carry on. A download whose Battle.net is gone comes back
  * "stopping" with that error, so it ends in the handoff instead of
  * starting an Agent that has nothing to carry on. One whose WoW folder is
@@ -145,8 +146,9 @@
  * otherwise. They are published with every state (`publishedDownload`),
  * so the views draw them and keep no copy of these phase lists. Resume
  * also depends on an outside fact, whether the WoW folder is there
- * (`WowFolderNow`): ClientDownloadRunner looks at each gameplay report and
- * at each resume, and a refusal while it is missing names the card.
+ * (`WowFolderNow`): ClientDownloadRunner looks at each drive mounted or
+ * unmounted and at each resume, and a refusal while it is missing names
+ * the card.
  *
  * The progress answers are the Agent's `GET /install/<uid>`, undocumented
  * (ADR 0022), so `readAgentProgress` checks them against the shape

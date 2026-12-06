@@ -41,8 +41,19 @@ SD card that is out, or not mounted yet after a reboot. Battle.net's prefix
 lives on internal storage, so it is still there. When the Agent fails while
 the folder is missing, or an engine start finds it missing, Install WoW
 stops the Agent and pauses the download, removing nothing. It checks the
-folder at each gameplay report from the frontend and resumes once the
+folder whenever a drive is mounted or unmounted and resumes once the
 folder is back. A missing Battle.net still ends in the handoff.
+
+A mount ends a folder wait (#438, 2026-12-06). At first the engine checked
+the folder at each gameplay report, which the frontend sends every 30 s.
+On kaptan, resuming took 23 s and 27 s after the mount, although the
+engine's mount watcher saw the card within about 1 s, and Play read
+"Installing…" while the game page still asked for the card. Steam's
+gameplay rule, the mount watcher and a card's move now reach the download
+through one entry point. The gameplay report remains the only source of
+Steam's gameplay rule, because only Steam's UI can read it, but it no
+longer checks the folder. A card back while a game holds downloads still
+turns the wait into a gameplay pause.
 
 A second handoff keeps the files (#393, 2026-12-03). On kaptan, a USB stick
 stood in for the SD card. After the stick was forced out while the Agent
