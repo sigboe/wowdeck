@@ -326,10 +326,25 @@ export class InstallWow {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck runs Battle.net's Agent itself");
     // ADR 0020: Blizzard's programs run only in a prefix Install WoW made.
     if (!this.deps.prefixes.has(appId)) throw new EngineError("unknown_prefix", "Install WoW didn't make this prefix");
-    if (this.#agent) throw new EngineError("busy", "The Agent helper already runs");
     if (this.#busy) throw new EngineError("busy", "A Battle.net setup is running");
+    if (this.#reusable(appId)) {
+      log({ agent: "reused" });
+      return { appId };
+    }
+    if (this.#agent) throw new EngineError("busy", "The Agent helper already runs");
     await this.#startAgent(appId);
     return { appId };
+  }
+
+  /**
+   * The running helper serves a new start for its own Battle.net (#433): a
+   * frontend reload between the Agent's start and the download leaves it
+   * running, with nothing to stop it. Not while it still starts, has ended,
+   * or a download runs through it.
+   */
+  #reusable(appId: number): boolean {
+    const agent = this.#agent;
+    return agent?.appId === appId && agent.helper !== null && !agent.helper.ended && !this.#downloads.holdsAgent();
   }
 
   /** install.agentStatus (contracts.ts). */
