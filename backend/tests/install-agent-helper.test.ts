@@ -191,14 +191,14 @@ describe("the Agent helper (install.agentStart, install.agentStatus, install.age
     expect(logs.join("\n")).not.toContain(TOKEN);
   });
 
-  test("runs only in a prefix Install WoW made, one helper at a time", async () => {
+  test("runs only in a prefix Install WoW made, one helper at a time: a second start for the same Battle.net uses the running one (#433)", async () => {
     const e = engine({ madeByInstallWow: [] });
     expect((await e.start()).error?.code).toBe("unknown_prefix");
     expect(e.agent.runs).toEqual([]);
 
     const f = engine();
     await f.start();
-    expect((await f.start()).error?.code).toBe("busy");
+    expect(await f.start()).toEqual({ result: { appId: APPID }, error: null });
     expect(f.agent.runs).toHaveLength(1);
   });
 

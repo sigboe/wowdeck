@@ -23,6 +23,8 @@ import { subset } from "./helpers/subset";
 const ROOT = "/tmp/opencode/wowdeck-tests/install-download";
 const COMPAT = join(ROOT, "steamapps/compatdata");
 const APPID = 3434826859;
+/** Another Battle.net shortcut whose prefix Install WoW made. */
+const OTHER_APPID = 3434826860;
 const PREFIX = join(COMPAT, String(APPID));
 /** The WoW folder: under the test's root, since the handoff removes a partial client from it. */
 const HOME = join(ROOT, "home/deck");
@@ -68,7 +70,7 @@ function engine(options: EngineOptions = {}) {
       stop: async (compatData) => (await alive(), agent.runner.stop(compatData)),
     },
     compatRoot: async () => COMPAT,
-    prefixes: { add: () => {}, has: (appId) => appId === APPID },
+    prefixes: { add: () => {}, has: (appId) => appId === APPID || appId === OTHER_APPID },
     progress: () => {},
     completed: () => {},
     download: (event) => {
@@ -124,7 +126,7 @@ function engine(options: EngineOptions = {}) {
       exited = true;
       held = { promise: new Promise<void>(() => {}), release: () => {} };
     },
-    start: () => call<Answer<{ appId: number }>>("install.agentStart", { appId: APPID }),
+    start: (appId = APPID) => call<Answer<{ appId: number }>>("install.agentStart", { appId }),
     form: (versionUid: string, folder = FOLDER, region?: string) =>
       call<Answer<unknown>>("install.form", { versionUid, folder, ...(region ? { region } : {}) }),
     download: (versionUid: string, folder: unknown = FOLDER, language?: unknown) =>
@@ -2494,5 +2496,64 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
       expect(await e.until(ended)).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
       expect(readdirSync(FOLDER)).not.toContain("_classic_era_");
     });
+  });
+});
+
+describe("a Start again between the Agent's start and the download (#433): the frontend or the plugin reloaded", () => {
+  test("a second start for the same Battle.net, with no download, reuses its running helper, and the download then starts", async () => {
+    const e = engine();
+    expect((await e.start()).error).toBeNull();
+
+    // The frontend reloads here; the engine keeps the helper, and the next Start asks for it again.
+    const again = await e.start();
+
+    expect(again.error).toBeNull();
+    expect(again.result).toEqual({ appId: APPID });
+    // One helper run in the prefix: the Agent wasn't started a second time.
+    expect(e.agent.runs).toHaveLength(1);
+    expect((await e.form("wow_classic_era")).error).toBeNull();
+    const answer = await e.download("wow_classic_era");
+    expect(answer.error).toBeNull();
+    expect(answer.result!.download).toMatchObject({ appId: APPID, versionUid: "wow_classic_era", phase: "preparing" });
+    await e.until(ended);
+  });
+
+  test("a start for another Battle.net while a helper runs is still busy, and so is one for the same Battle.net while its download runs", async () => {
+    const e = engine();
+    await e.start();
+
+    expect((await e.start(OTHER_APPID)).error?.code).toBe("busy");
+
+    await e.form("wow_classic_era");
+    e.holdAt((event) => event.phase === "downloading");
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    expect((await e.start()).error?.code).toBe("busy");
+    expect(e.agent.runs).toHaveLength(1);
+    e.release();
+    await e.until(ended);
+  });
+
+  test("a helper an earlier engine left in the prefix is stopped, a fresh one starts, and the download then starts", async () => {
+    const before = engine();
+    await before.start();
+    await before.form("wow_classic_era");
+    // The plugin reloads here: the engine ends, and its helper runs on in the prefix with nothing saved.
+    before.exit();
+    const after = engine({ agent: before.agent, saved: before.saved });
+    await after.restore();
+    expect(await after.agent.runner.processes(PREFIX)).toContainEqual(expect.stringMatching(/agent-helper\.js/));
+
+    const started = await after.start();
+
+    expect(started.error).toBeNull();
+    expect(started.result).toEqual({ appId: APPID });
+    expect(after.agent.stops).toBe(1);
+    expect(after.agent.runs).toHaveLength(2);
+    expect((await after.form("wow_classic_era")).error).toBeNull();
+    const answer = await after.download("wow_classic_era");
+    expect(answer.error).toBeNull();
+    expect(answer.result!.download).toMatchObject({ appId: APPID, versionUid: "wow_classic_era", phase: "preparing" });
+    await after.until(ended);
   });
 });

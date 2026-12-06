@@ -15,7 +15,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import type { BlizzardRegion, GameplayReport, InstallDownload, PlayOwner } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClient } from "../clients";
-import type { AgentHelper } from "./AgentHelper";
+import { AgentHelper } from "./AgentHelper";
 import type { FolderMove } from "./CardMove";
 import {
   type DownloadEvent,
@@ -111,9 +111,6 @@ function isDirectory(path: string): Promise<boolean> {
     () => false,
   );
 }
-
-/** The Agent helper's command line names its script (AgentHelper): one an earlier engine left running in a prefix. */
-const LEFT_HELPER = /\bagent-helper\.js\b/i;
 
 /**
  * How often a running download's progress is read. The spike polled every
@@ -373,10 +370,7 @@ export class ClientDownloadRunner {
   async #stopLeftHelper(appId: number): Promise<void> {
     try {
       const compatData = await this.agents.compatData(appId);
-      const running = await this.deps.runner.processes(compatData);
-      if (!running.some((command) => LEFT_HELPER.test(command))) return;
-      await this.deps.runner.stop(compatData);
-      log({ restore: "stopped_left_helper" });
+      if (await AgentHelper.stopLeft(this.deps.runner, compatData)) log({ restore: "stopped_left_helper" });
     } catch (err) {
       log({ restore: "stop", code: errorCode(err) });
     }
