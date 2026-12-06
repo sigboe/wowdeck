@@ -51,8 +51,9 @@ const READY_POLLS = 400;
  * late, and the Agent answered about 105 s after the helper started it.
  * The helper gives the Agent CARD_ANSWER_MS, and a start waits for that
  * plus the helper's own start: CARD_START_MS (about 7 minutes). The
- * bridge's deadline for install.agentStart and install.resume (main.py
- * AGENT_START_TIMEOUT) covers that plus one Agent call, with room to spare.
+ * bridge's deadline for install.agentStart, install.resume and
+ * install.cancel (main.py AGENT_START_TIMEOUT) covers that plus one Agent
+ * call, with room to spare.
  */
 const CARD_ANSWER_MS = 300_000;
 export const CARD_START_MS = 400_000;

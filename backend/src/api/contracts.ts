@@ -2059,7 +2059,10 @@ export interface MethodMap {
    * started, or it finished, was cancelled or ended in the handoff) or
    * "not_cancellable" (it is starting, checking, repairing, registering or
    * stopping; the message names the phase). A resume under way when the
-   * cancel comes answers "cancelled".
+   * cancel comes answers "cancelled": its Agent helper's start is cut short,
+   * not waited out (#434), and the partial client goes only once nothing
+   * runs in the prefix; otherwise it stays. The bridge gives it the Agent
+   * start's deadline (main.py AGENT_START_TIMEOUT).
    */
   "install.cancel": {
     params: Record<string, never>;
