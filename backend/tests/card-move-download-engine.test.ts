@@ -151,10 +151,12 @@ async function cardFixture(setup: Setup = {}) {
   const downloads = () => events.filter((event) => event.event === "install.download").map((event) => event.params as InstallDownload);
   const call = (method: string, params: unknown = {}) =>
     engine.call(method as never, params as never) as unknown as Promise<Record<string, unknown>>;
-  /** What the RPC answers, as the frontend reads it: a result, or an error. */
+  /** What the RPC answers, as the frontend reads it: a result, or an error (thrown, or an install.* refusal answered as `error`). */
   const answer = async (method: string, params: unknown = {}) => {
     try {
-      return { result: await call(method, params), error: null };
+      const result = await call(method, params);
+      const refusal = (result as { error?: { code?: string; message: string } | null } | null)?.error ?? null;
+      return refusal ? { result: null, error: refusal } : { result, error: null };
     } catch (err) {
       return { result: null, error: { code: (err as { code?: string }).code, message: (err as Error).message } };
     }
