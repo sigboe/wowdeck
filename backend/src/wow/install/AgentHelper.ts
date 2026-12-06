@@ -265,17 +265,30 @@ export class AgentHelper {
     };
   }
 
-  /** Stop the helper and the Agent: asked first, then everything in the prefix ended. */
+  /**
+   * Stop the helper and the Agent: asked first, then everything in the
+   * prefix ended. A mailbox that can't take the request (a card pulled
+   * with it, #434) skips the asking, never the ending.
+   */
   async stop(): Promise<void> {
-    if (!this.#ended) {
-      const id = ++this.#requests;
-      const path = join(this.mailbox, `req-${id}`);
-      await writeFile(`${path}.tmp`, encode("stop"));
-      await rename(`${path}.tmp`, path);
+    if (!this.#ended && (await this.#askToStop())) {
       for (let poll = 0; poll < STOP_POLLS && !this.#ended; poll++) await this.deps.wait(POLL_MS);
     }
     await this.shutDown();
     log({ agent: "stopped" });
+  }
+
+  /** Put the stop request in the mailbox; false when it couldn't be written. */
+  async #askToStop(): Promise<boolean> {
+    const path = join(this.mailbox, `req-${++this.#requests}`);
+    try {
+      await writeFile(`${path}.tmp`, encode("stop"));
+      await rename(`${path}.tmp`, path);
+      return true;
+    } catch (err) {
+      log({ agent: "stop_unasked", code: (err as NodeJS.ErrnoException).code ?? "unknown" });
+      return false;
+    }
   }
 
   /** End everything in the prefix without asking the helper, wait for the run, and take the mailbox away. */
@@ -283,7 +296,8 @@ export class AgentHelper {
     await this.deps.runner.stop(this.compatData);
     for (let poll = 0; poll < STOP_POLLS && !this.#ended; poll++) await this.deps.wait(POLL_MS);
     const left = await this.deps.runner.processes(this.compatData);
-    await rm(this.mailbox, { recursive: true, force: true });
+    // A card pulled with the mailbox on it: nothing to take away, and the stop's outcome is what counts.
+    await rm(this.mailbox, { recursive: true, force: true }).catch(() => {});
     if (!this.#ended || left.length > 0) throw engineError("stop_failed");
   }
 }

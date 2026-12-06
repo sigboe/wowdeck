@@ -287,8 +287,9 @@ describe("a card relabelled while its download waits for the WoW folder", () => 
     const away = join(dirname(f.card), "../../../WoWCard.out");
     await f.pull(away);
     await f.until((event) => event.phase === "paused" && event.pausedBy === "wow_folder");
-    // What ran from the card's prefix ended with the pull.
-    await f.agent.runner.stop(f.agent.compatData);
+    // The pause stops what ran in the card's prefix, although the helper's mailbox went with the card (#434).
+    for (let i = 0; i < 200 && (await f.agent.runner.processes(f.agent.compatData)).length > 0; i++) await new Promise((r) => setImmediate(r));
+    expect(await f.agent.runner.processes(f.agent.compatData)).toEqual([]);
 
     const moved = await f.insert(away, "WoWCardB");
 
