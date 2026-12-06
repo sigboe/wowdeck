@@ -1718,6 +1718,66 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
     expect(await r.until(ended)).toMatchObject({ phase: "finished", percent: 100 });
   });
 
+  test("a resume whose Agent first reports a small complete stage (#432): no 100 % is shown or saved, and a restart restores the live percent", async () => {
+    // kaptan, 2026-12-05: the saved download held 100 % while the live one was at 12.7 %. Right after the resume the Agent
+    // reported a small update stage that was already complete. No answer was recorded; this replays that sequence.
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = await readyFor("wow_classic_era", options);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 12);
+    const at = (await e.pause()).result!.download;
+    const total = 4_401_709_011;
+    const answer = (progress: number, current: number, stageTotal: number, rate: number) => {
+      const body = JSON.parse(classicEra[6]!.body);
+      Object.assign(body, { progress, download_rate: rate });
+      Object.assign(body.extended_status, { current, total: stageTotal });
+      return { status: 200, body: JSON.stringify(body) };
+    };
+    const small = answer(1, 23_068_672, 23_068_672, 0);
+    const left = (current: number) => answer(current / (total - at.bytes!.done), current, total - at.bytes!.done, 11_000_000);
+    options.update = { wow_classic_era: [unsized, small, small, left(10_000_000), left(200_000_000), ...classicEra.slice(-3)] };
+    const live = at.bytes!.done + 10_000_000;
+    e.holdAt((event) => event.bytes?.done === live);
+
+    await e.resume();
+    const before = await e.until((event) => event.bytes?.done === live);
+
+    expect(before.phase).toBe("downloading");
+    expect(before.percent).toBeLessThan(at.percent + 1);
+    expect(e.events.map((event) => event.percent).filter((percent) => percent > at.percent + 1)).toEqual([]);
+    expect(e.saved.record).toMatchObject({ phase: "downloading", percent: before.percent, bytes: before.bytes });
+
+    const r = await restarted(e);
+
+    expect(await r.state()).toMatchObject({ phase: "resuming", percent: before.percent, bytes: before.bytes });
+    expect(await r.until(ended)).toMatchObject({ phase: "finished", percent: 100 });
+  });
+
+  test("a percent that drops is saved, as one that rises is: a restart restores the live percent", async () => {
+    // The Agent's read goes back 12 points (an older answer again): a save only on a 5-point rise kept the higher one.
+    const goneBack = classicEra[8]!;
+    const options: FakeAgentOptions = { writesClient: true, progress: { wow_classic_era: [...classicEra.slice(0, 14), goneBack, ...classicEra.slice(14)] } };
+    const e = await readyFor("wow_classic_era", options);
+    let peaked = false;
+    const dropped = (event: InstallDownload) => {
+      if (event.percent >= 30) peaked = true;
+      return peaked && event.percent < 30;
+    };
+    e.holdAt(dropped);
+
+    await e.download("wow_classic_era");
+    const live = await e.until(dropped);
+
+    expect(live).toMatchObject({ phase: "downloading", percent: 18.27 });
+    expect(e.saved.record).toMatchObject({ phase: "downloading", percent: 18.27, bytes: live.bytes });
+
+    options.update = { wow_classic_era: [unsized, ...classicEra.slice(-3)] };
+    const r = await restarted(e);
+
+    expect(await r.state()).toMatchObject({ phase: "resuming", percent: 18.27, bytes: live.bytes });
+    expect(await r.until(ended)).toMatchObject({ phase: "finished", percent: 100 });
+  });
+
   test("a running download: the helper left from before is stopped, a fresh one sends POST /update, and it finishes; the install call is never repeated", async () => {
     const options: FakeAgentOptions = { writesClient: true };
     const e = await readyFor("wow_classic_era", options);
