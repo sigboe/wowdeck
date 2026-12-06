@@ -165,7 +165,8 @@ export class FakeAgent {
   }
 
   constructor(
-    readonly compatData: string,
+    /** The prefix the Agent runs in; a card's moves with it, so a test relabelling a card sets the new one. */
+    public compatData: string,
     private options: FakeAgentOptions = {},
   ) {
     const agent = join(compatData, "pfx/drive_c/ProgramData/Battle.net/Agent");

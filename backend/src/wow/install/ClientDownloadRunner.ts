@@ -11,11 +11,12 @@
  */
 
 import { mkdir, readdir, stat } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import type { BlizzardRegion, GameplayReport, InstallDownload, PlayOwner } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClient } from "../clients";
 import type { AgentHelper } from "./AgentHelper";
+import type { FolderMove } from "./CardMove";
 import {
   type DownloadEvent,
   downloadCancellable,
@@ -382,6 +383,25 @@ export class ClientDownloadRunner {
   /** install.downloadState (contracts.ts). */
   downloadState(): { download: InstallDownload | null } {
     return { download: this.#download && { ...this.#download } };
+  }
+
+  /**
+   * A card at a new mount path (CardMove, #430): a download whose WoW
+   * folder is in one of `moves` follows it, saved and announced, whatever
+   * its phase while it runs, so a resume and the folder's own check look
+   * at the new path. The card's prefix follows through the card's record.
+   * Any other download, or none, is left as it is.
+   */
+  move(moves: readonly FolderMove[]): void {
+    const current = this.#current;
+    if (!current || !downloadRunning(current.download)) return;
+    const to = movedFolder(current.target.wowFolder, moves);
+    if (to === null) return;
+    current.target.wowFolder = to;
+    this.#current = { download: { ...current.download, folder: to }, target: current.target };
+    this.#save();
+    this.deps.download({ ...this.#current.download });
+    log({ download: "moved", client: current.download.versionUid });
   }
 
   /**
@@ -1052,4 +1072,14 @@ export class ClientDownloadRunner {
     this.deps.saved.save(savedDownload(download, target.existed, target.sharedExisted, target.folderLost));
     this.#savedPercent = download.percent;
   }
+}
+
+/** Where `folder` is after `moves`: the move's own folder, or a folder inside it; null when none moved it. */
+function movedFolder(folder: string, moves: readonly FolderMove[]): string | null {
+  for (const { from, to } of moves) {
+    const inside = relative(from, folder);
+    if (inside === "") return to;
+    if (!inside.startsWith("..") && !isAbsolute(inside)) return join(to, inside);
+  }
+  return null;
 }

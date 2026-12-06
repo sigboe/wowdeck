@@ -493,6 +493,8 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     },
     folders: { move: (moves) => store.moveInstallWowFolders(moves) },
     installations: { move: (moves) => installationService.move(moves) },
+    // Called only once the engine is assembled (start, mounts), so installWow is there by then.
+    download: { move: (moves) => installWow.moveDownload(moves) },
     shortcuts: shortcutReadBack,
     serial: cardRecords,
   });
