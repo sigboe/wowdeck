@@ -81,7 +81,7 @@ async function cardFixture(setup: Setup = {}) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-card-move-download-"));
   roots.push(root);
   // The engine's structured log goes to stderr; these tests read state, not log lines.
-  console.error = () => {};
+  console.error = process.env.SHOW_LOG ? consoleError : () => {};
   const home = join(root, "home/deck");
   const data = join(root, "data");
   const media = join(root, "run/media");
@@ -151,10 +151,12 @@ async function cardFixture(setup: Setup = {}) {
   const downloads = () => events.filter((event) => event.event === "install.download").map((event) => event.params as InstallDownload);
   const call = (method: string, params: unknown = {}) =>
     engine.call(method as never, params as never) as unknown as Promise<Record<string, unknown>>;
-  /** What the RPC answers, as the frontend reads it: a result, or an error. */
+  /** What the RPC answers, as the frontend reads it: a result, or an error (thrown, or an install.* refusal answered as `error`). */
   const answer = async (method: string, params: unknown = {}) => {
     try {
-      return { result: await call(method, params), error: null };
+      const result = await call(method, params);
+      const refusal = (result as { error?: { code?: string; message: string } | null } | null)?.error ?? null;
+      return refusal ? { result: null, error: refusal } : { result, error: null };
     } catch (err) {
       return { result: null, error: { code: (err as { code?: string }).code, message: (err as Error).message } };
     }
@@ -304,6 +306,44 @@ describe("a card relabelled while its download waits for the WoW folder", () => 
     expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: newFolder });
     expect(f.agent.runs.slice(runs).map((run) => run.compatData)).toEqual([f.prefixOf(moved)]);
     expect(f.downloads().some((event) => event.phase === "handoff")).toBe(false);
+    await f.stop();
+  });
+});
+
+describe("a card pulled under a player's pause (#437)", () => {
+  test("Resume is refused, naming the card to insert, until the card is back; the pause stays the player's", async () => {
+    const f = await cardFixture();
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 20);
+    expect((await f.call("install.pause")).error).toBeNull();
+    // Outside the media folder: no mount while it is out.
+    const away = join(dirname(f.card), "../../../WoWCard.out");
+
+    await f.pull(away);
+    await f.call("install.gameplay", { gameRunning: false, downloadsAllowed: false });
+
+    const insertCard = { code: "wow_folder_unavailable", message: `Insert ${NAME} to resume` };
+    const out = await f.until((event) => event.actions.resume.reason?.code === "wow_folder_unavailable");
+    expect(out).toMatchObject({ phase: "paused", pausedBy: "player", running: true });
+    expect(out.actions).toEqual({
+      pause: { accepted: false, reason: { code: "not_pausable", message: "It's paused already" } },
+      resume: { accepted: false, reason: insertCard },
+      cancel: { accepted: true, reason: null },
+    });
+    // The call answers the refusal the state published.
+    expect((await f.call("install.resume")).error).toEqual(insertCard);
+    const runs = f.agent.runs.length;
+
+    const before = f.downloads().length;
+    await f.insert(away, "WoWCard");
+    await f.call("install.gameplay", { gameRunning: false, downloadsAllowed: false });
+
+    // Announced, so every view drops the card it asked for.
+    const back = await f.until((event) => f.downloads().indexOf(event) >= before && event.actions.resume.accepted);
+    expect(back).toMatchObject({ phase: "paused", pausedBy: "player" });
+    expect((await f.downloadState())!.actions.resume).toEqual({ accepted: true, reason: null });
+    // Nothing resumed it: the pause is the player's.
+    expect(f.agent.runs.length).toBe(runs);
     await f.stop();
   });
 });

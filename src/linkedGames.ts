@@ -6,7 +6,6 @@ import type {
 } from "../backend/src/api/contracts";
 import { engine } from "./engineLink";
 import { errorText } from "./errors";
-import { downloadInProgress } from "./installRun";
 import type { Rpc } from "./services/envelope";
 import { settingsStore } from "./settings";
 import type { SettingsState } from "./settingsStore";
@@ -147,7 +146,7 @@ export function steamPagesDownload(
   download: InstallDownload | null,
 ): InstallDownload | null {
   if (!steamPagesShown(settings, linked)) return null;
-  return download?.phase === "handoff" || downloadInProgress(download) ? download : null;
+  return download?.phase === "handoff" || download?.running ? download : null;
 }
 
 /** Steam's pages show WoWDeck on this app right now (`shownLinkedGames`). */

@@ -11,12 +11,12 @@
  * download stays as the engine reports it.
  */
 
-import type { InstallDownload } from "../backend/src/api/contracts";
+import type { DownloadAction, InstallDownload } from "../backend/src/api/contracts";
 import { engine, type EventRouter } from "./engineLink";
 import { backendErrorMessage } from "./errors";
 import type { Rpc } from "./services/envelope";
 
-export type DownloadAction = "pause" | "resume" | "cancel";
+export type { DownloadAction };
 
 export interface InstallDownloadState {
   /** The first read: "loading" while it is out, "failed" when it failed (`readError` says why). */
@@ -29,7 +29,12 @@ export interface InstallDownloadState {
    * engine emits it before it answers, and the surfaces follow the phase.
    */
   busy: DownloadAction | null;
-  /** The last action the engine refused, and why in a player's words, until the phase moves on. */
+  /**
+   * The last action the engine refused, and why in a player's words, until
+   * the download's state changes: its phase, who paused it, its error or
+   * the actions the engine takes (a card put back makes Resume work again).
+   * Progress alone keeps it.
+   */
   refusal: { action: DownloadAction; reason: string } | null;
 }
 
@@ -57,6 +62,13 @@ export function downloadReason(error: { code: string; message: string }): string
   return REASONS[error.code] ?? backendErrorMessage(error.message);
 }
 
+/** What a refusal is about: the download's state, not its progress. */
+function stateOf(download: InstallDownload | null): string {
+  if (!download) return "none";
+  const { phase, pausedBy, error, actions } = download;
+  return JSON.stringify({ phase, pausedBy, error: error?.code ?? null, actions });
+}
+
 export interface InstallDownloadDeps {
   rpc: Rpc;
   events: Pick<EventRouter, "on">;
@@ -75,10 +87,11 @@ export function createInstallDownload({ rpc, events }: InstallDownloadDeps) {
     listeners.forEach((listener) => listener());
   }
 
-  /** The engine's download now; a refusal or a pending action about an earlier phase goes. */
+  /** The engine's download now; a pending action about an earlier phase goes, and a refusal about an earlier state. */
   function take(download: InstallDownload | null): void {
     const moved = download?.phase !== state.download?.phase;
-    set({ download, ...(moved ? { refusal: null, busy: null } : {}) });
+    const changed = stateOf(download) !== stateOf(state.download);
+    set({ download, ...(moved ? { busy: null } : {}), ...(changed ? { refusal: null } : {}) });
   }
 
   events.on("install.download", (download) => {
@@ -128,11 +141,11 @@ export function createInstallDownload({ rpc, events }: InstallDownloadDeps) {
       }
     },
 
-    /** Pause while "preparing" or "downloading" (install.pause). */
+    /** install.pause, when the download's `actions` accept it. */
     pause: () => act("pause"),
-    /** Resume while "paused" (install.resume). */
+    /** install.resume, when the download's `actions` accept it. */
     resume: () => act("resume"),
-    /** Cancel while "preparing", "downloading", "paused" or "resuming" (install.cancel). */
+    /** install.cancel, when the download's `actions` accept it. */
     cancel: () => act("cancel"),
   };
 }

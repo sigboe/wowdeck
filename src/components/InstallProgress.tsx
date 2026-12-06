@@ -3,17 +3,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import { FaPause, FaPlay } from "react-icons/fa";
 import { battleNetShortcut } from "../battleNetShortcut";
 import { installDownload as defaultStore, type InstallDownloadStore } from "../installDownload";
-import {
-  downloadBoxView,
-  downloadProgressView,
-  HANDOFF_TEXT,
-  HANDOFF_TITLE,
-  OPEN_REFUSED,
-  refusalTitle,
-  toggleLabel,
-  type DownloadProgressView,
-} from "../installDownloadView";
-import { downloadInProgress } from "../installRun";
+import { clientName, downloadBoxView, downloadView } from "../installDownloadView";
 import { rememberedFocus, rememberFocus } from "../focusMemory";
 import { descriptionStyle, STEAM, STEAM_FONT } from "../steamTheme";
 import { FactLine } from "./FactLine";
@@ -84,10 +74,8 @@ function useDownloadControls({
     openBattleNet() {
       if (download) setOpenRefused(!openBattleNet(download.appId));
     },
-    toggle() {
-      if (download?.phase === "paused") void store.resume();
-      else void store.pause();
-    },
+    pause: () => void store.pause(),
+    resume: () => void store.resume(),
     /** Confirm, then cancel; `onConfirmed` runs first (Keep download runs nothing). */
     cancel(client: string, onConfirmed?: () => void) {
       confirmCancel(
@@ -139,28 +127,26 @@ const statusStyle = {
  */
 export function InstallProgress({ focus, ...props }: InstallProgressProps) {
   const controls = useDownloadControls(props);
-  const { download, busy, refusal, openRefused } = controls;
-  const handoff = download?.phase === "handoff";
-  const view = downloadInProgress(download) ? downloadProgressView(download) : null;
-  // A button that goes with the phase takes focus memory with it: the row
+  const view = downloadView(controls, "qam");
+  // A button that goes with the state takes focus memory with it: the row
   // left in its place takes it, so focus doesn't fall to nothing (S21).
-  const shownKeys = handoff ? [".openBattleNet"] : view ? buttonKeys(view) : [];
+  const shownKeys = view ? view.buttons.map((b) => `.${b.slot}`) : [];
   useEffect(() => {
     if (!focus) return;
     const remembered = rememberedFocus(focus.view);
     const prefix = `${focus.key}.`;
     if (!remembered?.startsWith(prefix)) return;
     if (shownKeys.includes(remembered.slice(focus.key.length))) return;
-    rememberFocus(focus.view, handoff ? `${focus.key}.openBattleNet` : focus.key);
+    rememberFocus(focus.view, view?.kind === "handoff" ? `${focus.key}.openBattleNet` : focus.key);
   }, [focus?.view, focus?.key, shownKeys.join()]);
   // An action row: Options' row shape, in focus memory under `key` + suffix.
   const row = (suffix: string, children: ReactNode) =>
     focus ? (
-      <FocusRow view={focus.view} id={focus.key + suffix}>
+      <FocusRow key={suffix} view={focus.view} id={focus.key + suffix}>
         {children}
       </FocusRow>
     ) : (
-      <PanelSectionRow>{children}</PanelSectionRow>
+      <PanelSectionRow key={suffix}>{children}</PanelSectionRow>
     );
   const slot = (children: ReactNode) =>
     focus ? (
@@ -171,66 +157,64 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
       children
     );
 
-  if (handoff) {
+  if (!view) return null;
+  if (view.kind === "handoff") {
+    const { handoff } = view;
     return (
       <>
         <PanelSectionRow>
           <div role="status" style={descriptionStyle}>
-            <b>{HANDOFF_TITLE}</b>
+            <b>{handoff.title}</b>
             <br />
-            {HANDOFF_TEXT}
+            {handoff.text}
           </div>
         </PanelSectionRow>
         {row(
           ".openBattleNet",
-          <Field focusable label="Open Battle.net" onClick={controls.openBattleNet} />,
+          <Field focusable label={handoff.button} onClick={controls.openBattleNet} />,
         )}
-        {openRefused && (
+        {handoff.refused && (
           <PanelSectionRow>
             <div role="alert" style={descriptionStyle}>
-              {OPEN_REFUSED}
+              {handoff.refused}
             </div>
           </PanelSectionRow>
         )}
       </>
     );
   }
-  if (!view) return null;
 
-  const description = view.note ? (
-    <span style={descriptionStyle}>{view.note}</span>
-  ) : view.facts.length > 0 ? (
-    <FactLine facts={view.facts} style={descriptionStyle} />
+  const { progress, refusal } = view;
+  const description = progress.note ? (
+    <span style={descriptionStyle}>{progress.note}</span>
+  ) : progress.facts.length > 0 ? (
+    <FactLine facts={progress.facts} style={descriptionStyle} />
   ) : undefined;
-  // Resuming keeps the toggle (buttonKeys). The row whose call is out (or
-  // that is resuming) keeps focus with Steam's spinner, as Options' Find WoW
-  // installations does while it scans; A on it waits. The other row greys.
-  const toggleInert = busy !== null || !(view.canPause || view.canResume);
-  const toggleWorking = busy === "pause" || busy === "resume" || view.resuming;
   // Keep download returns focus to Cancel (S36): focus memory still names
   // it. A confirmed cancel takes Cancel away, so focus goes to the row.
   const cancel = () =>
-    controls.cancel(view.client, () => {
+    controls.cancel(progress.client, () => {
       if (focus) rememberFocus(focus.view, focus.key);
     });
+  const onClick = { pause: controls.pause, resume: controls.resume, cancel };
 
   return (
     <>
       <PanelSectionRow>
         {slot(
-          view.percent !== null ? (
+          progress.percent !== null ? (
             <ProgressRow
               focusable
-              label={view.client}
+              label={progress.client}
               description={description}
-              nProgress={view.percent}
-              sOperationText={view.status}
+              nProgress={progress.percent}
+              sOperationText={progress.status}
               bottomSeparator="none"
             />
           ) : (
             <Field
               focusable
-              label={view.client}
+              label={progress.client}
               description={description}
               childrenLayout="below"
               childrenContainerWidth="max"
@@ -238,45 +222,37 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
             >
               <div style={statusStyle}>
                 <Spinner style={{ width: "1em", flex: "none" }} />
-                {view.status}
+                {progress.status}
               </div>
             </Field>
           ),
         )}
       </PanelSectionRow>
-      {shownKeys.includes(".toggle") &&
+      {view.buttons.map((b) =>
         row(
-          ".toggle",
+          `.${b.slot}`,
+          // The row whose call is out (or that is resuming) keeps focus with
+          // Steam's spinner, as Options' Find WoW installations does while it
+          // scans; A on it waits. Cancel opens a confirmation: the chevron (S39).
           <Field
             focusable
-            label={toggleLabel(view, busy)}
-            disabled={busy === "cancel"}
+            label={b.label}
+            disabled={b.faded}
             onClick={() => {
-              if (!toggleInert) controls.toggle();
+              if (!b.inert && b.does !== "openBattleNet") onClick[b.does]();
             }}
           >
-            {busyIcon(toggleWorking, view.canResume ? <FaPlay /> : <FaPause />)}
+            {busyIcon(
+              b.working,
+              b.does === "resume" ? <FaPlay /> : b.does === "pause" ? <FaPause /> : undefined,
+            )}
           </Field>,
-        )}
-      {/* It opens a confirmation: the chevron (S39). */}
-      {shownKeys.includes(".cancel") &&
-        row(
-          ".cancel",
-          <Field
-            focusable
-            label={busy === "cancel" ? "Cancelling…" : "Cancel"}
-            disabled={busy !== null && busy !== "cancel"}
-            onClick={() => {
-              if (busy === null) cancel();
-            }}
-          >
-            {busyIcon(busy === "cancel")}
-          </Field>,
-        )}
+        ),
+      )}
       {refusal && (
         <PanelSectionRow>
           <div role="alert" style={descriptionStyle}>
-            <b>{refusalTitle(refusal.action)}</b>
+            <b>{refusal.title}</b>
             <br />
             {refusal.reason}
           </div>
@@ -284,18 +260,6 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
       )}
     </>
   );
-}
-
-/**
- * The buttons a phase shows, by focus key suffix. Resuming keeps the
- * toggle, greyed: the player just pressed it, and focus stays on it
- * (DEVICE kaptan 2026-12-04: it vanished and focus fell to nothing).
- */
-function buttonKeys(view: DownloadProgressView): string[] {
-  return [
-    ...(view.canPause || view.canResume || view.resuming ? [".toggle"] : []),
-    ...(view.canCancel ? [".cancel"] : []),
-  ];
 }
 
 /**
@@ -307,9 +271,10 @@ export function InstallProgressBox(props: DownloadControlProps) {
   const controls = useDownloadControls(props);
   const view = downloadBoxView(controls);
   if (!view) return null;
-  const client = controls.download ? downloadProgressView(controls.download).client : "WoW";
+  const client = controls.download ? clientName(controls.download.versionUid) : "WoW";
   const onActivate = {
-    toggle: controls.toggle,
+    pause: controls.pause,
+    resume: controls.resume,
     cancel: () => controls.cancel(client),
     openBattleNet: controls.openBattleNet,
   };
@@ -320,7 +285,12 @@ export function InstallProgressBox(props: DownloadControlProps) {
       line1={<BoxLine parts={view.line1} />}
       line2={view.line2}
       percent={view.percent}
-      buttons={view.buttons.map((b) => ({ ...b, onActivate: onActivate[b.action] }))}
+      buttons={view.buttons.map((b) => ({
+        label: b.label,
+        primary: b.primary,
+        inert: b.inert,
+        onActivate: onActivate[b.does],
+      }))}
     />
   );
 }

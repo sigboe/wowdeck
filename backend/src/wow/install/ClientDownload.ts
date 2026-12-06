@@ -110,7 +110,7 @@
  * folder (a stat, no Agent call) and resumes the download once it is
  * back; a game holding downloads then makes it a gameplay pause instead.
  * The player's pause takes it over, and the player's resume is refused
- * while the folder is still missing.
+ * while the folder is still missing, as under any pause (downloadActions).
  *
  * Recovery, by the engine (#392): the Agent helper or the Agent is lost
  * under the download, or the Agent lost the download's operation (its 404
@@ -140,18 +140,39 @@
  * missing, and that the Agent worked on, comes back waiting paused for
  * the folder. An ended download saves nothing.
  *
+ * Accepted actions (#437, `downloadActions`): which of pause, resume and
+ * cancel the player may take now, and the refusal each call answers
+ * otherwise. They are published with every state (`publishedDownload`),
+ * so the views draw them and keep no copy of these phase lists. Resume
+ * also depends on an outside fact, whether the WoW folder is there
+ * (`WowFolderNow`): ClientDownloadRunner looks at each gameplay report and
+ * at each resume, and a refusal while it is missing names the card.
+ *
  * The progress answers are the Agent's `GET /install/<uid>`, undocumented
  * (ADR 0022), so `readAgentProgress` checks them against the shape
  * recorded on kaptan (spike #366, fixtures/install/agent/progress.json) and
  * anything else is "agent_unexpected".
  */
 
-import type { DownloadPauser, GameplayReport, InstallDownload, InstallDownloadPhase } from "../../api/contracts";
+import type {
+  DownloadActions,
+  DownloadActionState,
+  DownloadPauser,
+  GameplayReport,
+  InstallDownload,
+  InstallDownloadPhase,
+} from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClient } from "../clients";
-import type { AgentAnswer } from "./AgentHelper";
 import { SHARED_ROOT_ENTRIES } from "./PartialClient";
-import { isFolder, isRecord, isShortcutAppId, unexpected as unexpectedAnswer } from "./Shapes";
+import { type AgentAnswer, isFolder, isRecord, isShortcutAppId, unexpected as unexpectedAnswer } from "./Shapes";
+
+/**
+ * The download as the state machine holds it: the contract's
+ * InstallDownload without what the engine derives from it on publishing
+ * (`running`, `actions`: publishedDownload).
+ */
+export type DownloadState = Omit<InstallDownload, "running" | "actions">;
 
 /** One progress answer from the Agent, the fields WoWDeck uses. */
 export interface AgentProgress {
@@ -226,17 +247,17 @@ export class IllegalTransition extends Error {
 }
 
 /** The download still runs: a second one is refused, and the Agent helper stays. */
-export function downloadRunning(download: InstallDownload | null): boolean {
+export function downloadRunning(download: DownloadState | null): boolean {
   return download !== null && RUNNING.includes(download.phase);
 }
 
 /** The Agent reports progress: the engine reads it until the phase changes to another. */
-export function downloadProgressing(download: InstallDownload | null): boolean {
+export function downloadProgressing(download: DownloadState | null): boolean {
   return download !== null && PROGRESSING.includes(download.phase);
 }
 
-/** The player may pause it: the Agent downloads. Not before it took the call, nor past the download. */
-export function downloadPausable(download: InstallDownload | null): boolean {
+/** The Agent downloads: it took the install call, and the download isn't past its end. A pause, the player's or gameplay's, stops it then. */
+export function agentDownloading(download: DownloadState | null): boolean {
   return download !== null && (download.phase === "preparing" || download.phase === "downloading");
 }
 
@@ -251,17 +272,13 @@ export function gameplayHolds(report: GameplayReport): boolean {
 }
 
 /** The engine recovers from this failure, rather than handing off: the Agent was lost while it downloads. */
-export function downloadRecoverable(download: InstallDownload | null, error: EngineError): boolean {
+export function downloadRecoverable(download: DownloadState | null, error: EngineError): boolean {
   return downloadProgressing(download) && LOST.includes(error.code);
 }
 
-/** The player may cancel it: there is a partial client to give up, and no step of the engine's half done (see the rule above). */
-export function downloadCancellable(download: InstallDownload | null): boolean {
-  return download !== null && CANCELLABLE.includes(download.phase);
-}
 
 /** A new download, before the Agent has taken the install call. */
-export function startDownload(start: { appId: number; versionUid: string; folder: string }): InstallDownload {
+export function startDownload(start: { appId: number; versionUid: string; folder: string }): DownloadState {
   return {
     ...start,
     phase: "starting",
@@ -326,11 +343,80 @@ export function wowFolderStillMissing(): EngineError {
   return new EngineError("wow_folder_unavailable", "The WoW folder isn't available. Is the SD card inserted?");
 }
 
+/**
+ * Whether the download's WoW folder is there, as the engine last found it
+ * (a stat), and the name of the card it is on, null when it is on none
+ * WoWDeck recorded.
+ */
+export type WowFolderNow = { there: true } | { there: false; card: string | null };
+
+/** Why the player's resume is refused while the WoW folder is missing: the card to insert, when it is a card's. */
+function folderMissing(download: DownloadState, card: string | null): EngineError {
+  if (download.pausedBy === "wow_folder") {
+    return card === null
+      ? wowFolderUnavailable()
+      : new EngineError("wow_folder_unavailable", `Insert ${card}. The download goes on once it's in.`);
+  }
+  return card === null ? wowFolderStillMissing() : new EngineError("wow_folder_unavailable", `Insert ${card} to resume`);
+}
+
+/** What the download is doing, in the words a refusal gives as its reason. */
+const DOING: Partial<Record<InstallDownloadPhase, string>> = {
+  starting: "It's starting",
+  preparing: "It isn't paused",
+  downloading: "It isn't paused",
+  paused: "It's paused already",
+  resuming: "It's resuming",
+  checking: "It's checking the download",
+  repairing: "It's repairing the download",
+  registering: "It's adding the installation",
+  stopping: "It's stopping",
+};
+
+/**
+ * The player's actions the engine takes now (install.pause,
+ * install.resume, install.cancel), the one copy of the rules
+ * (DownloadActions):
+ * - pause: while the Agent downloads, and while paused for gameplay or for
+ *   the WoW folder, which makes it the player's pause (it then stays
+ *   paused when the game stops or the card comes back).
+ * - resume: while paused, whoever paused it, once the WoW folder is there.
+ * - cancel: see the rule above (CANCELLABLE).
+ * A refusal carries the error the call answers.
+ */
+export function downloadActions(download: DownloadState, wowFolder: WowFolderNow = { there: true }): DownloadActions {
+  const refused = (error: EngineError): DownloadActionState => ({ accepted: false, reason: { code: error.code, message: error.message } });
+  const ok: DownloadActionState = { accepted: true, reason: null };
+  const { phase, pausedBy } = download;
+  if (!RUNNING.includes(phase)) {
+    const none = new EngineError("no_download", "No WoW client download is running");
+    return { pause: refused(none), resume: refused(none), cancel: refused(none) };
+  }
+  const doing = DOING[phase]!;
+  const pausable = agentDownloading(download) || (phase === "paused" && (pausedBy === "gameplay" || pausedBy === "wow_folder"));
+  const resume =
+    phase !== "paused"
+      ? refused(new EngineError("not_paused", doing))
+      : wowFolder.there
+        ? ok
+        : refused(folderMissing(download, wowFolder.card));
+  return {
+    pause: pausable ? ok : refused(new EngineError("not_pausable", doing)),
+    resume,
+    cancel: CANCELLABLE.includes(phase) ? ok : refused(new EngineError("not_cancellable", doing)),
+  };
+}
+
+/** The download as every view reads it: its state, whether it still runs, and the actions the engine takes now. */
+export function publishedDownload(download: DownloadState, wowFolder: WowFolderNow = { there: true }): InstallDownload {
+  return { ...download, running: downloadRunning(download), actions: downloadActions(download, wowFolder) };
+}
+
 const PHASES: readonly InstallDownloadPhase[] = [...RUNNING, "finished", "handoff", "cancelled"];
 
 /** The record to save for `download`; null once it ended, since nothing is left to carry on. */
 export function savedDownload(
-  download: InstallDownload,
+  download: DownloadState,
   existed: boolean,
   sharedExisted: readonly string[],
   folderLost = false,
@@ -363,9 +449,9 @@ export function savedDownload(
  * stays a cancel, and a registration stays one: its client is downloaded
  * and playable, so nothing may remove it.
  */
-export function restoreDownload(saved: SavedDownload, gone: EngineError | null, wowFolderMissing = false): InstallDownload | null {
+export function restoreDownload(saved: SavedDownload, gone: EngineError | null, wowFolderMissing = false): DownloadState | null {
   if (!RUNNING.includes(saved.phase)) return null;
-  const download: InstallDownload = {
+  const download: DownloadState = {
     appId: saved.appId,
     versionUid: saved.versionUid,
     folder: saved.folder,
@@ -428,7 +514,7 @@ function percentOf(fraction: number): number {
   return Math.round(Math.min(Math.max(fraction, 0), 1) * 10_000) / 100;
 }
 
-export function nextDownload(download: InstallDownload, event: DownloadEvent): InstallDownload {
+export function nextDownload(download: DownloadState, event: DownloadEvent): DownloadState {
   const phase = download.phase;
   if (event.type === "failed" && ACTIVE.includes(phase)) {
     return { ...download, phase: "stopping", bytesPerSecond: 0, secondsLeft: null, error: { code: event.error.code, message: event.error.message } };
@@ -458,7 +544,7 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
   if (event.type === "paused" && (event.by === "player" || event.by === "gameplay") && phase === "paused" && download.pausedBy === "wow_folder") {
     return { ...download, pausedBy: event.by, error: null };
   }
-  if (event.type === "paused" && (event.by === "player" || event.by === "gameplay") && (downloadPausable(download) || phase === "resuming")) {
+  if (event.type === "paused" && (event.by === "player" || event.by === "gameplay") && (agentDownloading(download) || phase === "resuming")) {
     return { ...download, phase: "paused", bytesPerSecond: 0, secondsLeft: null, pausedBy: event.by };
   }
   // The player's pause during a gameplay pause: the Agent is already stopped; it now waits for the player.
@@ -494,14 +580,14 @@ function resumedDownloading(progress: AgentProgress): boolean {
  * costs nothing: the Agent's done answer (state 1004) ends the download
  * whatever the stages said.
  */
-function notTheRest(download: InstallDownload, progress: AgentProgress): boolean {
+function notTheRest(download: DownloadState, progress: AgentProgress): boolean {
   const { stage } = progress;
   if (progress.state === DONE || !download.bytes || stage.state !== DOWNLOADING || stage.total === 0) return false;
   const left = download.bytes.total - download.bytes.done;
   return stage.current >= stage.total && stage.total * 2 < left;
 }
 
-function progressed(download: InstallDownload, progress: AgentProgress): InstallDownload {
+function progressed(download: DownloadState, progress: AgentProgress): DownloadState {
   const { stage } = progress;
   if (progress.state === DONE && progress.downloadComplete) {
     // The Agent's last stage reads 0 of 0 when done: the total stays what it was.

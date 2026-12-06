@@ -6,6 +6,7 @@ import type { InstallDownload, LinkedGames } from "../backend/src/api/contracts"
 import { defaultSettings } from "../backend/src/wow/storage/settings";
 import { deckyUiStub } from "./deckyUiStub";
 import { connectEngine } from "./engineLink";
+import { CARD, DOWNLOAD_APP_ID, downloadStates } from "./testSupport/downloadStates";
 import { createFakeEngine, type FakeEngine } from "./testSupport/fakeEngine";
 
 mock.module("@decky/ui", () => ({
@@ -31,26 +32,14 @@ const { createInstallDownload } = await import("./installDownload");
 const { createEventRouter } = await import("./engineLink");
 
 /** The new Battle.net shortcut the download runs in (kaptan, #416). */
-const SHORTCUT = 3838588476;
+const SHORTCUT = DOWNLOAD_APP_ID;
 /** Another Battle.net shortcut, linked to WoW. */
 const LINKED = 42;
 
-/** Classic Era downloading on kaptan (spike #366): 4.4 GB once the Agent knows the total. */
-const DOWNLOADING: InstallDownload = {
-  appId: SHORTCUT,
-  versionUid: "wow_classic_era",
-  folder: "/home/deck/Games/World of Warcraft",
-  phase: "downloading",
-  percent: 42.6,
-  bytes: { done: 1_870_000_000, total: 4_400_000_000 },
-  bytesPerSecond: 12_400_000,
-  secondsLeft: 205,
-  playable: false,
-  error: null,
-  installationId: null,
-  pausedBy: null,
-};
-const at = (changes: Partial<InstallDownload>): InstallDownload => ({ ...DOWNLOADING, ...changes });
+/** Classic Era downloading on kaptan (spike #366), at 43 % of 4.4 GB. */
+const DOWNLOADING = downloadStates.downloading();
+/** The download in `state`, on another shortcut. */
+const on = (appId: number, state: InstallDownload): InstallDownload => ({ ...state, appId });
 
 const linkedTo = (...appIds: number[]): LinkedGames => ({
   enabled: true,
@@ -156,9 +145,9 @@ describe("the download on a new Battle.net shortcut with nothing linked", () => 
     await pageOf(SHORTCUT, { download: DOWNLOADING, linked: linkedTo(LINKED) });
 
     expect(boxes()).toHaveLength(1);
-    expect(text()).toContain("Classic Era · Downloading · 42%");
-    expect(text()).toContain("1.9 GB of 4.4 GB · 12 MB/s · 3 minutes left");
-    expect(bar()).toBe("42");
+    expect(text()).toContain("Classic Era · Downloading · 43%");
+    expect(text()).toContain("1.9 GB of 4.4 GB · 12 MB/s · 4 minutes left");
+    expect(bar()).toBe("43");
     expect(buttons()).toEqual(["Pause", "Cancel"]);
     expect(text()).not.toContain("WoW addons");
   });
@@ -195,7 +184,7 @@ describe("which pages show the download", () => {
     await linkedChanged({ ...linkedTo(LINKED), enabled: false });
     expect(section()).toBeNull();
     await linkedChanged(linkedTo(LINKED));
-    expect(text()).toContain("Classic Era · Downloading · 42%");
+    expect(text()).toContain("Classic Era · Downloading · 43%");
   });
 
   test("nothing shows before a download started", async () => {
@@ -205,24 +194,62 @@ describe("which pages show the download", () => {
 });
 
 describe("the download's phases on its new shortcut's page", () => {
-  test("paused: the bar stays, line 2 says who paused it, and Resume replaces Pause", async () => {
+  test("paused by the player: the bar stays, line 2 says who paused it, and Resume replaces Pause", async () => {
     const { emit } = await pageOf(SHORTCUT, { download: DOWNLOADING, linked: linkedTo(LINKED) });
-    await emit(at({ phase: "paused", pausedBy: "gameplay", bytesPerSecond: 0 }));
-    expect(text()).toContain("Classic Era · Paused · 42%");
-    expect(text()).toContain("Paused while a game runs. It goes on once the game closes.");
-    expect(bar()).toBe("42");
+    await emit(downloadStates.pausedByPlayer());
+    expect(text()).toContain("Classic Era · Paused · 43%");
+    expect(text()).toContain("You paused it");
+    expect(bar()).toBe("43");
     expect(buttons()).toEqual(["Resume", "Cancel"]);
+    expect(inert("Resume")).toBe(false);
+  });
+
+  test("paused for a game: Resume downloads through it, and Pause beside it keeps it paused once the game stops", async () => {
+    const { emit } = await pageOf(SHORTCUT, { download: DOWNLOADING, linked: linkedTo(LINKED) });
+    await emit(downloadStates.pausedForGameplay());
+    expect(text()).toContain("Paused while a game runs. It goes on once the game closes.");
+    expect(buttons()).toEqual(["Resume", "Pause", "Cancel"]);
+    expect(inert("Pause")).toBe(false);
+
+    await press("Pause");
+    expect(fake.pending("install.pause")).toHaveLength(1);
+    await act(async () =>
+      fake
+        .next("install.pause")
+        .resolve({ result: { download: downloadStates.pausedByPlayer() }, error: null }),
+    );
+    expect(text()).toContain("You paused it");
+    expect(buttons()).toEqual(["Resume", "Cancel"]);
+  });
+
+  test("waiting for its card: line 2 names the card, and Pause is offered, not a Resume that fails", async () => {
+    const { emit } = await pageOf(SHORTCUT, { download: DOWNLOADING, linked: linkedTo(LINKED) });
+    await emit(downloadStates.waitingForCard());
+    expect(text()).toContain(`Insert ${CARD}. The download goes on once it's in.`);
+    expect(buttons()).toEqual(["Pause", "Cancel"]);
+    expect(inert("Pause")).toBe(false);
+  });
+
+  test("the card pulled under the player's pause: line 2 names the card, and Resume does nothing", async () => {
+    const { emit } = await pageOf(SHORTCUT, { download: DOWNLOADING, linked: linkedTo(LINKED) });
+    await emit(downloadStates.pausedCardOut());
+    expect(text()).toContain(`Insert ${CARD} to resume`);
+    expect(text()).not.toContain("You paused it");
+    expect(buttons()).toEqual(["Resume", "Cancel"]);
+    expect(inert("Resume")).toBe(true);
+    await press("Resume");
+    expect(fake.pending("install.resume")).toHaveLength(0);
   });
 
   test("resuming and checking keep both buttons in place, faded where they do nothing", async () => {
     const { emit } = await pageOf(SHORTCUT, { download: DOWNLOADING, linked: linkedTo(LINKED) });
-    await emit(at({ phase: "resuming" }));
+    await emit(downloadStates.resuming());
     expect(text()).toContain("Classic Era · Resuming");
     expect(buttons()).toEqual(["Resuming…", "Cancel"]);
     expect(inert("Resuming…")).toBe(true);
     expect(inert("Cancel")).toBe(false);
 
-    await emit(at({ phase: "checking" }));
+    await emit(downloadStates.checking());
     expect(text()).toContain("Classic Era · Checking");
     expect(bar()).toBeNull();
     expect(buttons()).toEqual(["Pause", "Cancel"]);
@@ -235,7 +262,7 @@ describe("the download's phases on its new shortcut's page", () => {
       download: DOWNLOADING,
       linked: linkedTo(LINKED),
     });
-    await emit(at({ phase: "handoff", error: { code: "agent_failed", message: "Agent exited" } }));
+    await emit(downloadStates.handoff());
     expect(text()).toContain("Couldn't start the download");
     expect(text()).toContain("Open Battle.net and install World of Warcraft there.");
     expect(buttons()).toEqual(["Open Battle.net"]);
@@ -245,7 +272,7 @@ describe("the download's phases on its new shortcut's page", () => {
 
   test("a cancelled download leaves the page as Steam drew it", async () => {
     const { emit } = await pageOf(SHORTCUT, { download: DOWNLOADING, linked: linkedTo(LINKED) });
-    await emit(at({ phase: "cancelled" }));
+    await emit(downloadStates.cancelled());
     expect(section()).toBeNull();
   });
 
@@ -254,7 +281,7 @@ describe("the download's phases on its new shortcut's page", () => {
       download: DOWNLOADING,
       linked: linkedTo(LINKED),
     });
-    await emit(at({ phase: "finished", percent: 100, installationId: "ea10c2ff0f95" }));
+    await emit(downloadStates.finished());
     await linkedChanged(linkedTo(LINKED, SHORTCUT));
     expect(boxes()).toHaveLength(1);
     expect(text()).toContain("WoW addons");
@@ -264,12 +291,12 @@ describe("the download's phases on its new shortcut's page", () => {
 });
 
 describe("the download on a Battle.net shortcut that's already linked", () => {
-  const linkedDownload = at({ appId: LINKED });
+  const linkedDownload = on(LINKED, DOWNLOADING);
 
   test("running: the usual section gains the download's box above the addons box", async () => {
     await pageOf(LINKED, { download: linkedDownload, linked: linkedTo(LINKED) });
     expect(boxes()).toHaveLength(2);
-    expect(boxes()[0]!.textContent).toContain("Classic Era · Downloading · 42%");
+    expect(boxes()[0]!.textContent).toContain("Classic Era · Downloading · 43%");
     expect(boxes()[1]!.textContent).toContain("WoW addons");
     expect(buttons()).toEqual(["Pause", "Cancel", "Check for updates", "My Addons"]);
   });
@@ -279,16 +306,16 @@ describe("the download on a Battle.net shortcut that's already linked", () => {
       download: linkedDownload,
       linked: linkedTo(LINKED),
     });
-    await emit({ ...linkedDownload, phase: "paused", pausedBy: "player" });
+    await emit(on(LINKED, downloadStates.pausedByPlayer()));
     expect(boxes()[0]!.textContent).toContain("You paused it");
     expect(buttons()).toEqual(["Resume", "Cancel", "Check for updates", "My Addons"]);
 
-    await emit({ ...linkedDownload, phase: "handoff" });
+    await emit(on(LINKED, downloadStates.handoff()));
     expect(boxes()[0]!.textContent).toContain("Couldn't start the download");
     await press("Open Battle.net");
     expect(opened).toEqual([LINKED]);
 
-    await emit({ ...linkedDownload, phase: "finished", installationId: "ea10c2ff0f95" });
+    await emit(on(LINKED, downloadStates.finished()));
     expect(boxes()).toHaveLength(1);
     expect(buttons()).toEqual(["Check for updates", "My Addons"]);
   });
@@ -303,7 +330,7 @@ describe("Pause, Resume and Cancel on the game page", () => {
     expect(inert("Cancel")).toBe(true);
     await act(async () =>
       fake.next("install.pause").resolve({
-        result: { download: at({ phase: "paused", pausedBy: "player" }) },
+        result: { download: downloadStates.pausedByPlayer() },
         error: null,
       }),
     );
@@ -313,7 +340,7 @@ describe("Pause, Resume and Cancel on the game page", () => {
     await act(async () =>
       fake
         .next("install.resume")
-        .resolve({ result: { download: at({ phase: "resuming" }) }, error: null }),
+        .resolve({ result: { download: downloadStates.resuming() }, error: null }),
     );
     expect(buttons()).toEqual(["Resuming…", "Cancel"]);
     await emit(DOWNLOADING);
@@ -322,7 +349,7 @@ describe("Pause, Resume and Cancel on the game page", () => {
 
   test("a refused call says why on the box, and the download stays as the engine reports it", async () => {
     const { emit } = await pageOf(SHORTCUT, {
-      download: at({ phase: "paused", pausedBy: "player" }),
+      download: downloadStates.pausedByPlayer(),
       linked: linkedTo(LINKED),
     });
     fake.answers["install.resume"] = {
@@ -339,7 +366,28 @@ describe("Pause, Resume and Cancel on the game page", () => {
 
     // The phase moving on drops it.
     await emit(DOWNLOADING);
-    expect(text()).toContain("Classic Era · Downloading · 42%");
+    expect(text()).toContain("Classic Era · Downloading · 43%");
+  });
+
+  test("a refused resume goes once the card is back, though the download stays paused (kaptan, 2026-12-05)", async () => {
+    const { emit } = await pageOf(SHORTCUT, {
+      download: downloadStates.pausedByPlayer(),
+      linked: linkedTo(LINKED),
+    });
+    // The card went before the engine looked: the call is refused, and the state then names the card.
+    const out = downloadStates.pausedCardOut();
+    await press("Resume");
+    await emit(out);
+    await act(async () =>
+      fake.next("install.resume").resolve({ result: null, error: out.actions.resume.reason }),
+    );
+    expect(text()).toContain("Couldn't resume the download");
+    expect(text()).toContain(`Insert ${CARD} to resume`);
+
+    await emit(downloadStates.pausedByPlayer());
+    expect(text()).not.toContain("Couldn't resume");
+    expect(text()).toContain("You paused it");
+    expect(inert("Resume")).toBe(false);
   });
 
   test("Cancel asks first, naming what is deleted and what stays, and cancels on OK", async () => {
@@ -361,7 +409,7 @@ describe("Pause, Resume and Cancel on the game page", () => {
 
   test("a faded button does nothing", async () => {
     const { confirms } = await pageOf(SHORTCUT, {
-      download: at({ phase: "checking" }),
+      download: downloadStates.checking(),
       linked: linkedTo(LINKED),
     });
     await press("Pause");
@@ -373,23 +421,23 @@ describe("Pause, Resume and Cancel on the game page", () => {
 
 describe("focus as the download's box goes", () => {
   test("on a linked page, focus on the box moves to the addons box when the download finishes", async () => {
-    const linkedDownload = at({ appId: LINKED });
+    const linkedDownload = on(LINKED, DOWNLOADING);
     const { emit } = await pageOf(LINKED, { download: linkedDownload, linked: linkedTo(LINKED) });
     await act(async () => button("Pause").focus());
     expect(doc().activeElement?.textContent).toBe("Pause");
 
-    await emit({ ...linkedDownload, phase: "finished", installationId: "ea10c2ff0f95" });
+    await emit(on(LINKED, downloadStates.finished()));
     expect(boxes()).toHaveLength(1);
     expect(doc().activeElement?.textContent).toBe("Check for updates");
   });
 
   test("focus elsewhere on the page stays where it is", async () => {
-    const linkedDownload = at({ appId: LINKED });
+    const linkedDownload = on(LINKED, DOWNLOADING);
     const { emit } = await pageOf(LINKED, { download: linkedDownload, linked: linkedTo(LINKED) });
     await act(async () => button("Pause").focus());
     await act(async () => button("My Addons").focus());
 
-    await emit({ ...linkedDownload, phase: "finished", installationId: "ea10c2ff0f95" });
+    await emit(on(LINKED, downloadStates.finished()));
     expect(doc().activeElement?.textContent).toBe("My Addons");
   });
 });

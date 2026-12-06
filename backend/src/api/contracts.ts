@@ -1480,6 +1480,12 @@ export type InstallDownloadPhase =
  * became (installations.list), linked to shortcut `appId`; null when
  * detection didn't find it, so the player runs Find WoW installations.
  * `pausedBy` is set in "paused" only: who paused it (DownloadPauser).
+ * `running` and `actions` are the engine's rules, published so no view
+ * keeps a copy of the phase lists (#437). `running`: the download still
+ * holds its place (no other starts) and every view shows it as under way;
+ * false once it finished, was cancelled or ended in the handoff.
+ * `actions`: which of install.pause, install.resume and install.cancel the
+ * engine takes now, and why it refuses one (DownloadActions).
  */
 export type InstallDownload = {
   appId: number;
@@ -1494,7 +1500,40 @@ export type InstallDownload = {
   error: { code: string; message: string } | null;
   installationId: string | null;
   pausedBy: DownloadPauser | null;
+  running: boolean;
+  actions: DownloadActions;
 };
+
+/** A player's action on the client download: install.pause, install.resume or install.cancel. */
+export type DownloadAction = "pause" | "resume" | "cancel";
+
+/**
+ * Whether the engine takes an action now. When it doesn't, `reason` is the
+ * error its call would answer: the code, and a message in the player's
+ * words that says what to do, when there is anything (the card to insert
+ * for a resume while the WoW folder's card is out). Null when accepted.
+ */
+export interface DownloadActionState {
+  accepted: boolean;
+  reason: { code: string; message: string } | null;
+}
+
+/**
+ * The client download's accepted actions (InstallDownload `actions`), the
+ * one copy of the rules (ClientDownload downloadActions):
+ * - pause: while "preparing" or "downloading", and while "paused" for
+ *   gameplay or for the WoW folder, which makes it the player's pause.
+ *   Refused otherwise ("not_pausable"; "no_download" once it ended).
+ * - resume: while "paused", unless the WoW folder is missing
+ *   ("wow_folder_unavailable", naming the card to insert when it is on a
+ *   card). Refused otherwise ("not_paused"; "no_download").
+ * - cancel: while "preparing", "downloading", "paused" or "resuming".
+ *   Refused otherwise ("not_cancellable"; "no_download").
+ * The engine checks whether the WoW folder is there at each gameplay report
+ * and at each resume, so a card pulled under a player's pause shows within
+ * one report.
+ */
+export type DownloadActions = Record<DownloadAction, DownloadActionState>;
 
 /**
  * Who paused the client download. "player": install.pause, or a resume
@@ -1990,13 +2029,14 @@ export interface MethodMap {
    * call of the Agent's was found; stopping it stops the download and
    * keeps what is on disk) and answers the "paused" state once it is
    * stopped. Nothing downloads while paused; the download keeps its place,
-   * so no other can start. `error.code`: "no_download" (none runs: none
-   * started, or it finished or ended in the handoff) or "not_pausable"
-   * (it is starting, already paused by the player or the engine, or
-   * resuming, or past the download: checking, repairing, registering or
-   * stopping; the message names the phase). A download paused for gameplay takes the
-   * pause: it stays paused, now the player's, and no longer resumes when
-   * the game stops.
+   * so no other can start. Refused as the download's `actions.pause`
+   * says (DownloadActions): "no_download" (none runs: none started, or it
+   * finished or ended in the handoff) or "not_pausable" (it is starting,
+   * already paused by the player or the engine, or resuming, or past the
+   * download: checking, repairing, registering or stopping). A download
+   * paused for gameplay or waiting for its WoW folder takes the pause: it
+   * stays paused, now the player's, and no longer resumes when the game
+   * stops or the folder is back.
    */
   "install.pause": {
     params: Record<string, never>;
@@ -2009,12 +2049,16 @@ export interface MethodMap {
    * there) and asks Blizzard's update to continue the client (`POST
    * /update`, spike #366: it continues from what is on disk, not from
    * zero), then answers the "resuming" state and follows it as before.
-   * `error.code`: "no_download", "not_paused" (it isn't paused), "busy"
+   * The engine looks at the WoW folder first, then refuses as
+   * `actions.resume` says (DownloadActions): "no_download", "not_paused"
+   * (it isn't paused), "wow_folder_unavailable" (the WoW folder is
+   * missing: it stays paused, and the message names the card to insert).
+   * Otherwise `error.code`: "busy"
    * (an Agent helper runs in another prefix), a start failure the helper
    * reports ("prefix_busy", "steam_missing", "runtime_missing",
    * "proton_missing", "gamescope_missing"), which leaves it paused,
-   * "wow_folder_unavailable" (the WoW folder is still missing: it stays
-   * paused), or one of AGENT_HANDOFF_CODES, which ends it in the ADR 0022
+   * "wow_folder_unavailable" (the folder went while it resumed: it waits
+   * for it), or one of AGENT_HANDOFF_CODES, which ends it in the ADR 0022
    * handoff.
    * It resumes a pause for gameplay too: the player then chose to
    * download during this game, so the download isn't paused for gameplay
@@ -2034,8 +2078,9 @@ export interface MethodMap {
    * "gameplay"; a report with no game running resumes a download paused
    * for gameplay (also one saved paused across an engine restart). Every
    * report also checks a download waiting for its WoW folder (`pausedBy`
-   * "wow_folder", a stat only) and resumes it once the folder is back. A
-   * player's pause stays. Answers at once with the download as it is; the
+   * "wow_folder", a stat only) and resumes it once the folder is back.
+   * Under any other pause it checks the folder too, so `actions.resume`
+   * follows a card pulled or put back (#437). A player's pause stays. Answers at once with the download as it is; the
    * pause or resume then shows in `install.download` events. Before the
    * first report the engine pauses nothing, but a download it restored at
    * start waits for that report (up to a minute) before it starts the
@@ -2055,10 +2100,11 @@ export interface MethodMap {
    * and answers the "cancelled" state, with no `error`. Battle.net and its
    * shortcut stay; the Agent helper is stopped, so a new download starts
    * with install.agentStart, install.form and install.download, for the
-   * same client or another. `error.code`: "no_download" (none runs: none
-   * started, or it finished, was cancelled or ended in the handoff) or
-   * "not_cancellable" (it is starting, checking, repairing, registering or
-   * stopping; the message names the phase). A resume under way when the
+   * same client or another. Refused as `actions.cancel` says
+   * (DownloadActions): "no_download" (none runs: none started, or it
+   * finished, was cancelled or ended in the handoff) or "not_cancellable"
+   * (it is starting, checking, repairing, registering or stopping). A
+   * resume under way when the
    * cancel comes answers "cancelled": its Agent helper's start is cut short,
    * not waited out (#434), and the partial client goes only once nothing
    * runs in the prefix; otherwise it stays. The bridge gives it the Agent

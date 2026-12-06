@@ -477,8 +477,10 @@ _Avoid_: install dialog, download size
 **Client download**:
 WoWDeck downloading one WoW client into a WoW folder through Blizzard's
 Agent, from its start to its end. No account is needed. WoWDeck runs one at a
-time, and the engine keeps its state: where it is, how far it has got, and why
-it stopped. Every view reads that state, so none keeps a copy of its own.
+time, and the engine keeps its state: where it is, how far it has got, why
+it stopped, and which of Pause, Resume and Cancel it takes now, with the
+reason when it refuses one. Every view reads that state, so none keeps a copy
+of its own or its own rules.
 The download also survives an engine restart or a reboot: the engine saves it
 in the plugin's data at every step and picks it up at its next start. A
 running download gets an Agent recovery, and a paused one stays paused.
@@ -509,7 +511,9 @@ WoWDeck stops the Agent and keeps the files. Resuming starts the Agent again
 and asks Blizzard's update to carry the client on. A client download can
 pause only while the Agent downloads, never during the playable check, the
 registration or a handoff. A paused download still holds its place, so no
-other starts. A player's pause never resumes by itself.
+other starts. A player's pause never resumes by itself. While the WoW folder
+is missing, WoWDeck refuses Resume and names the card to insert. It looks at
+the folder at each gameplay report and at each Resume.
 _Avoid_: suspend, hold
 
 **Gameplay pause**:
@@ -517,9 +521,9 @@ A pause of a client download that WoWDeck makes itself, following Steam's
 "Allow downloads during gameplay". While a game runs and that setting is off,
 or WoWDeck can't read it, the download pauses. It resumes once no game runs.
 A game is anything Steam lists as running, so the Battle.net shortcut and WoW
-started from it count. If the player pauses during a gameplay pause, it
-becomes the player's pause and waits for the player. If the player resumes
-during a game, the download goes on until that game stops.
+started from it count. During a gameplay pause the player can resume or
+pause. A pause makes it the player's pause, and it then waits for the player.
+A resume during a game lets the download go on until that game stops.
 _Avoid_: auto-pause, throttle
 
 **Folder wait**:

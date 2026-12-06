@@ -268,6 +268,12 @@ describe("a client download (install.download)", () => {
       error: null,
       installationId: "ea10c2ff0f95",
       pausedBy: null,
+      running: false,
+      actions: {
+        pause: { accepted: false, reason: { code: "no_download", message: "No WoW client download is running" } },
+        resume: { accepted: false, reason: { code: "no_download", message: "No WoW client download is running" } },
+        cancel: { accepted: false, reason: { code: "no_download", message: "No WoW client download is running" } },
+      },
     });
     const phases = e.events.map((event) => event.phase).filter((phase, i, all) => phase !== all[i - 1]);
     expect(phases).toEqual(["starting", "preparing", "downloading", "checking", "registering", "finished"]);
@@ -1091,7 +1097,7 @@ describe("pause and resume (install.pause, install.resume)", () => {
       e.holdAt((event) => event.phase === phase);
 
       const started = e.download("wow_classic_era");
-      await e.until((event) => event.phase === phase);
+      const held = await e.until((event) => event.phase === phase);
       const pause = await e.pause();
       const resume = await e.resume();
       e.release();
@@ -1099,8 +1105,10 @@ describe("pause and resume (install.pause, install.resume)", () => {
       const last = await e.until(ended);
 
       expect(pause.error).toMatchObject({ code: "not_pausable" });
-      expect(pause.error!.message).toContain(phase);
+      // Each call answers the refusal the download published while it was held there.
+      expect(pause.error).toEqual(held.actions.pause.reason);
       expect(resume.error?.code).toBe("not_paused");
+      expect(resume.error).toEqual(held.actions.resume.reason);
       expect(last.phase).toBe(phase === "stopping" ? "handoff" : "finished");
       expect(e.events.some((event) => event.phase === "paused")).toBe(false);
     });
@@ -1610,14 +1618,14 @@ describe("cancel (install.cancel): the partial client goes, Battle.net stays, an
       e.holdAt((event) => event.phase === phase);
 
       const started = e.download("wow_classic_era");
-      await e.until((event) => event.phase === phase);
+      const held = await e.until((event) => event.phase === phase);
       const cancel = await e.cancel();
       e.release();
       await started;
       const last = await e.until(ended);
 
       expect(cancel.error).toMatchObject({ code: "not_cancellable" });
-      expect(cancel.error!.message).toContain(phase);
+      expect(cancel.error).toEqual(held.actions.cancel.reason);
       expect(last.phase).toBe(phase === "stopping" ? "handoff" : "finished");
       expect(e.events.some((event) => event.phase === "cancelled")).toBe(false);
       if (last.phase === "finished") expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(true);
@@ -2156,8 +2164,18 @@ describe("Allow downloads during gameplay (install.gameplay, #394)", () => {
     await e.gameplay(false, false);
     await e.agent.advance(60_000);
 
+    // Paused for the game, the player could pause it, resume it through the game, or cancel it.
+    expect(gameplay.actions).toEqual({
+      pause: { accepted: true, reason: null },
+      resume: { accepted: true, reason: null },
+      cancel: { accepted: true, reason: null },
+    });
     expect(paused.error).toBeNull();
-    expect(paused.result!.download).toEqual({ ...gameplay, pausedBy: "player" });
+    expect(paused.result!.download).toEqual({
+      ...gameplay,
+      pausedBy: "player",
+      actions: { ...gameplay.actions, pause: { accepted: false, reason: { code: "not_pausable", message: "It's paused already" } } },
+    });
     expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "player" });
     expect(e.saved.record).toMatchObject({ phase: "paused", pausedBy: "player" });
     expect(e.agent.started).toHaveLength(1);
@@ -2365,11 +2383,18 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
 
   test("the player's resume with the folder still missing is refused, and it stays waiting; once the folder is back it resumes", async () => {
     const options = failsWithoutFolder();
-    const { e } = await cardPulled(options);
+    const { e, paused } = await cardPulled(options);
 
     const refused = await e.resume();
 
-    expect(refused.error).toEqual({ code: "wow_folder_unavailable", message: "The WoW folder isn't available. Is the SD card inserted?" });
+    // The wait published the refusal it answers, and that the player could pause or cancel it.
+    const waitForFolder = { code: "wow_folder_unavailable", message: "Waiting for the WoW folder. Is the SD card inserted?" };
+    expect(paused.actions).toEqual({
+      pause: { accepted: true, reason: null },
+      resume: { accepted: false, reason: waitForFolder },
+      cancel: { accepted: true, reason: null },
+    });
+    expect(refused.error).toEqual(waitForFolder);
     expect(await e.state()).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
     expect(e.agent.started).toHaveLength(1);
 

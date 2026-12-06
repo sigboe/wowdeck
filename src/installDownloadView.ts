@@ -1,13 +1,23 @@
 /**
- * Install WoW's client download in a player's words (C02–C12): what every
- * surface's progress block shows for the engine's InstallDownload.
+ * Install WoW's client download in a player's words (C02–C12): the one
+ * place that turns the engine's InstallDownload into what every surface
+ * draws (the QAM rows, the game page's box, the library tile, the wizard's
+ * handoff page): its labels, which buttons show, and which do nothing.
+ *
+ * It keeps no copy of the engine's phase rules (#437). Which of pause,
+ * resume and cancel the engine takes now, and why it refuses one, come
+ * with the download (`actions`); whether it still runs comes as `running`.
+ * The phase only picks words.
  */
 
-import type { InstallDownload, InstallDownloadPhase } from "../backend/src/api/contracts";
+import type {
+  DownloadAction,
+  InstallDownload,
+  InstallDownloadPhase,
+} from "../backend/src/api/contracts";
 import { installableWowClient } from "../backend/src/wow/clients";
 import type { BoxText } from "./gamePageBox";
-import { downloadReason, type DownloadAction } from "./installDownload";
-import { downloadInProgress } from "./installRun";
+import { downloadReason } from "./installDownload";
 import { formatBytes, plural } from "./text";
 
 export interface DownloadProgressView {
@@ -19,13 +29,8 @@ export interface DownloadProgressView {
   percent: number | null;
   /** Bytes done of the total, the rate and the time left, as they are known. */
   facts: string[];
-  /** Who paused it and what happens next; null when not paused. */
+  /** Who paused it and what happens next, or the card to insert; null when not paused. */
   note: string | null;
-  canPause: boolean;
-  canResume: boolean;
-  /** Resume was pressed and the engine is starting the download again. */
-  resuming: boolean;
-  canCancel: boolean;
 }
 
 const STATUS: Record<InstallDownloadPhase, string> = {
@@ -58,12 +63,21 @@ export function timeLeft(seconds: number): string {
   return `${plural(hours, "hour")}${rest ? ` ${plural(rest, "minute")}` : ""} left`;
 }
 
+/**
+ * Who paused it and what happens next. While its WoW folder is missing the
+ * engine refuses Resume, and its reason names the card to insert: that is
+ * what the player needs, whoever paused it.
+ */
 function pausedNote(download: InstallDownload): string {
+  const { resume } = download.actions;
+  if (!resume.accepted && resume.reason?.code === "wow_folder_unavailable")
+    return resume.reason.message;
   switch (download.pausedBy) {
     case "gameplay":
       return "Paused while a game runs. It goes on once the game closes.";
     case "wow_folder":
-      return "Waiting for the WoW folder. Is the SD card inserted?";
+      // Its folder is back (Resume is taken): the engine resumes it next.
+      return "Waiting for the WoW folder";
     case "agent":
       return download.error
         ? `Couldn't start Blizzard's downloader. ${downloadReason(download.error)}`
@@ -96,25 +110,7 @@ export function downloadProgressView(download: InstallDownload): DownloadProgres
     percent: measured ? percent : null,
     facts,
     note: phase === "paused" ? pausedNote(download) : null,
-    canPause: phase === "preparing" || phase === "downloading",
-    canResume: phase === "paused",
-    resuming: phase === "resuming",
-    canCancel:
-      phase === "preparing" ||
-      phase === "downloading" ||
-      phase === "paused" ||
-      phase === "resuming",
   };
-}
-
-/**
- * Pause or Resume's label on every surface: the call that is out, then the
- * phase. Resuming reads "Resuming…" until the download runs again.
- */
-export function toggleLabel(view: DownloadProgressView, busy: DownloadAction | null): string {
-  if (busy === "pause") return "Pausing…";
-  if (busy === "resume" || view.resuming) return "Resuming…";
-  return view.canResume ? "Resume" : "Pause";
 }
 
 /** The heading of an action the engine refused (C01). */
@@ -122,18 +118,148 @@ export function refusalTitle(action: DownloadAction): string {
   return `Couldn't ${action} the download`;
 }
 
-/** ADR 0022's handoff, in the words the wizard's handoff page uses. */
-export const HANDOFF_TITLE = "Couldn't start the download";
-export const HANDOFF_TEXT = "Open Battle.net and install World of Warcraft there.";
-export const OPEN_REFUSED = "Couldn't open Battle.net. Start it from your library.";
+/** ADR 0022's handoff, the same on every surface: the QAM, the game page, the tile and the wizard. */
+export interface HandoffText {
+  title: string;
+  text: string;
+  /** The button's label: it starts the download's Battle.net shortcut. */
+  button: string;
+  /** Steam refused to start that shortcut: what to do instead; null otherwise. */
+  refused: string | null;
+}
 
-/** A button of the game page's download box, by what it does. */
-export interface DownloadBoxButton {
-  action: "toggle" | "cancel" | "openBattleNet";
+export function handoffText(openRefused: boolean): HandoffText {
+  return {
+    title: "Couldn't start the download",
+    text: "Open Battle.net and install World of Warcraft there.",
+    button: "Open Battle.net",
+    refused: openRefused ? "Couldn't open Battle.net. Start it from your library." : null,
+  };
+}
+
+/** Where the download is drawn: QAM rows (only what works shows), or Steam's game page (buttons keep their places, S34). */
+export type DownloadSurface = "qam" | "page";
+
+/** A button of the download, by its place and what it does. */
+export interface DownloadButton {
+  /**
+   * Its place, kept while it changes its job: the toggle Resumes or Pauses,
+   * and "pause" is a second Pause beside a Resume (a gameplay pause takes
+   * both). The QAM keys focus memory by it.
+   */
+  slot: "toggle" | "pause" | "cancel" | "openBattleNet";
+  does: DownloadAction | "openBattleNet";
   label: string;
   primary: boolean;
-  /** Shown faded, still a focus stop; A does nothing. */
+  /** A does nothing: the engine refuses it now, or a call is out. Still a focus stop. */
   inert: boolean;
+  /** Greyed: another button's call is out. */
+  faded: boolean;
+  /** Its call is out (or the download resumes): Steam's spinner in place of its icon. */
+  working: boolean;
+}
+
+export interface DownloadViewInput {
+  download: InstallDownload | null;
+  /** The action whose call is out. */
+  busy: DownloadAction | null;
+  /** The last action the engine refused, and why in a player's words. */
+  refusal: { action: DownloadAction; reason: string } | null;
+  /** Steam refused to start the handoff's Battle.net. */
+  openRefused: boolean;
+}
+
+export type DownloadView =
+  | { kind: "handoff"; handoff: HandoffText; buttons: DownloadButton[] }
+  | {
+      kind: "progress";
+      progress: DownloadProgressView;
+      buttons: DownloadButton[];
+      refusal: { title: string; reason: string } | null;
+    };
+
+/**
+ * The download as `surface` draws it: its progress and buttons while the
+ * engine says it runs, ADR 0022's handoff after one, nothing otherwise
+ * (none started, finished or cancelled).
+ */
+export function downloadView(
+  input: DownloadViewInput,
+  surface: DownloadSurface,
+): DownloadView | null {
+  const { download, busy, refusal, openRefused } = input;
+  if (download?.phase === "handoff") {
+    const handoff = handoffText(openRefused);
+    return {
+      kind: "handoff",
+      handoff,
+      buttons: [
+        {
+          slot: "openBattleNet",
+          does: "openBattleNet",
+          label: handoff.button,
+          primary: true,
+          inert: false,
+          faded: false,
+          working: false,
+        },
+      ],
+    };
+  }
+  if (!download?.running) return null;
+  return {
+    kind: "progress",
+    progress: downloadProgressView(download),
+    buttons: actionButtons(download, busy, surface),
+    refusal: refusal && { title: refusalTitle(refusal.action), reason: refusal.reason },
+  };
+}
+
+/**
+ * Pause, Resume and Cancel as the engine accepts them. The toggle Resumes
+ * when the engine takes a resume, and Pauses otherwise; when it takes both
+ * (a gameplay pause), a Pause shows beside it, so the player can keep it
+ * paused once the game stops. A resuming download keeps its toggle,
+ * reading "Resuming…": the player just pressed it, and focus stays on it
+ * (DEVICE kaptan 2026-12-04: it vanished and focus fell to nothing).
+ */
+function actionButtons(
+  download: InstallDownload,
+  busy: DownloadAction | null,
+  surface: DownloadSurface,
+): DownloadButton[] {
+  const { actions } = download;
+  const resuming = download.phase === "resuming";
+  const toggleDoes: DownloadAction = actions.resume.accepted
+    ? "resume"
+    : actions.pause.accepted
+      ? "pause"
+      : download.phase === "paused" || resuming
+        ? "resume"
+        : "pause";
+  const working = (does: DownloadAction) => busy === does || (does === "resume" && resuming);
+  const button = (slot: DownloadButton["slot"], does: DownloadAction): DownloadButton => ({
+    slot,
+    does,
+    label: label(does, working(does)),
+    primary: does === "resume" && actions.resume.accepted,
+    inert: busy !== null || !actions[does].accepted,
+    faded: busy !== null && busy !== does,
+    working: working(does),
+  });
+  const qam = surface === "qam";
+  const buttons: DownloadButton[] = [];
+  if (!qam || actions.pause.accepted || actions.resume.accepted || working(toggleDoes))
+    buttons.push(button("toggle", toggleDoes));
+  if (toggleDoes === "resume" && actions.pause.accepted) buttons.push(button("pause", "pause"));
+  if (!qam || actions.cancel.accepted) buttons.push(button("cancel", "cancel"));
+  return buttons;
+}
+
+function label(does: DownloadAction, working: boolean): string {
+  if (does === "cancel") return working ? "Cancelling…" : "Cancel";
+  if (does === "pause") return working ? "Pausing…" : "Pause";
+  return working ? "Resuming…" : "Resume";
 }
 
 export interface DownloadBoxView {
@@ -141,15 +267,7 @@ export interface DownloadBoxView {
   line1: BoxText[];
   line2: string;
   percent: number | null;
-  buttons: DownloadBoxButton[];
-}
-
-export interface DownloadBoxInput {
-  download: InstallDownload | null;
-  busy: DownloadAction | null;
-  refusal: { action: DownloadAction; reason: string } | null;
-  /** Steam refused to start the handoff's Battle.net. */
-  openRefused: boolean;
+  buttons: DownloadButton[];
 }
 
 /**
@@ -160,44 +278,27 @@ export interface DownloadBoxInput {
  * nothing, so focus never falls off a button that went (S34). The handoff
  * shows ADR 0022's message with Open Battle.net. Null: nothing to show.
  */
-export function downloadBoxView({
-  download,
-  busy,
-  refusal,
-  openRefused,
-}: DownloadBoxInput): DownloadBoxView | null {
-  if (download?.phase === "handoff") {
+export function downloadBoxView(input: DownloadViewInput): DownloadBoxView | null {
+  const view = downloadView(input, "page");
+  if (!view) return null;
+  if (view.kind === "handoff") {
     return {
       spinner: false,
-      line1: [{ text: HANDOFF_TITLE, tone: "strong" }],
-      line2: openRefused ? OPEN_REFUSED : HANDOFF_TEXT,
+      line1: [{ text: view.handoff.title, tone: "strong" }],
+      line2: view.handoff.refused ?? view.handoff.text,
       percent: null,
-      buttons: [{ action: "openBattleNet", label: "Open Battle.net", primary: true, inert: false }],
+      buttons: view.buttons,
     };
   }
-  if (!downloadInProgress(download)) return null;
-  const view = downloadProgressView(download);
+  const { progress, refusal } = view;
   return {
-    spinner: view.percent === null,
+    spinner: progress.percent === null,
     line1: refusal
-      ? [{ text: refusalTitle(refusal.action), tone: "error" }]
-      : [{ text: view.client, tone: "strong" }, { text: ` · ${view.status}` }],
-    line2: refusal?.reason ?? view.note ?? view.facts.join(" · "),
-    percent: view.percent,
-    buttons: [
-      {
-        action: "toggle",
-        label: toggleLabel(view, busy),
-        primary: view.canResume,
-        inert: busy !== null || !(view.canPause || view.canResume),
-      },
-      {
-        action: "cancel",
-        label: busy === "cancel" ? "Cancelling…" : "Cancel",
-        primary: false,
-        inert: busy !== null || !view.canCancel,
-      },
-    ],
+      ? [{ text: refusal.title, tone: "error" }]
+      : [{ text: progress.client, tone: "strong" }, { text: ` · ${progress.status}` }],
+    line2: refusal?.reason ?? progress.note ?? progress.facts.join(" · "),
+    percent: progress.percent,
+    buttons: view.buttons,
   };
 }
 
@@ -217,9 +318,9 @@ export interface DownloadTileMark {
  */
 export function downloadTileMark(download: InstallDownload | null): DownloadTileMark | null {
   if (download?.phase === "handoff") {
-    return { state: "handoff", percent: null, label: HANDOFF_TITLE };
+    return { state: "handoff", percent: null, label: handoffText(false).title };
   }
-  if (!downloadInProgress(download)) return null;
+  if (!download?.running) return null;
   const view = downloadProgressView(download);
   // Resuming keeps the ring where the download stopped (DEVICE kaptan: it
   // fell to empty for a few seconds, then jumped back).

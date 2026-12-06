@@ -12,20 +12,22 @@
 
 import { mkdir, readdir, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative } from "node:path";
-import type { BlizzardRegion, GameplayReport, InstallDownload, PlayOwner } from "../../api/contracts";
+import type { BlizzardRegion, DownloadAction, GameplayReport, InstallDownload, PlayOwner } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClient } from "../clients";
 import { AgentHelper } from "./AgentHelper";
 import type { FolderMove } from "./CardMove";
 import {
+  agentDownloading,
+  downloadActions,
   type DownloadEvent,
-  downloadCancellable,
-  downloadPausable,
+  type DownloadState,
   downloadProgressing,
   downloadRecoverable,
   downloadRunning,
   gameplayHolds,
   nextDownload,
+  publishedDownload,
   readAgentProgress,
   readGamePlayable,
   readUpdateStarted,
@@ -40,6 +42,7 @@ import {
   wowFolderLost,
   wowFolderStillMissing,
   wowFolderUnavailable,
+  type WowFolderNow,
 } from "./ClientDownload";
 import {
   agentFolder,
@@ -106,6 +109,8 @@ export interface AgentAccess {
   compatData(appId: number): Promise<string>;
   /** The mount of the card the shortcut's Battle.net is on (ADR 0025); null for one on internal storage. */
   card(appId: number): string | null;
+  /** The name of that card, as WoWDeck shows it (GLOSSARY: Card); null for none, or a record from before names. */
+  cardName(appId: number): string | null;
 }
 
 /** A folder there now (through a link too); false for anything else or nothing. */
@@ -207,7 +212,13 @@ export class ClientDownloadRunner {
   /** An install.download between its checks and its first state: no second start may pass meanwhile. */
   #claimed = false;
   /** WoWDeck's one client download (running, or the last one to end: ClientDownload) and where it puts its client. */
-  #current: { download: InstallDownload; target: DownloadTarget } | null = null;
+  #current: { download: DownloadState; target: DownloadTarget } | null = null;
+  /**
+   * Whether the download's WoW folder was there at the engine's last look
+   * (#wowFolderThere): a resume is refused while it isn't, naming the card
+   * (ClientDownload downloadActions).
+   */
+  #wowFolder: WowFolderNow = { there: true };
   /**
    * Bumped by a pause and by a cancel: Agent work started before (a
    * #follow, a resume, a recovery) sees itself superseded (#superseded),
@@ -235,7 +246,7 @@ export class ClientDownloadRunner {
     private agents: AgentAccess,
   ) {}
 
-  get #download(): InstallDownload | null {
+  get #download(): DownloadState | null {
     return this.#current?.download ?? null;
   }
 
@@ -281,6 +292,7 @@ export class ClientDownloadRunner {
     const folderLost = saved.folderLost || (saved.phase !== "paused" && download.pausedBy === "wow_folder");
     const target = { wowFolder: saved.folder, clientFolder: client!.folder, existed: saved.existed, sharedExisted: saved.sharedExisted, folderLost };
     this.#recoveries = 0;
+    this.#wowFolder = wowFolderMissing ? { there: false, card: this.agents.cardName(saved.appId) } : { there: true };
     this.#publish(download, target);
     log({ restore: download.phase, client: download.versionUid, code: download.error?.code });
     void this.#carryOn(download);
@@ -301,9 +313,30 @@ export class ClientDownloadRunner {
     return null;
   }
 
-  /** The download's WoW folder is there now (a stat, no Agent call): false while its SD card is out or not mounted. */
-  #wowFolderThere(): Promise<boolean> {
-    return isDirectory(this.#current!.target.wowFolder);
+  /**
+   * The download's WoW folder is there now (a stat, no Agent call): false
+   * while its SD card is out or not mounted. What it finds is the fact a
+   * resume is accepted on (#wowFolder): a change of it that changes the
+   * accepted actions is announced, as any change of the download is.
+   */
+  async #wowFolderThere(): Promise<boolean> {
+    const { target } = this.#current!;
+    const folder = target.wowFolder;
+    const there = await isDirectory(folder);
+    // Another download, or a move, came meanwhile: what was found is no longer about the current folder.
+    if (this.#current?.target === target && target.wowFolder === folder) this.#learnWowFolder(there);
+    return there;
+  }
+
+  /** Take what a stat found of the WoW folder; announce the download when that changes what it accepts. */
+  #learnWowFolder(there: boolean): void {
+    const before = JSON.stringify(this.#shown().actions);
+    this.#wowFolder = this.#wowFolderNow(there);
+    if (JSON.stringify(this.#shown().actions) !== before) this.deps.download(this.#shown());
+  }
+
+  #wowFolderNow(there: boolean): WowFolderNow {
+    return there ? { there } : { there, card: this.agents.cardName(this.#download!.appId) };
   }
 
   /**
@@ -326,7 +359,7 @@ export class ClientDownloadRunner {
   }
 
   /** The restored download's own next step. Never throws. */
-  async #carryOn(download: InstallDownload): Promise<void> {
+  async #carryOn(download: DownloadState): Promise<void> {
     const { appId, versionUid } = download;
     switch (download.phase) {
       case "resuming": {
@@ -382,7 +415,12 @@ export class ClientDownloadRunner {
 
   /** install.downloadState (contracts.ts). */
   downloadState(): { download: InstallDownload | null } {
-    return { download: this.#download && { ...this.#download } };
+    return { download: this.#download && this.#shown() };
+  }
+
+  /** The current download as every view reads it (ClientDownload publishedDownload). */
+  #shown(): InstallDownload {
+    return publishedDownload(this.#download!, this.#wowFolder);
   }
 
   /**
@@ -400,8 +438,10 @@ export class ClientDownloadRunner {
     current.target.wowFolder = to;
     this.#current = { download: { ...current.download, folder: to }, target: current.target };
     this.#save();
-    this.deps.download({ ...this.#current.download });
+    this.deps.download(this.#shown());
     log({ download: "moved", client: current.download.versionUid });
+    // At its new path, the folder may be there again: what a resume is accepted on follows.
+    void this.#wowFolderThere();
   }
 
   /**
@@ -433,6 +473,7 @@ export class ClientDownloadRunner {
     }
     agent.forms.delete(versionUid);
     this.#recoveries = 0;
+    this.#wowFolder = { there: true };
     this.#publish(startDownload({ appId: agent.appId, versionUid, folder }), target);
     try {
       await this.agents.through(agent, () =>
@@ -444,7 +485,7 @@ export class ClientDownloadRunner {
     }
     this.#apply({ type: "accepted" });
     void this.#follow(agent, versionUid, `/install/${versionUid}`);
-    return { download: { ...this.#download! } };
+    return { download: this.#shown() };
   }
 
   /**
@@ -495,21 +536,18 @@ export class ClientDownloadRunner {
    */
   async pause(): Promise<{ download: InstallDownload }> {
     const download = this.#download;
-    if (!downloadRunning(download)) throw new EngineError("no_download", "No WoW client download is running");
-    if (download!.phase === "paused" && (download!.pausedBy === "gameplay" || download!.pausedBy === "wow_folder")) {
+    this.#refuseUnless("pause");
+    if (download!.phase === "paused") {
       // The Agent is stopped already (or being stopped): the pause only becomes the player's.
       const was = download!.pausedBy;
       this.#apply({ type: "paused", by: "player" });
       await this.#pausing;
       log({ pause: "paused", client: download!.versionUid, was });
-      return { download: { ...this.#download! } };
-    }
-    if (!downloadPausable(download)) {
-      throw new EngineError("not_pausable", `The download can't be paused while it is ${download!.phase}`);
+      return { download: this.#shown() };
     }
     await this.#pause({ type: "paused", by: "player" });
     log({ pause: "paused", client: download!.versionUid });
-    return { download: { ...this.#download! } };
+    return { download: this.#shown() };
   }
 
   /** Pause the download for the player, for gameplay or for its WoW folder: stop the Agent, keep the files. Never throws. */
@@ -550,13 +588,16 @@ export class ClientDownloadRunner {
       void this.#resumeForGameplay();
     } else if (download?.phase === "paused" && download.pausedBy === "wow_folder") {
       void this.#resumeForWowFolder();
+    } else if (download?.phase === "paused") {
+      // A card pulled or put back under another pause changes whether a resume is accepted.
+      void this.#wowFolderThere();
     }
     return this.downloadState();
   }
 
   /** Steam's rule holds the download now, and the player didn't choose to download through this game. */
   #gameplayPauses(): boolean {
-    return gameplayHolds(this.#gameplay) && !this.#downloadsThroughGame && downloadPausable(this.#download);
+    return gameplayHolds(this.#gameplay) && !this.#downloadsThroughGame && agentDownloading(this.#download);
   }
 
   /**
@@ -649,21 +690,14 @@ export class ClientDownloadRunner {
    * WoW folder missing it is refused, and stays paused.
    */
   async resume(): Promise<{ download: InstallDownload }> {
-    const paused = () => {
-      const download = this.#download;
-      if (!downloadRunning(download)) throw new EngineError("no_download", "No WoW client download is running");
-      if (download!.phase !== "paused") throw new EngineError("not_paused", `The download isn't paused: it is ${download!.phase}`);
-      return download!;
-    };
-    paused();
-    const there = await this.#wowFolderThere();
-    // Checked again: a report or a cancel may have acted meanwhile.
-    const { appId, versionUid } = paused();
-    if (!there) throw wowFolderStillMissing();
+    // A fresh look at the WoW folder first: the rule refuses a resume while it is missing.
+    if (this.#download?.phase === "paused") await this.#wowFolderThere();
+    this.#refuseUnless("resume");
+    const { appId, versionUid } = this.#download!;
     // The player chose to download now: a game running now doesn't pause it again until no game runs.
     if (gameplayHolds(this.#gameplay)) this.#downloadsThroughGame = true;
     await this.#startResume(appId, versionUid, "player");
-    return { download: { ...this.#download! } };
+    return { download: this.#shown() };
   }
 
   /**
@@ -722,7 +756,11 @@ export class ClientDownloadRunner {
   async #failedResume(agent: RunningAgent | null, error: EngineError, superseded: () => boolean): Promise<void> {
     const folder = await this.#waitIfWowFolderMissing(superseded);
     if (folder === "superseded") throw new EngineError("cancelled", "The download was cancelled");
-    if (folder === "waiting") throw wowFolderStillMissing();
+    if (folder === "waiting") {
+      // The refusal the download now publishes: the card to insert.
+      this.#refuseUnless("resume");
+      throw wowFolderStillMissing();
+    }
     await this.#handOff(agent, error);
   }
 
@@ -828,10 +866,7 @@ export class ClientDownloadRunner {
    */
   async cancel(): Promise<{ download: InstallDownload }> {
     const download = this.#download;
-    if (!downloadRunning(download)) throw new EngineError("no_download", "No WoW client download is running");
-    if (!downloadCancellable(download)) {
-      throw new EngineError("not_cancellable", `The download can't be cancelled while it is ${download!.phase}`);
-    }
+    this.#refuseUnless("cancel");
     const { appId, versionUid } = download!;
     // First, so the progress read or the resume under way stops reading and never hands off when the Agent goes.
     this.#generation++;
@@ -844,7 +879,7 @@ export class ClientDownloadRunner {
     else await this.#stopAndRemove(agent);
     this.#apply({ type: "cleaned" });
     log({ cancel: "cancelled", client: versionUid });
-    return { download: { ...this.#download! } };
+    return { download: this.#shown() };
   }
 
   /**
@@ -1032,6 +1067,15 @@ export class ClientDownloadRunner {
     }
   }
 
+  /** Throw the refusal the download publishes for `action` (ClientDownload downloadActions), unless it is accepted now. */
+  #refuseUnless(action: DownloadAction): void {
+    const download = this.#download;
+    const state = download ? downloadActions(download, this.#wowFolder)[action] : null;
+    if (state?.accepted) return;
+    const reason = state?.reason ?? { code: "no_download", message: "No WoW client download is running" };
+    throw new EngineError(reason.code, reason.message);
+  }
+
   /** A check that turns true once a pause or a cancel bumps the generation after this call. */
   #superseded(): () => boolean {
     const generation = this.#generation;
@@ -1053,7 +1097,7 @@ export class ClientDownloadRunner {
    * new download comes with its `target`; a change to the current one
    * keeps the current target.
    */
-  #publish(download: InstallDownload, target: DownloadTarget = this.#current!.target): void {
+  #publish(download: DownloadState, target: DownloadTarget = this.#current!.target): void {
     const before = this.#download;
     this.#current = { download, target };
     if (
@@ -1064,7 +1108,7 @@ export class ClientDownloadRunner {
     ) {
       this.#save();
     }
-    this.deps.download({ ...download });
+    this.deps.download(this.#shown());
   }
 
   /** Save the current download for an engine restart. */

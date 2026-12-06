@@ -16,6 +16,7 @@ import type { InstallDownload, LaunchClient, LaunchState } from "../backend/src/
 import { defaultSettings } from "../backend/src/wow/storage/settings";
 import { deckyUiStub } from "./deckyUiStub";
 import { connectEngine, createEventRouter } from "./engineLink";
+import { downloadStates } from "./testSupport/downloadStates";
 import { createFakeEngine } from "./testSupport/fakeEngine";
 import { saveSetting } from "./testSupport/saveSetting";
 
@@ -569,21 +570,11 @@ test("switching from Classic to Forever rejects a late Classic SVG", async () =>
 describe("Play while Install WoW's client download runs (#414)", () => {
   /** A Battle.net shortcut Install WoW made: not linked until its download finishes. */
   const NEW_SHORTCUT = 7;
-  const downloading = (appId: number, changes: Partial<InstallDownload> = {}): InstallDownload => ({
-    appId,
-    versionUid: "wow_classic_era",
-    folder: "/home/deck/Games/World of Warcraft",
-    phase: "downloading",
-    percent: 42.6,
-    bytes: { done: 1_870_000_000, total: 4_400_000_000 },
-    bytesPerSecond: 12_400_000,
-    secondsLeft: 205,
-    playable: false,
-    error: null,
-    installationId: null,
-    pausedBy: null,
-    ...changes,
-  });
+  /** The download in `state` (built by the engine's state machine), on shortcut `appId`. */
+  const on = (
+    appId: number,
+    state: InstallDownload = downloadStates.downloading(),
+  ): InstallDownload => ({ ...state, appId });
 
   /** The download store, read once from the engine and following its events. */
   async function downloadStore(download: InstallDownload | null) {
@@ -603,7 +594,7 @@ describe("Play while Install WoW's client download runs (#414)", () => {
   }
 
   test("a new shortcut's Play reads Installing… and does nothing while its download runs, then is Steam's again", async () => {
-    const download = await downloadStore(downloading(NEW_SHORTCUT));
+    const download = await downloadStore(on(NEW_SHORTCUT));
     patch.dispose();
     patch = createSteamLaunchPatch({ download });
     patch.install();
@@ -615,23 +606,20 @@ describe("Play while Install WoW's client download runs (#414)", () => {
     // Not linked: no launch state to read.
     expect(fake.paramsOf("launch.state")).toEqual([]);
 
-    await emitDownload(downloading(NEW_SHORTCUT, { phase: "paused", pausedBy: "player" }));
+    await emitDownload(on(NEW_SHORTCUT, downloadStates.pausedByPlayer()));
     expect(playText()).toBe("Installing…");
-    await emitDownload(downloading(NEW_SHORTCUT, { phase: "registering", percent: 100 }));
+    // Waiting for its card it still runs, as the page's box and the tile say.
+    await emitDownload(on(NEW_SHORTCUT, downloadStates.waitingForCard()));
+    expect(playText()).toBe("Installing…");
+    await emitDownload(on(NEW_SHORTCUT, downloadStates.registering()));
     expect(playText()).toBe("Installing…");
 
-    await emitDownload(
-      downloading(NEW_SHORTCUT, {
-        phase: "finished",
-        percent: 100,
-        installationId: "ea10c2ff0f95",
-      }),
-    );
+    await emitDownload(on(NEW_SHORTCUT, downloadStates.finished()));
     expect(playText()).toBe("Play");
   });
 
   test("Play on another app's page stays Steam's while a download runs elsewhere", async () => {
-    const download = await downloadStore(downloading(NEW_SHORTCUT));
+    const download = await downloadStore(on(NEW_SHORTCUT));
     patch.dispose();
     patch = createSteamLaunchPatch({ download });
     patch.install();
@@ -641,7 +629,7 @@ describe("Play while Install WoW's client download runs (#414)", () => {
   });
 
   test("a download that ended in the handoff leaves a new shortcut's Play Steam's", async () => {
-    const download = await downloadStore(downloading(NEW_SHORTCUT, { phase: "handoff" }));
+    const download = await downloadStore(on(NEW_SHORTCUT, downloadStates.handoff()));
     patch.dispose();
     patch = createSteamLaunchPatch({ download });
     patch.install();
@@ -651,7 +639,7 @@ describe("Play while Install WoW's client download runs (#414)", () => {
   });
 
   test("a linked shortcut's Play reads Installing… over its client and starts nothing, its menu unchanged", async () => {
-    const download = await downloadStore(downloading(42));
+    const download = await downloadStore(on(42));
     patch.dispose();
     patch = createSteamLaunchPatch({ download });
     patch.install();
@@ -667,12 +655,12 @@ describe("Play while Install WoW's client download runs (#414)", () => {
     const rows = [...doc().querySelectorAll('#menu [role="menuitem"]')].map((r) => r.textContent);
     expect(rows).toEqual(["Battle.net", "World of Warcraft: Forever", "Stream from Kaptan"]);
 
-    await emitDownload(downloading(42, { phase: "finished", installationId: "ea10c2ff0f95" }));
+    await emitDownload(on(42, downloadStates.finished()));
     expect(playText()).toBe("PlayForever");
   });
 
   test("with Play starts WoW off, a downloading shortcut's Play is Steam's, with no hook", async () => {
-    const download = await downloadStore(downloading(NEW_SHORTCUT));
+    const download = await downloadStore(on(NEW_SHORTCUT));
     await setLaunchMenu(false);
     const launchSwitch = createSteamLaunchSwitch({ download });
     try {

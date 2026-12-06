@@ -43,3 +43,9 @@ export function unexpected(reader: "form" | "download", detail: string): EngineE
   console.error(JSON.stringify({ component: "install", [reader]: "unexpected", detail }));
   return new EngineError("agent_unexpected", "The Agent answered with something unexpected");
 }
+
+/** One Agent call's answer, the token redacted by the helper. */
+export interface AgentAnswer {
+  status: number;
+  body: string;
+}
