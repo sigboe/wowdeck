@@ -28,7 +28,18 @@ function executable(path: string): void {
 
 interface Spawned { argv: string[]; env: Record<string, string>; cwd: string }
 
-interface FakeProcess { pid: number; command: string; compatData: string; ignoresTerm?: boolean }
+interface FakeProcess {
+  pid: number;
+  command: string;
+  compatData: string;
+  ignoresTerm?: boolean;
+  /** The kernel's name and state of it (/proc/<pid>/comm and stat). */
+  name?: string;
+  state?: string;
+  /** Scans it still shows up in after SIGKILL, as a process blocked on I/O does; Infinity: it never goes. */
+  lingers?: number;
+  killed?: boolean;
+}
 
 function runner({
   fhs = true,
@@ -61,12 +72,21 @@ function runner({
       }
       return exit;
     },
-    processes: async (compatData) =>
-      running.filter((p) => p.compatData === compatData).map(({ pid, command }) => ({ pid, command })),
+    processes: async (compatData) => {
+      for (const p of running.filter((p) => p.killed)) {
+        if (p.lingers! <= 0) running.splice(running.indexOf(p), 1);
+        else p.lingers!--;
+      }
+      return running
+        .filter((p) => p.compatData === compatData)
+        .map(({ pid, command, name, state }) => ({ pid, command, ...(name ? { name } : {}), ...(state ? { state } : {}) }));
+    },
     kill: (pid, signal) => {
       signals.push(`${signal} ${pid}`);
       const at = running.findIndex((p) => p.pid === pid);
-      if (at >= 0 && (signal === "SIGKILL" || !running[at]!.ignoresTerm)) running.splice(at, 1);
+      if (at < 0 || (signal === "SIGTERM" && running[at]!.ignoresTerm)) return;
+      if (signal === "SIGKILL" && running[at]!.lingers) running[at]!.killed = true;
+      else running.splice(at, 1);
     },
     wait: async () => {},
   };
@@ -80,7 +100,9 @@ beforeEach(() => {
   executable(PROTON);
 });
 
+const consoleError = console.error;
 afterEach(() => {
+  console.error = consoleError;
   rmSync(ROOT, { recursive: true, force: true });
 });
 
@@ -219,6 +241,28 @@ describe("the processes of a prefix", () => {
     expect(running.map((p) => p.pid)).toEqual([11]);
   });
 
+  test("stop answers once a killed process is gone, not while it still finishes its I/O", async () => {
+    const { runner: r, running } = runner({
+      running: [{ pid: 12, command: "C:\\windows\\system32\\services.exe", compatData: COMPAT, ignoresTerm: true, lingers: 3 }],
+    });
+
+    await r.stop(COMPAT);
+
+    expect(running).toEqual([]);
+  });
+
+  test("a process that outlives the kill is logged by its kernel name and state, with how long the stop waited for it", async () => {
+    const { runner: r } = runner({
+      running: [{ pid: 12, command: "C:\\windows\\system32\\services.exe", compatData: COMPAT, ignoresTerm: true, lingers: Infinity, name: "services.exe", state: "D" }],
+    });
+    const logged: string[] = [];
+    console.error = (line: string) => logged.push(String(line));
+
+    await r.stop(COMPAT);
+
+    expect(logged.map((line) => JSON.parse(line))).toContainEqual({ component: "install", prefix: "kill", killed: ["services.exe D"], left: ["services.exe D"], waitedMs: 5000 });
+  });
+
   test("the local scan reads each process's compat data from its environment", async () => {
     const proc = join(ROOT, "proc");
     const fake = (pid: number, environ: string[], cmdline: string[]) => {
@@ -232,6 +276,20 @@ describe("the processes of a prefix", () => {
     mkdirSync(join(proc, "self"));
 
     expect(await prefixProcesses(proc, COMPAT)).toEqual([{ pid: 10, command: "C:\\Battle.net.exe --session=1" }]);
+  });
+
+  test("the local scan gives each process's kernel name and state, which a log names instead of its command line", async () => {
+    const proc = join(ROOT, "proc");
+    mkdirSync(join(proc, "10"), { recursive: true });
+    writeFileSync(join(proc, "10", "environ"), `STEAM_COMPAT_DATA_PATH=${COMPAT}\0`);
+    writeFileSync(join(proc, "10", "cmdline"), "C:\\windows\\system32\\services.exe\0");
+    writeFileSync(join(proc, "10", "comm"), "services.exe\n");
+    // The name sits in parentheses and may hold its own: the state follows the last one.
+    writeFileSync(join(proc, "10", "stat"), "10 (services.exe) D 1 10 10 0 -1");
+
+    expect(await prefixProcesses(proc, COMPAT)).toEqual([
+      { pid: 10, command: "C:\\windows\\system32\\services.exe", name: "services.exe", state: "D" },
+    ]);
   });
 
   test("a compat data under a home with non-ASCII letters is found by its UTF-8 bytes", async () => {

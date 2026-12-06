@@ -562,3 +562,48 @@ describe("a card's client download after an engine restart", () => {
   });
 });
 
+
+describe("Cancel while a card's download resumes (#434)", () => {
+  /** Paused on a slow card, then resumed: the Agent helper starts again, and the cancel comes while it does. */
+  async function resumingOnSlowCard() {
+    file(join(BATTLE_NET, "Battle.net Launcher.exe"));
+    // DEVICE (spike #367, USB stick on kaptan): every Wine process starts 60–70 s late, and the Agent answered about 105 s after its start.
+    const e = agentEngine({ startsAfterMs: 66_000, answersAfterMs: 105_000 });
+    await e.start();
+    expect((await e.call("install.form", { versionUid: "wow", folder: WOW_FOLDER })).error).toBeNull();
+    expect((await e.call("install.download", { versionUid: "wow", folder: WOW_FOLDER })).error).toBeNull();
+    await e.until((event) => event.phase === "downloading");
+    expect((await e.call("install.pause")).error).toBeNull();
+    const resumed = e.call("install.resume");
+    await e.until((event) => event.phase === "resuming");
+    return { e, resumed };
+  }
+
+  test("answers without waiting for the Agent's start, stops what it started and removes the partial client", async () => {
+    // DEVICE (kaptan, 2026-12-05): the cancel waited out the helper's start and took 92 s.
+    const { e, resumed } = await resumingOnSlowCard();
+    const from = e.agent.now;
+
+    const cancelled = await e.call("install.cancel");
+
+    expect(cancelled.result).toMatchObject({ download: { phase: "cancelled" } });
+    expect(e.agent.now - from).toBeLessThan(15_000);
+    expect((await resumed).error?.code).toBe("cancelled");
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(existsSync(join(WOW_FOLDER, "_retail_"))).toBe(false);
+    expect(existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"))).toBe(true);
+  });
+
+  test("keeps the partial client while something still runs in the card's prefix, and still answers at once", async () => {
+    const { e, resumed } = await resumingOnSlowCard();
+    e.agent.stuck = "C:\\windows\\system32\\services.exe";
+    const from = e.agent.now;
+
+    const cancelled = await e.call("install.cancel");
+
+    expect(cancelled.result).toMatchObject({ download: { phase: "cancelled" } });
+    expect(e.agent.now - from).toBeLessThan(15_000);
+    expect((await resumed).error?.code).toBe("cancelled");
+    expect(existsSync(join(WOW_FOLDER, "_retail_"))).toBe(true);
+  });
+});

@@ -164,8 +164,9 @@ class DownloadRequestTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await self.request(method), {"staged": True})
 
     async def test_agent_starts_on_a_card_outlive_the_normal_request_deadline(self) -> None:
-        # ADR 0025: in a card's prefix the Agent helper takes minutes to start.
-        for method in ("install.agentStart", "install.resume"):
+        # ADR 0025: in a card's prefix the Agent helper takes minutes to start,
+        # and a cancel during a resume stops that start before it answers (#434).
+        for method in ("install.agentStart", "install.resume", "install.cancel"):
             with self.subTest(method=method):
                 self.assertEqual(await self.request(method), {"staged": True})
 

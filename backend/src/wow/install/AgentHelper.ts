@@ -51,8 +51,9 @@ const READY_POLLS = 400;
  * late, and the Agent answered about 105 s after the helper started it.
  * The helper gives the Agent CARD_ANSWER_MS, and a start waits for that
  * plus the helper's own start: CARD_START_MS (about 7 minutes). The
- * bridge's deadline for install.agentStart and install.resume (main.py
- * AGENT_START_TIMEOUT) covers that plus one Agent call, with room to spare.
+ * bridge's deadline for install.agentStart, install.resume and
+ * install.cancel (main.py AGENT_START_TIMEOUT) covers that plus one Agent
+ * call, with room to spare.
  */
 const CARD_ANSWER_MS = 300_000;
 export const CARD_START_MS = 400_000;
@@ -126,9 +127,12 @@ export class AgentHelper {
    * Start the helper in `compatData`'s prefix and wait until the Agent
    * answers it. A failure (an error the helper reports is never retried)
    * leaves nothing running. `onCard`: the prefix is on a card, where the
-   * helper and the Agent start far slower (CARD_READY_POLLS).
+   * helper and the Agent start far slower (CARD_READY_POLLS). `cutShort`:
+   * checked at every poll while the start waits for the Agent; once true
+   * the start ends what it started, as a failed one does, and throws
+   * "cancelled" (#434: a cancel or a pause doesn't wait out a card's start).
    */
-  static async start(deps: AgentHelperDeps, compatData: string, onCard = false): Promise<AgentHelper> {
+  static async start(deps: AgentHelperDeps, compatData: string, onCard = false, cutShort: () => boolean = () => false): Promise<AgentHelper> {
     if (await AgentHelper.stopLeft(deps.runner, compatData)) log({ agent: "stopped_left_helper" });
     if ((await deps.runner.processes(compatData)).length > 0) {
       throw new EngineError("prefix_busy", "Something is already running in this Battle.net's prefix");
@@ -147,7 +151,7 @@ export class AgentHelper {
       .catch((): RunOutcome => ({ status: "exited", code: -1 }));
     const helper = new AgentHelper(deps, compatData, mailbox, run);
     try {
-      await helper.#ready(onCard ? CARD_READY_POLLS : READY_POLLS);
+      await helper.#ready(onCard ? CARD_READY_POLLS : READY_POLLS, cutShort);
     } catch (err) {
       log({ agent: "failed", code: errorCode(err) });
       await helper.shutDown().catch(() => {});
@@ -195,8 +199,9 @@ export class AgentHelper {
     return state;
   }
 
-  async #ready(polls: number): Promise<void> {
+  async #ready(polls: number, cutShort: () => boolean): Promise<void> {
     for (let poll = 0; poll < polls; poll++) {
+      if (cutShort()) throw new EngineError("cancelled", "The Agent's start was cut short");
       if ((await this.#alive())?.state === "ready") return;
       await this.deps.wait(POLL_MS);
     }
@@ -260,17 +265,30 @@ export class AgentHelper {
     };
   }
 
-  /** Stop the helper and the Agent: asked first, then everything in the prefix ended. */
+  /**
+   * Stop the helper and the Agent: asked first, then everything in the
+   * prefix ended. A mailbox that can't take the request (a card pulled
+   * with it, #434) skips the asking, never the ending.
+   */
   async stop(): Promise<void> {
-    if (!this.#ended) {
-      const id = ++this.#requests;
-      const path = join(this.mailbox, `req-${id}`);
-      await writeFile(`${path}.tmp`, encode("stop"));
-      await rename(`${path}.tmp`, path);
+    if (!this.#ended && (await this.#askToStop())) {
       for (let poll = 0; poll < STOP_POLLS && !this.#ended; poll++) await this.deps.wait(POLL_MS);
     }
     await this.shutDown();
     log({ agent: "stopped" });
+  }
+
+  /** Put the stop request in the mailbox; false when it couldn't be written. */
+  async #askToStop(): Promise<boolean> {
+    const path = join(this.mailbox, `req-${++this.#requests}`);
+    try {
+      await writeFile(`${path}.tmp`, encode("stop"));
+      await rename(`${path}.tmp`, path);
+      return true;
+    } catch (err) {
+      log({ agent: "stop_unasked", code: (err as NodeJS.ErrnoException).code ?? "unknown" });
+      return false;
+    }
   }
 
   /** End everything in the prefix without asking the helper, wait for the run, and take the mailbox away. */
@@ -278,7 +296,8 @@ export class AgentHelper {
     await this.deps.runner.stop(this.compatData);
     for (let poll = 0; poll < STOP_POLLS && !this.#ended; poll++) await this.deps.wait(POLL_MS);
     const left = await this.deps.runner.processes(this.compatData);
-    await rm(this.mailbox, { recursive: true, force: true });
+    // A card pulled with the mailbox on it: nothing to take away, and the stop's outcome is what counts.
+    await rm(this.mailbox, { recursive: true, force: true }).catch(() => {});
     if (!this.#ended || left.length > 0) throw engineError("stop_failed");
   }
 }

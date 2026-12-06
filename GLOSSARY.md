@@ -541,9 +541,11 @@ The player giving up a client download. WoWDeck stops Blizzard's Agent, then
 removes the partial client from the WoW folder, as the handoff does, and keeps
 Battle.net and its shortcut, so a new download can start right away. A
 client download can be cancelled while the Agent downloads, while it is
-paused and while it resumes. The player can't cancel it while the install
-call is under way, during the playable check or the registration, or while it
-is already stopping.
+paused and while it resumes. During a resume, WoWDeck stops the Agent's start
+at once instead of waiting for it. It removes the partial client only once
+nothing runs in the Battle.net's prefix, and keeps the files otherwise. The
+player can't cancel it while the install call is under way, during the
+playable check or the registration, or while it is already stopping.
 _Avoid_: abort, uninstall
 
 **Agent recovery**:
