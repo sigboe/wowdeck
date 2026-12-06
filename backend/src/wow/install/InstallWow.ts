@@ -12,7 +12,6 @@ import {
   type BlizzardRegion,
   type ShortcutBranding,
   type AgentStatus,
-  type GameplayReport,
   type ExistingBattleNet,
   type InstallableClient,
   type InstallDownload,
@@ -27,13 +26,12 @@ import { EngineError } from "../../bridge/jsonl";
 import { installableWowClient, installableWowClients } from "../clients";
 import { installedProducts } from "../launch/BattleNetInstalls";
 import { AgentHelper } from "./AgentHelper";
-import { type ClientDownloadDeps, ClientDownloadRunner, type RunningAgent } from "./ClientDownloadRunner";
+import { type ClientDownloadDeps, ClientDownloadRunner, type OutsideFact, type RunningAgent } from "./ClientDownloadRunner";
 import { agentFolder, BATTLE_NET_CONFIG, BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import { readInstallForm } from "./InstallForm";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
 import { isShortcutBranding, preselectedBranding } from "./Brandings";
-import type { FolderMove } from "./CardMove";
 import { cardLauncher, cardLaunchOptions, cardPrefix, findCardMarker, newCardId, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
 import { isBlizzardRegion, isFolder, isSetupDownload, isShortcutAppId, LOCALE } from "./Shapes";
 
@@ -409,9 +407,13 @@ export class InstallWow {
     return this.#downloads.restore();
   }
 
-  /** A card at a new mount path (CardMove, #430): the client download into its WoW folder follows it. */
-  moveDownload(moves: readonly FolderMove[]): void {
-    this.#downloads.move(moves);
+  /**
+   * An outside fact for the client download (ClientDownloadRunner.learn,
+   * #438): install.gameplay's report, a drive mounted or unmounted, or a
+   * card at a new mount path (CardMove, #430).
+   */
+  learn(fact: OutsideFact): { download: InstallDownload | null } {
+    return this.#downloads.learn(fact);
   }
 
   /** install.downloadState (contracts.ts). */
@@ -437,11 +439,6 @@ export class InstallWow {
   /** install.cancel (contracts.ts). */
   cancel(): Promise<{ download: InstallDownload }> {
     return this.#downloads.cancel();
-  }
-
-  /** install.gameplay (contracts.ts). */
-  gameplay(report: GameplayReport): { download: InstallDownload | null } {
-    return this.#downloads.gameplay(report);
   }
 
   /** One call through the running helper; a helper that ended is gone for good, so it is cleared and a new start can run. */

@@ -43,6 +43,6 @@ export function installHandlers({
     "install.pause": () => settle(() => installWow.pause()),
     "install.resume": () => settle(() => installWow.resume()),
     "install.cancel": () => settle(() => installWow.cancel()),
-    "install.gameplay": async (report) => installWow.gameplay(report),
+    "install.gameplay": async (report) => installWow.learn({ type: "gameplay", report }),
   } satisfies Partial<HandlerTable>;
 }

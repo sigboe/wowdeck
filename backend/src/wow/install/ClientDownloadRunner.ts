@@ -2,8 +2,9 @@
  * WoWDeck's one client download, engine side (GLOSSARY: Client download):
  * the runner that drives ClientDownload's state machine through Blizzard's
  * Agent. It answers install.download, install.pause, install.resume,
- * install.cancel, install.gameplay and install.downloadState for
- * InstallWow, and carries a saved download on at engine start (restore).
+ * install.cancel and install.downloadState for InstallWow, learns outside
+ * facts (Steam's gameplay rule, a mount, a card's move) through one entry
+ * point (learn), and carries a saved download on at engine start (restore).
  * It follows the download, recovers a lost Agent, checks the client is
  * playable, registers it, and hands off and cleans up (ADR 0022).
  * InstallWow owns the Agent helper's lifecycle; the runner reaches it only
@@ -208,6 +209,21 @@ export interface DownloadTarget {
   folderLost: boolean;
 }
 
+/**
+ * A fact from outside the download that it follows (ClientDownloadRunner.learn):
+ * - "gameplay": the frontend's report of Steam's "Allow downloads during
+ *   gameplay" and whether a game runs (install.gameplay). Only Steam's UI
+ *   can read it, so it is the one source of Steam's gameplay rule.
+ * - "mounts": the engine's mount watcher saw a drive mounted or unmounted
+ *   (MountWatch). Which drive isn't said: the download's WoW folder is
+ *   looked at again (#438).
+ * - "moved": a card is in at a new mount path (CardMove, #430).
+ */
+export type OutsideFact =
+  | { type: "gameplay"; report: GameplayReport }
+  | { type: "mounts" }
+  | { type: "moved"; moves: readonly FolderMove[] };
+
 export class ClientDownloadRunner {
   /** An install.download between its checks and its first state: no second start may pass meanwhile. */
   #claimed = false;
@@ -273,7 +289,7 @@ export class ClientDownloadRunner {
    * step (#stopAndRemove), so it removes no more than a handoff ever does.
    * A WoW folder missing by now (an SD card out, or not mounted yet) makes
    * one the Agent worked on wait paused for it, with no Agent started and
-   * nothing removed; a gameplay report resumes it once the folder is back.
+   * nothing removed; a drive mounted resumes it once the folder is back.
    */
   async restore(): Promise<void> {
     const saved = this.deps.saved.load();
@@ -424,13 +440,34 @@ export class ClientDownloadRunner {
   }
 
   /**
+   * The one way outside facts reach the download (#438): Steam's gameplay
+   * rule, a drive mounted or unmounted, and a card at a new mount path.
+   * Answers at once with the download as it is; what a fact starts (a
+   * pause, a resume, a look at the WoW folder) goes on behind it.
+   */
+  learn(fact: OutsideFact): { download: InstallDownload | null } {
+    switch (fact.type) {
+      case "gameplay":
+        this.#gameplayReport(fact.report);
+        break;
+      case "mounts":
+        this.#mounts();
+        break;
+      case "moved":
+        this.#move(fact.moves);
+        break;
+    }
+    return this.downloadState();
+  }
+
+  /**
    * A card at a new mount path (CardMove, #430): a download whose WoW
    * folder is in one of `moves` follows it, saved and announced, whatever
    * its phase while it runs, so a resume and the folder's own check look
    * at the new path. The card's prefix follows through the card's record.
    * Any other download, or none, is left as it is.
    */
-  move(moves: readonly FolderMove[]): void {
+  #move(moves: readonly FolderMove[]): void {
     const current = this.#current;
     if (!current || !downloadRunning(current.download)) return;
     const to = movedFolder(current.target.wowFolder, moves);
@@ -567,11 +604,12 @@ export class ClientDownloadRunner {
    * "Allow downloads during gameplay" and whether a game runs. Steam's
    * rule (ClientDownload gameplayHolds) pauses a downloading download for
    * gameplay; once it no longer holds, a gameplay pause resumes as
-   * install.resume would. A player's pause stays. Answers at once; the
-   * pause or the resume goes on behind it, and #follow pauses a download
-   * that only reaches "preparing" or "downloading" later.
+   * install.resume would. A player's pause stays. The pause or the resume
+   * goes on behind it, and #follow pauses a download that only reaches
+   * "preparing" or "downloading" later. The report doesn't look at the
+   * WoW folder: a mount does (#mounts, #438).
    */
-  gameplay(report: GameplayReport): { download: InstallDownload | null } {
+  #gameplayReport(report: GameplayReport): void {
     const known = (value: unknown) => value === null || typeof value === "boolean";
     if (!report || !known(report.gameRunning) || !known(report.downloadsAllowed)) {
       throw new EngineError("invalid_request", "Not a gameplay report");
@@ -586,13 +624,21 @@ export class ClientDownloadRunner {
       void this.#pause({ type: "paused", by: "gameplay" });
     } else if (!gameplayHolds(this.#gameplay) && download?.phase === "paused" && download.pausedBy === "gameplay") {
       void this.#resumeForGameplay();
-    } else if (download?.phase === "paused" && download.pausedBy === "wow_folder") {
-      void this.#resumeForWowFolder();
-    } else if (download?.phase === "paused") {
-      // A card pulled or put back under another pause changes whether a resume is accepted.
-      void this.#wowFolderThere();
     }
-    return this.downloadState();
+  }
+
+  /**
+   * A drive mounted or unmounted (#438): a download waiting for its WoW
+   * folder resumes once the folder is back (#resumeForWowFolder); under
+   * any other pause, a card pulled or put back changes whether a resume
+   * is accepted, so the folder is looked at again. A stat only: a drive
+   * that isn't the download's changes nothing.
+   */
+  #mounts(): void {
+    const download = this.#download;
+    if (download?.phase !== "paused") return;
+    if (download.pausedBy === "wow_folder") void this.#resumeForWowFolder();
+    else void this.#wowFolderThere();
   }
 
   /** Steam's rule holds the download now, and the player didn't choose to download through this game. */
@@ -625,7 +671,7 @@ export class ClientDownloadRunner {
   }
 
   /**
-   * A gameplay report while the download waits for its WoW folder (#393):
+   * A drive mounted while the download waits for its WoW folder (#393, #438):
    * once the folder is back, resume it as install.resume does, unless a
    * game holds downloads, which makes it a gameplay pause (it then resumes
    * when the game stops). A stat only: no Agent call while the folder is

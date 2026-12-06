@@ -1529,9 +1529,9 @@ export interface DownloadActionState {
  *   card). Refused otherwise ("not_paused"; "no_download").
  * - cancel: while "preparing", "downloading", "paused" or "resuming".
  *   Refused otherwise ("not_cancellable"; "no_download").
- * The engine checks whether the WoW folder is there at each gameplay report
- * and at each resume, so a card pulled under a player's pause shows within
- * one report.
+ * The engine checks whether the WoW folder is there whenever a drive is
+ * mounted or unmounted, and at each resume, so a card pulled or put back
+ * under a player's pause shows within seconds (#438).
  */
 export type DownloadActions = Record<DownloadAction, DownloadActionState>;
 
@@ -1549,9 +1549,9 @@ export type DownloadActions = Record<DownloadAction, DownloadActionState>;
  * mounted yet; `error` is "wow_folder_unavailable", with a message a
  * surface can show. The engine pauses so when the Agent fails while the
  * folder is missing, or at an engine start that finds it missing; it
- * removes nothing. Each gameplay report checks the folder (no Agent call)
- * and resumes once it is back, unless a game holds downloads, which makes
- * it a gameplay pause. The player's pause takes it over; install.resume
+ * removes nothing. Each drive mounted or unmounted checks the folder (no
+ * Agent call; #438) and resumes once it is back, unless a game holds
+ * downloads, which makes it a gameplay pause. The player's pause takes it over; install.resume
  * is refused while the folder is still missing.
  */
 export type DownloadPauser = "player" | "gameplay" | "agent" | "wow_folder";
@@ -2076,11 +2076,9 @@ export interface MethodMap {
    * runs and downloads aren't allowed (`downloadsAllowed` false or null),
    * a "preparing" or "downloading" download pauses with `pausedBy`
    * "gameplay"; a report with no game running resumes a download paused
-   * for gameplay (also one saved paused across an engine restart). Every
-   * report also checks a download waiting for its WoW folder (`pausedBy`
-   * "wow_folder", a stat only) and resumes it once the folder is back.
-   * Under any other pause it checks the folder too, so `actions.resume`
-   * follows a card pulled or put back (#437). A player's pause stays. Answers at once with the download as it is; the
+   * for gameplay (also one saved paused across an engine restart). The
+   * report doesn't check the WoW folder: the engine's mount watcher does
+   * (#438). A player's pause stays. Answers at once with the download as it is; the
    * pause or resume then shows in `install.download` events. Before the
    * first report the engine pauses nothing, but a download it restored at
    * start waits for that report (up to a minute) before it starts the

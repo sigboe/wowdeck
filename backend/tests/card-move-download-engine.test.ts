@@ -1,6 +1,7 @@
 /**
- * A card at a new mount path takes its client download along (#430; GLOSSARY:
- * Card, Client download; ADR 0025). The real engine over a temporary home
+ * A card at a new mount path takes its client download along (#430), and a
+ * card mounted resumes a download waiting for it (#438; GLOSSARY: Card,
+ * Client download, Folder wait; ADR 0022, 0025). The real engine over a temporary home
  * and media folder, with a card Install WoW set up on this machine: its
  * Battle.net in `WoWDeck/prefix`, the marker in its WoW folder and its
  * record in the state file. The fake Agent runs the real helper script in
@@ -71,6 +72,8 @@ interface Setup {
   saved?: (paths: { home: string; wowFolder: string }) => SavedDownload;
   /** The card's label now; the record names WoWCard. Another label: relabelled while no engine ran. */
   label?: string;
+  /** Out while the engine starts (it lies at `<root>/WoWCard.out`), and mounted again before the mount watch begins. */
+  mountedAfterStart?: boolean;
 }
 
 /**
@@ -143,7 +146,10 @@ async function cardFixture(setup: Setup = {}) {
     },
   };
   const engine = assembleEngine(config);
+  const away = join(root, "WoWCard.out");
+  if (setup.mountedAfterStart) renameSync(card, away);
   await engine.start();
+  if (setup.mountedAfterStart) renameSync(away, card);
   let end!: () => void;
   const ended = new Promise<void>((resolve) => (end = resolve));
   const serving = engine.serve((async function* () { await ended; })());
@@ -212,6 +218,11 @@ async function cardFixture(setup: Setup = {}) {
       await tell(label);
       return to;
     },
+    /** Mount a drive that isn't the card at `<media>/deck/<label>`. */
+    async mountOther(label: string) {
+      mkdirSync(join(userMedia, label, "Music"), { recursive: true });
+      await tell(label);
+    },
     async stop() {
       end();
       await serving;
@@ -275,7 +286,7 @@ describe("a card relabelled while no engine ran, under a saved paused download",
 });
 
 describe("a card relabelled while its download waits for the WoW folder", () => {
-  test("the download names the card's new WoW folder, and the next gameplay report resumes it there in the card's own Battle.net", async () => {
+  test("the download names the card's new WoW folder, and the mount resumes it there in the card's own Battle.net", async () => {
     // The Agent answers its progress reads unexpectedly once the WoW folder is gone, as it did with the card pulled on kaptan.
     const f = await cardFixture({
       agent: (wowFolder) => ({
@@ -293,17 +304,16 @@ describe("a card relabelled while its download waits for the WoW folder", () => 
     for (let i = 0; i < 200 && (await f.agent.runner.processes(f.agent.compatData)).length > 0; i++) await new Promise((r) => setImmediate(r));
     expect(await f.agent.runner.processes(f.agent.compatData)).toEqual([]);
 
+    // The card's prefix moves with it: the fake Agent is there once it is in.
+    f.agent.compatData = f.prefixOf(join(dirname(f.card), "WoWCardB"));
+    const runs = f.agent.runs.length;
+
     const moved = await f.insert(away, "WoWCardB");
 
     const newFolder = join(moved, "World of Warcraft");
-    expect(await f.downloadState()).toMatchObject({ phase: "paused", pausedBy: "wow_folder", folder: newFolder });
-    expect(f.state().installWowDownload).toMatchObject({ pausedBy: "wow_folder", folder: newFolder });
-    f.agent.compatData = f.prefixOf(moved);
-    const runs = f.agent.runs.length;
-
-    await f.call("install.gameplay", { gameRunning: false, downloadsAllowed: false });
-
+    expect(f.downloads().find((event) => event.phase === "resuming")).toMatchObject({ folder: newFolder });
     expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: newFolder });
+    expect(f.state().installWowDownload).toBeUndefined();
     expect(f.agent.runs.slice(runs).map((run) => run.compatData)).toEqual([f.prefixOf(moved)]);
     expect(f.downloads().some((event) => event.phase === "handoff")).toBe(false);
     await f.stop();
@@ -319,8 +329,8 @@ describe("a card pulled under a player's pause (#437)", () => {
     // Outside the media folder: no mount while it is out.
     const away = join(dirname(f.card), "../../../WoWCard.out");
 
+    // The unmount alone tells it: no gameplay report (#438).
     await f.pull(away);
-    await f.call("install.gameplay", { gameRunning: false, downloadsAllowed: false });
 
     const insertCard = { code: "wow_folder_unavailable", message: `Insert ${NAME} to resume` };
     const out = await f.until((event) => event.actions.resume.reason?.code === "wow_folder_unavailable");
@@ -336,7 +346,6 @@ describe("a card pulled under a player's pause (#437)", () => {
 
     const before = f.downloads().length;
     await f.insert(away, "WoWCard");
-    await f.call("install.gameplay", { gameRunning: false, downloadsAllowed: false });
 
     // Announced, so every view drops the card it asked for.
     const back = await f.until((event) => f.downloads().indexOf(event) >= before && event.actions.resume.accepted);
@@ -391,6 +400,98 @@ describe("a card relabelled with no download onto it", () => {
     expect(await f.downloadState()).toEqual(before);
     expect(f.state().installWowDownload).toEqual(saved);
     expect(f.downloads()).toHaveLength(announced);
+    await f.stop();
+  });
+});
+
+describe("a card mounted while its download waits for the WoW folder (#438)", () => {
+  /** A download into the card, paused for its WoW folder once the card is pulled to `away`. */
+  async function waitingForCard() {
+    // The Agent answers its progress reads unexpectedly once the WoW folder is gone, as it did with the card pulled on kaptan.
+    const f = await cardFixture({
+      agent: (wowFolder) => ({
+        answer: (request) =>
+          request.method === "GET" && request.path === "/install/wow_classic_era" && !existsSync(wowFolder) ? { status: 500, text: "{}" } : undefined,
+      }),
+    });
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 20);
+    // Outside the media folder: no mount while it is out.
+    const away = join(dirname(f.card), "../../../WoWCard.out");
+    await f.pull(away);
+    await f.until((event) => event.phase === "paused" && event.pausedBy === "wow_folder");
+    return { f, away };
+  }
+
+  test("the mount resumes it, with no gameplay report, and it finishes in the card's WoW folder", async () => {
+    const { f, away } = await waitingForCard();
+    const runs = f.agent.runs.length;
+
+    await f.insert(away, "WoWCard");
+
+    expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: f.wowFolder });
+    expect(f.agent.runs.length).toBeGreaterThan(runs);
+    expect(f.downloads().some((event) => event.phase === "handoff")).toBe(false);
+    await f.stop();
+  });
+
+  test("with a game holding downloads, the mount makes it a gameplay pause, and it goes on once the game stops", async () => {
+    const { f, away } = await waitingForCard();
+    await f.call("install.gameplay", { gameRunning: true, downloadsAllowed: false });
+    const runs = f.agent.runs.length;
+
+    await f.insert(away, "WoWCard");
+
+    expect(await f.downloadState()).toMatchObject({ phase: "paused", pausedBy: "gameplay", error: null });
+    expect(f.agent.runs.length).toBe(runs);
+
+    await f.call("install.gameplay", { gameRunning: false, downloadsAllowed: false });
+
+    expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: f.wowFolder });
+    await f.stop();
+  });
+
+  test("a mount of another drive does nothing: it still waits, nothing is announced, and no Agent starts", async () => {
+    const { f } = await waitingForCard();
+    const before = await f.downloadState();
+    const announced = f.downloads().length;
+    const runs = f.agent.runs.length;
+
+    await f.mountOther("MUSIC");
+
+    expect(await f.downloadState()).toEqual(before);
+    expect(before).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    expect(f.downloads()).toHaveLength(announced);
+    expect(f.agent.runs.length).toBe(runs);
+    await f.stop();
+  });
+});
+
+describe("a card mounted after the engine started, before its mount watch began (#438)", () => {
+  test("the download restored waiting for the card resumes once the watch begins, with no gameplay report", async () => {
+    const f = await cardFixture({
+      mountedAfterStart: true,
+      saved: ({ wowFolder }) => ({
+        appId: APP_ID,
+        versionUid: "wow_classic_era",
+        folder: wowFolder,
+        existed: false,
+        sharedExisted: [],
+        phase: "downloading",
+        percent: 30,
+        bytes: { done: 1_320_512_703, total: 4_401_709_011 },
+        playable: false,
+        error: null,
+        pausedBy: null,
+        folderLost: false,
+      }),
+    });
+
+    expect(f.downloads().find((event) => event.phase === "paused")).toMatchObject({ pausedBy: "wow_folder" });
+    // This fake Agent never installed the client, so only the resume itself is looked at, not how it ends.
+    expect(await f.until((event) => event.phase === "resuming")).toMatchObject({ folder: f.wowFolder });
+    await f.until(ended);
+    expect(f.agent.runs.map((run) => run.compatData)).toContain(f.prefixOf(f.card));
     await f.stop();
   });
 });
