@@ -233,7 +233,10 @@ an explicit WoW product command and prefix can link through registry evidence.
 Executable ancestry is a discovery hint; without an explicit environment
 override, Steam's appId prefix determines the runtime association. A known-folder
 fallback alone never links an unrelated Steam entry. Each scan refreshes
-these links and removes stale ones without deleting installations.
+these links and removes stale ones without deleting installations. An
+installation the scan doesn't find because its folder can't be reached,
+such as one on a card that's out, keeps its links until a scan finds it
+again. An installation the scan can reach but doesn't find loses them.
 
 The WoW client choice on Steam's Play button needs one WoW root for the
 shortcut. When discovery links several roots, a canonical shortcut path to
