@@ -252,6 +252,24 @@ describe("the client download's transitions", () => {
       expect(finished).toMatchObject({ phase: "checking", percent: 100, bytes: { done: 4_401_709_011, total: 4_401_709_011 } });
     });
 
+    test("a resumed Agent's small stage that is already complete (#432) is not the rest of the download: the place it stopped at stays", () => {
+      // kaptan, 2026-12-05: right after a resume the Agent can report a small update stage that is already complete.
+      // Read as all that was left, it put the download at 100 % while the Agent was at 12.7 %. No answer was recorded; this is that sequence.
+      const lost = nextDownload(run({ type: "accepted" }, { type: "progress", progress: working(0.1289, 567_441_800) }), { type: "lost" });
+      const small: AgentProgress = { ...working(1, 23_068_672, 23_068_672), downloadRate: 0, secondsLeft: 0 };
+      // Then the update sizes what is left (E-30): 3,834,267,211 of the 4,401,709,011.
+      const left: AgentProgress = working(0.0026, 10_000_000, 3_834_267_211);
+
+      const after = nextDownload(lost, { type: "progress", progress: small });
+      const sized = nextDownload(after, { type: "progress", progress: left });
+      const smallAgain = nextDownload(sized, { type: "progress", progress: small });
+
+      expect(after).toMatchObject({ phase: "resuming", percent: 12.89, bytes: { done: 567_441_800, total: 4_401_709_011 }, bytesPerSecond: 0, secondsLeft: null });
+      expect(sized).toMatchObject({ phase: "downloading", percent: 13.12, bytes: { done: 577_441_800, total: 4_401_709_011 } });
+      // Read while downloading, it moves nothing either.
+      expect(smallAgain).toMatchObject({ phase: "downloading", percent: 13.12, bytes: { done: 577_441_800, total: 4_401_709_011 }, bytesPerSecond: 0, secondsLeft: null });
+    });
+
     test("a resumed download the Agent reports done goes on to the playable check", () => {
       expect(nextDownload(nextDownload(paused(), { type: "resumed" }), { type: "progress", progress: done })).toMatchObject({ phase: "checking", percent: 100 });
     });

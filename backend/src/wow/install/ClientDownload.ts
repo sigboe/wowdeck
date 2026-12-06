@@ -18,7 +18,7 @@
  *   paused (wow_folder) --paused{player | gameplay}--> paused (player | gameplay, error cleared)
  *   paused      --resumed--->  resuming (pausedBy cleared)
  *   preparing | downloading | resuming --lost--> resuming
- *   resuming    --progress-->  resuming (no sized download yet) | downloading | checking
+ *   resuming    --progress-->  resuming (no sized download yet, or a small complete stage) | downloading | checking
  *   resuming    --paused{by}-> paused       (the Agent helper didn't start)
  *   checking    --checked--->  registering (playable) | repairing (not)
  *   repairing   --checked--->  registering (playable) | repairing (not)
@@ -439,6 +439,9 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
   if (event.type === "progress" && phase === "resuming" && !resumedDownloading(event.progress)) {
     return { ...download, bytesPerSecond: 0, secondsLeft: null, playable: event.progress.playable };
   }
+  if (event.type === "progress" && (phase === "resuming" || phase === "downloading") && notTheRest(download, event.progress)) {
+    return { ...download, bytesPerSecond: 0, secondsLeft: null, playable: event.progress.playable };
+  }
   if (event.type === "progress" && PROGRESSING.includes(phase)) return progressed(download, event.progress);
   // From resuming: the Agent helper didn't start, so nothing downloads; the download waits paused again.
   if (event.type === "paused" && event.by === "agent" && phase === "resuming") {
@@ -477,6 +480,23 @@ export function nextDownload(download: InstallDownload, event: DownloadEvent): I
 function resumedDownloading(progress: AgentProgress): boolean {
   if (progress.state === DONE && progress.downloadComplete) return true;
   return progress.stage.state === DOWNLOADING && progress.stage.total > 0;
+}
+
+/**
+ * A stage the Agent reports complete that is much smaller (under half) than
+ * what is left of the download (#432). kaptan, 2026-12-05: right after a
+ * resume the Agent can report a small update stage that is already done.
+ * Read as what was left (E-30), it put the download at 100 % while the
+ * Agent was at 12.7 %. A stage that sizes what is left starts near 0 and
+ * is never smaller than what is left, so it is no such stage. Skipping one
+ * costs nothing: the Agent's done answer (state 1004) ends the download
+ * whatever the stages said.
+ */
+function notTheRest(download: InstallDownload, progress: AgentProgress): boolean {
+  const { stage } = progress;
+  if (progress.state === DONE || !download.bytes || stage.state !== DOWNLOADING || stage.total === 0) return false;
+  const left = download.bytes.total - download.bytes.done;
+  return stage.current >= stage.total && stage.total * 2 < left;
 }
 
 function progressed(download: InstallDownload, progress: AgentProgress): InstallDownload {
