@@ -354,7 +354,8 @@ _Avoid_: WoW install, flavor folder
 **Unavailable installation**:
 An installation whose folder can't be reached right now, such as one on an SD
 card that's out. WoWDeck keeps it and pauses its addon work until the folder
-returns. It is never removed for being unavailable.
+returns. It is never removed for being unavailable, and it keeps its linked
+games, so a card's Play reads "Insert card" after a restart with the card out.
 _Avoid_: missing, broken, offline installation
 
 **Client table**:
