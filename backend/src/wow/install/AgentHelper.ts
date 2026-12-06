@@ -16,6 +16,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentStatus } from "../../api/contracts";
+import type { AgentAnswer } from "./Shapes";
 import { EngineError } from "../../bridge/jsonl";
 import { errorCode, log } from "./InstallCommon";
 import type { PrefixRunner, RunOutcome } from "./PrefixRunner";
@@ -26,11 +27,7 @@ export interface AgentHelperDeps {
   wait: (ms: number) => Promise<void>;
 }
 
-/** One Agent call's answer, the token redacted by the helper. */
-export interface AgentAnswer {
-  status: number;
-  body: string;
-}
+export type { AgentAnswer } from "./Shapes";
 
 /** Beside the prefix, as Battle.net's setup keeps its installer (InstallWow). */
 const MAILBOX = "wowdeck-agent";
