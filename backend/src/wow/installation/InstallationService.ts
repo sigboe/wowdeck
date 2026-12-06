@@ -265,9 +265,17 @@ export class InstallationService {
     const removedIds = new Set(removed.map((r) => r.id));
     const restored = new Set(found.filter((f) => removedIds.has(f.id) && restore(f.id)).map((f) => f.id));
     const kept = restorePreferences(found.filter((f) => !removedIds.has(f.id) || restored.has(f.id)), removed);
-    // Keep installations through an unmounted drive, but never keep stale shortcut links.
+    // Keep installations through an unmounted drive, but never keep stale
+    // shortcut links: one found takes the links found now, one reachable
+    // but not found loses its links, and an unavailable one keeps them, so
+    // its card's shortcut still reads "Insert card" (#431).
+    const foundIds = new Set(kept.map((f) => f.id));
+    const unavailable = new Set((await Promise.all(this.store.installations
+      .filter((i) => !foundIds.has(i.id))
+      .map(async (i) => (await this.availabilityOf(i)) === "available" ? null : i.id)))
+      .filter((id) => id !== null));
     this.store.setInstallations(
-      mergeInstallations(this.store.installations.map(i => ({ ...i, steamGames: [] })), kept,
+      mergeInstallations(this.store.installations.map((i) => unavailable.has(i.id) ? { ...i } : { ...i, steamGames: [] }), kept,
         (prior, current) => { prior.steamGames = current.steamGames ?? []; }),
       restored.size ? removed.filter((r) => !restored.has(r.id)) : undefined,
     );
