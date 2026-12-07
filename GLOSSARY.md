@@ -325,9 +325,11 @@ from the Wine prefix.
 _Avoid_: confirmed link, launch link (in player text)
 
 **Layout nomination**:
-A request to include an already-published Steam controller layout in the
-curated catalogue. Maintainers review it before it appears.
-_Avoid_: layout upload
+A request, open to anyone with a GitHub account, to include an
+already-published Steam controller layout in the curated catalogue. There is
+at most one nomination per published layout. Maintainers review it before it
+appears.
+_Avoid_: layout upload, submission
 
 **Withdrawn revision**:
 A layout revision that maintainers no longer offer for application.
