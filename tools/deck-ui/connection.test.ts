@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createConnection, SSH_OPTIONS } from "./connection.mjs";
+import { createConnection, SSH_OPTIONS, sshOptions } from "./connection.mjs";
 
 test("SSH uses isolated, bounded connections and retains the reachable fallback for all commands", async () => {
   const calls: { args: string[]; options: Record<string, unknown> }[] = [];
@@ -152,3 +152,24 @@ for (const binds of [true, false]) {
     expect(record).toBeNull();
   });
 }
+test("DECK_SSH_KEY selects only that key for every SSH command", () => {
+  const calls: string[][] = [];
+  const connection = createConnection({ DECK: "deck", DECK_SSH_KEY: "/keys/deck" }, (_command, args) => {
+    calls.push(args);
+    return { code: 0, err: "" };
+  }, async () => {});
+  connection.ssh("deploy");
+  for (const args of calls) expect(args.slice(0, -2)).toEqual([...SSH_OPTIONS, "-i", "/keys/deck", "-o", "IdentitiesOnly=yes"]);
+  expect(sshOptions({})).toEqual(SSH_OPTIONS);
+});
+
+test("a refused key stops at once instead of waking an awake Deck", async () => {
+  let attempts = 0;
+  const connection = createConnection({ DECK: "wifi", DECK_HOSTS: "ethernet", DECK_WOL_MAC: "fixture" }, (_command, args) => {
+    attempts++;
+    return { code: 255, err: args.at(-2) === "wifi" ? "deck@wifi: Permission denied (publickey,password)." : "No route to host" };
+  }, async () => { throw new Error("unexpected retry"); });
+  await expect(connection.up(() => { throw new Error("unexpected wake"); }))
+    .rejects.toThrow("refused the SSH key: wifi: deck@wifi: Permission denied (publickey,password).; ethernet: No route to host; set DECK_SSH_KEY");
+  expect(attempts).toBe(2);
+});

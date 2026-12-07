@@ -39,7 +39,7 @@ export function tunnelIO(run) {
   };
 }
 
-export function createTunnel({ port, mcpPort, host, file }, io, sleep, say) {
+export function createTunnel({ port, mcpPort, host, file, ssh = SSH_OPTIONS }, io, sleep, say) {
   const ports = [...new Set([String(port), String(mcpPort)])];
   const current = () => {
     const record = io.read(file);
@@ -62,7 +62,7 @@ export function createTunnel({ port, mcpPort, host, file }, io, sleep, say) {
         if (await io.free(mcpPort)) forwarded.push(String(mcpPort));
         else say(`tunnel: MCP ${await busy(mcpPort)}; MCP reads that holder's device, not ${host}; scripts continue on ${port}`);
       }
-      const args = [...SSH_OPTIONS, "-N", "-o", "ExitOnForwardFailure=yes",
+      const args = [...ssh, "-N", "-o", "ExitOnForwardFailure=yes",
         ...forwarded.flatMap(p => ["-L", `127.0.0.1:${p}:localhost:8080`]), host];
       const record = { ...await io.start(args), ports: forwarded, host };
       io.write(file, record);
