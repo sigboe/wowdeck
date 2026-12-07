@@ -4,9 +4,9 @@ import { LaunchService, type LaunchWorld } from "./wow/launch/LaunchService";
 import { localLaunchWorld } from "./wow/launch/LaunchProcesses";
 import { InstallWow } from "./wow/install/InstallWow";
 import { WowFolders } from "./wow/install/WowFolders";
-import { CARD_DEVICES, cardName } from "./wow/installation/CardName";
+import { CARD_DEVICES, cardName } from "./wow/cards/CardName";
+import { Cards } from "./wow/cards/Cards";
 import { localPrefixRunner, localRunnerHost, steamClientFolder, type PrefixRunner } from "./wow/install/PrefixRunner";
-import { cardOut } from "./wow/launch/CardOut";
 import { resolveLaunchEntry } from "./wow/launch/LaunchEntries";
 import { LinkedGameList } from "./wow/installation/LinkedGames";
 import { detectPlayOwner } from "./wow/launch/PlayOwner";
@@ -53,9 +53,6 @@ import { availabilityProbe, REMOVABLE_MEDIA_ROOT, type AvailabilityProbeOptions 
 import { AvailabilityFollowUp } from "./wow/installation/AvailabilityFollowUp";
 import { watchMounts, type MountWatchOptions } from "./wow/installation/MountWatch";
 import { CardAdopt } from "./wow/install/CardAdopt";
-import { CardReady } from "./wow/install/CardReady";
-import { CardMove } from "./wow/install/CardMove";
-import { Serial } from "./wow/install/InstallCommon";
 import { Catalogue } from "./wow/catalogue/Catalogue";
 import { getGameTypeForClientType } from "./wow/utils/gametype";
 import { RecentErrorsBuffer } from "./diagnostics/RecentErrors";
@@ -407,9 +404,6 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     availabilityFollowUp.flipped(installation, availability));
 
   const steam = new InstallationDetector({ homeDir });
-  // Where removable drives mount, and the name WoWDeck shows for a card mounted there (GLOSSARY: Card).
-  const mediaRoot = config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT;
-  const nameOfCard = (mount: string) => cardName(mount, CARD_DEVICES);
   // Checked once: DroidDeck doesn't come or go within an engine's session.
   const playOwner = detectPlayOwner(config.systemRoot ?? "/");
   const linkedGames = new LinkedGameList(
@@ -419,6 +413,20 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     () => steam.steamShortcutAppIds(),
     playOwner,
   );
+  const shortcutReadBack = new ShortcutReadBack(() => steam.steamHomes());
+  const prefixRunner = config.prefixRunner ?? localPrefixRunner(localRunnerHost(homeDir, steam));
+  // The card module (ADR 0025): every card question is asked here, and every card record kept here.
+  const cards = new Cards({
+    store,
+    mediaRoot: config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT,
+    homeDir,
+    cardName: (mount) => cardName(mount, CARD_DEVICES),
+    runner: prefixRunner,
+    shortcuts: shortcutReadBack,
+    gettingReadyChanged: (list) => server.emit("install.cardsGettingReady", { cards: list }),
+    clock: config.availability?.clock,
+    timeoutMs: config.availability?.timeoutMs,
+  });
   const launchIcons = new LaunchIcons(dataDir, config.launchIconRead, config.launchIconRename, (change) => server.emit("launch.iconChanged", change));
   installationService.foundListeners.add(() => launchIcons.retryMissing());
   const launch = new LaunchService(
@@ -432,71 +440,18 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     (completion) => server.emit("launch.completed", completion),
     playOwner,
     // Only a linked game's page says which card to insert, as only its page launches.
-    async (appId) => linkedGames.isLinked(appId)
-      ? cardOut(appId, {
-        record: (id) => store.installWowCard(id),
-        reachable: async (path) => (await availability(path)) === "available",
-        cardName: nameOfCard,
-      })
-      : null,
+    async (appId) => (linkedGames.isLinked(appId) ? cards.out(appId) : null),
   );
-  const wowFolders = new WowFolders({
-    homeDir,
-    mediaRoot,
-    playOwner,
-    statfs,
-    devices: CARD_DEVICES,
-  });
-  const shortcutReadBack = new ShortcutReadBack(() => steam.steamHomes());
-  const prefixRunner = config.prefixRunner ?? localPrefixRunner(localRunnerHost(homeDir, steam));
-  // An adopted card's Battle.net, re-synced to this machine in the background (ADR 0025, #422).
-  const cardReady = new CardReady({
-    runner: prefixRunner,
-    cards: { find: (appId) => store.installWowCard(appId) },
-    pending: {
-      list: () => store.installWowCardsGettingReady(),
-      set: (appId, pending) => store.setInstallWowCardGettingReady(appId, pending),
-    },
-    reachable: async (path) => (await availability(path)) === "available",
-    changed: (cards) => server.emit("install.cardsGettingReady", { cards }),
-  });
-  // Card records change one at a time: a card's move and an adopt never undo each other's.
-  const cardRecords = new Serial();
+  const wowFolders = new WowFolders({ homeDir, playOwner, statfs, cards });
   // Adopt (ADR 0021, 0025): a card set up on another machine gets its shortcut here.
   const cardAdopt = new CardAdopt({
     playOwner,
-    mediaRoot,
-    homeDir,
-    cardName: nameOfCard,
-    cards: {
-      list: () => store.installWowCards(),
-      add: (appId, mount, cardId, name) => store.addInstallWowCard(appId, mount, cardId, name),
-      remove: (appId) => store.removeInstallWowCard(appId),
-    },
-    shortcuts: shortcutReadBack,
+    cards,
     link: async (appId, wowFolder) => {
       await installationService.link(homeDir, { appId, folder: wowFolder });
       server.emit("installations.changed", { installations: await installationService.listed() });
     },
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId) },
-    ready: cardReady,
-    serial: cardRecords,
-  });
-  // A card at a new mount path (ADR 0025, #423): its record, folder and installations follow it.
-  const cardMove = new CardMove({
-    mediaRoot,
-    homeDir,
-    cardName: nameOfCard,
-    cards: {
-      list: () => store.installWowCards(),
-      add: (appId, mount, cardId, name) => store.addInstallWowCard(appId, mount, cardId, name),
-    },
-    folders: { move: (moves) => store.moveInstallWowFolders(moves) },
-    installations: { move: (moves) => installationService.move(moves) },
-    // Called only once the engine is assembled (start, mounts), so installWow is there by then.
-    download: { move: (moves) => installWow.learn({ type: "moved", moves }) },
-    shortcuts: shortcutReadBack,
-    serial: cardRecords,
   });
   const installWow = new InstallWow({
     runner: prefixRunner,
@@ -506,14 +461,16 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       return client && join(client, "steamapps", "compatdata");
     },
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId), has: (appId) => store.installWowPrefixes().includes(appId) },
-    // A card's WoW folder Install WoW offers, or an adoptable card's: its shortcut points into the card's prefix.
-    // An adoptable card whose prefix the user can't write is neither.
-    card: async (folder) =>
-      (await cardAdopt.unwritable(folder)) ? null : ((await wowFolders.card(folder)) ?? (await cardAdopt.card(folder))),
-    cards: {
-      add: (appId, mount, cardId, name) => store.addInstallWowCard(appId, mount, cardId, name),
-      find: (appId) => store.installWowCard(appId),
+    // A card's WoW folder Install WoW offers, or an adoptable card's (also one whose shortcut the player
+    // removed): its shortcut points into the card's prefix. An adoptable card whose prefix the user can't
+    // write is neither: Install WoW offers any folder on a Linux-formatted card (WowFolders.card), so without
+    // this a read-only adoptable card would get a shortcut into a prefix Proton can't write.
+    card: async (folder) => {
+      const adoptable = (await cards.adoptable(true)).find((found) => found.folder === folder);
+      if (adoptable) return adoptable.writable ? adoptable : null;
+      return wowFolders.card(folder);
     },
+    cards,
     progress: (event) => server.emit("install.progress", event),
     completed: (event) => server.emit("install.setupCompleted", event),
     download: (event) => server.emit("install.download", event),
@@ -534,12 +491,15 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   });
   const clientSizes = new ClientSizes({ network, playOwner });
   const artwork = new ArtworkDownloads({ network, playOwner, shortcuts: shortcutReadBack });
+  // Every record holder of a path on a card hears where a card moved (#430), the client download too.
+  cards.moveListeners.add((moves) => store.moveInstallWowFolders([...moves]));
+  cards.moveListeners.add((moves) => installationService.move([...moves]));
+  cards.moveListeners.add((moves) => installWow.learn({ type: "moved", moves }));
   const deps: HandlerDeps = {
     installWow,
     wowFolders,
     cardAdopt,
-    cardReady,
-    cardMove,
+    cards,
     clientSizes,
     artwork,
     launch,
@@ -586,14 +546,9 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     await installWow.restore().catch(() => {
       console.error(JSON.stringify({ component: "install", restore: "failed" }));
     });
-    // A card relabelled while no engine ran: its records follow it before anything reads them.
-    await cardMove.follow().catch(() => {
-      console.error(JSON.stringify({ component: "install", cardMove: "failed" }));
-    });
-    // An adopted card's setup an earlier engine left going runs again, in the background.
-    await cardReady.resume().catch(() => {
-      console.error(JSON.stringify({ component: "install", cardReady: "resume_failed" }));
-    });
+    // A card relabelled while no engine ran follows it before anything reads its records; then an adopted
+    // card's setup an earlier engine left going runs again, in the background. Never throws.
+    await cards.start();
     // One health check at startup, not on every screen open; fire and
     // forget so a slow CurseForge never delays the first answer. The
     // bundled key reads "unvalidated" (a real, reportable state) until
@@ -657,7 +612,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     // a returning folder makes up for.
     const closeMounts = watchMounts(async () => {
       // A recorded card at a new mount path: its installations move before their availability is read.
-      await cardMove.follow().catch(() => {
+      await cards.follow().catch(() => {
         console.error(JSON.stringify({ component: "install", cardMove: "failed" }));
       });
       // A client download waiting for its card resumes now, not at the next gameplay report (#438).
@@ -665,10 +620,10 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       await installationService.recheck().catch(() => {});
       await availabilityFollowUp.settled();
       // A card set up on another machine came in: the frontend adopts it (ADR 0021, 0025).
-      const { cards } = await cardAdopt.adoptable().catch(() => ({ cards: [] }));
-      if (cards.length > 0) server.emit("install.adoptable", { cards });
+      const adoptable = await cardAdopt.adoptable().catch(() => ({ cards: [] }));
+      if (adoptable.cards.length > 0) server.emit("install.adoptable", adoptable);
       // Its shortcut still points at the old path: the frontend rewrites it.
-      const moved = await cardMove.moved().catch(() => ({ cards: [] }));
+      const moved = await cards.moved().catch(() => ({ cards: [] }));
       if (moved.cards.length > 0) server.emit("install.cardsMoved", moved);
     }, config.removableMedia);
     // A card mounted while the engine started, before the watch began, made no event: the download looks once (#438).

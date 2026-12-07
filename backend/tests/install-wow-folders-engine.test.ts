@@ -15,7 +15,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installHandlers } from "../src/api/handlers/install";
 import { JsonlServer } from "../src/bridge/jsonl";
+import { cardName } from "../src/wow/cards/CardName";
+import { Cards } from "../src/wow/cards/Cards";
 import { type DriveStats, FILESYSTEM, WowFolders } from "../src/wow/install/WowFolders";
+import { StateStore } from "../src/wow/storage/StateStore";
 import { subset } from "./helpers/subset";
 
 const GB = 1_000_000_000;
@@ -85,10 +88,24 @@ function card(name: string, type: number, free: number, { device = "sda1", label
   return at;
 }
 
+/** WowFolders over the fixture's drives, which the card module lists and names from the fixture's mount table and labels. */
+function wowFoldersOver(playOwner: "wowdeck" | "droiddeck" = "wowdeck"): WowFolders {
+  const cards = new Cards({
+    store: new StateStore(join(root, "state.json")),
+    mediaRoot: media,
+    homeDir: home,
+    cardName: (mount) => cardName(mount, devices),
+    runner: { run: async () => ({ status: "exited", code: 0 }) },
+    shortcuts: { find: async () => null },
+    gettingReadyChanged: () => {},
+  });
+  return new WowFolders({ homeDir: home, playOwner, statfs, cards });
+}
+
 type Answer = { result: Record<string, unknown> | null; error: { code: string; message: string } | null };
 
 function engine({ playOwner = "wowdeck" as "wowdeck" | "droiddeck" } = {}) {
-  const wowFolders = new WowFolders({ homeDir: home, mediaRoot: media, playOwner, statfs, devices });
+  const wowFolders = wowFoldersOver(playOwner);
   const call = async (method: string, params: unknown = {}) => {
     let response: { result?: unknown } = {};
     const rpc = new JsonlServer((line) => {
@@ -249,18 +266,23 @@ test("DroidDeck refuses both, since its store sets up WoW", async () => {
 });
 
 describe("the card a new Battle.net goes on (WowFolders.card, ADR 0025)", () => {
-  const wowFolders = () => new WowFolders({ homeDir: home, mediaRoot: media, playOwner: "wowdeck", statfs, devices });
+  const wowFolders = () => wowFoldersOver();
+  /** The card a folder is on, as its mount and name. */
+  const cardOf = async (folder: string) => {
+    const card = await wowFolders().card(folder);
+    return card && { mount: card.battleNet.mount, name: card.name };
+  };
 
-  test("a card's WoW folder the location page offers: the card's mount and its name", async () => {
+  test("a card's WoW folder the location page offers: the card's Battle.net at its mount, and its name", async () => {
     const mount = card("WoWCard", FILESYSTEM.ext4, 60 * GB);
 
-    expect(await wowFolders().card(join(mount, "World of Warcraft"))).toEqual({ mount, name: "WoWCard" });
+    expect(await cardOf(join(mount, "World of Warcraft"))).toEqual({ mount, name: "WoWCard" });
   });
 
   test("a folder the player picked elsewhere on a card is that card's too: a WoW folder on a card gets the card's Battle.net", async () => {
     const mount = card("WoWCard", FILESYSTEM.ext4, 60 * GB);
 
-    expect(await wowFolders().card(join(mount, "Games/World of Warcraft"))).toEqual({ mount, name: "WoWCard" });
+    expect(await cardOf(join(mount, "Games/World of Warcraft"))).toEqual({ mount, name: "WoWCard" });
   });
 
   test("the default folder, a folder a card refuses and a card the page leaves out are no card's", async () => {
@@ -269,9 +291,9 @@ describe("the card a new Battle.net goes on (WowFolders.card, ADR 0025)", () => 
     mkdirSync(join(mount, "Real"));
     symlinkSync(join(mount, "Real"), join(mount, "Linked"));
 
-    expect(await wowFolders().card(DEFAULT())).toBeNull();
-    expect(await wowFolders().card(join(mount, "Linked"))).toBeNull();
-    expect(await wowFolders().card(join(stick, "World of Warcraft"))).toBeNull();
-    expect(await wowFolders().card(join(stick, "Games/World of Warcraft"))).toBeNull();
+    expect(await cardOf(DEFAULT())).toBeNull();
+    expect(await cardOf(join(mount, "Linked"))).toBeNull();
+    expect(await cardOf(join(stick, "World of Warcraft"))).toBeNull();
+    expect(await cardOf(join(stick, "Games/World of Warcraft"))).toBeNull();
   });
 });

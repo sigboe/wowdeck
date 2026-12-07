@@ -4,21 +4,21 @@
  * record and the link once the frontend created the card's shortcut
  * (install.adopt), and the `install.adoptable` event after a mount. The
  * real engine over a temporary home, Steam folder and media folder: the
- * card is a folder there, with Battle.net's prefix, the marker and a WoW
- * client as Install WoW leaves them on another machine.
+ * card is the shared card fixture there, with Battle.net's prefix, the
+ * marker and a WoW client as Install WoW leaves them on another machine.
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import type { AdoptableCard, RpcEvent } from "../src/api/contracts";
 import { assembleEngine, configFromEnv, type EngineConfig } from "../src/engine";
 import type { ProtonRun, RunOutcome } from "../src/wow/install/PrefixRunner";
+import { card as cardOnDisk, CARD_ID, mediaWatch } from "./helpers/card";
 import { writeShortcuts } from "./helpers/steamShortcuts";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
-const CARD_ID = "5f0c1d2e-8a4b-4c6d-9e7f-0a1b2c3d4e5f";
 const APP_ID = 3434826859;
 /** Another machine's card name falls back to its device kind: the fixture's mount isn't in the mount table. */
 const NAME = "USB drive";
@@ -30,37 +30,6 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true });
   }
 });
-
-type Task = () => void | Promise<void>;
-
-/** Timers that run only when the test advances them. */
-function manualTimers() {
-  let now = 0;
-  const tasks = new Map<Task, number>();
-  return {
-    clock: {
-      setTimeout(task: Task, ms: number) {
-        tasks.set(task, now + ms);
-        return task;
-      },
-      clearTimeout(task: unknown) {
-        tasks.delete(task as Task);
-      },
-    },
-    async advance(ms: number) {
-      const until = now + ms;
-      for (;;) {
-        const next = [...tasks].sort(([, a], [, b]) => a - b)[0];
-        if (!next || next[1] > until) break;
-        tasks.delete(next[0]);
-        now = next[1];
-        await next[0]();
-        for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-      }
-      now = until;
-    },
-  };
-}
 
 interface CardSetup {
   /** The marker as written, or extra fields over a valid one; null: no marker. */
@@ -89,36 +58,12 @@ async function cardFixture(setup: CardSetup = {}) {
   const home = join(root, "home/deck");
   const steam = join(home, ".local/share/Steam");
   const data = join(root, "data");
-  const media = join(root, "run/media");
-  const userMedia = join(media, "deck");
-  const card = join(userMedia, "WoWCard");
-  const wowAt = setup.wowAt ?? "World of Warcraft";
-  const wowFolder = join(card, wowAt);
-  const prefix = join(card, "WoWDeck/prefix");
-  const write = (at: string) => {
-    const battleNet = join(at, "WoWDeck/prefix/pfx/drive_c/Program Files (x86)/Battle.net");
-    mkdirSync(battleNet, { recursive: true });
-    writeFileSync(join(battleNet, "Battle.net Launcher.exe"), "MZ");
-    if (setup.wowAt) {
-      const config = join(at, "WoWDeck/prefix/pfx/drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config");
-      mkdirSync(dirname(config), { recursive: true });
-      writeFileSync(config, JSON.stringify({ Client: { Install: { DefaultInstallPath: `W:/${setup.wowAt}` } } }));
-    }
-    const retail = join(at, wowAt, "_retail_");
-    mkdirSync(join(retail, "Interface/AddOns/RetailOnly"), { recursive: true });
-    writeFileSync(join(retail, "Interface/AddOns/RetailOnly/RetailOnly.toc"), "## Title: RetailOnly\n## Interface: 110002\n");
-    writeFileSync(join(retail, ".flavor.info"), "Product Flavor!STRING:0\nwow\n");
-    writeFileSync(join(at, wowAt, ".build.info"), "Product!STRING:0|Version!STRING:0\nwow|11.0.2\n");
-    if (setup.marker !== null) {
-      writeFileSync(
-        join(at, wowAt, "wowdeck.json"),
-        JSON.stringify({ branding: "world-of-warcraft-classic", artworkSet: "horde", prefix: relative(join(at, wowAt), join(at, "WoWDeck/prefix")), cardId: CARD_ID, ...setup.marker }),
-      );
-    }
-  };
-  const away = join(root, "away");
-  write(setup.out ? away : card);
-  mkdirSync(userMedia, { recursive: true });
+  const watch = mediaWatch(root);
+  const c = cardOnDisk({ root, marker: setup.marker, wowAt: setup.wowAt, clients: ["_retail_"], out: setup.out, watch });
+  // Where the card is first mounted: a relabel answers its new mount.
+  const card = c.mount;
+  const wowFolder = c.wowFolder;
+  const prefix = c.prefix;
   mkdirSync(steam, { recursive: true });
   mkdirSync(data, { recursive: true });
   if (setup.record) {
@@ -130,8 +75,6 @@ async function cardFixture(setup: CardSetup = {}) {
     writeFileSync(join(system, "usr/local/bin/droiddeck-store-launch"), "#!/bin/sh\n");
     chmodSync(join(system, "usr/local/bin/droiddeck-store-launch"), 0o755);
   }
-  const timers = manualTimers();
-  const watched = new Map<string, (name: string | null) => void>();
   const events: RpcEvent[] = [];
   // Proton stands in: each run waits until the test ends it (`finishRun`).
   const runs: ProtonRun[] = [];
@@ -154,14 +97,7 @@ async function cardFixture(setup: CardSetup = {}) {
       const message = JSON.parse(line) as RpcEvent;
       if ("event" in message) events.push(message);
     },
-    removableMedia: {
-      root: media,
-      clock: timers.clock,
-      watchDirectory: (path, onChange) => {
-        watched.set(path, onChange);
-        return { close: () => watched.delete(path) };
-      },
-    },
+    removableMedia: watch.removableMedia,
   };
   /** One engine over the fixture's folders, serving until `stop`. */
   async function boot() {
@@ -170,7 +106,7 @@ async function cardFixture(setup: CardSetup = {}) {
     let end!: () => void;
     const ended = new Promise<void>((resolve) => (end = resolve));
     const serving = engine.serve((async function* () { await ended; })());
-    for (let i = 0; i < 200 && !watched.has(userMedia); i++) await new Promise((r) => setImmediate(r));
+    await watch.ready(c.userMedia);
     return { engine, stop: async () => { end(); await serving; } };
   }
   let running = await boot();
@@ -193,10 +129,8 @@ async function cardFixture(setup: CardSetup = {}) {
     },
     /** Mount the card, as udisks does, and let the watch's checks run. */
     async insert() {
-      mkdirSync(dirname(card), { recursive: true });
-      write(card);
-      watched.get(dirname(card))?.(basename(card));
-      await timers.advance(10_000);
+      c.write();
+      await watch.settle();
     },
     state: () => JSON.parse(readFileSync(join(data, "state.json"), "utf8")),
     /** Every Proton run the engine started, oldest first. */
@@ -214,18 +148,13 @@ async function cardFixture(setup: CardSetup = {}) {
      * `tell: false` moves it with no event, as while the engine was stopped.
      */
     async relabel(label: string, { tell = true } = {}) {
-      const to = join(dirname(card), label);
-      renameSync(card, to);
-      if (tell) {
-        watched.get(dirname(card))?.(basename(card));
-        watched.get(dirname(card))?.(label);
-        await timers.advance(10_000);
-      }
+      const to = c.relabel(label, { tell });
+      if (tell) await watch.settle();
       return to;
     },
     /** Take the card out, as an unmount does, without a mount watch firing. */
     pull() {
-      rmSync(card, { recursive: true, force: true });
+      c.unmount({ tell: false });
     },
     /**
      * Stop the engine, as a plugin reload does, and start a new one over the

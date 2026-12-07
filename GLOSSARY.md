@@ -618,6 +618,8 @@ When the card turns up at a new mount path, after a relabel or in another mount
 order, its shortcut, installations, addon records and a client download into
 its WoW folder follow it; an installation keeps its id, and nothing is added at
 the new path.
+WoWDeck knows a card by its card id, not by its label or mount path: another
+card at the same path isn't that card, and counts as out.
 While the card is out, the shortcut stays in the library and WoWDeck's Play on
 its page reads "Insert card" with the card's name; pressing it starts nothing.
 _Avoid_: removable drive, external drive, SD (in UI text)

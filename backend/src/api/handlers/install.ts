@@ -10,9 +10,8 @@ export function installHandlers({
   clientSizes,
   artwork,
   cardAdopt,
-  cardReady,
-  cardMove,
-}: Pick<HandlerDeps, "installWow" | "shortcutReadBack" | "wowFolders" | "clientSizes" | "artwork" | "cardAdopt" | "cardReady" | "cardMove">) {
+  cards,
+}: Pick<HandlerDeps, "installWow" | "shortcutReadBack" | "wowFolders" | "clientSizes" | "artwork" | "cardAdopt" | "cards">) {
   return {
     "install.available": async () => installWow.available(),
     "install.battleNets": () => settle(() => installWow.battleNets()),
@@ -25,8 +24,8 @@ export function installHandlers({
     "install.cardBranding": ({ appId, branding }) => settle(() => installWow.cardBranding(appId, branding)),
     "install.adoptable": (params) => cardAdopt.adoptable(params?.findWow === true),
     "install.adopt": ({ appId, card, findWow }) => settle(() => cardAdopt.adopt(appId, card, findWow === true)),
-    "install.cardsGettingReady": async () => ({ cards: cardReady.cards() }),
-    "install.cardsMoved": () => cardMove.moved(),
+    "install.cardsGettingReady": async () => ({ cards: cards.gettingReady() }),
+    "install.cardsMoved": () => cards.moved(),
     "install.clients": () => settle(() => installWow.clients()),
     "install.setupJob": async () => ({ job: installWow.setupJob() }),
     "install.wowFolders": () => settle(() => wowFolders.list()),

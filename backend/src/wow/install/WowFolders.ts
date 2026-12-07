@@ -5,11 +5,11 @@
  * each. The frontend reads no path or filesystem itself (AGENTS.md rule 3).
  */
 
-import { readdir, realpath, stat } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { realpath, stat } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import type { PlayOwner, WowFolderChoice } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
-import { type CardDevices, cardName } from "../installation/CardName";
+import type { Cards, MountedCard } from "../cards/Cards";
 import { log, refuseOnDroidDeck, WOW_FOLDER } from "./InstallCommon";
 import { assertWowFolder, NotAFolder } from "./PartialClient";
 import { isFolder } from "./Shapes";
@@ -24,13 +24,11 @@ export interface DriveStats {
 
 export interface WowFoldersDeps {
   homeDir: string;
-  /** Where removable drives mount (/run/media). */
-  mediaRoot: string;
   playOwner: PlayOwner;
   /** node's statfs; throws for a path that isn't there. */
   statfs: (path: string) => Promise<DriveStats>;
-  /** Where a card's device and label are read (CARD_DEVICES). */
-  devices: CardDevices;
+  /** The drives mounted now and their names (the card module). */
+  cards: Pick<Cards, "mounts">;
 }
 
 /** statfs(2) magic numbers (linux/magic.h). */
@@ -59,9 +57,9 @@ export class WowFolders {
     const offered: Pick<WowFolderChoice, "folder" | "kind" | "card">[] = [
       { folder: join(this.deps.homeDir, "Games", WOW_FOLDER), kind: "default" },
     ];
-    for (const mount of await this.#mounts()) {
-      if (LINUX_FILESYSTEMS.has(await this.#filesystem(mount))) {
-        offered.push({ folder: join(mount, WOW_FOLDER), kind: "card", card: await cardName(mount, this.deps.devices) });
+    for (const { name, battleNet } of await this.deps.cards.mounts()) {
+      if (LINUX_FILESYSTEMS.has(await this.#filesystem(battleNet.mount))) {
+        offered.push({ folder: join(battleNet.mount, WOW_FOLDER), kind: "card", card: name });
       }
     }
     const choices: WowFolderChoice[] = [];
@@ -80,12 +78,12 @@ export class WowFolders {
 
   /**
    * The card a WoW folder `folder` is on, the one install.wowFolders offers
-   * or one the player picked (install.checkWowFolder): the card's mount and
-   * the name WoWDeck shows for it; null for a folder on internal storage,
+   * or one the player picked (install.checkWowFolder): the card's Battle.net
+   * and the name WoWDeck shows for it; null for a folder on internal storage,
    * on a drive not formatted for Linux, or one either call refuses. A WoW
    * folder on a card gets the card's own Battle.net (ADR 0025).
    */
-  async card(folder: string): Promise<{ mount: string; name: string } | null> {
+  async card(folder: string): Promise<MountedCard | null> {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
     if (!isFolder(folder)) return null;
     const usable = await refuseUnusable(folder).then(() => true, () => false);
@@ -102,10 +100,10 @@ export class WowFolders {
   }
 
   /** The card formatted for Linux with `folder` below its mount, with its name; null when none has. */
-  async #cardOf(folder: string): Promise<{ mount: string; name: string } | null> {
-    for (const mount of await this.#mounts()) {
-      if (!below(mount, folder) || !LINUX_FILESYSTEMS.has(await this.#filesystem(mount))) continue;
-      return { mount, name: await cardName(mount, this.deps.devices) };
+  async #cardOf(folder: string): Promise<MountedCard | null> {
+    for (const card of await this.deps.cards.mounts()) {
+      const mount = card.battleNet.mount;
+      if (below(mount, folder) && LINUX_FILESYSTEMS.has(await this.#filesystem(mount))) return card;
     }
     return null;
   }
@@ -114,16 +112,6 @@ export class WowFolders {
   async #drive(folder: string): Promise<Pick<WowFolderChoice, "exists" | "freeBytes">> {
     const probe = await nearestExisting(folder);
     return { exists: probe === folder, freeBytes: probe === null ? null : await this.#freeBytes(probe) };
-  }
-
-  /**
-   * Each drive mounted in the user's media folder (SteamOS:
-   * /run/media/<user>/<label>) or straight in the media folder (older
-   * SteamOS: /run/media/mmcblk0p1), by name. A folder there with nothing
-   * mounted sits on /run's tmpfs, so the filesystem check leaves it out.
-   */
-  #mounts(): Promise<string[]> {
-    return mediaMounts(this.deps.mediaRoot, this.deps.homeDir);
   }
 
   /** The filesystem's magic number of the drive at `path`; 0 when it can't be read. */
@@ -175,22 +163,4 @@ async function nearestExisting(path: string): Promise<string | null> {
     if (await stat(probe).then(() => true, () => false)) return probe;
     if (dirname(probe) === probe) return null;
   }
-}
-
-/**
- * Each folder a drive may be mounted at: in the user's media folder
- * (SteamOS: /run/media/<user>/<label>) or straight in the media folder
- * (older SteamOS: /run/media/mmcblk0p1), sorted. Not every one holds a
- * mounted drive: one with nothing mounted is an empty folder on /run's tmpfs.
- */
-export async function mediaMounts(mediaRoot: string, homeDir: string): Promise<string[]> {
-  const userMedia = join(mediaRoot, basename(homeDir));
-  const mounts = [...(await folders(userMedia)), ...(await folders(mediaRoot)).filter((path) => path !== userMedia)];
-  return mounts.sort();
-}
-
-/** The folders in `path`, not following links; none when it can't be read. */
-async function folders(path: string): Promise<string[]> {
-  const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
-  return entries.filter((entry) => entry.isDirectory()).map((entry) => join(path, entry.name));
 }

@@ -55,6 +55,20 @@ created:
   taken missed a card shortcut made before the internal one. Renaming the
   older shortcut then would change a name the player already sees.
 
+WoWDeck has one rule for whether a card is in (#439): the marker on the
+mount where it last saw the card carries the recorded card id and names
+the card's own prefix. Play's "Insert card", getting a card ready after a
+restart, the existing Battle.nets Install WoW offers, the marker's branding
+and the client download all use it. Before, each of them had its own check:
+two checked that the card's prefix could be reached, one that its mount
+folder existed, and two read the marker again. Another card at the same
+path, with a prefix of its own, passed the first three, and Play would
+start that card's Battle.net. A record from before card ids names no card
+to find, so that card never counts as in. Only builds from before markers
+wrote such records. The read gets 2 s, as an installation's availability
+check does: a card pulled without unmounting can leave a mount whose reads
+block, and then the card counts as out.
+
 WoWDeck still never removes or hides a shortcut. While the card is out its
 shortcut stays in the library, as Steam games on a removed SD card do, and
 WoWDeck's Play reads "Insert card". If the player removes the card's

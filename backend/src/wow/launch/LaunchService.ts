@@ -73,7 +73,7 @@ export class LaunchService {
      * entry, so nothing is read, started or asked.
      */
     private readonly playOwner: PlayOwner,
-    /** The card the shortcut belongs to while it is out (CardOut.ts); none when absent. */
+    /** The card the shortcut belongs to while it is out (Cards.out); none when absent. */
     private readonly cardOutOf: (appId: number) => Promise<CardOut | null> = async () => null,
   ) {}
 

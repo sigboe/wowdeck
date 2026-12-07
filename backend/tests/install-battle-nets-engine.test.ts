@@ -12,6 +12,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configFromEnv, startEngine } from "../src/engine";
+import { card } from "./helpers/card";
 import { writeProductDb } from "./helpers/productDb";
 import { writeShortcuts, type ShortcutFixture } from "./helpers/steamShortcuts";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
@@ -207,11 +208,9 @@ describe("the player's existing Battle.net (install.useBattleNet)", () => {
 });
 
 describe("a card's own Battle.net (ADR 0025)", () => {
-  const CARD_ID = "5f0c1d2e-8a4b-4c6d-9e7f-0a1b2c3d4e5f";
-
   /**
-   * A card Install WoW set up on this machine, mounted in the fixture's
-   * media folder: Battle.net in `<card>/WoWDeck/prefix`, the marker in its
+   * A card Install WoW set up on this machine (the shared card fixture),
+   * mounted in the fixture's media folder: Battle.net in `<card>/WoWDeck/prefix`, the marker in its
    * WoW folder, its shortcut in Steam, and the machine's record of it in
    * the engine's state file, as Install WoW leaves them.
    */
@@ -221,19 +220,11 @@ describe("a card's own Battle.net (ADR 0025)", () => {
     const home = join(root, "home");
     const steam = join(home, ".local/share/Steam");
     const data = join(root, "data");
-    const card = join(root, "run/media/deck/WoWCard");
-    const wowFolder = join(card, "World of Warcraft");
-    const prefix = join(card, "WoWDeck/prefix");
-    mkdirSync(join(prefix, "pfx/drive_c/Program Files (x86)/Battle.net"), { recursive: true });
-    writeFileSync(join(prefix, "pfx/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"), "MZ");
-    mkdirSync(wowFolder, { recursive: true });
-    const written = typeof marker === "string"
-      ? marker
-      : JSON.stringify({ branding: "world-of-warcraft", artworkSet: "main", prefix: "../WoWDeck/prefix", cardId: CARD_ID, ...marker });
-    writeFileSync(join(wowFolder, "wowdeck.json"), written);
-    writeShortcuts(steam, [{ appId: SPIKE, name: "World of Warcraft", exe: join(prefix, "pfx/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"), launchOptions: `STEAM_COMPAT_DATA_PATH="${prefix}" %command%` }]);
+    const c = card({ root, marker: typeof marker === "string" ? marker : { branding: "world-of-warcraft", artworkSet: "main", ...marker } });
+    const { wowFolder, prefix } = c;
+    writeShortcuts(steam, [{ appId: SPIKE, name: "World of Warcraft", exe: c.launcher, launchOptions: c.launchOptions }]);
     mkdirSync(data, { recursive: true });
-    const installWowCards = [{ appId: SPIKE, mount: card, cardId: CARD_ID, ...record }];
+    const installWowCards = [{ ...c.record(SPIKE), ...record }];
     writeFileSync(join(data, "state.json"), JSON.stringify({ installations: [], addons: [], settings: {}, installWowCards }));
     const start = async () =>
       startEngine({
@@ -243,7 +234,7 @@ describe("a card's own Battle.net (ADR 0025)", () => {
         now: () => Date.UTC(2026, 11, 5),
         out: () => {},
       });
-    return { root, steam, card, wowFolder, prefix, engine: await start(), start };
+    return { root, steam, card: c.mount, wowFolder, prefix, engine: await start(), start };
   }
 
   test("is offered with its card's WoW folder and the clients its product.db has, and still after an engine restart", async () => {

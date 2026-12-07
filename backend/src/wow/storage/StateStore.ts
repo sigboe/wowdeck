@@ -13,7 +13,7 @@ import { AddonRecords, type AddonCommitEvidence, type AddonRecordsState, normali
 import { realStageFs, type FsStage, type StageFs } from "../fs/StageFs";
 import { UNREADABLE_STATE_MARKER } from "../addons/TransactionMarker";
 import { readSavedDownload, type SavedDownload } from "../install/ClientDownload";
-import type { FolderMove } from "../install/CardMove";
+import type { FolderMove } from "../cards/Cards";
 import { isShortcutAppId } from "../install/Shapes";
 
 /** One settings write: the settings before and after it. */
@@ -62,7 +62,7 @@ export interface EngineState {
   installWowCards?: InstallWowCard[];
   /**
    * The adopted cards' shortcuts whose Battle.net WoWDeck is still getting
-   * ready (CardReady): an engine that stops mid-setup runs it again at its
+   * ready (Cards): an engine that stops mid-setup runs it again at its
    * next start. Absent when none is.
    */
   installWowCardsGettingReady?: number[];
@@ -227,7 +227,7 @@ export class StateStore {
   }
 
   /**
-   * Move the WoW folders a card took to a new mount path (CardMove): each
+   * Move the WoW folders a card took to a new mount path (Cards.follow): each
    * folder `from`, or one below it, is recorded at `to` instead, all at
    * once, so two cards that swapped paths swap their folders.
    */
