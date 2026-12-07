@@ -9,7 +9,7 @@
 import type { FoundInstallation, Installation, InstallationAvailability, InstallationPreferences } from "../../api/contracts";
 import type { RemovedInstallation, WowInstallation } from "../models";
 import { movedPath, type StateStore } from "../storage/StateStore";
-import type { FolderMove } from "../install/CardMove";
+import type { FolderMove } from "../cards/Cards";
 import { InstallationUnavailableError, NotFoundError, ValidationError } from "../errors";
 import { join } from "node:path";
 import { isDirectory } from "../fs/safe-fs";
@@ -229,7 +229,7 @@ export class InstallationService {
   }
 
   /**
-   * A card at a new mount path (CardMove): every installation, kept or
+   * A card at a new mount path (Cards.follow): every installation, kept or
    * removed, in one of the `moves`' folders is at the new path from now on.
    * It keeps its id, so its addon records, selection and links stay with
    * it, and detection at the new path finds it, not a new one (#idAt).

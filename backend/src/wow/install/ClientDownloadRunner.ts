@@ -17,7 +17,8 @@ import type { BlizzardRegion, DownloadAction, GameplayReport, InstallDownload, P
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClient } from "../clients";
 import { AgentHelper } from "./AgentHelper";
-import type { FolderMove } from "./CardMove";
+import type { CardBattleNet } from "../cards/CardBattleNet";
+import type { Cards, FolderMove } from "../cards/Cards";
 import {
   agentDownloading,
   downloadActions,
@@ -90,6 +91,8 @@ export interface ClientDownloadDeps {
    * (null once it ended), `load` once at start.
    */
   saved: { load(): SavedDownload | null; save(saved: SavedDownload | null): void };
+  /** The card a card Battle.net's shortcut belongs to, and whether it is in (the card module, ADR 0025). Absent: none is. */
+  cards?: Pick<Cards, "of" | "out">;
 }
 
 /** The Agent helper as InstallWow lends it to the download. */
@@ -108,10 +111,6 @@ export interface AgentAccess {
   through<T>(agent: RunningAgent, work: () => Promise<T>): Promise<T>;
   /** The shortcut's compat data folder; throws "steam_missing" when no Steam is found. */
   compatData(appId: number): Promise<string>;
-  /** The mount of the card the shortcut's Battle.net is on (ADR 0025); null for one on internal storage. */
-  card(appId: number): string | null;
-  /** The name of that card, as WoWDeck shows it (GLOSSARY: Card); null for none, or a record from before names. */
-  cardName(appId: number): string | null;
 }
 
 /** A folder there now (through a link too); false for anything else or nothing. */
@@ -177,8 +176,8 @@ const FIRST_REPORT_WAIT_MS = 60_000;
  */
 export interface RunningAgent {
   appId: number;
-  /** The mount of the card whose Battle.net this is (ADR 0025); null for one on internal storage. */
-  card: string | null;
+  /** The card Battle.net this is (ADR 0025); null for one on internal storage. */
+  card: CardBattleNet | null;
   helper: AgentHelper | null;
   forms: Map<string, { folder: string; region: BlizzardRegion | null }>;
 }
@@ -217,7 +216,7 @@ export interface DownloadTarget {
  * - "mounts": the engine's mount watcher saw a drive mounted or unmounted
  *   (MountWatch). Which drive isn't said: the download's WoW folder is
  *   looked at again (#438).
- * - "moved": a card is in at a new mount path (CardMove, #430).
+ * - "moved": a card is in at a new mount path (Cards.follow, #430).
  */
 export type OutsideFact =
   | { type: "gameplay"; report: GameplayReport }
@@ -308,7 +307,7 @@ export class ClientDownloadRunner {
     const folderLost = saved.folderLost || (saved.phase !== "paused" && download.pausedBy === "wow_folder");
     const target = { wowFolder: saved.folder, clientFolder: client!.folder, existed: saved.existed, sharedExisted: saved.sharedExisted, folderLost };
     this.#recoveries = 0;
-    this.#wowFolder = wowFolderMissing ? { there: false, card: this.agents.cardName(saved.appId) } : { there: true };
+    this.#wowFolder = wowFolderMissing ? { there: false, card: this.#cardName(saved.appId) } : { there: true };
     this.#publish(download, target);
     log({ restore: download.phase, client: download.versionUid, code: download.error?.code });
     void this.#carryOn(download);
@@ -320,8 +319,8 @@ export class ClientDownloadRunner {
    * then waits for the card's WoW folder, as for any card out.
    */
   async #battleNetGone(saved: SavedDownload): Promise<EngineError | null> {
-    const card = this.agents.card(saved.appId);
-    if (card !== null && !(await isDirectory(card))) return null;
+    const cards = this.deps.cards;
+    if (cards?.of(saved.appId) && (await cards.out(saved.appId))) return null;
     const compatData = await this.agents.compatData(saved.appId).catch(() => null);
     if (!compatData || !(await isDirectory(join(compatData, ...BATTLE_NET_DIR)))) {
       return new EngineError("battle_net_gone", "Battle.net, which the download ran in, is gone");
@@ -351,8 +350,13 @@ export class ClientDownloadRunner {
     if (JSON.stringify(this.#shown().actions) !== before) this.deps.download(this.#shown());
   }
 
+  /** The name of the card the shortcut's Battle.net is on, as WoWDeck shows it (GLOSSARY: Card); null for none, or a record from before names. */
+  #cardName(appId: number): string | null {
+    return this.deps.cards?.of(appId)?.name ?? null;
+  }
+
   #wowFolderNow(there: boolean): WowFolderNow {
-    return there ? { there } : { there, card: this.agents.cardName(this.#download!.appId) };
+    return there ? { there } : { there, card: this.#cardName(this.#download!.appId) };
   }
 
   /**
@@ -461,7 +465,7 @@ export class ClientDownloadRunner {
   }
 
   /**
-   * A card at a new mount path (CardMove, #430): a download whose WoW
+   * A card at a new mount path (Cards.follow, #430): a download whose WoW
    * folder is in one of `moves` follows it, saved and announced, whatever
    * its phase while it runs, so a resume and the folder's own check look
    * at the new path. The card's prefix follows through the card's record.

@@ -4,9 +4,9 @@
  * with, and the refusals every request starts with.
  */
 
-import { relative } from "node:path";
 import { AGENT_HANDOFF_CODES, type PlayOwner } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
+import type { CardBattleNet } from "../cards/CardBattleNet";
 import { type InstallableWowClient, installableWowClient } from "../clients";
 
 /** The WoW folder's name, as Battle.net names it: the default one and the one at the top of a card. */
@@ -18,15 +18,13 @@ export const BATTLE_NET_CONFIG = ["pfx", "drive_c", "users", "steamuser", "AppDa
 
 /**
  * A host folder as the Agent in a Battle.net's prefix sees it. In a card's
- * Battle.net (on the card mounted at `card`, ADR 0025), a folder on the
- * card is on the prefix's W: drive, which links to the card's root, so
- * `<card>/World of Warcraft` is `W:/World of Warcraft` at any mount path.
- * Anything else is on Wine's Z: drive, the host's root.
+ * Battle.net (`card`, ADR 0025), a folder on the card is on the prefix's W:
+ * drive (CardBattleNet.onWDrive), so `<card>/World of Warcraft` is
+ * `W:/World of Warcraft` at any mount path. Anything else is on Wine's Z:
+ * drive, the host's root.
  */
-export function agentFolder(folder: string, card: string | null): string {
-  const onCard = card === null ? null : relative(card, folder);
-  if (onCard && !onCard.startsWith("..") && !onCard.startsWith("/")) return `W:/${onCard}`;
-  return `Z:${folder}`;
+export function agentFolder(folder: string, card: CardBattleNet | null): string {
+  return card?.onWDrive(folder) ?? `Z:${folder}`;
 }
 
 /** Structured, with no token and no path (AGENTS.md rule 8). */
@@ -59,20 +57,4 @@ export function installableClient(versionUid: unknown): InstallableWowClient {
   const client = installableWowClient(versionUid);
   if (!client) throw new EngineError("not_installable", "Not a WoW client Install WoW can download");
   return client;
-}
-
-/**
- * Work that runs one at a time, in the order it was asked for: a later
- * run waits for the one before it, whether that one succeeded or failed.
- * CardMove and CardAdopt share one, so neither writes card records the
- * other read before a change (ADR 0025).
- */
-export class Serial {
-  #tail: Promise<unknown> = Promise.resolve();
-
-  run<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.#tail.then(work, work);
-    this.#tail = next.catch(() => undefined);
-    return next;
-  }
 }

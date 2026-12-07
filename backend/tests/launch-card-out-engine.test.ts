@@ -1,9 +1,9 @@
 /**
  * Play while a card is out (#420, ADR 0025): `launch.state` on the real
  * engine names the card a card Battle.net's shortcut belongs to while that
- * card's prefix can't be reached, so Play can read "Insert card". A
- * shortcut on internal storage never gets a card. The card is a folder the
- * test removes and puts back, as an unmount and a mount do.
+ * card isn't in (Cards.out), so Play can read "Insert card". A
+ * shortcut on internal storage never gets a card. The card is the shared
+ * card fixture, which the test unmounts and mounts again.
  */
 
 import { afterEach, expect, test } from "bun:test";
@@ -11,12 +11,12 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configFromEnv, startEngine } from "../src/engine";
+import { card } from "./helpers/card";
 import { writeShortcuts } from "./helpers/steamShortcuts";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
 const CARD_APP = 3434826859;
 const HOME_APP = 3434826860;
-const CARD_ID = "4f3c2a10-8b7e-4d5f-9a21-6c0e1d2b3a4f";
 const LAUNCHER = "pfx/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe";
 
 const roots: string[] = [];
@@ -35,15 +35,15 @@ async function fixture({ record = {} as Record<string, unknown>, linked = true, 
   const home = join(root, "home");
   const steam = join(home, ".local/share/Steam");
   const data = join(root, "data");
-  const card = join(root, "run/media/deck/WoWCard");
-  const prefix = join(card, "WoWDeck/prefix");
+  // Out when the engine starts.
+  const c = card({ root, out: true });
   const homePrefix = join(steam, "steamapps/compatdata", String(HOME_APP));
   writeShortcuts(steam, [
     {
       appId: CARD_APP,
       name: "World of Warcraft (WoWCard)",
-      exe: join(prefix, LAUNCHER),
-      launchOptions: `STEAM_COMPAT_DATA_PATH="${prefix}" %command%`,
+      exe: c.launcher,
+      launchOptions: c.launchOptions,
     },
     { appId: HOME_APP, name: "World of Warcraft", exe: join(homePrefix, LAUNCHER), launchOptions: "" },
   ]);
@@ -59,7 +59,7 @@ async function fixture({ record = {} as Record<string, unknown>, linked = true, 
           { appId: HOME_APP, name: "World of Warcraft" },
         ],
       },
-      installWowCards: [{ appId: CARD_APP, mount: card, cardId: CARD_ID, name: "WoWCard", ...record }],
+      installWowCards: [{ ...c.record(CARD_APP, "WoWCard"), ...record }],
     }),
   );
   const system = join(root, "system");
@@ -79,8 +79,8 @@ async function fixture({ record = {} as Record<string, unknown>, linked = true, 
   return {
     root,
     engine,
-    insert: () => mkdirSync(join(prefix, "pfx"), { recursive: true }),
-    takeOut: () => rmSync(card, { recursive: true, force: true }),
+    insert: () => c.mountAt(),
+    takeOut: () => c.unmount(),
     state: (appId = CARD_APP) => engine.call("launch.state", { appId }),
   };
 }
