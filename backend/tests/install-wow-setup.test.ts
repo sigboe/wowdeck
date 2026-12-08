@@ -144,7 +144,9 @@ function engine({
       };
       if (!check()) listeners.push(check);
     });
-  return {
+  const e = {
+    /** A run was published and hasn't ended: it carries on after the test unless the test waits. */
+    running: () => published.length > 0 && !published.some((run) => run.ended !== null),
     /** Start through the new Battle.net (install.run): `REQUEST`, changed by `request`. */
     start: (request: Record<string, unknown> = {}) => call("install.run", { ...REQUEST, ...request }),
     /** The setup is over: it failed, or the run went on to its Agent step. */
@@ -156,14 +158,23 @@ function engine({
     steps,
     fetched,
   };
+  last = e;
+  return e;
 }
+
+/** The test's engine, whose run afterEach lets finish. */
+let last: { running: () => boolean; ended: () => Promise<InstallRunState> } | null = null;
 
 beforeEach(() => {
   rmSync(ROOT, { recursive: true, force: true });
   mkdirSync(COMPAT, { recursive: true });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // A run a test left on its Agent step goes on to its handoff; ended here, it can't
+  // reach into the next test's prefix (CI, 2026-12-08: the next test found it there).
+  if (last?.running()) await last.ended();
+  last = null;
   rmSync(ROOT, { recursive: true, force: true });
 });
 
