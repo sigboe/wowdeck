@@ -17,10 +17,13 @@ import { newRun, runAt, runEnded } from "../../backend/src/wow/install/InstallRu
 export function runStates(request: InstallRunRequest, onCard = false) {
   const first = newRun(request, onCard);
   return {
-    /** install.run's answer: the run on its Agent step. */
+    /** install.run's answer: the run on its first step (a new Battle.net's setup, else the Agent). */
     first,
     at: (step: InstallRunStep): InstallRunState => runAt(first, step),
-    ended: (end: InstallRunEnd, step: InstallRunStep = "download"): InstallRunState =>
-      runEnded(runAt(first, step), end),
+    ended: (
+      end: InstallRunEnd,
+      step: InstallRunStep = "download",
+      error: InstallRunState["error"] = null,
+    ): InstallRunState => runEnded(runAt(first, step), end, error),
   };
 }

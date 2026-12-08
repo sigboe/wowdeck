@@ -15,8 +15,7 @@ import type {
   WowFolderChoice,
 } from "../backend/src/api/contracts";
 import { preselectedBranding } from "../backend/src/wow/install/Brandings";
-import { battleNetSetup, type BattleNetSetup } from "./battleNetSetup";
-import { battleNetShortcut } from "./battleNetShortcut";
+import { battleNetShortcut, type ShortcutRequest, type ShortcutResult } from "./battleNetShortcut";
 import { blizzardLocale, blizzardRegion } from "./blizzardLocale";
 import { systemClock, type Clock } from "./clock";
 import { engine, type EventRouter } from "./engineLink";
@@ -113,8 +112,11 @@ export interface InstallWowDeps {
   /** The engine's events: the install run's changes. */
   events: Pick<EventRouter, "on">;
   clock: Clock;
-  /** Battle.net's setup, which Start runs first. */
-  setup: BattleNetSetup;
+  /** A new Battle.net's Steam shortcut, which Start creates before the run (battleNetShortcut, ADR 0021). */
+  shortcut: {
+    create(request: ShortcutRequest): Promise<ShortcutResult>;
+    remove(appId: number): void;
+  };
   /** Start Battle.net's shortcut through Steam (the handoff); false when Steam couldn't. */
   openBattleNet: (appId: number) => boolean;
   /**
@@ -135,7 +137,7 @@ export function createInstallWow({
   rpc,
   events,
   clock,
-  setup,
+  shortcut,
   openBattleNet,
   renameShortcut,
   fillArtwork,
@@ -228,7 +230,7 @@ export function createInstallWow({
   const run = createInstallRun({
     rpc,
     events,
-    setup,
+    shortcut,
     rename: renameShortcut,
     artwork: fillArtwork,
     toast,
@@ -360,7 +362,6 @@ export function createInstallWow({
     clientSize,
     battleNets,
     locale,
-    setup,
     run,
     room,
     taken,
@@ -377,9 +378,9 @@ export function createInstallWow({
     attach: (): Promise<void> => run.attach(),
 
     /**
-     * Start: set up a new Battle.net, its shortcut named after the branding
-     * the client preselects, or take the chosen one; then start the client
-     * download (installRun). Does nothing until `canStart`.
+     * Start: the engine's run (installRun) through the chosen Battle.net,
+     * or a new one set up in a shortcut named after the branding the client
+     * preselects. Does nothing until `canStart`.
      */
     async start(): Promise<void> {
       const client = chosenClient();
@@ -388,7 +389,8 @@ export function createInstallWow({
       const battleNet = battleNetChoice();
       if (!canStart() || !client || !folder || !inferred || !battleNet) return;
       await run.start({
-        download: { versionUid: client.versionUid, folder: folder.folder },
+        versionUid: client.versionUid,
+        folder: folder.folder,
         branding: preselectedBranding(client.versionUid),
         lang: inferred.lang,
         region: inferred.region,
@@ -521,7 +523,7 @@ export const installWow = createInstallWow({
   rpc: engine.rpc,
   events: engine.events,
   clock: systemClock,
-  setup: battleNetSetup,
+  shortcut: battleNetShortcut,
   openBattleNet: (appId) => battleNetShortcut.start(appId),
   renameShortcut: (appId, name, card) => battleNetShortcut.rename(appId, name, card),
   fillArtwork: (appId, branding) => shortcutArtwork.fill(appId, branding),
