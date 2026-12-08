@@ -23,7 +23,6 @@ import {
   CUSTOM_ARTWORK_SLOTS,
   type ArtworkImage,
   type ArtworkSlot,
-  type CustomArtworkSlot,
   type PlayOwner,
   type ShortcutBranding,
 } from "../../api/contracts";
@@ -45,8 +44,9 @@ import type { ShortcutReadBack } from "./ShortcutReadBack";
 
 const TIMEOUT_MS = 60_000;
 
-function isCustomArtworkSlot(value: unknown): value is CustomArtworkSlot {
-  return (CUSTOM_ARTWORK_SLOTS as readonly unknown[]).includes(value);
+/** A slot install.artwork hands out: the custom artwork slots, and the icon to show. */
+function isArtworkSlot(value: unknown): value is ArtworkSlot {
+  return value === "icon" || (CUSTOM_ARTWORK_SLOTS as readonly unknown[]).includes(value);
 }
 
 export interface ArtworkDownloadsDeps {
@@ -64,11 +64,12 @@ export class ArtworkDownloads {
   /** install.artwork (contracts.ts). Throws an EngineError naming the failure. */
   async image(branding: unknown, slot: unknown): Promise<{ image: ArtworkImage }> {
     const set = this.setOf(branding);
-    if (!set || !isCustomArtworkSlot(slot)) {
+    if (!set || !isArtworkSlot(slot)) {
       throw new EngineError("invalid_request", "Not an artwork slot of a branding's set");
     }
     const pin = set[slot];
-    const format = pinned(pin, slot, ["png", "jpg"]);
+    // The icon is a PNG, as install.icon saves it.
+    const format = pinned(pin, slot, slot === "icon" ? ["png"] : ["png", "jpg"]);
     const bytes = await this.download(pin, slot, format);
     return { image: { slot, format, base64: Buffer.from(bytes).toString("base64") } };
   }

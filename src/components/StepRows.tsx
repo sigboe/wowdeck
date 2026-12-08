@@ -25,35 +25,33 @@ export function elapsedText(seconds: number): string {
 }
 
 /**
- * How long the current step has worked, counted from when this row first
- * showed it, so a long step (Battle.net's own setup) reads as moving rather
- * than stuck. A reopened wizard counts again from 0:00.
+ * The current step's line: its own progress where the engine reads one
+ * (Battle.net's install, from the Agent's log), the percent and time left;
+ * otherwise how long it has worked, counted from when this row first
+ * showed it, so a long step reads as moving rather than stuck (a reopened
+ * wizard counts again from 0:00). A bar sits under it either way, moving
+ * until there is a percent and then filling, so the row keeps one height
+ * when the percent arrives (owner, 2026-12-08: the row grew and shifted
+ * the rows under it).
  */
-function Working() {
+function Current({ progress }: { progress: SetupProgress | null }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const started = Date.now();
     const timer = setInterval(() => setSeconds((Date.now() - started) / 1000), 1000);
     return () => clearInterval(timer);
   }, []);
-  return <span style={descriptionStyle}>Working… {elapsedText(seconds)}</span>;
-}
-
-/**
- * The current step's own progress, where the engine reads one (Battle.net's
- * install, from the Agent's log): the percent and time left over Steam's
- * progress bar, in place of the clock.
- */
-function Measured({ progress }: { progress: SetupProgress }) {
-  const facts = [
-    `${progress.percent}%`,
-    ...(progress.secondsLeft === null ? [] : [timeLeft(progress.secondsLeft)]),
-  ];
+  const text = progress
+    ? [
+        `${progress.percent}%`,
+        ...(progress.secondsLeft === null ? [] : [timeLeft(progress.secondsLeft)]),
+      ].join(" · ")
+    : `Working… ${elapsedText(seconds)}`;
   return (
     <span style={{ ...descriptionStyle, display: "block" }}>
-      {facts.join(" · ")}
+      {text}
       <span style={{ display: "block", marginTop: "4px" }}>
-        <ProgressBar nProgress={progress.percent} />
+        {progress ? <ProgressBar nProgress={progress.percent} /> : <ProgressBar indeterminate />}
       </span>
     </span>
   );
@@ -61,7 +59,8 @@ function Measured({ progress }: { progress: SetupProgress }) {
 
 /**
  * Steps in the order they run: done ones carry Steam's green check, the
- * current one works with a spinner and a clock, later ones are blank. The
+ * current one works with a spinner, its line and a bar (Current), later
+ * ones are blank. The
  * rows are information only, so none takes focus: the modal's footer
  * holds its actions. Install WoW's run page shows a new Battle.net's setup
  * steps and the run's own this way.
@@ -86,13 +85,7 @@ export function StepRows({
         >
           <Field
             label={label}
-            description={
-              index !== current ? undefined : progress ? (
-                <Measured progress={progress} />
-              ) : (
-                <Working key={step} />
-              )
-            }
+            description={index === current ? <Current key={step} progress={progress} /> : undefined}
           >
             {index < current && (
               <RowGlyph>

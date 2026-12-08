@@ -86,6 +86,10 @@ export interface BrandingChoice {
   branding: ShortcutBranding;
   /** The branding's name, with the faction where it has two sets. */
   label: string;
+  /** The branding's name alone: the shortcut's name in Steam's library. */
+  name: string;
+  /** The set's faction where the branding has two; null otherwise. */
+  faction: "Alliance" | "Horde" | null;
 }
 
 /** The branding page's rows, one per branding and set, in catalogue order. */
@@ -94,6 +98,8 @@ export function brandingChoices(): BrandingChoice[] {
     b.sets.map((set) => ({
       branding: { branding: b.id, set: set.id },
       label: set.faction ? `${b.name} (${set.faction})` : b.name,
+      name: b.name,
+      faction: set.faction,
     })),
   );
 }

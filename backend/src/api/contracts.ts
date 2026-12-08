@@ -1183,10 +1183,11 @@ export type ArtworkSlot = CustomArtworkSlot | "icon";
 /**
  * One artwork image as install.artwork hands it over: the file's bytes in
  * base64, and its format as `SetCustomArtworkForApp` takes it. Data only,
- * never run (AGENTS.md rule 6).
+ * never run (AGENTS.md rule 6). The icon is only ever shown (the branding
+ * page); Steam takes a shortcut's icon from install.icon's file.
  */
 export type ArtworkImage = {
-  slot: CustomArtworkSlot;
+  slot: ArtworkSlot;
   format: "png" | "jpg";
   base64: string;
 };
@@ -1978,9 +1979,11 @@ export interface MethodMap {
    * Only the catalogue's URLs are fetched, with no API key. The bytes must
    * be an image of the type the catalogue pins (PNG or JPEG, by its magic
    * bytes) and at most 10 MiB; they come back as data for the frontend to
-   * hand to Steam, never run. Nothing is kept: each call downloads again.
+   * hand to Steam or show, never run. `slot` "icon" is for showing only
+   * (the branding page's rows; install.icon saves a shortcut's). Nothing is
+   * kept: each call downloads again.
    * `error.code`: "invalid_request" (a set the branding doesn't have, or not
-   * a CustomArtworkSlot), "not_on_droiddeck", "artwork_vanished" (the CDN
+   * an ArtworkSlot), "not_on_droiddeck", "artwork_vanished" (the CDN
    * answered 4xx: the file is gone; `make check-artwork` reports it),
    * "artwork_unreachable" (no answer, a 5xx or 429, after retries) or
    * "artwork_unexpected" (not an image of the pinned type, or too large;
@@ -1988,7 +1991,7 @@ export interface MethodMap {
    * defect, and nothing is fetched).
    */
   "install.artwork": {
-    params: { branding: ShortcutBranding; slot: CustomArtworkSlot };
+    params: { branding: ShortcutBranding; slot: ArtworkSlot };
     result: Settled<{ image: ArtworkImage }>;
   };
 

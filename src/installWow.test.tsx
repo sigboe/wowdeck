@@ -723,12 +723,25 @@ const greyedRows = () =>
     (row) => row.querySelector("b")?.textContent,
   );
 
+/** Answer the figure the client page asked for its preselected client, Retail. */
+const answerPreselectedSize = (fake: ReturnType<typeof wizardOn>["fake"]) =>
+  act(() =>
+    fake.next("install.clientSize").resolve({
+      result: { size: { versionUid: "wow", needsUpTo: NEEDS.wow! } },
+      error: null,
+    }),
+  );
+
 describe("the room the client needs, on the location page", () => {
   test("reads the chosen client's figure and shows it beside each choice's free space", async () => {
     const { wizard, fake } = wizardOn(offering([HOME_WOW, SD_WOW]));
     await toLocation(wizard, "Classic Era");
 
-    expect(fake.paramsOf("install.clientSize")).toEqual([{ versionUid: "wow_classic_era" }]);
+    // The client page read the preselected client's figure first, so it is ready if that one is chosen.
+    expect(fake.paramsOf("install.clientSize")).toEqual([
+      { versionUid: "wow" },
+      { versionUid: "wow_classic_era" },
+    ]);
     // 5,502,694,804 bytes, rounded up: the figure never reads lower than it is.
     expect(folderRows()[0]).toBe(
       "/home/deck/Games/World of Warcraft · Needs up to 5.6 GB · 120 GB free ✓",
@@ -779,6 +792,7 @@ describe("the room the client needs, on the location page", () => {
       "install.clientSize": undefined,
     });
     await toLocation(wizard, "Classic Era");
+    await answerPreselectedSize(fake);
 
     expect(modal()!.textContent).toContain("Reading how much room Classic Era needs");
     expect(folderRows()[0]).toBe("/home/deck/Games/World of Warcraft · 120 GB free ✓");
@@ -802,6 +816,7 @@ describe("the room the client needs, on the location page", () => {
       "install.clientSize": undefined,
     });
     await toLocation(wizard, "Classic Era");
+    await answerPreselectedSize(fake);
     await act(() =>
       fake.next("install.clientSize").resolve({
         result: null,
@@ -2109,21 +2124,30 @@ function fakeSteamShortcuts() {
   return { steam, apps, answers };
 }
 
-/** The branding page's rows: label, and whether it carries the check. */
+/** The branding page's rows: the name, the faction in its own grey text after " · ", and whether it carries the check. */
 const brandingRows = () =>
-  [...modalContainer.querySelectorAll("div[data-branding]")].map(
-    (row) => `${row.querySelector("b")?.textContent}${row.querySelector("svg") ? " ✓" : ""}`,
+  [...modalContainer.querySelectorAll("div[data-branding]")].map((row) => {
+    const faction = row.querySelector("[data-faction]")?.textContent;
+    return `${row.querySelector("[data-name]")?.textContent}${faction ? ` · ${faction}` : ""}${row.querySelector("svg") ? " ✓" : ""}`;
+  });
+
+/** A on the branding row of `key` (`branding/set`). */
+const pressBranding = (key: string) =>
+  act(async () =>
+    modalContainer
+      .querySelector(`div[data-branding="${key}"] > div`)!
+      .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })),
   );
 
 /** The rows #409's catalogue gives, Classic Era's preselection checked. */
 const CLASSIC_ERA_PRESELECTED = [
   "World of Warcraft",
   "Mists of Pandaria Classic",
-  "World of Warcraft Classic (Alliance) ✓",
-  "World of Warcraft Classic (Horde)",
+  "World of Warcraft Classic · Alliance ✓",
+  "World of Warcraft Classic · Horde",
   "Burning Crusade Anniversary",
-  "World of Warcraft: Forever (Alliance)",
-  "World of Warcraft: Forever (Horde)",
+  "World of Warcraft: Forever · Alliance",
+  "World of Warcraft: Forever · Horde",
   "Battle.net",
 ];
 
@@ -2149,7 +2173,7 @@ async function toBrandingPage(answers: Answers = running()) {
 
 /**
  * A wizard over the fake Steam, run to Start and pressed: Classic Era into
- * ~/Games, under the branding row `pick` (else the preselection). `started`:
+ * ~/Games, under the branding row `pick` (`branding/set`; else the preselection). `started`:
  * the engine then reports the download started.
  */
 async function toStarted(
@@ -2160,7 +2184,8 @@ async function toStarted(
   const on = wizardOn({ ...answers, ...shortcuts.answers }, STEAM_EN_US, shortcuts.apps);
   await toLocation(on.wizard);
   await press(HOME_WOW.folder);
-  await press(pick ?? "Next");
+  if (pick) await pressBranding(pick);
+  else await press("Next");
   await press("Start");
   if (started) await engineRun(on.fake).end("started");
   return { ...on, ...shortcuts };
@@ -2223,7 +2248,7 @@ describe("Install WoW names the shortcut after its branding (#408)", () => {
   test("the other faction of the same branding keeps the name and changes only the set", async () => {
     const { fake, log } = await toBrandingPage();
 
-    await press("World of Warcraft Classic (Horde)");
+    await pressBranding("world-of-warcraft-classic/horde");
     expect(description(startRow("World of Warcraft Classic (Horde)")!)).toBe(
       "Name and artwork in your library",
     );
@@ -2237,10 +2262,10 @@ describe("Install WoW names the shortcut after its branding (#408)", () => {
 
   test("B from Start comes back to the branding page with the pick kept; another client forgets it", async () => {
     const { wizard } = await toBrandingPage();
-    await press("World of Warcraft Classic (Horde)");
+    await pressBranding("world-of-warcraft-classic/horde");
 
     await pressB();
-    expect(brandingRows()[3]).toBe("World of Warcraft Classic (Horde) ✓");
+    expect(brandingRows()[3]).toBe("World of Warcraft Classic · Horde ✓");
 
     await pressB();
     await pressB();
@@ -2366,12 +2391,13 @@ describe("Install WoW fills the shortcut's art from its branding's set (#410)", 
     );
   });
 
-  test("no art before the download started: only the branding page's preview was read", async () => {
+  test("no art before the download started: only the branding page's own art was read", async () => {
     const { steam, fake } = await toStarted({ ...running(), ...ARTWORK }, { started: false });
 
-    expect(fake.paramsOf("install.artwork")).toEqual([
-      { branding: CLASSIC_ALLIANCE, slot: "grid" },
-    ]);
+    // The branding page's own art only: icons, the banner's hero and logo, the capsule. No wide grid, which only the shortcut takes.
+    expect(new Set(fake.paramsOf("install.artwork").map((asked) => asked?.slot))).toEqual(
+      new Set(["icon", "hero", "logo", "grid"]),
+    );
     expect(fake.paramsOf("install.icon")).toEqual([]);
     expect(artworkSet(steam.calls)).toEqual([]);
   });
@@ -2379,7 +2405,7 @@ describe("Install WoW fills the shortcut's art from its branding's set (#410)", 
   test("the other faction gets that faction's art, and Battle.net's branding Battle.net's", async () => {
     const horde = await toStarted(
       { ...running(), ...ARTWORK },
-      { pick: "World of Warcraft Classic (Horde)" },
+      { pick: "world-of-warcraft-classic/horde" },
     );
     expect(artworkSet(horde.steam.calls)).toEqual([
       `${APP_ID} world-of-warcraft-classic/horde/grid`,
@@ -2390,7 +2416,7 @@ describe("Install WoW fills the shortcut's art from its branding's set (#410)", 
     await act(async () => root.unmount());
     root = createRoot(container);
 
-    const battleNet = await toStarted({ ...running(), ...ARTWORK }, { pick: "Battle.net" });
+    const battleNet = await toStarted({ ...running(), ...ARTWORK }, { pick: "battle-net/main" });
     expect(battleNet.steam.saved.get(APP_ID)?.name).toBe("Battle.net");
     expect(artworkSet(battleNet.steam.calls)[0]).toBe(`${APP_ID} battle-net/main/grid`);
   });

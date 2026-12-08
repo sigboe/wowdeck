@@ -16,13 +16,19 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { refusalText, type InstallRunView } from "../installRun";
 import { FaCheck } from "react-icons/fa";
-import type { ExistingBattleNet, WowFolderChoice } from "../../backend/src/api/contracts";
+import type {
+  ArtworkSlot,
+  ExistingBattleNet,
+  ShortcutBranding,
+  WowFolderChoice,
+} from "../../backend/src/api/contracts";
 import { brandingChoices } from "../../backend/src/wow/install/Brandings";
 import { localeName } from "../blizzardLocale";
 import { handoffText } from "../installDownloadView";
 import { registerFocusElement, rememberFocus, requestFocus } from "../focusMemory";
 import {
   brandingKey,
+  previewKey,
   installWow as defaultWizard,
   MACHINE_KEY,
   type InstallWowStore,
@@ -102,6 +108,19 @@ function ChoiceRow({
         )}
       </Field>
     </div>
+  );
+}
+
+/**
+ * Steam's section header with 8 px under its line (S10), so the line
+ * never touches the first row (owner, 2026-12-08).
+ */
+function SectionHeader({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <DialogControlsSectionHeader>{children}</DialogControlsSectionHeader>
+      <div style={{ height: "8px" }} />
+    </>
   );
 }
 
@@ -202,7 +221,7 @@ function ClientPage({ wizard }: { wizard: InstallWowStore }) {
   }
   return (
     <DialogControlsSection>
-      <DialogControlsSectionHeader>WoW client</DialogControlsSectionHeader>
+      <SectionHeader>WoW client</SectionHeader>
       {data.map((client) => (
         <ChoiceRow
           key={client.versionUid}
@@ -301,7 +320,7 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
 
   return (
     <DialogControlsSection>
-      <DialogControlsSectionHeader>WoW folder</DialogControlsSectionHeader>
+      <SectionHeader>WoW folder</SectionHeader>
       <ClientSizeStatus wizard={wizard} />
       {!data && error && (
         <ReadFailed
@@ -388,7 +407,7 @@ function BattleNetPage({ wizard }: { wizard: InstallWowStore }) {
 
   return (
     <DialogControlsSection>
-      <DialogControlsSectionHeader>Battle.net</DialogControlsSectionHeader>
+      <SectionHeader>Battle.net</SectionHeader>
       {(data ?? []).map((battleNet) => {
         const key = String(battleNet.appId);
         const grey = wizard.hasClient(battleNet);
@@ -428,26 +447,123 @@ function BattleNetPage({ wizard }: { wizard: InstallWowStore }) {
 /** The branding page's rows' focus memory, by branding and set (`brandingKey`). */
 export const BRANDING_ROWS = "installWow.branding";
 
-const previewStyle = {
-  width: "120px",
-  aspectRatio: "2 / 3",
-  flex: "none",
-  borderRadius: "4px",
-  background: "rgba(255,255,255,.06)",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  overflow: "hidden",
-} as const;
+/** One set's art in `slot` as a data URL (install.artwork), and whether its read failed. */
+function useArt(
+  wizard: InstallWowStore,
+  choice: ShortcutBranding,
+  slot: ArtworkSlot,
+): { src: string | null; failed: boolean } {
+  const { data, error } = useResource(wizard.artworkPreview, previewKey(choice, slot));
+  return { src: data, failed: data === null && error !== null };
+}
 
-/** The grid artwork of the focused set, beside the branding rows. */
-function ArtworkPreview({ wizard, previewKey }: { wizard: InstallWowStore; previewKey: string }) {
-  const { data, error } = useResource(wizard.artworkPreview, previewKey);
+const fill = { position: "absolute", inset: 0, width: "100%", height: "100%" } as const;
+
+/**
+ * The focused set as Steam's game page shows it: its hero art across the
+ * top, darkened toward the bottom, with its logo on it (the name in text
+ * when there is no logo). It follows focus.
+ */
+function BrandingBanner({
+  wizard,
+  choice,
+  name,
+}: {
+  wizard: InstallWowStore;
+  choice: ShortcutBranding;
+  name: string;
+}) {
+  const hero = useArt(wizard, choice, "hero");
+  const logo = useArt(wizard, choice, "logo");
   return (
-    <div style={previewStyle} data-preview={previewKey}>
-      {data ? (
-        <img src={data} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-      ) : error ? (
+    <div
+      data-banner={brandingKey(choice)}
+      style={{
+        position: "relative",
+        height: "150px",
+        borderRadius: "4px",
+        overflow: "hidden",
+        background: "rgba(255,255,255,.06)",
+        marginBottom: "16px",
+      }}
+    >
+      {hero.src && <img src={hero.src} alt="" style={{ ...fill, objectFit: "cover" }} />}
+      <div
+        style={{
+          ...fill,
+          background: "linear-gradient(to top, rgba(14,20,27,.9) 0%, rgba(14,20,27,0) 65%)",
+        }}
+      />
+      {logo.src ? (
+        <img
+          src={logo.src}
+          alt=""
+          data-logo=""
+          style={{
+            position: "absolute",
+            left: "16px",
+            bottom: "12px",
+            maxHeight: "60%",
+            maxWidth: "45%",
+            objectFit: "contain",
+          }}
+        />
+      ) : (
+        logo.failed && (
+          <span
+            style={{
+              position: "absolute",
+              left: "16px",
+              bottom: "12px",
+              fontSize: STEAM_FONT.header,
+              color: STEAM.header,
+            }}
+          >
+            {name}
+          </span>
+        )
+      )}
+      {!hero.src && !hero.failed && (
+        <span style={{ position: "absolute", right: "12px", top: "12px" }}>
+          <Spinner style={{ width: "24px" }} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The set's icon before its name, as the library shows it; an empty square until it loads. */
+function BrandingIcon({ wizard, choice }: { wizard: InstallWowStore; choice: ShortcutBranding }) {
+  const icon = useArt(wizard, choice, "icon");
+  const box = { width: "28px", height: "28px", flex: "none", borderRadius: "4px" } as const;
+  return icon.src ? (
+    <img src={icon.src} alt="" style={box} />
+  ) : (
+    <span style={{ ...box, background: "rgba(255,255,255,.06)" }} />
+  );
+}
+
+/** The focused set's library capsule, beside the rows, as Steam's library shelf shows it. */
+function CapsulePreview({ wizard, choice }: { wizard: InstallWowStore; choice: ShortcutBranding }) {
+  const grid = useArt(wizard, choice, "grid");
+  return (
+    <div
+      data-preview={brandingKey(choice)}
+      style={{
+        width: "120px",
+        aspectRatio: "2 / 3",
+        flex: "none",
+        borderRadius: "4px",
+        background: "rgba(255,255,255,.06)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        overflow: "hidden",
+      }}
+    >
+      {grid.src ? (
+        <img src={grid.src} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      ) : grid.failed ? (
         <span style={{ ...descriptionStyle, textAlign: "center" }}>No preview</span>
       ) : (
         <Spinner style={{ width: "24px" }} />
@@ -458,26 +574,30 @@ function ArtworkPreview({ wizard, previewKey }: { wizard: InstallWowStore; previ
 
 /**
  * The branding page, before Start (owner, 2026-12-08: no choice after the
- * long setup): one row per branding and artwork set from the catalogue
- * (Brandings.ts), the chosen one (at first the preselection) checked and
- * focused, and the grid artwork of the focused row beside them. A on a
- * row chooses it and moves on; the shortcut is created under it.
+ * long setup): the focused set's banner on top, then one row per branding
+ * and artwork set from the catalogue (Brandings.ts), each with its icon,
+ * its name, and its faction in grey where it has two (the faction isn't
+ * part of the name). The chosen one (at first the preselection) is
+ * checked and focused, and the focused set's capsule sits beside the rows.
+ * A on a row chooses it and moves on; the shortcut is created under it.
  */
 function BrandingPage({ wizard }: { wizard: InstallWowStore }) {
   useSyncExternalStore(wizard.subscribe, wizard.get);
   const choice = wizard.branding();
   const chosen = choice ? brandingKey(choice) : undefined;
+  const choices = brandingChoices();
   const [focused, setFocused] = useState<string | undefined>(chosen);
   useEffect(() => {
     if (chosen) requestFocus(BRANDING_ROWS, chosen);
   }, [chosen !== undefined]);
-  const previewKey = focused ?? chosen;
+  const shown = choices.find((c) => brandingKey(c.branding) === (focused ?? chosen));
   return (
     <DialogControlsSection>
-      <DialogControlsSectionHeader>Library name and artwork</DialogControlsSectionHeader>
+      <SectionHeader>Library name and artwork</SectionHeader>
+      {shown && <BrandingBanner wizard={wizard} choice={shown.branding} name={shown.name} />}
       <div style={{ display: "flex", gap: "16px", alignItems: "flex-start" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          {brandingChoices().map(({ branding, label }) => {
+          {choices.map(({ branding, name, faction }) => {
             const key = brandingKey(branding);
             return (
               <ChoiceRow
@@ -485,7 +605,20 @@ function BrandingPage({ wizard }: { wizard: InstallWowStore }) {
                 view={BRANDING_ROWS}
                 rowKey={key}
                 data={{ branding: key }}
-                label={label}
+                label={
+                  <span style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                    <BrandingIcon wizard={wizard} choice={branding} />
+                    <span data-name="">{name}</span>
+                    {faction && (
+                      <span
+                        data-faction=""
+                        style={{ color: STEAM.textMuted, fontWeight: "normal" }}
+                      >
+                        {faction}
+                      </span>
+                    )}
+                  </span>
+                }
                 chosen={key === chosen}
                 onClick={() => wizard.chooseBranding(branding)}
                 onFocus={() => setFocused(key)}
@@ -493,7 +626,7 @@ function BrandingPage({ wizard }: { wizard: InstallWowStore }) {
             );
           })}
         </div>
-        {previewKey && <ArtworkPreview wizard={wizard} previewKey={previewKey} />}
+        {shown && <CapsulePreview wizard={wizard} choice={shown.branding} />}
       </div>
     </DialogControlsSection>
   );
@@ -580,7 +713,7 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
 
   return (
     <DialogControlsSection>
-      <DialogControlsSectionHeader>Ready to install</DialogControlsSectionHeader>
+      <SectionHeader>Ready to install</SectionHeader>
       {client && <InfoRow label={client.name} description="WoW client" />}
       {folder && (
         <Field
@@ -784,7 +917,9 @@ export function InstallWowModal({
   // as the page, so nothing is read twice or early.
   useResource(wizard.clients, MACHINE_KEY);
   const client = wizard.client()?.versionUid ?? null;
-  const roomRead = step === "location" || step === "start" ? client : null;
+  // Read from the client page on: the size list is a large download, and
+  // the preselected client's is then ready by the location page.
+  const roomRead = step === "client" || step === "location" || step === "start" ? client : null;
   useResource(wizard.clientSize, roomRead);
   useResource(wizard.wowFolders, step === "location" ? client : null);
   useResource(wizard.locale, step === "start" ? MACHINE_KEY : null);

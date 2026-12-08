@@ -7,6 +7,7 @@
  */
 
 import type {
+  ArtworkSlot,
   BlizzardRegion,
   CardRefusal,
   ExistingBattleNet,
@@ -29,6 +30,10 @@ import { steamLocale, type SteamLocaleSource } from "./steamLocale";
 
 /** A branding and set as one key: the branding page's rows and `artworkPreview`. */
 export const brandingKey = (choice: ShortcutBranding): string => `${choice.branding}/${choice.set}`;
+
+/** The key of a set's art in `slot` for `artworkPreview`. */
+export const previewKey = (choice: ShortcutBranding, slot: ArtworkSlot): string =>
+  `${brandingKey(choice)}/${slot}`;
 
 /** The one key of each read here: there is one machine. */
 export const MACHINE_KEY = "machine";
@@ -209,20 +214,18 @@ export function createInstallWow({
   });
 
   /**
-   * The branding page's preview of a set's grid artwork, as a data URL, by
-   * `brandingKey`: the same pinned image the shortcut gets (install.artwork).
-   * Data only, shown as an image (AGENTS.md rule 6).
+   * The branding page's art of a set, as a data URL, by `previewKey`: the
+   * same pinned images the shortcut gets (install.artwork). Data only,
+   * shown as an image (AGENTS.md rule 6).
    */
   const artworkPreview: KeyedResource<string> = createKeyedResource<string>({
     async read(key) {
-      const [branding, set] = key.split("/") as [
+      const [branding, set, slot] = key.split("/") as [
         ShortcutBranding["branding"],
         ShortcutBranding["set"],
+        ArtworkSlot,
       ];
-      const { result, error } = await rpc("install.artwork", {
-        branding: { branding, set },
-        slot: "grid",
-      });
+      const { result, error } = await rpc("install.artwork", { branding: { branding, set }, slot });
       if (error) throw new EngineRefusal(error.code, error.message);
       if (!result) throw new Error("No answer");
       const { format, base64 } = result.image;

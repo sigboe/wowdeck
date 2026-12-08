@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ShortcutBranding } from "../src/api/contracts";
 import { configFromEnv, startEngine } from "../src/engine";
-import { ARTWORK_CATALOGUE, type ArtworkSlots } from "../src/wow/install/ArtworkCatalogue";
+import { ARTWORK_CATALOGUE, type ArtworkSlots, artworkFor } from "../src/wow/install/ArtworkCatalogue";
 import { ArtworkDownloads } from "../src/wow/install/ArtworkDownloads";
 import { NetworkError, type RequestOptions } from "../src/wow/net/network";
 import { PRESENT, VANISHED } from "./fixtures/install/artwork/record";
@@ -164,11 +164,21 @@ test("a JPEG the catalogue pins as one comes back as jpg", async () => {
   expect(answered.result?.image).toEqual({ slot: "hero", format: "jpg", base64: jpeg });
 });
 
-test("only the catalogue's images are fetched: a set the branding lacks, the icon or an unknown slot is refused", async () => {
+test("the icon is handed out too, to show on the branding page, as the PNG the catalogue pins", async () => {
+  const cassette = await recorded();
+  const icon = artworkFor(BATTLE_NET)!.icon.url;
+  const { engine, network } = await engineWith(answering(cassette, icon, answer(cassette, PRESENT)));
+
+  const answered = await engine.call("install.artwork", { branding: BATTLE_NET, slot: "icon" });
+
+  expect(answered.result?.image).toMatchObject({ slot: "icon", format: "png" });
+  expect(network.asked).toEqual([icon]);
+});
+
+test("only the catalogue's images are fetched: a set the branding lacks or an unknown slot is refused", async () => {
   const { engine, network } = await engineWith(await recorded());
   const refused = [
     { branding: { branding: "battle-net", set: "horde" }, slot: "logo" },
-    { branding: CLASSIC_HORDE, slot: "icon" },
     { branding: CLASSIC_HORDE, slot: "https://example.com/x.png" },
     { branding: { branding: "elsewhere", set: "main" }, slot: "grid" },
     { branding: null, slot: "grid" },

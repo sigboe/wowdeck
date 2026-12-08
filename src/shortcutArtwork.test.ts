@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  ArtworkImage,
-  ArtworkSlot,
-  CustomArtworkSlot,
-  ShortcutBranding,
-} from "../backend/src/api/contracts";
+import type { ArtworkImage, ArtworkSlot, ShortcutBranding } from "../backend/src/api/contracts";
 import { createShortcutArtwork, type ArtworkApps, type FilledSlots } from "./shortcutArtwork";
 import type { Rpc } from "./services/envelope";
 import { createFakeEngine, type Answers } from "./testSupport/fakeEngine";
@@ -17,7 +12,7 @@ const CLASSIC_ALLIANCE: ShortcutBranding = {
 };
 
 /** The image the fake engine hands over for a slot of a set: its bytes name both. */
-function imageOf({ branding, set }: ShortcutBranding, slot: CustomArtworkSlot): ArtworkImage {
+function imageOf({ branding, set }: ShortcutBranding, slot: ArtworkSlot): ArtworkImage {
   return { slot, format: slot === "hero" ? "jpg" : "png", base64: `${branding}/${set}/${slot}` };
 }
 
