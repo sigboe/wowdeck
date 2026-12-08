@@ -450,6 +450,18 @@ already has the chosen client can't take it. The player signs in to
 Battle.net in Battle.net's own window; WoWDeck never handles the account.
 _Avoid_: WoW installer, setup wizard
 
+**Install run**:
+What Install WoW's Start does with a Battle.net that is already here. The
+engine registers the Battle.net, starts the Agent helper, reads the install
+form, picks the client's language and starts the client download, after
+one request from the wizard. It keeps the run's state: the step it is on,
+and how it ended. The run ends when the download starts, when another download
+already runs, or in the handoff. A wizard that is closed and opened again,
+or reopened after a plugin reload, reads that state and shows the run's
+step. The engine saves the run until it ends, so a plugin reload doesn't
+stop it. Start with a new Battle.net still runs its steps from the wizard.
+_Avoid_: install job, start sequence
+
 **Prefix runner**:
 The one part of the engine that starts a program for Install WoW. It runs
 the program through Steam Linux Runtime and Proton, in the Proton prefix of
@@ -569,7 +581,9 @@ _Avoid_: retry, restart, recovery (that word names the plugin's own repair)
 
 **Handoff**:
 How a client download ends when Blizzard's Agent answers something WoWDeck
-doesn't expect. WoWDeck stops the Agent, removes the partial client from the
+doesn't expect. An install run whose earlier step fails, such as the Agent
+helper's start or the install form, ends in the same handoff, with nothing
+to remove. WoWDeck stops the Agent, removes the partial client from the
 WoW folder and keeps Battle.net and its shortcut. It then tells the player to
 open Battle.net and install World of Warcraft there, with a button that
 starts the shortcut. A client that is fully downloaded but stays unplayable

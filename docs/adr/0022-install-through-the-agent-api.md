@@ -87,3 +87,12 @@ removes the two files the uninstall leaves in the client folder, and the
 folder. `Data` stays. A download reading 1202 before its first progress now
 waits, as it does for 1008. A handoff that kept the files sends nothing,
 so Battle.net can still repair or reuse the client.
+
+One handoff for the install run (#440, 2026-12-08). The wizard used to run
+the Agent conversation one engine call at a time, and kept a handoff of its
+own when the helper's start or the install form failed. That handoff lived
+only in the wizard and went away when it closed. The engine now runs the
+whole install into an existing Battle.net (install.run). When a step before
+the download fails, it stops the helper and ends the client download in the
+handoff, with nothing removed. Every view shows that handoff, as it shows
+any other.

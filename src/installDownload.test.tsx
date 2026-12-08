@@ -78,6 +78,7 @@ function widgetOn(
     "install.available": { available: true },
     "install.downloadState": { download },
     "install.setupJob": { job: null },
+    "install.runState": { run: null },
     ...answers,
   });
   const router = createEventRouter();
@@ -86,6 +87,7 @@ function widgetOn(
   const gettingReady = createCardsGettingReady({ rpc: fake.rpc, events: router });
   const wizard = createInstallWow({
     rpc: fake.rpc,
+    events: router,
     clock: createManualClock(),
     setup: createBattleNetSetup({
       rpc: fake.rpc,

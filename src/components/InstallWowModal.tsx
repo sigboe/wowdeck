@@ -465,6 +465,17 @@ function DownloadRunning({ wizard, versionUid }: { wizard: InstallWowStore; vers
   );
 }
 
+/** The engine didn't take Start's run, saying why (C01). */
+function NotStarted({ reason }: { reason: string }) {
+  return (
+    <Field
+      focusable
+      label="Couldn't start the download"
+      description={<span style={descriptionStyle}>{reason}</span>}
+    />
+  );
+}
+
 /**
  * The start page: the client and the WoW folder the player chose, the
  * Battle.net path, and Start, which stays disabled until all three are
@@ -516,6 +527,7 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
       )}
       <BattleNetRow wizard={wizard} />
       {run.phase === "refused" && <DownloadRunning wizard={wizard} versionUid={run.versionUid} />}
+      {run.phase === "unstarted" && <NotStarted reason={run.reason} />}
       <Field
         label="Start"
         description={
@@ -644,7 +656,8 @@ function RunPage({ wizard, run }: { wizard: InstallWowStore; run: InstallRunView
     requestFocus(RUN_ROWS, setsUp ? SETUP_STEPS[0]![0] : "agent");
   }, []);
   // The run's own client: a reopened wizard starts afresh, with no choice of its own.
-  const client = useClientName(wizard, run.phase === "running" ? run.versionUid : null);
+  const listed = useClientName(wizard, run.phase === "running" ? run.versionUid : null);
+  const client = (run.phase === "running" && run.clientName) || listed;
   const steps: [string, string][] = [
     ...setupSteps,
     ["agent", "Start Blizzard's downloader"],
@@ -838,7 +851,7 @@ export function InstallWowModal({
   // After Start the run owns the modal: no counter, no Back, and B closes
   // it without stopping the run (G4). So does a run or a download the
   // engine had under way when the wizard opened, and the read of it.
-  const afterStart = run.phase !== "idle" && run.phase !== "refused";
+  const afterStart = run.phase !== "idle" && run.phase !== "refused" && run.phase !== "unstarted";
   const at = shown.indexOf(step);
   const back = () => {
     if (!wizard.back()) closeModal();
@@ -860,7 +873,7 @@ export function InstallWowModal({
         wizard={wizard}
         versionUid={run.versionUid}
         keptName={run.keptName}
-        onCard={run.card !== null}
+        onCard={run.onCard}
         close={closeModal}
       />
     );

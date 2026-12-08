@@ -19,7 +19,7 @@ import { battleNetSetup, type BattleNetSetup } from "./battleNetSetup";
 import { battleNetShortcut } from "./battleNetShortcut";
 import { blizzardLocale, blizzardRegion } from "./blizzardLocale";
 import { systemClock, type Clock } from "./clock";
-import { engine } from "./engineLink";
+import { engine, type EventRouter } from "./engineLink";
 import { backendErrorMessage } from "./errors";
 import { pluginToast } from "./toast";
 import { createInstallRun } from "./installRun";
@@ -110,6 +110,8 @@ class EngineRefusal extends Error {
 
 export interface InstallWowDeps {
   rpc: Rpc;
+  /** The engine's events: the install run's changes. */
+  events: Pick<EventRouter, "on">;
   clock: Clock;
   /** Battle.net's setup, which Start runs first. */
   setup: BattleNetSetup;
@@ -131,6 +133,7 @@ export interface InstallWowDeps {
 
 export function createInstallWow({
   rpc,
+  events,
   clock,
   setup,
   openBattleNet,
@@ -224,6 +227,7 @@ export function createInstallWow({
   /** What Start does; it outlives the modal and the wizard's reset. */
   const run = createInstallRun({
     rpc,
+    events,
     setup,
     rename: renameShortcut,
     artwork: fillArtwork,
@@ -515,6 +519,7 @@ export async function readInstallWowAvailable(rpc: Rpc): Promise<boolean> {
 
 export const installWow = createInstallWow({
   rpc: engine.rpc,
+  events: engine.events,
   clock: systemClock,
   setup: battleNetSetup,
   openBattleNet: (appId) => battleNetShortcut.start(appId),

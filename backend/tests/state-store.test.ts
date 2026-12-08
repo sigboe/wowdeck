@@ -3,6 +3,7 @@ import { copyFileSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FaultInjectingFs } from "../src/wow/fs/StageFs";
+import type { InstallRunRequest } from "../src/api/contracts";
 import type { SavedDownload } from "../src/wow/install/ClientDownload";
 import { StateStore } from "../src/wow/storage/StateStore";
 import { defaultSettings } from "../src/wow/storage/settings";
@@ -402,6 +403,41 @@ describe("StateStore keeps Install WoW's running download (#393)", () => {
     writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowPrefixes: [7], installWowDownload: { ...saved, folder: "wow" } }));
     const store = new StateStore(path);
     expect(store.installWowDownload()).toBeNull();
+    expect(store.installWowPrefixes()).toEqual([7]);
+  });
+});
+
+describe("Install WoW's saved install run (InstallRun)", () => {
+  const run: InstallRunRequest = {
+    versionUid: "wow_classic_era",
+    folder: "/home/deck/Games/World of Warcraft",
+    lang: "deDE",
+    region: "eu",
+    battleNet: 3250576637,
+  };
+
+  test("a saved run survives a restart; clearing it leaves none", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    const store = new StateStore(path);
+    expect(store.installWowRun()).toBeNull();
+
+    store.setInstallWowRun(run);
+    expect(new StateStore(path).installWowRun()).toEqual(run);
+
+    store.setInstallWowRun(null);
+    expect(new StateStore(path).installWowRun()).toBeNull();
+    expect(JSON.parse(readFileSync(path, "utf-8"))).not.toHaveProperty("installWowRun");
+  });
+
+  test.each([
+    ["a client Install WoW can't download", { ...run, versionUid: "wowt" }],
+    ["a folder that isn't absolute", { ...run, folder: "Games" }],
+    ["no region", { ...run, region: undefined }],
+  ])("a damaged run (%s) is dropped, the rest of the file read as ever", (_, damaged) => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowPrefixes: [7], installWowRun: damaged }));
+    const store = new StateStore(path);
+    expect(store.installWowRun()).toBeNull();
     expect(store.installWowPrefixes()).toEqual([7]);
   });
 });

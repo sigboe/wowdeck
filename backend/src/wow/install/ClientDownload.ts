@@ -296,6 +296,16 @@ export function startDownload(start: { appId: number; versionUid: string; folder
 }
 
 /**
+ * The handoff of a download that never started: the install run failed
+ * before install.download took it (InstallRun), so the Agent wrote nothing
+ * and the cleanup has nothing to remove. The same "handoff" a failed
+ * download ends in, through the state machine's own steps.
+ */
+export function unstartedHandoff(start: { appId: number; versionUid: string; folder: string }, error: EngineError): DownloadState {
+  return nextDownload(nextDownload(startDownload(start), { type: "failed", error }), { type: "cleaned" });
+}
+
+/**
  * What an engine restart needs of a download (state file
  * `installWowDownload`): the client, the WoW folder, Battle.net's shortcut,
  * whether the client folder was there before the download (the cleanup

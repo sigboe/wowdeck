@@ -39,6 +39,7 @@ import {
   startDownload,
   STARTING_READS,
   neverStarted,
+  unstartedHandoff,
   updateRequest,
   operationStarting,
   wowFolderLost,
@@ -555,6 +556,27 @@ export class ClientDownloadRunner {
     this.#apply({ type: "accepted" });
     void this.#follow(agent, versionUid, `/install/${versionUid}`);
     return { download: this.#shown() };
+  }
+
+  /** A mark of the download as it is now (InstallRun): every change replaces it. */
+  mark(): unknown {
+    return this.#current;
+  }
+
+  /**
+   * The handoff of a download that never started (InstallRun, ADR 0022):
+   * the install run failed before install.download published one, so the
+   * download is in "handoff" through `start.appId`, with nothing removed
+   * and nothing for the Agent to forget. Nothing changes when the download
+   * changed since `mark` (install.download handed off itself) or one runs.
+   */
+  handOffUnstarted(start: { appId: number; versionUid: string; folder: string }, error: EngineError, mark: unknown): void {
+    if (this.#current !== mark || downloadRunning(this.#download)) return;
+    const client = installableClient(start.versionUid);
+    this.#wowFolder = { there: true };
+    log({ download: "handoff", client: start.versionUid, code: error.code, started: false });
+    const target = { wowFolder: start.folder, clientFolder: client.folder, existed: true, sharedExisted: [], folderLost: false };
+    this.#publish(unstartedHandoff(start, error), target);
   }
 
   /**
