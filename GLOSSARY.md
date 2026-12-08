@@ -548,6 +548,10 @@ client download can be cancelled while the Agent downloads, while it is
 paused and while it resumes. During a resume, WoWDeck stops the Agent's start
 at once instead of waiting for it. It removes the partial client only once
 nothing runs in the Battle.net's prefix, and keeps the files otherwise. The
+Agent still knows the client after that, so the next time WoWDeck starts the
+Agent in that Battle.net, it has the Agent forget the client before the
+install form. A new download of the same client then starts from zero, also
+with another client in the WoW folder. The
 player can't cancel it while the install call is under way, during the
 playable check or the registration, or while it is already stopping.
 _Avoid_: abort, uninstall
@@ -577,6 +581,9 @@ Battle.net's window instead. An Agent that stops while it downloads gets an
 Agent recovery first, and only a recovery that keeps failing ends in the
 handoff. A saved download whose Battle.net is gone when the engine starts
 also ends in the handoff. A missing WoW folder never does (see Folder wait).
+When the handoff removed the partial client, the Agent forgets the client
+at its next start, as after a cancel, so a later download of it starts. When
+the handoff kept the files, the Agent keeps the client too.
 _Avoid_: fallback, failed download
 
 **Patch product**:
