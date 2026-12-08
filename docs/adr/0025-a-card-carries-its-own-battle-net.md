@@ -69,6 +69,22 @@ wrote such records. The read gets 2 s, as an installation's availability
 check does: a card pulled without unmounting can leave a mount whose reads
 block, and then the card counts as out.
 
+Install WoW asks the card module which Battle.net a card's WoW folder uses
+(#442). There are three answers: the card's own, which this machine has a
+shortcut for; the card's own, found by the marker, with no shortcut here;
+or none, so a new one gets set up on the card. The location page shows that
+answer and the install run follows it. Before, the wizard worked it out from
+this machine's list of Battle.nets. A card whose Battle.net this machine
+didn't know made it choose a new one, and the setup then failed because the
+card's prefix already existed. Now Start creates a shortcut for such a card
+and the run adopts the card into it, as inserting the card would, and waits
+while the Battle.net gets ready. A Battle.net holds one copy of a client, so
+the location page greys out a card whose Battle.net already has the chosen
+client, and the run refuses it before it calls the Agent. A card whose
+prefix folder has no marker WoWDeck can read is greyed out too, since
+WoWDeck can neither use that Battle.net nor set one up over it. The machine's
+list of Battle.nets no longer includes a card's own.
+
 WoWDeck still never removes or hides a shortcut. While the card is out its
 shortcut stays in the library, as Steam games on a removed SD card do, and
 WoWDeck's Play reads "Insert card". If the player removes the card's

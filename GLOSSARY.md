@@ -458,7 +458,12 @@ Agent helper, reads the install form, picks the client's language and
 starts the client download. It keeps the run's state: the step it is on,
 and how it ended. The run ends when the download starts, when another
 download already runs, when a new Battle.net's setup fails, or in the
-handoff. After a failed setup the wizard removes the shortcut it created. A
+handoff. Onto a card, the engine picks the Battle.net: the card's own, or a
+new one on the card. When this machine has no shortcut for the card's own,
+the wizard creates one and the run adopts the card into it instead of
+setting Battle.net up. Before anything starts, the run refuses a client that
+the Battle.net already has, and the location page greys out such a card.
+After a failed setup the wizard removes the shortcut it created. A
 wizard that is closed and opened again, or reopened after a plugin reload,
 reads that state and shows the run's step. The engine saves the run until
 it ends, so a plugin reload doesn't stop it; a reload mid-setup starts the
@@ -655,7 +660,7 @@ holds the shortcut's branding and artwork set, where the card's Battle.net is
 It holds nothing about the player, the machine or the account. Each machine
 records the card id against the shortcut it made for that card, and a second
 Install WoW onto the card uses the card's Battle.net instead of setting up
-another.
+another, on any machine: one with no shortcut for the card adopts it first.
 _Avoid_: card file, manifest, tag
 
 **Adopt**:
@@ -667,6 +672,8 @@ re-synced the card's prefix to this machine. A machine adopts a card once: the s
 is out, follows the card to a new path, and isn't adopted again after the
 player removes it, until they run Find WoW installations. That creates the
 shortcut again with the same branding and art, and Find WoW's own toast names it.
+Install WoW onto a card this machine has no shortcut for adopts the card too,
+as the first step of its run, and waits while the card's Battle.net gets ready.
 _Avoid_: import, restore, re-add
 
 ## Addon archives
