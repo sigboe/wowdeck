@@ -13,6 +13,7 @@ import { AddonRecords, type AddonCommitEvidence, type AddonRecordsState, normali
 import { realStageFs, type FsStage, type StageFs } from "../fs/StageFs";
 import { UNREADABLE_STATE_MARKER } from "../addons/TransactionMarker";
 import { readSavedDownload, type SavedDownload } from "../install/ClientDownload";
+import { type LeftClient, readLeftClients } from "../install/LeftClients";
 import type { FolderMove } from "../cards/Cards";
 import { isShortcutAppId } from "../install/Shapes";
 
@@ -72,6 +73,12 @@ export interface EngineState {
    * (ClientDownload: SavedDownload). Absent when none runs.
    */
   installWowDownload?: SavedDownload;
+  /**
+   * The clients a cancel or a handoff removed from a WoW folder that
+   * Blizzard's Agent may still hold (LeftClients): the next Agent start in
+   * that Battle.net has it forget them. Absent when there are none.
+   */
+  installWowLeftClients?: LeftClient[];
 }
 
 /** A WoW folder Install WoW downloaded into, and its Battle.net shortcut (EngineState.installWowFolders). */
@@ -146,6 +153,7 @@ export class StateStore {
         ...cardsFrom(parsed.installWowCards),
         ...gettingReadyFrom(parsed.installWowCardsGettingReady),
         ...downloadFrom(parsed.installWowDownload),
+        ...leftClientsFrom(parsed.installWowLeftClients),
       };
       // The migration runs once: its result is written now, so the next
       // load finds no old keys to migrate again.
@@ -298,6 +306,19 @@ export class StateStore {
     const state = this.load();
     if (saved) state.installWowDownload = structuredClone(saved);
     else delete state.installWowDownload;
+    void this.persist();
+  }
+
+  /** The clients the Agent may still hold (EngineState.installWowLeftClients). */
+  installWowLeftClients(): LeftClient[] {
+    return structuredClone(this.load().installWowLeftClients ?? []);
+  }
+
+  /** Save the clients the Agent may still hold; none clears the field. Written at once. */
+  setInstallWowLeftClients(clients: LeftClient[]): void {
+    const state = this.load();
+    if (clients.length) state.installWowLeftClients = structuredClone(clients);
+    else delete state.installWowLeftClients;
     void this.persist();
   }
 
@@ -506,6 +527,12 @@ function gettingReadyFrom(stored: unknown): Pick<EngineState, "installWowCardsGe
 function downloadFrom(stored: unknown): Pick<EngineState, "installWowDownload"> {
   const saved = stored === undefined ? null : readSavedDownload(stored);
   return saved ? { installWowDownload: saved } : {};
+}
+
+/** Stored left clients, malformed entries dropped; nothing when there are none. */
+function leftClientsFrom(stored: unknown): Pick<EngineState, "installWowLeftClients"> {
+  const clients = readLeftClients(stored);
+  return clients.length ? { installWowLeftClients: clients } : {};
 }
 
 /** `path` at its new place when it is one of `moves`' folders or below one; as it is otherwise. */

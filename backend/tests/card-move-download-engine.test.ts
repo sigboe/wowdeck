@@ -43,6 +43,8 @@ interface Setup {
   label?: string;
   /** Out while the engine starts (it lies at `<root>/WoWCard.out`), and mounted again before the mount watch begins. */
   mountedAfterStart?: boolean;
+  /** WoW clients already in the card's WoW folder. */
+  clients?: ("_retail_" | "_classic_era_")[];
 }
 
 /**
@@ -57,7 +59,7 @@ async function cardFixture(setup: Setup = {}) {
   const home = join(root, "home/deck");
   const data = join(root, "data");
   const watch = mediaWatch(root);
-  const c = card({ root, label: setup.label ?? "WoWCard", watch });
+  const c = card({ root, label: setup.label ?? "WoWCard", watch, ...(setup.clients ? { clients: setup.clients } : {}) });
   const recorded = join(c.userMedia, "WoWCard");
   const wowFolder = c.wowFolder;
   const prefixOf = (mount: string) => join(mount, "WoWDeck/prefix");
@@ -428,6 +430,33 @@ describe("a card mounted after the engine started, before its mount watch began 
     expect(await f.until((event) => event.phase === "resuming")).toMatchObject({ folder: f.wowFolder });
     await f.until(ended);
     expect(f.agent.runs.map((run) => run.compatData)).toContain(f.prefixOf(f.card));
+    await f.stop();
+  });
+});
+
+describe("a card relabelled after a cancel beside another client on it (#436)", () => {
+  test("the record of what the Agent holds follows the card, and the next Start has the card's Agent forget the client: the new download goes on to the end", async () => {
+    const f = await cardFixture({ clients: ["_retail_"], agent: () => ({ leftovers: {} }) });
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 5);
+    expect((await f.answer("install.cancel")).error).toBeNull();
+    expect(f.agent.records.has("wow_classic_era")).toBe(true);
+
+    const moved = await f.relabel("WoWCardB");
+    const newFolder = join(moved, "World of Warcraft");
+    f.agent.compatData = f.prefixOf(moved);
+    expect(f.state().installWowLeftClients).toEqual([
+      { appId: APP_ID, versionUid: "wow_classic_era", wowFolder: newFolder, clientFolder: "_classic_era_", sharedExisted: expect.any(Array), agent: "left" },
+    ]);
+
+    expect((await f.answer("install.agentStart", { appId: APP_ID })).error).toBeNull();
+    expect(f.agent.records.has("wow_classic_era")).toBe(false);
+    expect((await f.answer("install.form", { versionUid: "wow_classic_era", folder: newFolder })).error).toBeNull();
+    expect((await f.answer("install.download", { versionUid: "wow_classic_era", folder: newFolder })).error).toBeNull();
+
+    expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: newFolder, error: null });
+    expect(f.state().installWowLeftClients).toBeUndefined();
+    expect(existsSync(join(newFolder, "_retail_"))).toBe(true);
     await f.stop();
   });
 });

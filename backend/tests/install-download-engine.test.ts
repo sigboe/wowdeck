@@ -17,6 +17,7 @@ import { installHandlers } from "../src/api/handlers/install";
 import { JsonlServer } from "../src/bridge/jsonl";
 import { InstallWow } from "../src/wow/install/InstallWow";
 import { readSavedDownload, type SavedDownload } from "../src/wow/install/ClientDownload";
+import type { LeftClient, LeftClientStore } from "../src/wow/install/LeftClients";
 import { FakeAgent, type FakeAgentOptions, gameRecording, progressRecording, resumeRecording, TOKEN } from "./helpers/fakeAgent";
 import { subset } from "./helpers/subset";
 
@@ -50,6 +51,8 @@ type EngineOptions = FakeAgentOptions & {
   agent?: FakeAgent;
   /** The state file an engine before a restart wrote. */
   saved?: SavedStore;
+  /** The clients the Agent still holds, as the state file keeps them; absent: the engine's own memory. */
+  leftClients?: LeftClientStore;
 };
 
 function engine(options: EngineOptions = {}) {
@@ -94,6 +97,7 @@ function engine(options: EngineOptions = {}) {
     playOwner: options.playOwner ?? "wowdeck",
     homeDir: HOME,
     patchStatus: async () => "live",
+    ...(options.leftClients ? { leftClients: options.leftClients } : {}),
     saved: {
       // As StateStore reads it back: through readSavedDownload.
       load: () => readSavedDownload(saved.record && structuredClone(saved.record)),
@@ -2583,5 +2587,208 @@ describe("a Start again between the Agent's start and the download (#433): the f
     expect(answer.error).toBeNull();
     expect(answer.result!.download).toMatchObject({ appId: APPID, versionUid: "wow_classic_era", phase: "preparing" });
     await after.until(ended);
+  });
+});
+
+describe("after a cancel or a handoff, nothing the Agent kept stops the next download through that Battle.net (#436)", () => {
+  /** The Agent as #435 found it on kaptan: it keeps a cancelled client, and blocks a new install of it beside another client. */
+  const keepsLeftovers: EngineOptions = { writesClient: true, leftovers: {} };
+  const wowFolder = () => (existsSync(FOLDER) ? readdirSync(FOLDER).sort() : []);
+  const uninstalls = (agent: FakeAgent) => agent.requests.filter((request) => request.method === "POST" && request.path === "/uninstall");
+  /** The distinct uninstall requests the Agent saw. */
+  const asked = (agent: FakeAgent) => [...new Set(uninstalls(agent).map((request) => request.body))].map((body) => JSON.parse(body));
+  /** Retail, which the player installed in the WoW folder before. */
+  const anotherClient = () => {
+    mkdirSync(join(FOLDER, "_retail_"), { recursive: true });
+    writeFileSync(join(FOLDER, "_retail_", "Wow.exe"), "MZ");
+  };
+
+  test("a cancel beside another client: the next Agent start has the Agent forget the client, and the new download of it goes on to the end", async () => {
+    anotherClient();
+    const e = await readyFor("wow_classic_era", keepsLeftovers);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 5);
+    await e.cancel();
+    // The cancel itself asks the Agent nothing more.
+    expect(uninstalls(e.agent)).toHaveLength(0);
+
+    expect((await e.start()).error).toBeNull();
+    // Asked again while the Agent clears the operation it took up again, until it takes it.
+    expect(asked(e.agent)).toEqual([{ uid: "wow_classic_era", run_compaction: true }]);
+    expect(e.agent.records.has("wow_classic_era")).toBe(false);
+    expect((await e.form("wow_classic_era")).error).toBeNull();
+    const again = await e.download("wow_classic_era");
+
+    expect(again.error).toBeNull();
+    expect(await e.until(ended)).toMatchObject({ phase: "finished", versionUid: "wow_classic_era", error: null });
+    expect(readdirSync(join(FOLDER, "_retail_"))).toEqual(["Wow.exe"]);
+  });
+
+  test("a handoff that removed the partial client beside another client: the same, the new download goes on to the end", async () => {
+    anotherClient();
+    let handOff = true;
+    const e = await readyFor("wow_classic_era", {
+      ...keepsLeftovers,
+      // An unexpected answer mid-progress in the first download only.
+      answer: (request) => {
+        if (!handOff || request.method !== "GET" || request.path !== "/install/wow_classic_era") return undefined;
+        return e.agent.requests.filter((r) => r.path === request.path && r.method === "GET").length > 8 ? { status: 500, text: "{}" } : undefined;
+      },
+    });
+    await e.download("wow_classic_era");
+    expect(await e.until(ended)).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(false);
+    handOff = false;
+    const handoffs = e.events.length;
+
+    expect((await e.start()).error).toBeNull();
+    expect(asked(e.agent)).toEqual([{ uid: "wow_classic_era", run_compaction: true }]);
+    await e.form("wow_classic_era");
+    expect((await e.download("wow_classic_era")).error).toBeNull();
+
+    const last = await e.until((event) => e.events.indexOf(event) >= handoffs && ended(event));
+    expect(last).toMatchObject({ phase: "finished", versionUid: "wow_classic_era", error: null });
+  });
+
+  test.each([
+    ["not playable once downloaded (the player repairs it in Battle.net)", "not_playable"],
+  ] as const)("a handoff that keeps the files, %s: the Agent keeps the client too, and is never asked to forget it", async (_, code) => {
+    anotherClient();
+    const unplayable = gameRecording.game.wow_classic_era!.unplayable;
+    const e = await readyFor("wow_classic_era", { ...keepsLeftovers, game: { wow_classic_era: { answers: [unplayable] } } });
+    await e.download("wow_classic_era");
+    expect(await e.until(ended)).toMatchObject({ phase: "handoff", error: { code } });
+
+    expect((await e.start()).error).toBeNull();
+
+    expect(uninstalls(e.agent)).toHaveLength(0);
+    expect(e.agent.records.has("wow_classic_era")).toBe(true);
+    expect(readdirSync(join(FOLDER, "_classic_era_"))).toContain(".flavor.info");
+  });
+
+  test("no empty client folder is left: the Agent recreates it at its next start, and forgetting the client takes it away with the files the uninstall left", async () => {
+    const e = await readyFor("wow_classic_era", keepsLeftovers);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 5);
+    await e.cancel();
+    expect(wowFolder()).toEqual([]);
+
+    await e.start();
+
+    expect(e.agent.records.has("wow_classic_era")).toBe(false);
+    expect(wowFolder()).toEqual([]);
+  });
+
+  test("beside another client too: the client folder goes, and the other client and the shared files stay", async () => {
+    anotherClient();
+    const e = await readyFor("wow_classic_era", keepsLeftovers);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 5);
+    await e.cancel();
+
+    await e.start();
+
+    expect(wowFolder()).toEqual([".battle.net", ".build.info", ".product.db", "Data", "Launcher.db", "World of Warcraft Launcher.exe", "_retail_"]);
+  });
+
+  test("an Agent still clearing the operation it took up again (state 1202 in its first seconds): the download waits it out instead of handing off, and goes on", async () => {
+    // An engine from before this fix cancelled it, so nothing has the Agent forget the client.
+    const before = await readyFor("wow_classic_era", keepsLeftovers);
+    await before.download("wow_classic_era");
+    await before.until((event) => event.phase === "downloading" && event.percent > 5);
+    await before.cancel();
+    const e = engine({ agent: before.agent });
+    await e.start();
+    await e.form("wow_classic_era");
+
+    expect((await e.download("wow_classic_era")).error).toBeNull();
+
+    expect(await e.until(ended)).toMatchObject({ phase: "finished", versionUid: "wow_classic_era", error: null });
+    // The progress the 1202 answers carried (the cancelled download's) was never shown.
+    expect(e.events.slice(0, 3).map((event) => event.percent)).toEqual([0, 0, 0]);
+  });
+
+  test("an Agent that holds the uninstall behind its own update: the start answers within the bound, and the next start finds the client forgotten", async () => {
+    anotherClient();
+    const e = await readyFor("wow_classic_era", { writesClient: true, leftovers: { uninstallDeferred: true } });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 5);
+    await e.cancel();
+    const at = e.agent.now;
+
+    expect((await e.start()).error).toBeNull();
+
+    // The Agent's start and a bounded wait: far within the bridge's 600 s for install.agentStart.
+    expect(e.agent.now - at).toBeLessThanOrEqual(120_000);
+    expect(e.agent.records.get("wow_classic_era")?.uninstallHeld).toBe(true);
+    expect(logged.join("\n")).toContain('"forget":"deferred"');
+
+    // The next start: the Agent completes what it held, and is asked until it says the client is gone.
+    expect((await e.call<Answer<unknown>>("install.agentStop")).error).toBeNull();
+    expect((await e.start()).error).toBeNull();
+    expect(e.agent.records.has("wow_classic_era")).toBe(false);
+    expect(logged.join("\n")).toContain('"forget":"forgot"');
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(false);
+    await e.form("wow_classic_era");
+    expect((await e.download("wow_classic_era")).error).toBeNull();
+    expect(await e.until(ended)).toMatchObject({ phase: "finished", error: null });
+  });
+
+  test("what the Agent put back before the next download (its operation taken up again) counts as that download's own: a cancel removes it", async () => {
+    const e = await readyFor("wow_classic_era", { writesClient: true, leftovers: { uninstallDeferred: true, refills: true } });
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 5);
+    await e.cancel();
+    expect(wowFolder()).toEqual([]);
+    await e.start();
+    // The Agent refilled the client folder and three shared files as it started (T4a, q4), and still holds the client.
+    expect(wowFolder()).toEqual([".patch.result", "Data", "Launcher.db", "_classic_era_"]);
+
+    await e.form("wow_classic_era");
+    await e.download("wow_classic_era");
+    expect((await e.cancel()).error).toBeNull();
+
+    expect(logged.join("\n")).not.toContain('"reason":"client_existed"');
+    expect(wowFolder()).toEqual([]);
+  });
+
+  test("an engine restart between the cancel and the next start: the record is kept, and the next start has the Agent forget the client", async () => {
+    anotherClient();
+    const store: LeftClient[][] = [[]];
+    const leftClients = { load: () => structuredClone(store[0]!), save: (clients: LeftClient[]) => void (store[0] = structuredClone(clients)) };
+    const before = await readyFor("wow_classic_era", { ...keepsLeftovers, leftClients });
+    await before.download("wow_classic_era");
+    await before.until((event) => event.phase === "downloading" && event.percent > 5);
+    await before.cancel();
+    expect(store[0]).toEqual([
+      { appId: APPID, versionUid: "wow_classic_era", wowFolder: FOLDER, clientFolder: "_classic_era_", sharedExisted: [], agent: "left" },
+    ]);
+
+    const after = engine({ agent: before.agent, saved: before.saved, leftClients });
+    await after.restore();
+    await after.start();
+
+    expect(after.agent.records.has("wow_classic_era")).toBe(false);
+    expect(store[0]).toMatchObject([{ versionUid: "wow_classic_era", agent: "forgot" }]);
+    await after.form("wow_classic_era");
+    expect((await after.download("wow_classic_era")).error).toBeNull();
+    expect(store[0]).toEqual([]);
+    expect(await after.until(ended)).toMatchObject({ phase: "finished", error: null });
+  });
+
+  test("a client the player installed in Battle.net after the handoff stays: the Agent isn't asked to forget it", async () => {
+    anotherClient();
+    const e = await readyFor("wow_classic_era", keepsLeftovers);
+    await e.download("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 5);
+    await e.cancel();
+    mkdirSync(join(FOLDER, "_classic_era_"));
+    writeFileSync(join(FOLDER, "_classic_era_", "WowClassic.exe"), "MZ");
+
+    await e.start();
+
+    expect(uninstalls(e.agent)).toHaveLength(0);
+    expect(readdirSync(join(FOLDER, "_classic_era_"))).toEqual(["WowClassic.exe"]);
+    expect(logged.join("\n")).toContain('"reason":"client_there"');
   });
 });

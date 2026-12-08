@@ -64,3 +64,26 @@ clean unmount or a pause doesn't cause it. Install WoW then hands off with
 Battle.net can reuse what was downloaded instead of starting over. This
 applies only until the Agent reports progress again after the folder comes
 back; a later failure removes the files as before.
+
+The Agent forgets a removed client (#436, 2026-12-08). After a cancel or a
+handoff that removed the partial client, Blizzard's Agent still knew the
+client. On kaptan (#435) it recreated the client folder empty at each start,
+took the interrupted operation up again for about ten seconds, and kept the
+client's rows in the WoW folder's shared files. With another client in the
+folder, the next download of the client through that Battle.net handed off
+at once (error 5016), and one started within those ten seconds read state
+1202 and handed off too. Removing the client's record from `.product.db`
+cleared the block on the USB stick, but the same record on internal storage
+blocked nothing. The rule behind the block is unknown, so a file edit isn't
+a fix to build on. Now the next Agent start in that Battle.net, before the install form,
+sends `POST /uninstall` for each such client until the Agent says it no
+longer holds it, for at most 50 s. This is the one call of Battle.net's own
+uninstall that WoWDeck makes. The spike's rule still holds. The Agent
+refuses `/uninstall` while it has a job, so the cancel and the handoff never
+send it, and the start asks again while the Agent clears the operation it
+took up. A client the Agent hasn't forgotten in time is asked about again at the
+next start, when the Agent finishes an uninstall it held. WoWDeck then
+removes the two files the uninstall leaves in the client folder, and the
+folder. `Data` stays. A download reading 1202 before its first progress now
+waits, as it does for 1008. A handoff that kept the files sends nothing,
+so Battle.net can still repair or reuse the client.

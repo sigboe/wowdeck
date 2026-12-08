@@ -305,7 +305,7 @@ export class InstallWow {
       return { appId };
     }
     if (this.#agent) throw new EngineError("busy", "The Agent helper already runs");
-    await this.#startAgent(appId);
+    await this.#downloads.startForgetting(appId, () => this.#startAgent(appId));
     return { appId };
   }
 

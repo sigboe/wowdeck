@@ -1,8 +1,12 @@
 /**
  * Remove a partial WoW client from its WoW folder: the cleanup half of the
  * ADR 0022 handoff (and of #391's cancel), run only once the Agent is
- * stopped, because the Agent refuses `/uninstall` while it has a job (spike
- * #366: error 2410, `conflict_op update`).
+ * stopped. The Agent can't remove it instead then: it refuses `/uninstall`
+ * while it has a job (spike #366: error 2410, `conflict_op update`). What
+ * the Agent keeps of the client (its record, the interrupted operation and
+ * the client's rows in the shared files) isn't reachable from here: the
+ * next Agent start in that Battle.net has it forget the client with
+ * `/uninstall` (LeftClients, #436).
  *
  * What a download puts in the WoW folder. On kaptan (spike #366, step 5)
  * Classic Era's finalize made `_classic_era_`, `Data`, `.product.db` and

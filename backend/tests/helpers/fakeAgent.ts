@@ -62,6 +62,41 @@ export const resumeRecording = JSON.parse(readFileSync(join(import.meta.dir, "..
   sequences: Record<string, (RecordedAnswer & { at: string })[]>;
 };
 
+/**
+ * What Blizzard's Agent keeps after a cancel or a handoff (#435 on kaptan,
+ * docs/hardware/2026-12-06-435-agent-leftovers): its answers while a
+ * cancelled client blocks a new download (1200 with 5016), while it clears
+ * an operation it resumed (1202), and to POST /uninstall and GET
+ * /uninstall/<uid>. Recorded for wow_classic: the fake Agent puts the uid
+ * it is asked for in place of it.
+ */
+export const leftoversRecording = JSON.parse(
+  readFileSync(join(import.meta.dir, "../fixtures/install/agent/leftovers.json"), "utf8"),
+) as Record<
+  | "tactInstanceFailed"
+  | "resumedOperationCanceling"
+  | "continuesAfterWaitingOutTheResumedOperation"
+  | "uninstallAccepted"
+  | "uninstallNotStarted"
+  | "uninstallNotInstalled"
+  | "uninstallStateGone",
+  RecordedAnswer
+>;
+
+/** A leftovers answer for `uid`, recorded for wow_classic. */
+function leftoverAnswer(name: keyof typeof leftoversRecording, uid: string): { status: number; text: string } {
+  const recorded = leftoversRecording[name];
+  return { status: recorded.status, text: recorded.body.replace(/\bwow_classic\b/g, uid) };
+}
+
+/** DEVICE (#435, kaptan): an operation the Agent resumed at its start ended by itself ten seconds later. */
+const RESUMED_OPERATION_MS = 10_000;
+/** DEVICE (#435, S6 on kaptan): what an uninstall left in the client folder. */
+export const UNINSTALL_LEFTOVERS = ["WowClassic_loader.dll", "libxell.dll"];
+
+/** Blizzard's client folder names, as PartialClient knows them. */
+const CLIENT_FOLDER = /^_[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*_$/;
+
 /** The fake Agent's token: never in a log or a host file. */
 export const TOKEN = "Tk9UQVJFQUxUT0tFTjE";
 /** What the Agent's command line looks like in the prefix's process list. */
@@ -131,6 +166,24 @@ export interface FakeAgentOptions {
    * DEVICE (spike #367): about 105 s in a prefix on a slow USB stick.
    */
   answersAfterMs?: number;
+  /**
+   * The Agent keeps what #435 found on kaptan (leftoversRecording): a client
+   * it was given stays in its records across its starts, with its row in
+   * the WoW folder's `.product.db` (writesClient). At its next start it
+   * recreates the client's folder empty, and takes the interrupted
+   * operation up again for ten seconds: a new install's progress reads 1202
+   * meanwhile, and POST /uninstall is refused as mid-job (a guess: no
+   * request was recorded in those seconds). A new install of a client its
+   * records and `.product.db` name, beside another client in the WoW
+   * folder, fails with 5016. POST /uninstall then removes the client's
+   * folder, records and rows, leaving UNINSTALL_LEFTOVERS behind.
+   * `uninstallDeferred`: it accepts the uninstall but holds it behind its
+   * own update, which this run never finishes (T3b); its next start
+   * completes it ten seconds in (T3c). `refills`: the resumed operation
+   * writes into the client folder and Battle.net's shared root files before
+   * it ends (T4a, q4).
+   */
+  leftovers?: { uninstallDeferred?: boolean; refills?: boolean };
 }
 
 export class FakeAgent {
@@ -164,6 +217,20 @@ export class FakeAgent {
   #end: ((outcome: RunOutcome) => void) | null = null;
   /** When the helper's process comes up (FakeAgentOptions startsAfterMs). */
   #helperUpAt = 0;
+  /**
+   * The Agent's records of the clients it was given, across its starts
+   * (FakeAgentOptions leftovers): the WoW folder as the prefix names it (a
+   * card's `W:` follows the card), the client folder, and an uninstall it
+   * holds for its next start.
+   */
+  readonly records = new Map<string, { gameDir: string; folder: string; uninstallHeld: boolean }>();
+  /** Clients a new install of failed with 5016 in this run. */
+  #blocked = new Set<string>();
+  /** Until when this run clears the operation it took up again, and when it completes an uninstall held from before. */
+  #resumedUntil = 0;
+  #heldUninstallAt: number | null = null;
+  /** Uninstalls this run accepted and how many GET /uninstall answers each has had. */
+  #uninstalls = new Map<string, number>();
 
   get #answersAfter(): number {
     return this.options.answersAfterMs ?? ANSWERS_AFTER_MS;
@@ -242,6 +309,10 @@ export class FakeAgent {
     if (authorization !== TOKEN) return { status: 401, text: "" };
     const own = this.options.answer?.(this.requests.at(-1)!);
     if (own) return own;
+    if (this.options.leftovers) {
+      const left = this.#leftovers(method, path, body);
+      if (left) return left;
+    }
     const operation = /^\/install\/(\w+)$/.exec(path)?.[1];
     if (method === "POST" && operation) {
       // DEVICE (spike #366): after a kill and a fresh Agent start, a finalize of the known client, with no form read first, answered 405.
@@ -254,6 +325,7 @@ export class FakeAgent {
       if (!recorded) return { status: 404, text: "{}" };
       this.#downloads.set(operation, 0);
       this.#known.add(operation);
+      if (this.options.leftovers) this.#record(operation, body);
       if (this.options.writesClient) this.#writeClient(operation, body);
       return { status: recorded.status, text: recorded.body };
     }
@@ -322,17 +394,142 @@ export class FakeAgent {
     return answer ? { status: answer.status, text: answer.body } : { status: 404, text: "{}" };
   }
 
+  /** The host WoW folder a finalize names. */
+  #gameDir(body: string): string {
+    return this.#host(this.#windowsGameDir(body));
+  }
+
+  #windowsGameDir(body: string): string {
+    return (JSON.parse(body) as { game_dir: string }).game_dir.replaceAll("/", "\\");
+  }
+
+  /** A record's WoW folder on the host now; null when its drive isn't there. */
+  #wowOf(record: { gameDir: string }): string | null {
+    try {
+      const wow = this.#host(record.gameDir);
+      return existsSync(wow) ? wow : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** A finalize in leftovers mode: the Agent records the client, and fails it with 5016 when the WoW folder still holds it beside another client. */
+  #record(uid: string, body: string): void {
+    const folder = installableWowClients().find((client) => client.versionUid === uid)!.folder;
+    const wow = this.#gameDir(body);
+    const named = existsSync(join(wow, ".product.db")) && readFileSync(join(wow, ".product.db"), "utf8").split("\n").includes(uid);
+    const another = existsSync(wow) && readdirSync(wow).some((name) => CLIENT_FOLDER.test(name) && name !== folder);
+    if (this.records.has(uid) && named && another) this.#blocked.add(uid);
+    this.records.set(uid, { gameDir: this.#windowsGameDir(body), folder, uninstallHeld: false });
+  }
+
+  /** A held uninstall completes once its time came (T3c: ten seconds after the start). */
+  #settle(): void {
+    if (this.#heldUninstallAt === null || this.now < this.#heldUninstallAt) return;
+    this.#heldUninstallAt = null;
+    for (const [uid, record] of this.records) if (record.uninstallHeld) this.#uninstall(uid);
+  }
+
+  /** The leftovers answers ahead of the rest (FakeAgentOptions leftovers); undefined falls through. */
+  #leftovers(method: string, path: string, body: string): { status: number; text: string } | undefined {
+    this.#settle();
+    const clearing = this.now < this.#resumedUntil || this.#heldUninstallAt !== null;
+    const install = /^\/install\/(\w+)$/.exec(path)?.[1];
+    if (method === "GET" && install && this.#downloads.has(install)) {
+      if (this.now < this.#resumedUntil) return leftoverAnswer("resumedOperationCanceling", install);
+      if (this.#blocked.has(install)) return leftoverAnswer("tactInstanceFailed", install);
+      return undefined;
+    }
+    if (method === "POST" && path === "/uninstall") {
+      const uid = (JSON.parse(body) as { uid?: string }).uid ?? "";
+      if (this.#downloads.has(uid) || clearing) {
+        return { status: 200, text: uninstallRecording.refusedMidJob.body.replaceAll("wow_anniversary", uid) };
+      }
+      const record = this.records.get(uid);
+      if (!record) return leftoverAnswer("uninstallNotInstalled", uid);
+      if (this.options.leftovers!.uninstallDeferred) record.uninstallHeld = true;
+      else this.#uninstalls.set(uid, 0);
+      return leftoverAnswer("uninstallAccepted", uid);
+    }
+    const uninstall = /^\/uninstall\/(\w+)$/.exec(path)?.[1];
+    if (method === "GET" && uninstall) {
+      if (this.records.get(uninstall)?.uninstallHeld) return leftoverAnswer("uninstallNotStarted", uninstall);
+      const reads = this.#uninstalls.get(uninstall);
+      if (reads === undefined) return leftoverAnswer("uninstallStateGone", uninstall);
+      this.#uninstalls.set(uninstall, reads + 1);
+      if (reads === 0) return leftoverAnswer("uninstallNotStarted", uninstall);
+      this.#uninstalls.delete(uninstall);
+      this.#uninstall(uninstall);
+      return leftoverAnswer("uninstallStateGone", uninstall);
+    }
+    return undefined;
+  }
+
+  /** What an uninstall did on kaptan (S6): the client's folder, records and rows go, two files of it stay. */
+  #uninstall(uid: string): void {
+    const record = this.records.get(uid);
+    if (!record) return;
+    this.records.delete(uid);
+    this.#known.delete(uid);
+    this.#blocked.delete(uid);
+    const wow = this.#wowOf(record);
+    if (!wow) return;
+    const client = join(wow, record.folder);
+    rmSync(client, { recursive: true, force: true });
+    mkdirSync(client);
+    for (const name of UNINSTALL_LEFTOVERS) writeFileSync(join(client, name), "MZ");
+    for (const shared of [".product.db", ".build.info"]) {
+      const file = join(wow, shared);
+      if (!existsSync(file)) continue;
+      writeFileSync(file, readFileSync(file, "utf8").split("\n").filter((line) => !line.split("|").includes(uid)).join("\n"));
+    }
+  }
+
+  /** The Agent's start in leftovers mode: client folders recreated, an interrupted operation taken up again, a held uninstall completed. */
+  #startWithLeftovers(): void {
+    const answering = this.now + this.#answersAfter;
+    this.#resumedUntil = 0;
+    this.#heldUninstallAt = null;
+    this.#uninstalls.clear();
+    this.#blocked.clear();
+    for (const record of this.records.values()) {
+      if (record.uninstallHeld) {
+        this.#heldUninstallAt = answering + RESUMED_OPERATION_MS;
+        continue;
+      }
+      const wow = this.#wowOf(record);
+      if (!wow) continue;
+      // DEVICE (#435): "Game subfolder _classic_ was removed and has been recreated."
+      mkdirSync(join(wow, record.folder), { recursive: true });
+      this.#resumedUntil = answering + RESUMED_OPERATION_MS;
+      if (this.options.leftovers!.refills) {
+        writeFileSync(join(wow, record.folder, "WowClassic_loader.dll"), "MZ");
+        writeFileSync(join(wow, record.folder, "WowClassic.exe"), "MZ");
+        mkdirSync(join(wow, "Data", "data"), { recursive: true });
+        writeFileSync(join(wow, "Launcher.db"), "enUS");
+        writeFileSync(join(wow, ".patch.result"), "ok");
+      }
+    }
+  }
+
   /** What a finalize put in the WoW folder on kaptan (writesClient). */
   #writeClient(uid: string, body: string): void {
     const folder = installableWowClients().find((client) => client.versionUid === uid)!.folder;
-    const wow = this.#host((JSON.parse(body) as { game_dir: string }).game_dir.replaceAll("/", "\\"));
+    const wow = this.#gameDir(body);
     mkdirSync(join(wow, folder), { recursive: true });
     writeFileSync(join(wow, folder, ".flavor.info"), `Product Flavor!STRING:0\n${uid}\n`);
     mkdirSync(join(wow, "Data", "data"), { recursive: true });
     writeFileSync(join(wow, "Data", "data", "data.000"), "casc");
-    writeFileSync(join(wow, ".product.db"), "db");
+    // One row per client the Agent was given, as the WoW folder's own records hold them (#435).
+    const rows = (file: string, row: string) => {
+      const path = join(wow, file);
+      const lines = existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean) : [];
+      writeFileSync(path, [...lines.filter((line) => line !== row), row].join("\n") + "\n");
+    };
+    rows(".product.db", uid);
     writeFileSync(join(wow, "Launcher.db"), "enUS");
-    writeFileSync(join(wow, ".build.info"), `Branch!STRING:0|Product!STRING:0\nus|${uid}\n`);
+    if (!existsSync(join(wow, ".build.info"))) writeFileSync(join(wow, ".build.info"), "Branch!STRING:0|Product!STRING:0\n");
+    rows(".build.info", `us|${uid}`);
     // DEVICE (E-25, E-27 on kaptan, 2026-12-03): the Agent's own cache and the launcher, at once too.
     mkdirSync(join(wow, ".battle.net", "config"), { recursive: true });
     writeFileSync(join(wow, ".battle.net", "config", "config.000"), "cfg");
@@ -371,6 +568,7 @@ export class FakeAgent {
         this.#downloads.clear();
         this.#updates.clear();
         this.#games.clear();
+        if (this.options.leftovers) this.#startWithLeftovers();
         return {
           terminate: () => {
             this.#agentStartedAt = null;

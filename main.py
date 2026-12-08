@@ -49,6 +49,9 @@ REQUEST_TIMEOUT = 120.0
 # Agent call of up to 100 s (AGENT_CALL_MS). The engine bounds both itself;
 # this deadline leaves 100 s over for the reads between its waits on a slow
 # card (backend/tests/install-wow-card.test.ts checks the sum).
+# install.agentStart then has the Agent forget the clients a cancel or a
+# handoff left (#436) for up to 50 s (LeftClients.ts, FORGET_WAIT_MS), which
+# one Agent call that never answers ends; that sum keeps 40 s over.
 # install.cancel shares it (#434): a cancel during a resume cuts the start
 # short, but still waits for a resume's Agent call under way and for the
 # card's prefix to go quiet before it removes the partial client, so it

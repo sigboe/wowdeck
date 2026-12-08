@@ -648,12 +648,16 @@ const count = (value: unknown): value is number => typeof value === "number" && 
  * update waited behind the Agent's own self-update on a slow USB stick
  * (E-33). On kaptan (2026-12-05, E-49) GET /install answered 1008 3 s
  * after a first install's finalize, from a Battle.net just set up on the
- * USB stick, and 1000 on the next try. Read while following an update, or
- * an install before its first progress, either is no answer yet: the
- * download stays as it is, for at most STARTING_READS reads in a row
+ * USB stick, and 1000 on the next try. On kaptan (2026-12-06, #435, V3)
+ * GET /install answered 1202 three seconds after a finalize, from an Agent
+ * that had just taken up again the operation a cancel interrupted: it
+ * clears that operation within about ten seconds of its start (T3a), and
+ * the progress it carries is the old operation's. Read while following an
+ * update, or an install before its first progress, each is no answer yet:
+ * the download stays as it is, for at most STARTING_READS reads in a row
  * (neverStarted after that). Only the state is read.
  */
-const NOT_BEGUN: readonly number[] = [1008, 1000];
+const NOT_BEGUN: readonly number[] = [1008, 1000, 1202];
 export const STARTING_READS = 30;
 
 export function operationStarting(answer: AgentAnswer): boolean {
