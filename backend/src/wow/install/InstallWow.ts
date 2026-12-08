@@ -32,7 +32,7 @@ import { AgentHelper } from "./AgentHelper";
 import { type ClientDownloadDeps, ClientDownloadRunner, type OutsideFact, type RunningAgent } from "./ClientDownloadRunner";
 import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import { readInstallForm } from "./InstallForm";
-import { InstallRun, type InstallRunDeps } from "./InstallRun";
+import { InstallRun, type InstallRunDeps, type RunSetup } from "./InstallRun";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
 import { isShortcutBranding, preselectedBranding } from "./Brandings";
@@ -108,7 +108,9 @@ export class InstallWow {
   #agent: RunningAgent | null = null;
   /** WoWDeck's one client download, through this Agent helper. */
   #downloads: ClientDownloadRunner;
-  /** Start with an existing Battle.net as one operation (install.run), through this class's own steps. */
+  /** Hears the running setup's steps: the install run that runs it, if any. */
+  #setupSteps: ((step: InstallStep) => void) | null = null;
+  /** Start as one operation (install.run), through this class's own steps. */
   #run: InstallRun;
 
   constructor(private deps: InstallWowDeps) {
@@ -123,6 +125,7 @@ export class InstallWow {
     });
     this.#run = new InstallRun(
       {
+        setUp: (appId, setup, onStep) => this.#setUpForRun(appId, setup, onStep),
         useBattleNet: (appId) => this.useBattleNet(appId),
         agentStart: (appId) => this.agentStart(appId),
         form: (versionUid, folder, region) => this.form(versionUid, folder, region),
@@ -291,22 +294,61 @@ export class InstallWow {
     branding?: unknown,
     card?: unknown,
   ): Promise<{ appId: number }> {
+    if (download !== undefined && !isSetupDownload(download)) {
+      this.#refuseToStart(appId);
+      throw new EngineError("invalid_request", "Not a client download: a version UID and an absolute folder");
+    }
+    const { done } = await this.#beginSetup(appId, { lang, region, branding, card, download, again: false });
+    void done.then((completion) => this.deps.completed(completion));
+    return { appId };
+  }
+
+  /**
+   * The install run's setup step (RunSteps.setUp): the setup job, its
+   * steps told to `onStep`, waited for; throws the refusal or the failed
+   * step's error.
+   */
+  async #setUpForRun(appId: number, setup: RunSetup, onStep: (step: InstallStep) => void): Promise<void> {
+    const { done } = await this.#beginSetup(appId, { ...setup, card: setup.card?.folder, onStep });
+    const { error } = await done;
+    if (error) throw new EngineError(error.code, error.message);
+  }
+
+  /**
+   * Check a setup's request and start it as the engine's one setup job;
+   * the answer is its completion. `again`: an earlier engine's setup of
+   * this Battle.net was cut short, so whatever it left running in the
+   * prefix is stopped and its prefix removed first. `onStep` hears each
+   * setup step as it begins.
+   */
+  async #beginSetup(
+    appId: number,
+    request: {
+      lang: unknown;
+      region?: unknown;
+      branding?: unknown;
+      card?: unknown;
+      download?: unknown;
+      again: boolean;
+      onStep?: (step: InstallStep) => void;
+    },
+  ): Promise<{ done: Promise<InstallSetupCompletion> }> {
+    const { lang, region, branding, card, download } = request;
     this.#refuseToStart(appId);
     if (typeof lang !== "string" || !LOCALE.test(lang)) throw new EngineError("invalid_request", "Not a Blizzard locale");
     if (region !== undefined && !isBlizzardRegion(region)) {
       throw new EngineError("invalid_request", "Not a region Install WoW sets up for");
     }
-    if (download !== undefined && !isSetupDownload(download)) {
-      throw new EngineError("invalid_request", "Not a client download: a version UID and an absolute folder");
-    }
     if (branding !== undefined && !isShortcutBranding(branding)) {
       throw new EngineError("invalid_request", "Not a branding and one of its artwork sets");
     }
+    const wanted = isSetupDownload(download) ? download : null;
     this.#busy = true;
     let compatData: string;
     let onCard: (MountedCard & { folder: string }) | null = null;
     try {
       if (card !== undefined) onCard = await this.#card(card);
+      if (request.again) await this.#discardPrefix(onCard?.battleNet.prefix ?? (await this.#compatData(appId)), null);
       compatData = await this.#freshCompatData(appId, onCard?.battleNet ?? null);
     } catch (err) {
       this.#busy = false;
@@ -317,19 +359,21 @@ export class InstallWow {
       step: "shortcut",
       lang,
       region: region ?? null,
-      download: download ? { versionUid: download.versionUid, folder: download.folder } : null,
+      download: wanted && { versionUid: wanted.versionUid, folder: wanted.folder },
       branding: branding ? { branding: branding.branding, set: branding.set } : null,
       card: onCard && { folder: onCard.folder, name: onCard.name },
     };
-    const settled = branding ?? preselectedBranding(download?.versionUid ?? null);
+    const settled = branding ?? preselectedBranding(wanted?.versionUid ?? null);
     const target = onCard && { card: onCard, wowFolder: onCard.folder, branding: settled };
-    void this.#setup(appId, compatData, lang, region ?? null, target).then((completion) => {
+    this.#setupSteps = request.onStep ?? null;
+    const done = this.#setup(appId, compatData, lang, region ?? null, target).then((completion) => {
       // Free first, so a view told of the end finds no job running.
       this.#job = null;
+      this.#setupSteps = null;
       this.#busy = false;
-      this.deps.completed(completion);
+      return completion;
     });
-    return { appId };
+    return { done };
   }
 
   /** install.agentStart (contracts.ts). */
@@ -530,7 +574,10 @@ export class InstallWow {
 
   /** Run one step between its "running" and its "done" or "failed" progress. */
   async #step<T>(appId: number, step: InstallStep, work: () => Promise<T>): Promise<T> {
-    if (this.#job) this.#job.step = step;
+    if (this.#job) {
+      this.#job.step = step;
+      this.#setupSteps?.(step);
+    }
     this.deps.progress({ appId, step, status: "running" });
     try {
       const result = await work();
@@ -600,16 +647,22 @@ export class InstallWow {
       if (onCard) await this.deps.cards?.mark(appId, onCard.card, onCard.wowFolder, onCard.branding);
     } catch (err) {
       const failure = err instanceof StepFailure ? err.cause : new EngineError("setup_failed", "Battle.net setup failed");
-      // Stop what setup started, then take away the half-made prefix: nothing stays registered.
-      await this.deps.runner.stop(compatData).catch(() => {});
-      // Bounded: a process stop missed must not keep the job, and the next setup, waiting forever.
-      const run = setupRun as Promise<RunOutcome> | null;
-      if (run) await this.#ended(run);
-      await rm(compatData, { recursive: true, force: true }).catch(() => {});
+      await this.#discardPrefix(compatData, setupRun as Promise<RunOutcome> | null);
       return { appId, error: { code: failure.code, message: failure.message } };
     }
     this.deps.prefixes.add(appId);
     return { appId, error: null };
+  }
+
+  /**
+   * Stop what a setup started in `compatData`, then take away the half-made
+   * prefix: nothing stays registered. Never throws.
+   */
+  async #discardPrefix(compatData: string, setupRun: Promise<RunOutcome> | null): Promise<void> {
+    await this.deps.runner.stop(compatData).catch(() => {});
+    // Bounded: a process stop missed must not keep the job, and the next setup, waiting forever.
+    if (setupRun) await this.#ended(setupRun);
+    await rm(compatData, { recursive: true, force: true }).catch(() => {});
   }
 
   /**

@@ -429,10 +429,27 @@ describe("Install WoW's saved install run (InstallRun)", () => {
     expect(JSON.parse(readFileSync(path, "utf-8"))).not.toHaveProperty("installWowRun");
   });
 
+  test("a new Battle.net's run survives a restart with its setup, its card, and whether its setup finished", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
+    const store = new StateStore(path);
+    const setup = {
+      branding: { branding: "world-of-warcraft-classic", set: "horde" },
+      card: { folder: "/run/media/deck/WoWCard/World of Warcraft", name: "WoWCard" },
+    } as const;
+
+    store.setInstallWowRun({ ...run, setup });
+    expect(new StateStore(path).installWowRun()).toEqual({ ...run, setup });
+
+    store.setInstallWowRun({ ...run, setup, setUp: true });
+    expect(new StateStore(path).installWowRun()).toEqual({ ...run, setup, setUp: true });
+  });
+
   test.each([
     ["a client Install WoW can't download", { ...run, versionUid: "wowt" }],
     ["a folder that isn't absolute", { ...run, folder: "Games" }],
     ["no region", { ...run, region: undefined }],
+    ["a setup's branding the catalogue lacks", { ...run, setup: { branding: { branding: "starcraft", set: "main" } } }],
+    ["a setup's card with no name", { ...run, setup: { branding: { branding: "battle-net", set: "main" }, card: { folder: "/run/media/deck/WoWCard" } } }],
   ])("a damaged run (%s) is dropped, the rest of the file read as ever", (_, damaged) => {
     const path = join(mkdtempSync(join(tmpdir(), "state-store-")), "state.json");
     writeFileSync(path, JSON.stringify({ installations: [], addons: [], settings: {}, installWowPrefixes: [7], installWowRun: damaged }));

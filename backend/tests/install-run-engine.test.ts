@@ -1,23 +1,26 @@
 /**
  * Install WoW's install run (install.run, install.runState, the
- * `install.run` event; GLOSSARY: Install run): Start with an existing
- * Battle.net as one engine call. Driven through the real handler table, with
- * the recorded Agent (helpers/fakeAgent: the real helper script against the
- * Agent's answers recorded on kaptan). What a test checks is what the
+ * `install.run` event; GLOSSARY: Install run): Start as one engine call,
+ * through an existing Battle.net or a new one the run sets up first. Driven
+ * through the real handler table, with the recorded Agent (helpers/fakeAgent:
+ * the real helper script against the Agent's answers recorded on kaptan)
+ * and, for a new Battle.net, a fake Blizzard setup that installs Battle.net
+ * and that Agent into the shortcut's prefix. What a test checks is what the
  * frontend sees: the run's answers and events, the client download's state,
- * and the Agent calls the run made. No Wine, no network, no wall clock
- * (AGENTS.md rule 7).
+ * the files in the prefix and the Agent calls the run made. No Wine, no
+ * network, no wall clock (AGENTS.md rule 7).
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { InstallDownload, InstallRunRequest, InstallRunState } from "../src/api/contracts";
+import type { InstallDownload, InstallRunRequest, InstallRunState, SavedShortcut } from "../src/api/contracts";
 import { installHandlers } from "../src/api/handlers/install";
-import { JsonlServer } from "../src/bridge/jsonl";
+import { EngineError, JsonlServer } from "../src/bridge/jsonl";
 import { readSavedDownload, type SavedDownload } from "../src/wow/install/ClientDownload";
-import { readSavedRun } from "../src/wow/install/InstallRun";
+import { readSavedRun, type SavedRun } from "../src/wow/install/InstallRun";
 import { InstallWow } from "../src/wow/install/InstallWow";
+import type { RunOutcome } from "../src/wow/install/PrefixRunner";
 import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
 import { subset } from "./helpers/subset";
 
@@ -29,6 +32,12 @@ const PREFIX = join(COMPAT, String(APPID));
 const HOME = join(ROOT, "home/deck");
 const FOLDER = join(HOME, "Games/World of Warcraft");
 const BATTLE_NET = join(PREFIX, "pfx/drive_c/Program Files (x86)/Battle.net");
+/** The shortcut the frontend just created for a new Battle.net (ADR 0021), and the prefix its setup makes. */
+const NEW_APPID = 3434826859;
+const NEW_PREFIX = join(COMPAT, String(NEW_APPID));
+const NEW_SHORTCUT: SavedShortcut = { appId: NEW_APPID, name: "World of Warcraft Classic", exe: '"x"', startDir: '"y"', icon: "", launchOptions: "" };
+/** What Blizzard's setup leaves running at its end (spike #366): Battle.net, which the engine stops. */
+const RUNNING_BATTLE_NET = "C:\\Program Files (x86)\\Battle.net\\Battle.net.exe --from-setup";
 
 const consoleError = console.error;
 
@@ -36,17 +45,41 @@ type Answer<T> = { result: T | null; error: { code: string; message: string } | 
 
 /** Start's request: Classic Era into ~/Games through the player's Battle.net, Steam in English in the US. */
 const REQUEST: InstallRunRequest = { versionUid: "wow_classic_era", folder: FOLDER, lang: "enUS", region: "us", battleNet: APPID };
+/** Start's request through a new Battle.net: the shortcut the frontend just created under the client's branding. */
+const NEW_REQUEST: Partial<InstallRunRequest> = {
+  battleNet: NEW_APPID,
+  setup: { branding: { branding: "world-of-warcraft-classic", set: "horde" } },
+};
 
 type EngineOptions = FakeAgentOptions & {
   /** Hears each run state as the engine publishes it, before the engine goes on. */
   onRun?: (run: InstallRunState) => void;
   /** The Agent of an engine before a restart: the same prefix, its helper maybe still running. */
   agent?: FakeAgent;
-  saved?: { record: SavedDownload | null; run: InstallRunRequest | null };
+  saved?: { record: SavedDownload | null; run: SavedRun | null };
+  /** What fetching Blizzard's installer for a new Battle.net does; default: it saves it. */
+  installer?: EngineError;
+  /** Fetching the installer waits for this first. */
+  installerGate?: Promise<void>;
+  /** The new Battle.net's prefix as an earlier engine left it: its setup still running there, its Agent installed or not. */
+  fresh?: FreshPrefix;
 };
+
+/**
+ * A new Battle.net's prefix, as the fake Blizzard setup makes it: Proton's
+ * prefix, then Battle.net and its Agent (the recorded one), with Battle.net
+ * running until the engine stops it. `setupRuns`: setup runs so far.
+ */
+interface FreshPrefix {
+  agent: FakeAgent | null;
+  running: string[];
+  end: ((outcome: RunOutcome) => void) | null;
+  setupRuns: number;
+}
 
 function engine(options: EngineOptions = {}) {
   const agent = options.agent ?? new FakeAgent(PREFIX, options);
+  const fresh: FreshPrefix = options.fresh ?? { agent: null, running: [], end: null, setupRuns: 0 };
   const saved = options.saved ?? { record: null, run: null };
   const downloads: InstallDownload[] = [];
   const runs: InstallRunState[] = [];
@@ -55,11 +88,45 @@ function engine(options: EngineOptions = {}) {
   /** The engine process ended: its waits never return, so it reads and writes nothing more. */
   let exited = false;
   const alive = () => (exited ? new Promise<never>(() => {}) : Promise.resolve());
+  /** Blizzard's setup in the new Battle.net's prefix: it installs Battle.net and its Agent, and leaves Battle.net running. */
+  const setUp = (): Promise<RunOutcome> => {
+    fresh.setupRuns++;
+    const battleNet = join(NEW_PREFIX, "pfx/drive_c/Program Files (x86)/Battle.net");
+    mkdirSync(battleNet, { recursive: true });
+    writeFileSync(join(battleNet, "Battle.net Launcher.exe"), "MZ");
+    writeFileSync(join(battleNet, "Battle.net.exe"), "MZ");
+    fresh.agent = new FakeAgent(NEW_PREFIX, options);
+    fresh.running = [RUNNING_BATTLE_NET];
+    return new Promise((resolve) => (fresh.end = resolve));
+  };
+  const prefixOf = (compatData: string) => (compatData === NEW_PREFIX ? fresh.agent : agent);
   const installWow = new InstallWow({
     runner: {
-      run: async (run) => (await alive(), agent.runner.run(run)),
-      processes: async (compatData) => (await alive(), agent.runner.processes(compatData)),
-      stop: async (compatData) => (await alive(), agent.runner.stop(compatData)),
+      run: async (run) => {
+        await alive();
+        if (run.compatData !== NEW_PREFIX) return agent.runner.run(run);
+        if (run.command[0] === "cmd.exe") {
+          // Proton makes the prefix in the folder Steam would have made.
+          mkdirSync(join(NEW_PREFIX, "pfx/drive_c/windows"), { recursive: true });
+          return { status: "exited", code: 0 };
+        }
+        if (run.command[0]!.endsWith("Battle.net-Setup.exe")) return setUp();
+        return fresh.agent!.runner.run(run);
+      },
+      processes: async (compatData) => {
+        await alive();
+        const inPrefix = (await prefixOf(compatData)?.runner.processes(compatData)) ?? [];
+        return compatData === NEW_PREFIX ? [...fresh.running, ...inPrefix] : inPrefix;
+      },
+      stop: async (compatData) => {
+        await alive();
+        if (compatData === NEW_PREFIX) {
+          fresh.running = [];
+          fresh.end?.({ status: "exited", code: 143 });
+          fresh.end = null;
+        }
+        await prefixOf(compatData)?.runner.stop(compatData);
+      },
     },
     compatRoot: async () => COMPAT,
     prefixes: { add: (appId) => prefixes.add(appId), has: (appId) => prefixes.has(appId) },
@@ -77,11 +144,19 @@ function engine(options: EngineOptions = {}) {
       listeners.forEach((listener) => listener());
     },
     register: async () => "ea10c2ff0f95",
-    shortcuts: { find: async () => null },
-    steamShortcuts: async () => [{ appId: APPID, name: "Battle.net" }],
-    fetchInstaller: async () => {},
+    shortcuts: { find: async (appId) => (appId === NEW_APPID ? NEW_SHORTCUT : null) },
+    steamShortcuts: async () => [
+      { appId: APPID, name: "Battle.net" },
+      { appId: NEW_APPID, name: NEW_SHORTCUT.name },
+    ],
+    fetchInstaller: async (destination) => {
+      await options.installerGate;
+      if (options.installer) throw options.installer;
+      writeFileSync(destination, "MZ");
+    },
     wait: async (ms) => {
       await alive();
+      await fresh.agent?.advance(ms);
       return agent.advance(ms);
     },
     playOwner: "wowdeck",
@@ -122,6 +197,7 @@ function engine(options: EngineOptions = {}) {
     });
   return {
     agent,
+    fresh,
     downloads,
     runs,
     saved,
@@ -134,6 +210,7 @@ function engine(options: EngineOptions = {}) {
     exit: () => {
       exited = true;
     },
+    when,
     /** The run's end, once it comes. */
     ended: () => when(() => runs.find((run) => run.ended !== null)),
     /** The first download state that matches. */
@@ -167,10 +244,15 @@ describe("an install run into an existing Battle.net (install.run)", () => {
       versionUid: "wow_classic_era",
       clientName: "Classic Era",
       folder: FOLDER,
+      lang: "enUS",
+      region: "us",
       branding: { branding: "world-of-warcraft-classic", set: "alliance" },
+      newBattleNet: false,
+      card: null,
       onCard: false,
       step: "agent",
       ended: null,
+      error: null,
     });
     const end = await e.ended();
     expect(end).toMatchObject({ step: "download", ended: "started" });
@@ -415,5 +497,133 @@ describe("after a cancel, the next run through that Battle.net has the Agent for
     expect(e.agent.requests.filter((request) => request.method === "POST" && request.path === "/uninstall").length).toBeGreaterThan(0);
     expect(await e.download(finished)).toMatchObject({ phase: "finished", error: null });
     expect(readdirSync(join(FOLDER, "_retail_"))).toEqual(["Wow.exe"]);
+  });
+});
+
+describe("an install run through a new Battle.net: its setup runs inside the run (#441)", () => {
+  /** The run's steps as published, `step:ended`. */
+  const published = (e: ReturnType<typeof engine>) => e.runs.map((run) => `${run.step}:${run.ended}`);
+  const SETUP_STEPS = ["shortcut:null", "prefix:null", "installer:null", "setup:null", "stop:null"];
+
+  test("sets Battle.net up in the new shortcut's prefix, publishing every setup step, then goes straight on to a started download", async () => {
+    const e = engine();
+
+    const answer = await e.run(NEW_REQUEST);
+
+    expect(answer.error).toBeNull();
+    expect(answer.result!.run).toEqual({
+      appId: NEW_APPID,
+      versionUid: "wow_classic_era",
+      clientName: "Classic Era",
+      folder: FOLDER,
+      lang: "enUS",
+      region: "us",
+      branding: { branding: "world-of-warcraft-classic", set: "horde" },
+      newBattleNet: true,
+      card: null,
+      onCard: false,
+      step: "shortcut",
+      ended: null,
+      error: null,
+    });
+    expect(await e.ended()).toMatchObject({ appId: NEW_APPID, step: "download", ended: "started", newBattleNet: true });
+    expect(published(e)).toEqual([...SETUP_STEPS, "agent:null", "form:null", "download:null", "download:started"]);
+    expect(existsSync(join(NEW_PREFIX, "pfx/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"))).toBe(true);
+    // The installer is gone, and the Battle.net setup started was stopped before the helper ran.
+    expect(existsSync(join(NEW_PREFIX, "wowdeck-setup"))).toBe(false);
+    expect(e.fresh.running).toEqual([]);
+    expect(await e.downloadState()).toMatchObject({ appId: NEW_APPID, versionUid: "wow_classic_era", folder: FOLDER, running: true });
+    expect(e.agent.runs).toHaveLength(0);
+    expect(e.saved.run).toBeNull();
+    expect(await e.download(finished)).toMatchObject({ phase: "finished" });
+  });
+
+  test("a setup that fails ends the run reporting it, with the prefix removed: no handoff, since there is no Battle.net", async () => {
+    const e = engine({ installer: new EngineError("installer_failed", "Couldn't download Blizzard's installer") });
+
+    await e.run(NEW_REQUEST);
+
+    expect(await e.ended()).toMatchObject({
+      appId: NEW_APPID,
+      step: "installer",
+      ended: "setupFailed",
+      error: { code: "installer_failed" },
+    });
+    expect(published(e)).toEqual(["shortcut:null", "prefix:null", "installer:null", "installer:setupFailed"]);
+    expect(existsSync(NEW_PREFIX)).toBe(false);
+    expect(await e.downloadState()).toBeNull();
+    expect(e.fresh.agent).toBeNull();
+    expect(e.saved.run).toBeNull();
+    expect(await e.runState()).toMatchObject({ ended: "setupFailed", error: { code: "installer_failed" } });
+  });
+
+  test("with another WoWDeck download under way, it ends refused at once and sets nothing up", async () => {
+    const e = engine();
+    await e.run();
+    await e.ended();
+    await e.download((download) => download.phase === "downloading");
+
+    const again = await e.run({ ...NEW_REQUEST, versionUid: "wow" });
+
+    expect(again.result!.run).toMatchObject({ appId: NEW_APPID, newBattleNet: true, step: "shortcut", ended: "refused" });
+    expect(existsSync(NEW_PREFIX)).toBe(false);
+    await e.download(finished);
+  });
+
+  test("a frontend reloaded mid-setup reads the setup's step from the engine, and the run goes on to the download", async () => {
+    let fetch = () => {};
+    const installerGate = new Promise<void>((resolve) => (fetch = resolve));
+    const e = engine({ installerGate });
+    await e.run(NEW_REQUEST);
+    await e.when(() => e.runs.some((run) => run.step === "installer"));
+
+    // The frontend reloads here: it keeps nothing, and asks the engine.
+    expect(await e.runState()).toMatchObject({ appId: NEW_APPID, newBattleNet: true, step: "installer", ended: null });
+
+    fetch();
+    expect(await e.ended()).toMatchObject({ ended: "started" });
+    await e.download(finished);
+  });
+
+  test("an engine restarted mid-setup sets Battle.net up again from the start: what the earlier setup left in the prefix is stopped and removed first", async () => {
+    let atSetup = () => {};
+    const setupReached = new Promise<void>((resolve) => (atSetup = resolve));
+    const before = engine({ onRun: (run) => run.step === "setup" && atSetup() });
+    await before.run({ ...NEW_REQUEST, lang: "deDE", region: "eu" });
+    await setupReached;
+    // The plugin reloads with Blizzard's installer still running in the half-made prefix.
+    before.exit();
+    before.fresh.running = ["C:\\wowdeck-setup\\Battle.net-Setup.exe --lang=deDE"];
+    const after = engine({ saved: before.saved, fresh: before.fresh });
+
+    await after.restore();
+
+    expect(await after.runState()).toMatchObject({ appId: NEW_APPID, newBattleNet: true, ended: null });
+    expect(await after.ended()).toMatchObject({ ended: "started", newBattleNet: true });
+    expect(published(after)).toEqual([...SETUP_STEPS, "agent:null", "form:null", "download:null", "download:started"]);
+    // The earlier engine's setup, cut short, and this one's.
+    expect(after.fresh.setupRuns).toBe(2);
+    expect(after.fresh.running).toEqual([]);
+    const finalize = after.fresh.agent!.requests.find((request) => request.path === "/install/wow_classic_era" && request.method === "POST")!;
+    expect(JSON.parse(finalize.body)).toMatchObject({ selected_locale: "dede", account_country: "FRA" });
+    expect(await after.download(finished)).toMatchObject({ phase: "finished" });
+  });
+
+  test("an engine restarted once Battle.net is set up carries the run on from the Agent step, with no second setup", async () => {
+    let atForm = () => {};
+    const formReached = new Promise<void>((resolve) => (atForm = resolve));
+    const before = engine({ onRun: (run) => run.step === "form" && atForm() });
+    await before.run(NEW_REQUEST);
+    await formReached;
+    before.exit();
+    const after = engine({ saved: before.saved, fresh: before.fresh });
+
+    await after.restore();
+
+    expect(await after.runState()).toMatchObject({ appId: NEW_APPID, newBattleNet: true, step: "agent", ended: null });
+    expect(await after.ended()).toMatchObject({ ended: "started", newBattleNet: true, branding: { set: "horde" } });
+    expect(published(after)).toEqual(["agent:null", "form:null", "download:null", "download:started"]);
+    expect(after.fresh.setupRuns).toBe(1);
+    expect(await after.download(finished)).toMatchObject({ phase: "finished" });
   });
 });

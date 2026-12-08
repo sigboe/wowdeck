@@ -1227,10 +1227,12 @@ export type InstallSetupJob = {
  * What install.run downloads, and through which Battle.net (GLOSSARY:
  * Install run): the client `versionUid` into the WoW folder `folder` (an
  * absolute host path, created when it isn't there yet), through the
- * existing Battle.net of shortcut `battleNet` (install.battleNets), with
- * `lang` and `region` from Steam (ADR 0023): the client downloads in `lang`
- * when its install form offers it, else in English, from `region`'s patch
- * service.
+ * Battle.net of shortcut `battleNet`, with `lang` and `region` from Steam
+ * (ADR 0023): the client downloads in `lang` when its install form offers
+ * it, else in English, from `region`'s patch service. Without `setup`,
+ * `battleNet` is an existing Battle.net (install.battleNets). With it,
+ * `battleNet` is the shortcut the frontend just created for a new one (ADR
+ * 0021), and the run sets Battle.net up there first (NewBattleNet).
  */
 export type InstallRunRequest = {
   versionUid: string;
@@ -1238,44 +1240,71 @@ export type InstallRunRequest = {
   lang: string;
   region: BlizzardRegion;
   battleNet: number;
+  setup?: NewBattleNet;
 };
 
 /**
- * The install run's step: "agent" while the engine registers the
- * Battle.net and starts the Agent helper in its prefix (the Agent forgets
- * what a cancel or a handoff left there first, #436), "form" while it reads
- * the client's install form, "download" while it starts the client
- * download.
+ * The new Battle.net an install run sets up (InstallRunRequest `setup`):
+ * `branding` is the branding the frontend created its shortcut under, which
+ * the run keeps for the branding page and a card's marker; `card` is the
+ * card the Battle.net goes on (ADR 0025), its WoW folder as
+ * install.wowFolders offers it, absent for internal storage.
  */
-export type InstallRunStep = "agent" | "form" | "download";
+export type NewBattleNet = {
+  branding: ShortcutBranding;
+  card?: SetupCard;
+};
+
+/**
+ * The install run's step. A new Battle.net's setup steps come first
+ * (InstallStep: "shortcut", "prefix", "installer", "setup", "stop"). Then
+ * "agent" while the engine registers the Battle.net and starts the Agent
+ * helper in its prefix (the Agent forgets what a cancel or a handoff left
+ * there first, #436), "form" while it reads the client's install form,
+ * "download" while it starts the client download.
+ */
+export type InstallRunStep = InstallStep | "agent" | "form" | "download";
 
 /**
  * How an install run ended: "started" once the client download started
  * (the client download is the state from then on, InstallDownload);
  * "refused" when another WoWDeck download already ran, so the run started
- * nothing; "handoff" when a step failed: the client download is in the
- * ADR 0022 handoff, through the run's Battle.net.
+ * nothing; "handoff" when a step after Battle.net's setup failed: the
+ * client download is in the ADR 0022 handoff, through the run's Battle.net;
+ * "setupFailed" when a new Battle.net's setup failed (InstallRunState
+ * `error`): its prefix is gone, and the shortcut is the frontend's to
+ * remove.
  */
-export type InstallRunEnd = "started" | "refused" | "handoff";
+export type InstallRunEnd = "started" | "refused" | "handoff" | "setupFailed";
 
 /**
  * WoWDeck's install run (install.run, install.runState, the `install.run`
  * event; GLOSSARY: Install run): the client `versionUid` going into
- * `folder` through the Battle.net of shortcut `appId`. `clientName` is the
- * client's short name (InstallableClient `name`); `branding` the branding
- * the client preselects (Brandings.ts); `onCard`: the Battle.net is a
- * card's own (ADR 0025), so the wizard warns about lending the card.
- * `step` is where it is, or where it ended; `ended` is null while it runs.
+ * `folder` through the Battle.net of shortcut `appId`, in `lang` and
+ * `region` (InstallRunRequest). `clientName` is the client's short name
+ * (InstallableClient `name`). `newBattleNet`: the run sets that Battle.net
+ * up first; `branding` is then the branding its shortcut was created
+ * under, else the one the client preselects (Brandings.ts); `card` the card
+ * a new Battle.net goes on (null for internal storage and an existing
+ * Battle.net). `onCard`: the Battle.net is a card's own (ADR 0025), so the
+ * wizard warns about lending the card. `step` is where it is, or where it
+ * ended; `ended` is null while it runs. `error`: why the setup failed, set
+ * only when it ended "setupFailed".
  */
 export type InstallRunState = {
   appId: number;
   versionUid: string;
   clientName: string;
   folder: string;
+  lang: string;
+  region: BlizzardRegion;
   branding: ShortcutBranding;
+  newBattleNet: boolean;
+  card: SetupCard | null;
   onCard: boolean;
   step: InstallRunStep;
   ended: InstallRunEnd | null;
+  error: { code: string; message: string } | null;
 };
 
 /**
@@ -2222,30 +2251,36 @@ export interface MethodMap {
   };
 
   /**
-   * Install WoW's Start with an existing Battle.net, as one engine call
-   * (GLOSSARY: Install run): the engine registers the Battle.net (as
+   * Install WoW's Start, as one engine call (GLOSSARY: Install run). With
+   * `setup`, the engine first sets up a new Battle.net in the shortcut the
+   * frontend just created, as install.setupBattleNet does (its steps are
+   * the run's first ones); a setup that fails ends the run "setupFailed"
+   * with its error, its prefix removed, and the frontend removes the
+   * shortcut. Then the engine registers the Battle.net (as
    * install.useBattleNet), starts the Agent helper in its prefix (as
    * install.agentStart, reusing one a reloaded frontend left there, #433),
    * reads the client's install form for `folder` from `region`'s patch
    * service, picks the client's language (`lang` when the form offers it,
    * else English) and starts the client download (install.download).
-   * Answers at once with the run's state ("agent"); every change after
-   * comes as the `install.run` event, and install.runState reads it again.
-   * With another WoWDeck download running, the run starts nothing and ends
-   * "refused" at once. A step that fails ends it in "handoff": the engine
-   * stops the Agent helper when the failure left it running, and the client
-   * download is in the ADR 0022 handoff through this Battle.net (the
-   * download's own failure hands off as install.download does; any earlier
-   * one is the handoff of a download that never started, removing
-   * nothing). Once the download started, the run ends "started" and the
-   * client download is the state. The run is saved until it ends: an
-   * engine restarted mid-run (a plugin reload) carries it on at its start
-   * from the Agent step, whose start stops the helper the earlier engine
-   * left (#433); one that reached the download is over, and the restored
-   * client download carries on.
+   * Answers at once with the run's state (its first step); every change
+   * after comes as the `install.run` event, and install.runState reads it
+   * again. With another WoWDeck download running, the run starts nothing
+   * and ends "refused" at once. A step past the setup that fails ends it in
+   * "handoff": the engine stops the Agent helper when the failure left it
+   * running, and the client download is in the ADR 0022 handoff through
+   * this Battle.net (the download's own failure hands off as
+   * install.download does; any earlier one is the handoff of a download
+   * that never started, removing nothing). Once the download started, the
+   * run ends "started" and the client download is the state. The run is
+   * saved until it ends: an engine restarted mid-run (a plugin reload)
+   * carries it on. Mid-setup, it stops what the setup left running, removes
+   * the half-made prefix and sets Battle.net up again; past the setup, it
+   * goes on from the Agent step, whose start stops the helper the earlier
+   * engine left (#433). One that reached the download is over, and the
+   * restored client download carries on.
    * `error.code`: "invalid_request" (not a shortcut appid, an absolute
-   * folder, a locale or a region), "not_installable", "not_on_droiddeck",
-   * or "busy" (a run is under way).
+   * folder, a locale, a region, a branding or a card), "not_installable",
+   * "not_on_droiddeck", or "busy" (a run is under way).
    */
   "install.run": {
     params: InstallRunRequest;

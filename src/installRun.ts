@@ -31,6 +31,7 @@ import {
   type BlizzardRegion,
   type InstallDownload,
   type InstallRunState,
+  type InstallRunStep,
   type SetupCard,
   type SetupDownload,
   type ShortcutBranding,
@@ -42,8 +43,8 @@ import type { EventRouter } from "./engineLink";
 import { backendErrorMessage, errorText } from "./errors";
 import type { Rpc } from "./services/envelope";
 
-/** The run's steps in order; "battleNet" is the setup job's own steps (InstallStep). */
-export type RunStep = "battleNet" | "agent" | "form" | "download";
+/** The run's steps in order (InstallRunStep); "battleNet" is the setup job's own steps, while this view runs them. */
+export type RunStep = "battleNet" | InstallRunStep;
 
 export type InstallRunView =
   | { phase: "idle" }
