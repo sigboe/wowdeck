@@ -41,7 +41,7 @@
 
 import { lstat, readdir, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import type { FolderMove } from "../cards/Cards";
+import { type FolderMove, movedPath } from "../cards/FolderMove";
 import { installableWowClient } from "../clients";
 import { errorCode, log } from "./InstallCommon";
 import { SHARED_ROOT_ENTRIES } from "./PartialClient";
@@ -195,12 +195,10 @@ export class LeftClients {
     const clients = this.#load();
     let moved = false;
     for (const client of clients) {
-      for (const { from, to } of moves) {
-        if (client.wowFolder !== from && !client.wowFolder.startsWith(`${from}/`)) continue;
-        client.wowFolder = to + client.wowFolder.slice(from.length);
-        moved = true;
-        break;
-      }
+      const to = movedPath(client.wowFolder, moves);
+      if (to === null) continue;
+      client.wowFolder = to;
+      moved = true;
     }
     if (moved) this.#save(clients);
   }

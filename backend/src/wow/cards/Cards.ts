@@ -64,12 +64,7 @@ import { installedProducts } from "../launch/BattleNetInstalls";
 import { CardBattleNet } from "./CardBattleNet";
 import type { CardBattleNetFacts } from "./CardChoice";
 import { findCardMarker, newCardId, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
-
-/** A folder that moved, and where to. */
-export interface FolderMove {
-  from: string;
-  to: string;
-}
+import type { FolderMove } from "./FolderMove";
 
 /** A card shortcut's card, as this machine recorded it. */
 export interface ShortcutCard {
