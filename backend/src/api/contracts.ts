@@ -1914,7 +1914,11 @@ export interface MethodMap {
    * (spike #367), so the helper there waits up to 5 minutes for the Agent
    * and the engine up to about 7 minutes (AgentHelper CARD_START_MS) for
    * the answer. One helper runs at a time. A failure leaves nothing
-   * running and is never retried.
+   * running and is never retried. Before it answers, the fresh Agent
+   * forgets the clients a cancel or a handoff removed from this
+   * Battle.net's WoW folders (`POST /uninstall`, #436; LeftClients), for at
+   * most 50 s more; one it hasn't forgotten by then is asked again at the
+   * next start. A failure there doesn't fail the start.
    * `error.code`: "invalid_request", "not_on_droiddeck", "unknown_prefix"
    * (Install WoW didn't make this prefix, nor did install.useBattleNet
    * register it), "busy" (a helper or a Battle.net
@@ -2092,10 +2096,13 @@ export interface MethodMap {
   /**
    * Install WoW: cancel WoWDeck's client download while it is
    * "preparing", "downloading", "paused" or "resuming". The engine stops
-   * the Agent first (spike #366: the Agent refuses `/uninstall` while it
-   * has a job, so WoWDeck never sends it; a paused download's Agent is
-   * already stopped), then removes the partial client as the handoff does,
-   * and answers the "cancelled" state, with no `error`. Battle.net and its
+   * the Agent first (a paused download's Agent is already stopped), then
+   * removes the partial client as the handoff does, and answers the
+   * "cancelled" state, with no `error`. The cancel asks the Agent nothing
+   * more: it refuses `/uninstall` while it has a job (spike #366, error
+   * 2410). The Agent still holds the client, so the next
+   * install.agentStart in that Battle.net has it forget the client
+   * (`POST /uninstall`, #436), and a new download of it starts. Battle.net and its
    * shortcut stay; the Agent helper is stopped, so a new download starts
    * with install.agentStart, install.form and install.download, for the
    * same client or another. Refused as `actions.cancel` says

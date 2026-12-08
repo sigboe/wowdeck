@@ -57,6 +57,7 @@ import {
   refuseOnDroidDeck,
 } from "./InstallCommon";
 import { finalizeInstall } from "./InstallForm";
+import { type LeftClientStore, LeftClients } from "./LeftClients";
 import { assertWowFolder, existingSharedEntries, NotAFolder, removePartialClient } from "./PartialClient";
 import type { PrefixRunner } from "./PrefixRunner";
 import { isFolder, LOCALE } from "./Shapes";
@@ -93,6 +94,8 @@ export interface ClientDownloadDeps {
   saved: { load(): SavedDownload | null; save(saved: SavedDownload | null): void };
   /** The card a card Battle.net's shortcut belongs to, and whether it is in (the card module, ADR 0025). Absent: none is. */
   cards?: Pick<Cards, "of" | "out">;
+  /** The clients a cleanup removed that the Agent still holds (LeftClients), kept across engine restarts. Absent: kept in memory. */
+  leftClients?: LeftClientStore;
 }
 
 /** The Agent helper as InstallWow lends it to the download. */
@@ -255,11 +258,34 @@ export class ClientDownloadRunner {
   /** Whether the frontend reported gameplay since the engine started, and who waits for its first report. */
   #reported = false;
   #reportWaiters: (() => void)[] = [];
+  /** The clients a cleanup removed that the Agent still holds, until it forgets them. */
+  #left: LeftClients;
 
   constructor(
     private deps: ClientDownloadDeps,
     private agents: AgentAccess,
-  ) {}
+  ) {
+    this.#left = new LeftClients({ wait: deps.wait, store: deps.leftClients });
+  }
+
+  /**
+   * install.agentStart (InstallWow): start the Agent helper in `appId`'s
+   * prefix with `start`, then have the Agent forget the clients a cleanup
+   * removed from its WoW folders (LeftClients), before the install form.
+   * What is on disk is looked at before the Agent starts, since it puts
+   * things back as it starts.
+   */
+  async startForgetting(appId: number, start: () => Promise<RunningAgent>): Promise<RunningAgent> {
+    await this.#left.check(appId);
+    const agent = await start();
+    const helper = agent.helper!;
+    const download = this.#download;
+    const running = downloadRunning(download) && download!.appId === appId ? download!.versionUid : null;
+    await this.#left.forget(appId, (...args) => this.agents.through(agent, () => helper.call(...args)), running);
+    // The helper ended while the Agent forgot: the start has nothing running to answer with.
+    if (this.agents.running() !== agent) throw new EngineError("helper_exited", "The Agent helper ended by itself");
+    return agent;
+  }
 
   get #download(): DownloadState | null {
     return this.#current?.download ?? null;
@@ -472,6 +498,7 @@ export class ClientDownloadRunner {
    * Any other download, or none, is left as it is.
    */
   #move(moves: readonly FolderMove[]): void {
+    this.#left.move(moves);
     const current = this.#current;
     if (!current || !downloadRunning(current.download)) return;
     const to = movedFolder(current.target.wowFolder, moves);
@@ -508,11 +535,12 @@ export class ClientDownloadRunner {
     this.#claimed = true;
     let target: DownloadTarget;
     try {
-      target = await this.#targetFor(folder, client.folder);
+      target = await this.#targetFor(agent.appId, versionUid, folder, client.folder);
     } finally {
       this.#claimed = false;
     }
     agent.forms.delete(versionUid);
+    this.#left.drop(agent.appId, versionUid);
     this.#recoveries = 0;
     this.#wowFolder = { there: true };
     this.#publish(startDownload({ appId: agent.appId, versionUid, folder }), target);
@@ -548,20 +576,33 @@ export class ClientDownloadRunner {
     }
   }
 
-  /** Where a download into `wowFolder` puts its client, and what was there before it. Throws "not_a_folder" for a link or a file. */
-  async #targetFor(wowFolder: string, clientFolder: string): Promise<DownloadTarget> {
+  /**
+   * Where a download of `versionUid` into `wowFolder` through `appId`'s
+   * Battle.net puts its client, and what was there before it. Throws
+   * "not_a_folder" for a link or a file. After a cleanup removed this
+   * client from this folder (LeftClients), what is in its client folder,
+   * and the shared root entries that earlier download made, are the
+   * Agent's, put back as it started (DEVICE, #435, T4a and q4 on kaptan):
+   * they count as this download's own, so its cleanup removes them too.
+   */
+  async #targetFor(appId: number, versionUid: string, wowFolder: string, clientFolder: string): Promise<DownloadTarget> {
     // The cleanup refuses a WoW folder that is a link (PartialClient), so a download never starts in one.
     await assertWowFolder(wowFolder).catch((err) => {
       throw err instanceof NotAFolder ? new EngineError(err.code, err.message) : err;
     });
     await this.#createWowFolder(wowFolder);
+    const left = this.#left.find(appId, versionUid, wowFolder);
     // DEVICE (kaptan, 2026-12-05, E-49): the Agent made an empty `_classic_era_` while it read the install form, so a client folder
     // counts as the player's own only when it holds something; an empty one goes with a handoff's partial client.
-    const existed = await readdir(join(wowFolder, clientFolder)).then(
-      (entries) => entries.length > 0,
-      () => false,
-    );
-    return { wowFolder, clientFolder, existed, sharedExisted: await existingSharedEntries(wowFolder), folderLost: false };
+    const existed =
+      !left &&
+      (await readdir(join(wowFolder, clientFolder)).then(
+        (entries) => entries.length > 0,
+        () => false,
+      ));
+    const shared = await existingSharedEntries(wowFolder);
+    const sharedExisted = left ? shared.filter((name) => left.sharedExisted.includes(name)) : shared;
+    return { wowFolder, clientFolder, existed, sharedExisted, folderLost: false };
   }
 
   /**
@@ -1067,7 +1108,10 @@ export class ClientDownloadRunner {
    * downloaded, so Battle.net's Scan and Repair reuses the files rather
    * than downloading it all again. So does a "wow_folder_lost" one (#393,
    * E-33), so Battle.net can reuse what was downloaded. PartialClient holds the rule for
-   * Battle.net's shared root files. Never throws: the download ends either
+   * Battle.net's shared root files. Once the files are removed, the Agent
+   * still holds the client, and its next start in this Battle.net has it
+   * forget it (LeftClients, #436); kept files keep the Agent's record too.
+   * Never throws: the download ends either
    * way. With no helper (a resume whose helper didn't start), everything in
    * the download's prefix is ended.
    */
@@ -1107,6 +1151,9 @@ export class ClientDownloadRunner {
     try {
       const { removed } = await removePartialClient(target.wowFolder, target.clientFolder, target.sharedExisted);
       log({ cleanup: "removed", entries: removed });
+      // The Agent still holds the client: its next start in this Battle.net has it forget it (LeftClients).
+      const { appId, versionUid } = this.#download!;
+      this.#left.left({ appId, versionUid, wowFolder: target.wowFolder, clientFolder: target.clientFolder, sharedExisted: [...target.sharedExisted] });
     } catch (err) {
       if (err instanceof NotAFolder) {
         // Swapped for a link since install.download checked it: everything under it is the link's target.

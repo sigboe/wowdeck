@@ -16,6 +16,7 @@ import type { SavedDownload } from "../src/wow/install/ClientDownload";
 import { installHandlers } from "../src/api/handlers/install";
 import { JsonlServer } from "../src/bridge/jsonl";
 import { AGENT_CALL_MS, CARD_START_MS } from "../src/wow/install/AgentHelper";
+import { FORGET_WAIT_MS } from "../src/wow/install/LeftClients";
 import { Cards } from "../src/wow/cards/Cards";
 import { InstallWow } from "../src/wow/install/InstallWow";
 import type { PrefixRunner, ProtonRun } from "../src/wow/install/PrefixRunner";
@@ -501,6 +502,10 @@ describe("how long a card's Agent start may take", () => {
 
   test("the bridge waits for the slowest card start plus a resume's update call, with a minute to spare", () => {
     expect(bridgeDeadlineMs()).toBeGreaterThanOrEqual(CARD_START_MS + AGENT_CALL_MS + 60_000);
+  });
+
+  test("the bridge waits for the slowest card start, the Agent forgetting a cancelled client (#436) and an Agent call that never answers, with 40 s to spare", () => {
+    expect(bridgeDeadlineMs()).toBeGreaterThanOrEqual(CARD_START_MS + FORGET_WAIT_MS + AGENT_CALL_MS + 40_000);
   });
 });
 
