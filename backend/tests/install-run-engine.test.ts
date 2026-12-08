@@ -409,6 +409,29 @@ describe("a failed step ends the run in the client download's handoff, with the 
     expect(await e.ended()).toMatchObject({ ended: "started" });
     expect(await e.download(finished)).toMatchObject({ phase: "finished" });
   });
+  test("a helper stop that fails after a failed step leaves no helper behind: the next run starts its own, and reaches the download", async () => {
+    let refuse = true;
+    let outlive = true;
+    const e = engine({
+      answer: (request) => (refuse && request.method === "POST" && request.path === "/install" ? { status: 500, text: "{}" } : undefined),
+      // The first stop finds a Wine process blocked on I/O, which ends only after the stop gave up on it.
+      onStop: () => {
+        if (outlive) e.agent.stuck = "C:\\windows\\system32\\conhost.exe";
+      },
+    });
+    await e.run();
+    expect(await e.ended()).toMatchObject({ step: "form", ended: "handoff" });
+    outlive = false;
+    e.agent.stuck = null;
+    refuse = false;
+    e.runs.length = 0;
+    e.downloads.length = 0;
+
+    expect((await e.run()).error).toBeNull();
+
+    expect(await e.ended()).toMatchObject({ ended: "started" });
+    expect(await e.download(finished)).toMatchObject({ phase: "finished" });
+  });
 });
 
 describe("a reload mid-run (#433): the run lives in the engine", () => {
