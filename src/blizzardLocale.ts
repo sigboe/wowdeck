@@ -6,9 +6,9 @@
  */
 
 import type { BlizzardRegion } from "../backend/src/api/contracts";
+import { ENGLISH } from "../backend/src/wow/install/ClientLanguage";
 
-/** Blizzard's locale when nothing better is known; every client offers it. */
-export const ENGLISH = "enUS";
+export { clientLanguage, ENGLISH } from "../backend/src/wow/install/ClientLanguage";
 
 /**
  * Steam's UI languages (their API names) that WoW has a client language
@@ -92,11 +92,6 @@ export function blizzardLocale(steamLanguage: string | null): string {
 export function blizzardRegion(country: string | null): BlizzardRegion {
   if (!country) return "us";
   return ASIA[country] ?? (EU.has(country) ? "eu" : "us");
-}
-
-/** The client's language: the locale when its install form offers it, else English. */
-export function clientLanguage(locale: string, offered: readonly string[]): string {
-  return offered.includes(locale) ? locale : ENGLISH;
 }
 
 /** A locale's name for the player (`deDE` → German). */

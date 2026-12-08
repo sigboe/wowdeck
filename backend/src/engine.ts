@@ -474,6 +474,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     progress: (event) => server.emit("install.progress", event),
     completed: (event) => server.emit("install.setupCompleted", event),
     download: (event) => server.emit("install.download", event),
+    run: (event) => server.emit("install.run", event),
     // Find WoW's own detection (foundListeners: linked games, update checks), then the list for My Addons.
     register: async (download) => {
       const installation = await installationService.register(homeDir, download);

@@ -17,6 +17,7 @@ import {
   type InstallDownload,
   type InstallForm,
   type InstallProgress,
+  type InstallRunState,
   type InstallSetupCompletion,
   type InstallSetupJob,
   type InstallStep,
@@ -31,6 +32,7 @@ import { AgentHelper } from "./AgentHelper";
 import { type ClientDownloadDeps, ClientDownloadRunner, type OutsideFact, type RunningAgent } from "./ClientDownloadRunner";
 import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import { readInstallForm } from "./InstallForm";
+import { InstallRun } from "./InstallRun";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
 import { isShortcutBranding, preselectedBranding } from "./Brandings";
@@ -40,6 +42,8 @@ export interface InstallWowDeps extends ClientDownloadDeps {
   /** The prefixes Install WoW made or the player chose (ADR 0020: the engine runs Blizzard's programs only in those). */
   prefixes: { add(appId: number): void; has(appId: number): boolean };
   progress: (event: InstallProgress) => void;
+  /** The install run changed (`install.run`); absent: no one hears of it. */
+  run?: (event: InstallRunState) => void;
   /** A Battle.net setup ended (`install.setupCompleted`). */
   completed: (event: InstallSetupCompletion) => void;
   /** The shortcut read-back (ShortcutReadBack). */
@@ -102,6 +106,8 @@ export class InstallWow {
   #agent: RunningAgent | null = null;
   /** WoWDeck's one client download, through this Agent helper. */
   #downloads: ClientDownloadRunner;
+  /** Start with an existing Battle.net as one operation (install.run), through this class's own steps. */
+  #run: InstallRun;
 
   constructor(private deps: InstallWowDeps) {
     this.#downloads = new ClientDownloadRunner(deps, {
@@ -113,6 +119,32 @@ export class InstallWow {
       through: (agent, work) => this.#throughAgent(agent, work),
       compatData: (appId) => this.#compatData(appId),
     });
+    this.#run = new InstallRun(
+      {
+        useBattleNet: (appId) => this.useBattleNet(appId),
+        agentStart: (appId) => this.agentStart(appId),
+        form: (versionUid, folder, region) => this.form(versionUid, folder, region),
+        download: (versionUid, folder, language) => this.download(versionUid, folder, language),
+        agentStop: () => this.agentStop(),
+        runningDownload: () => {
+          const { download } = this.downloadState();
+          return download?.running ? download : null;
+        },
+        downloadMark: () => this.#downloads.mark(),
+        handOffUnstarted: (start, error, mark) => this.#downloads.handOffUnstarted(start, error, mark),
+      },
+      { playOwner: deps.playOwner, publish: (run) => deps.run?.(run), onCard: (appId) => this.#cardBattleNet(appId) !== null },
+    );
+  }
+
+  /** install.run (contracts.ts). */
+  run(request: unknown): { run: InstallRunState } {
+    return this.#run.start(request);
+  }
+
+  /** install.runState (contracts.ts). */
+  runState(): { run: InstallRunState | null } {
+    return this.#run.state();
   }
 
   /** install.available (contracts.ts): not on DroidDeck, whose store sets up Battle.net. */

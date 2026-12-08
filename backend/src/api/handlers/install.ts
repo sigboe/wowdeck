@@ -39,6 +39,8 @@ export function installHandlers({
     "install.form": ({ versionUid, folder, region }) => settle(() => installWow.form(versionUid, folder, region)),
     "install.download": ({ versionUid, folder, language }) => settle(() => installWow.download(versionUid, folder, language)),
     "install.downloadState": async () => installWow.downloadState(),
+    "install.run": (request) => settle(async () => installWow.run(request)),
+    "install.runState": async () => installWow.runState(),
     "install.pause": () => settle(() => installWow.pause()),
     "install.resume": () => settle(() => installWow.resume()),
     "install.cancel": () => settle(() => installWow.cancel()),
