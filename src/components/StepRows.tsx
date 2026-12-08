@@ -1,7 +1,8 @@
-import { DialogControlsSection, Field, Spinner } from "@decky/ui";
+import { DialogControlsSection, Field, ProgressBar, Spinner } from "@decky/ui";
 import { useEffect, useState } from "react";
 import { FaCheck } from "react-icons/fa";
-import type { InstallStep } from "../../backend/src/api/contracts";
+import type { InstallStep, SetupProgress } from "../../backend/src/api/contracts";
+import { timeLeft } from "../installDownloadView";
 import { STEAM, descriptionStyle } from "../steamTheme";
 import { RowGlyph } from "./RowGlyph";
 
@@ -39,13 +40,42 @@ function Working() {
 }
 
 /**
+ * The current step's own progress, where the engine reads one (Battle.net's
+ * install, from the Agent's log): the percent and time left over Steam's
+ * progress bar, in place of the clock.
+ */
+function Measured({ progress }: { progress: SetupProgress }) {
+  const facts = [
+    `${progress.percent}%`,
+    ...(progress.secondsLeft === null ? [] : [timeLeft(progress.secondsLeft)]),
+  ];
+  return (
+    <span style={{ ...descriptionStyle, display: "block" }}>
+      {facts.join(" · ")}
+      <span style={{ display: "block", marginTop: "4px" }}>
+        <ProgressBar nProgress={progress.percent} />
+      </span>
+    </span>
+  );
+}
+
+/**
  * Steps in the order they run: done ones carry Steam's green check, the
  * current one works with a spinner and a clock, later ones are blank. The
  * rows are information only, so none takes focus: the modal's footer
  * holds its actions. Install WoW's run page shows a new Battle.net's setup
  * steps and the run's own this way.
  */
-export function StepRows({ steps, current }: { steps: [string, string][]; current: number }) {
+export function StepRows({
+  steps,
+  current,
+  progress = null,
+}: {
+  steps: [string, string][];
+  current: number;
+  /** The current step's measured progress; null shows the clock. */
+  progress?: SetupProgress | null;
+}) {
   return (
     <DialogControlsSection>
       {steps.map(([step, label], index) => (
@@ -54,7 +84,16 @@ export function StepRows({ steps, current }: { steps: [string, string][]; curren
           data-step={step}
           data-state={index < current ? "done" : index === current ? "working" : "later"}
         >
-          <Field label={label} description={index === current ? <Working key={step} /> : undefined}>
+          <Field
+            label={label}
+            description={
+              index !== current ? undefined : progress ? (
+                <Measured progress={progress} />
+              ) : (
+                <Working key={step} />
+              )
+            }
+          >
             {index < current && (
               <RowGlyph>
                 <FaCheck style={checkStyle} />

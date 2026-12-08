@@ -684,7 +684,11 @@ function RunPage({ run }: { run: Extract<InstallRunView, { phase: "running" }> }
   const current = steps.findIndex(([s]) => s === (run.step === "form" ? "download" : run.step));
   return (
     <>
-      <StepRows steps={steps} current={Math.max(current, 0)} />
+      <StepRows
+        steps={steps}
+        current={Math.max(current, 0)}
+        progress={run.step === "setup" ? run.setupProgress : null}
+      />
       <SignInTip />
       {run.onCard && <CardWarning />}
     </>

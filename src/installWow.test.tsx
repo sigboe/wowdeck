@@ -1016,6 +1016,24 @@ describe("Start with a new Battle.net: the shortcut, then the engine's run", () 
     });
   });
 
+  test("Battle.net's install shows its own progress and time left in place of the clock, and the next step its clock again", async () => {
+    const { wizard, fake } = wizardOn(running());
+    await toStart(wizard);
+    await press("Start");
+    const states = runStates(fake.paramsOf("install.run")[0]!);
+
+    await emitRun(fake, {
+      ...states.at("setup"),
+      setupProgress: { percent: 36, secondsLeft: 120 },
+    });
+
+    const setupRow = modalContainer.querySelector("div[data-step=setup]")!;
+    expect(setupRow.querySelector("i")!.textContent).toBe("36% · 2 minutes left");
+    expect(setupRow.querySelector("[aria-valuenow]")!.getAttribute("aria-valuenow")).toBe("36");
+    await emitRun(fake, states.at("stop"));
+    expect(runSteps()[4]).toBe("Close Battle.net: Working…");
+  });
+
   test("B during the run closes the wizard and cancels nothing: the download still starts, and no game page opens", async () => {
     const { wizard, fake, log } = wizardOn(running());
     await toStart(wizard);

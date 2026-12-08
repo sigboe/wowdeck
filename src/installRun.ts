@@ -34,6 +34,7 @@ import type {
   InstallRunStep,
   NewBattleNet,
   SetupCard,
+  SetupProgress,
   ShortcutBranding,
 } from "../backend/src/api/contracts";
 import { brandingName } from "../backend/src/wow/install/Brandings";
@@ -52,7 +53,9 @@ export type InstallRunView =
    * already here; `adopts`: it adopts a card's own into the new shortcut
    * instead, so only the shortcut and getting it ready come first.
    * `onCard`: the run sets up or uses a card's own Battle.net (ADR 0025),
-   * so the run page warns about lending the card.
+   * so the run page warns about lending the card. `setupProgress`:
+   * Battle.net's own install progress on the "setup" step; null elsewhere
+   * and until the engine reads one.
    */
   | {
       phase: "running";
@@ -62,6 +65,7 @@ export type InstallRunView =
       adopts: boolean;
       clientName: string;
       onCard: boolean;
+      setupProgress: SetupProgress | null;
     }
   /**
    * The engine downloads `versionUid` and follows it now. `appId`: the
@@ -317,6 +321,7 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
         adopts: run.adopts,
         clientName: run.clientName,
         onCard: run.onCard,
+        setupProgress: run.setupProgress ?? null,
       });
       return;
     }
@@ -397,6 +402,7 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
         adopts: false,
         clientName,
         onCard: card !== null,
+        setupProgress: null,
       });
       await runInEngine(battleNet, request);
       return;
@@ -409,6 +415,7 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
       adopts,
       clientName,
       onCard: card !== null,
+      setupProgress: null,
     });
     // One WoWDeck download at a time: with one under way, Start makes no shortcut.
     const other = await runningDownload();

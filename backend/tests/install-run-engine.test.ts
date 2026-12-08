@@ -63,6 +63,8 @@ type EngineOptions = FakeAgentOptions & {
   installerGate?: Promise<void>;
   /** The new Battle.net's prefix as an earlier engine left it: its setup still running there, its Agent installed or not. */
   fresh?: FreshPrefix;
+  /** What the new prefix's Agent log holds while Blizzard's setup runs (SetupProgress). */
+  setupLog?: string;
 };
 
 /**
@@ -108,6 +110,12 @@ function engine(options: EngineOptions = {}) {
         if (run.command[0] === "cmd.exe") {
           // Proton makes the prefix in the folder Steam would have made.
           mkdirSync(join(NEW_PREFIX, "pfx/drive_c/windows"), { recursive: true });
+          if (options.setupLog !== undefined) {
+            // Already there when the setup step's first poll reads it, as on a slower real setup.
+            const logs = join(NEW_PREFIX, "pfx/drive_c/ProgramData/Battle.net/Agent/Agent.9886/Logs");
+            mkdirSync(logs, { recursive: true });
+            writeFileSync(join(logs, "Agent-20261208T205050.log"), options.setupLog);
+          }
           return { status: "exited", code: 0 };
         }
         if (run.command[0]!.endsWith("Battle.net-Setup.exe")) return setUp();
@@ -251,6 +259,7 @@ describe("an install run into an existing Battle.net (install.run)", () => {
       adopts: false,
       onCard: false,
       step: "agent",
+      setupProgress: null,
       ended: null,
       error: null,
     });
@@ -528,6 +537,17 @@ describe("an install run through a new Battle.net: its setup runs inside the run
   const published = (e: ReturnType<typeof engine>) => e.runs.map((run) => `${run.step}:${run.ended}`);
   const SETUP_STEPS = ["shortcut:null", "prefix:null", "installer:null", "setup:null", "stop:null"];
 
+  test("publishes Battle.net's install progress from the Agent's log during the setup step, and none after it", async () => {
+    const e = engine({ setupLog: '[I 2026-12-08 20:51:11.0079] Response\n{\n  "estimated_time_in_sec": 31,\n  "progress": 0.3693,\n}\n' });
+
+    await e.run(NEW_REQUEST);
+    await e.ended();
+
+    const during = e.runs.filter((run) => run.setupProgress !== null);
+    expect(during.map((run) => [run.step, run.setupProgress])).toEqual([["setup", { percent: 36, secondsLeft: 31 }]]);
+    expect(e.runs[e.runs.length - 1]!.setupProgress).toBeNull();
+  });
+
   test("sets Battle.net up in the new shortcut's prefix, publishing every setup step, then goes straight on to a started download", async () => {
     const e = engine();
 
@@ -547,6 +567,7 @@ describe("an install run through a new Battle.net: its setup runs inside the run
       adopts: false,
       onCard: false,
       step: "shortcut",
+      setupProgress: null,
       ended: null,
       error: null,
     });

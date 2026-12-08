@@ -1265,7 +1265,9 @@ export type InstallRunEnd = "started" | "refused" | "handoff" | "setupFailed";
  * machine) only. `onCard`: the Battle.net is a card's own (ADR 0025), so the
  * wizard warns about lending the card. `step` is where it is, or where it
  * ended; `ended` is null while it runs. `error`: why the setup failed, set
- * only when it ended "setupFailed".
+ * only when it ended "setupFailed". `setupProgress`: Battle.net's own install
+ * progress while the step is "setup" (SetupProgress), null on any other
+ * step and until the Agent reports one.
  */
 export type InstallRunState = {
   appId: number;
@@ -1280,8 +1282,20 @@ export type InstallRunState = {
   adopts: boolean;
   onCard: boolean;
   step: InstallRunStep;
+  setupProgress: SetupProgress | null;
   ended: InstallRunEnd | null;
   error: { code: string; message: string } | null;
+};
+
+/**
+ * How far Blizzard's setup has installed Battle.net, as Blizzard's own
+ * setup window shows it: the Agent's answers, read from its log
+ * (SetupProgress.ts). `percent` 0 to 100, rounded down; `secondsLeft` the
+ * Agent's estimate, null until it is one (below 5 %) and once it is done.
+ */
+export type SetupProgress = {
+  percent: number;
+  secondsLeft: number | null;
 };
 
 /**

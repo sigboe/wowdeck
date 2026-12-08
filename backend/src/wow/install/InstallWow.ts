@@ -19,6 +19,7 @@ import type {
   InstallRunRequest,
   InstallRunState,
   InstallStep,
+  SetupProgress,
   SavedShortcut,
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
@@ -37,6 +38,7 @@ import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
 import { makePrefix, throwIfNotStarted } from "./ProtonPrefix";
 import { isShortcutBranding, preselectedBranding } from "./Brandings";
+import { readSetupProgress } from "./SetupProgress";
 import { isFolder, isShortcutAppId } from "./Shapes";
 
 export interface InstallWowDeps extends ClientDownloadDeps {
@@ -114,6 +116,8 @@ export class InstallWow {
   #downloads: ClientDownloadRunner;
   /** Hears the running setup's steps: the install run that runs it, if any. */
   #setupSteps: ((step: InstallStep) => void) | null = null;
+  /** Hears Battle.net's install progress during the running setup's "setup" step, if a run listens. */
+  #setupProgress: ((progress: SetupProgress) => void) | null = null;
   /** Start as one operation (install.run), through this class's own steps. */
   #run: InstallRun;
 
@@ -130,7 +134,7 @@ export class InstallWow {
     this.#run = new InstallRun(
       {
         decide: (request) => this.#decide(request),
-        setUp: (appId, setup, onStep) => this.#setUpForRun(appId, setup, onStep),
+        setUp: (appId, setup, onStep, onProgress) => this.#setUpForRun(appId, setup, onStep, onProgress),
         register: (appId) => this.#register(appId),
         agentStart: (appId) => this.#agentStart(appId),
         form: (versionUid, folder, region) => this.#form(versionUid, folder, region),
@@ -327,11 +331,16 @@ export class InstallWow {
   /**
    * The install run's setup step (RunSteps.setUp): Battle.net's setup, its
    * steps told to `onStep`, waited for; throws the refusal or the failed
-   * step's error.
+   * step's error. `onProgress` hears Battle.net's install progress.
    */
-  async #setUpForRun(appId: number, setup: RunSetup, onStep: (step: InstallStep) => void): Promise<void> {
+  async #setUpForRun(
+    appId: number,
+    setup: RunSetup,
+    onStep: (step: InstallStep) => void,
+    onProgress?: (progress: SetupProgress) => void,
+  ): Promise<void> {
     if (setup.card && (await this.#ownForRun(appId, setup.card.folder, onStep))) return;
-    const error = await this.#runSetup(appId, setup, onStep);
+    const error = await this.#runSetup(appId, setup, onStep, onProgress);
     if (error) throw error;
   }
 
@@ -369,7 +378,12 @@ export class InstallWow {
    * setup step as it begins. Throws the refusal of a setup that can't
    * begin: "busy", "steam_missing", "not_a_card" or "prefix_exists".
    */
-  async #runSetup(appId: number, setup: RunSetup, onStep: (step: InstallStep) => void): Promise<SetupEnd> {
+  async #runSetup(
+    appId: number,
+    setup: RunSetup,
+    onStep: (step: InstallStep) => void,
+    onProgress?: (progress: SetupProgress) => void,
+  ): Promise<SetupEnd> {
     if (this.#busy) throw new EngineError("busy", "A prefix is already being made");
     this.#busy = true;
     try {
@@ -378,9 +392,11 @@ export class InstallWow {
       const compatData = await this.#freshCompatData(appId, onCard?.battleNet ?? null);
       const target = onCard && { card: onCard, wowFolder: onCard.folder, branding: setup.branding };
       this.#setupSteps = onStep;
+      this.#setupProgress = onProgress ?? null;
       return await this.#setup(appId, compatData, setup.lang, setup.region, target);
     } finally {
       this.#setupSteps = null;
+      this.#setupProgress = null;
       this.#busy = false;
     }
   }
@@ -615,7 +631,9 @@ export class InstallWow {
 
   /**
    * Wait until setup starts Battle.net (its last act), or ends by itself.
-   * Battle.net must be in its folder either way.
+   * Battle.net must be in its folder either way. Each poll also reads
+   * Battle.net's install progress from the Agent's log (SetupProgress.ts)
+   * for the run to show.
    */
   async #awaitSetup(compatData: string, run: Promise<RunOutcome>): Promise<void> {
     let ended: RunOutcome | null = null;
@@ -635,6 +653,10 @@ export class InstallWow {
           throw new EngineError("setup_failed", `Battle.net setup exited with code ${finished.code}`);
         }
         break;
+      }
+      if (this.#setupProgress) {
+        const progress = await readSetupProgress(compatData);
+        if (progress) this.#setupProgress(progress);
       }
       const processes = await this.deps.runner.processes(compatData);
       if (processes.some((command) => RUNNING_BATTLE_NET.test(command))) break;

@@ -41,6 +41,7 @@ import type {
   InstallStep,
   NewBattleNet,
   PlayOwner,
+  SetupProgress,
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { isShortcutBranding } from "./Brandings";
@@ -79,7 +80,13 @@ export interface RunSteps {
    * card's own into it, reporting each setup step to `onStep`; throws the
    * failed step's error once the setup removed its prefix.
    */
-  setUp(appId: number, setup: RunSetup, onStep: (step: InstallStep) => void): Promise<void>;
+  /** `onProgress` hears Battle.net's install progress during the "setup" step (SetupProgress). */
+  setUp(
+    appId: number,
+    setup: RunSetup,
+    onStep: (step: InstallStep) => void,
+    onProgress?: (progress: SetupProgress) => void,
+  ): Promise<void>;
   /** Register the Battle.net of shortcut `appId` for the Agent helper (ADR 0020); throws "no_battle_net" when its prefix holds none. */
   register(appId: number): Promise<void>;
   /** Start the Agent helper in the registered prefix. */
@@ -216,7 +223,12 @@ export class InstallRun {
   async #setUp(request: SavedRun, setup: NewBattleNet, again: boolean): Promise<boolean> {
     const { lang, region, battleNet } = request;
     try {
-      await this.steps.setUp(battleNet, { ...setup, lang, region, again }, (step) => this.#step(step));
+      await this.steps.setUp(
+        battleNet,
+        { ...setup, lang, region, again },
+        (step) => this.#step(step),
+        (progress) => this.#setupProgress(progress),
+      );
     } catch (err) {
       const error = asEngineError(err);
       log({ run: "setupFailed", step: this.#run!.step, code: error.code });
@@ -225,6 +237,19 @@ export class InstallRun {
     }
     this.deps.saved?.save({ ...request, setUp: true });
     return true;
+  }
+
+  /**
+   * Battle.net's install progress while the setup step runs; published
+   * when it changes, so about every poll while it moves.
+   */
+  #setupProgress(progress: SetupProgress): void {
+    const run = this.#run!;
+    const was = run.setupProgress;
+    if (run.step !== "setup" || run.ended !== null) return;
+    if (was && was.percent === progress.percent && was.secondsLeft === progress.secondsLeft) return;
+    this.#run = { ...run, setupProgress: progress };
+    this.#publish();
   }
 
   /** The run moved on to `step`; published unless it is there already. */
@@ -271,14 +296,15 @@ export function newRun(request: InstallRunRequest, onCard: boolean, adopts = fal
     adopts: setup !== undefined && adopts,
     onCard: onCard || setup?.card !== undefined,
     step: setup ? "shortcut" : "agent",
+    setupProgress: null,
     ended: null,
     error: null,
   };
 }
 
-/** The run moved on to `step`. */
+/** The run moved on to `step`: a new step has no setup progress yet. */
 export function runAt(run: InstallRunState, step: InstallRunStep): InstallRunState {
-  return { ...run, step };
+  return { ...run, step, setupProgress: null };
 }
 
 /** The run ended (InstallRunEnd), on the step it was on; `error` says why a setup failed. */
