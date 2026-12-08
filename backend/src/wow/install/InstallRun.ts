@@ -9,6 +9,12 @@
  * it stands (install.runState). Once the download started, the client
  * download is the state.
  *
+ * Before anything runs, the steps decide the run's Battle.net (RunSteps
+ * decide, #442): a WoW folder on a card goes through the card's own, and
+ * a client the Battle.net already has is refused. A card's own Battle.net
+ * that this machine has no shortcut for is adopted into the new shortcut
+ * in place of a setup (`adopts`).
+ *
  * A failed setup ends the run "setupFailed": the setup removed its prefix,
  * and there is no Battle.net to hand off to. A step after it that fails
  * ends the run in the client download's handoff (ADR 0022), the one every
@@ -45,11 +51,11 @@ import { isBlizzardRegion, isFolder, isRecord, isShortcutAppId, LOCALE } from ".
 
 /**
  * The run under way as the engine's state file keeps it (StateStore
- * `installWowRun`): its request, and `setUp` once its new Battle.net's
- * setup finished, so a restart goes on from the Agent step rather than
- * setting it up again.
+ * `installWowRun`): its request, `adopts` when its setup adopts a card's
+ * own Battle.net, and `setUp` once its new Battle.net's setup finished, so
+ * a restart goes on from the Agent step rather than setting it up again.
  */
-export type SavedRun = InstallRunRequest & { setUp?: true };
+export type SavedRun = InstallRunRequest & { setUp?: true; adopts?: true };
 
 /** A new Battle.net's setup as the run asks for it (RunSteps.setUp). */
 export interface RunSetup extends NewBattleNet {
@@ -69,9 +75,16 @@ export interface RunDownload {
 /** InstallWow's steps the run takes, each as its own method does it. */
 export interface RunSteps {
   /**
+   * Before anything runs: throws the refusal of a run whose Battle.net
+   * isn't the one its WoW folder installs through, or already has the
+   * client; answers whether its setup adopts a card's own Battle.net.
+   */
+  decide(request: InstallRunRequest): Promise<{ adopts: boolean }>;
+  /**
    * Set up a new Battle.net in shortcut `appId`'s prefix, as
-   * install.setupBattleNet does, reporting each setup step to `onStep`;
-   * throws the failed step's error once the setup removed its prefix.
+   * install.setupBattleNet does, or adopt a card's own into it, reporting
+   * each setup step to `onStep`; throws the failed step's error once the
+   * setup removed its prefix.
    */
   setUp(appId: number, setup: RunSetup, onStep: (step: InstallStep) => void): Promise<void>;
   useBattleNet(appId: number): Promise<unknown>;
@@ -117,21 +130,27 @@ export class InstallRun {
   }
 
   /** install.run (contracts.ts): checks the request, answers with the run's first state, and runs the steps in the background. */
-  start(request: unknown): { run: InstallRunState } {
+  async start(request: unknown): Promise<{ run: InstallRunState }> {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
     const checked = runRequest(request);
-    const run = newRun(checked, this.deps.onCard(checked.battleNet));
-    if (this.#run && this.#run.ended === null) throw new EngineError("busy", "An install run is under way");
-    this.#run = run;
+    installableClient(checked.versionUid);
+    this.#refuseBusy();
+    const { adopts } = await this.steps.decide(checked);
+    this.#refuseBusy();
+    this.#run = newRun(checked, this.deps.onCard(checked.battleNet), adopts);
     if (this.steps.runningDownload()) {
       log({ run: "refused", reason: "download_running" });
       this.#end("refused");
     } else {
-      this.deps.saved?.save(checked);
+      this.deps.saved?.save(adopts ? { ...checked, adopts } : checked);
       this.#publish();
       void this.#carry(checked, false);
     }
     return this.state() as { run: InstallRunState };
+  }
+
+  #refuseBusy(): void {
+    if (this.#run && this.#run.ended === null) throw new EngineError("busy", "An install run is under way");
   }
 
   /**
@@ -148,7 +167,7 @@ export class InstallRun {
       return;
     }
     const setUp = saved.setUp === true;
-    this.#run = newRun(saved, this.deps.onCard(saved.battleNet) || saved.setup?.card !== undefined);
+    this.#run = newRun(saved, this.deps.onCard(saved.battleNet) || saved.setup?.card !== undefined, saved.adopts === true);
     if (setUp) this.#run = runAt(this.#run, "agent");
     log({ run: "restore", outcome: "carried_on", setUp });
     this.#publish();
@@ -235,10 +254,11 @@ export class InstallRun {
  * setup's first step for a new Battle.net, else on the Agent step, with
  * the client's name and the branding the shortcut was created under (or
  * the one the client preselects). `onCard`: the Battle.net is a card's own
- * (a new one on a card is). Pure, so the frontend's tests build the states
- * the engine sends from it.
+ * (a new one on a card is). `adopts`: the setup adopts a card's own
+ * Battle.net. Pure, so the frontend's tests build the states the engine
+ * sends from it.
  */
-export function newRun(request: InstallRunRequest, onCard: boolean): InstallRunState {
+export function newRun(request: InstallRunRequest, onCard: boolean, adopts = false): InstallRunState {
   const client = installableClient(request.versionUid);
   const { setup } = request;
   return {
@@ -251,6 +271,7 @@ export function newRun(request: InstallRunRequest, onCard: boolean): InstallRunS
     branding: setup ? { ...setup.branding } : preselectedBranding(request.versionUid),
     newBattleNet: setup !== undefined,
     card: setup?.card ? { ...setup.card } : null,
+    adopts: setup !== undefined && adopts,
     onCard: onCard || setup?.card !== undefined,
     step: setup ? "shortcut" : "agent",
     ended: null,
@@ -278,7 +299,8 @@ export function readSavedRun(stored: unknown): SavedRun | null {
     const request = runRequest(stored);
     installableClient(request.versionUid);
     const setUp = isRecord(stored) && stored.setUp === true && request.setup !== undefined;
-    return setUp ? { ...request, setUp } : request;
+    const adopts = isRecord(stored) && stored.adopts === true && request.setup?.card !== undefined;
+    return { ...request, ...(setUp ? { setUp } : {}), ...(adopts ? { adopts } : {}) };
   } catch {
     return null;
   }

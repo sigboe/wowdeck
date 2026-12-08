@@ -206,15 +206,13 @@ describe("WoWDeck's marker on the card", () => {
 });
 
 describe("a second Install WoW onto the same card", () => {
-  test("finds the card's Battle.net by its marker and registers it, rather than setting up another", async () => {
+  test("finds the card's Battle.net by its marker and registers it, rather than setting up another; the Battle.net page never offers it", async () => {
     const e = engine({ inSteam: [{ appId: APPID, name: "World of Warcraft" }] });
     await e.setup();
     await e.done;
     e.registered.length = 0;
 
-    expect((await e.battleNets()).result).toEqual({
-      battleNets: [{ appId: APPID, name: "World of Warcraft", clients: [], cardFolder: WOW_FOLDER }],
-    });
+    expect((await e.battleNets()).result).toEqual({ battleNets: [] });
     expect(await e.use()).toEqual({ result: { appId: APPID }, error: null });
     expect(e.registered).toEqual([APPID]);
     expect(e.runs.map((run) => run.compatData)).toEqual([PREFIX, PREFIX]);
@@ -371,9 +369,7 @@ describe("a WoW folder the player picked elsewhere on the card (Custom)", () => 
     const written = JSON.parse(readFileSync(join(PICKED, "wowdeck.json"), "utf8"));
     expect(written.prefix).toBe("../../WoWDeck/prefix");
     expect(existsSync(MARKER)).toBe(false);
-    expect((await e.battleNets()).result).toEqual({
-      battleNets: [{ appId: APPID, name: "World of Warcraft", clients: [], cardFolder: PICKED }],
-    });
+    expect(await e.use()).toEqual({ result: { appId: APPID }, error: null });
     expect(await e.brand({ branding: "battle-net", set: "main" })).toEqual({ result: { appId: APPID }, error: null });
     expect(JSON.parse(readFileSync(join(PICKED, "wowdeck.json"), "utf8"))).toMatchObject({ branding: "battle-net", artworkSet: "main" });
   });

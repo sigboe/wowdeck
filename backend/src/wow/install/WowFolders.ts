@@ -2,13 +2,16 @@
  * Install WoW's location page, engine side: the WoW folders it offers
  * (install.wowFolders), the check of the player's own pick
  * (install.checkWowFolder), and the free space on the drive that would hold
- * each. The frontend reads no path or filesystem itself (AGENTS.md rule 3).
+ * each. A WoW folder on a card comes with the card's Battle.net, as the card
+ * module finds it (CardChoice, #442). The frontend reads no path or
+ * filesystem itself (AGENTS.md rule 3).
  */
 
 import { realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { PlayOwner, WowFolderChoice } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
+import { cardBattleNetChoice } from "../cards/CardChoice";
 import type { Cards, MountedCard } from "../cards/Cards";
 import { log, refuseOnDroidDeck, WOW_FOLDER } from "./InstallCommon";
 import { assertWowFolder, NotAFolder } from "./PartialClient";
@@ -27,8 +30,8 @@ export interface WowFoldersDeps {
   playOwner: PlayOwner;
   /** node's statfs; throws for a path that isn't there. */
   statfs: (path: string) => Promise<DriveStats>;
-  /** The drives mounted now and their names (the card module). */
-  cards: Pick<Cards, "mounts">;
+  /** The drives mounted now and their names, and each card's Battle.net (the card module). */
+  cards: Pick<Cards, "mounts" | "battleNetOn">;
 }
 
 /** statfs(2) magic numbers (linux/magic.h). */
@@ -51,15 +54,18 @@ const LINUX_FILESYSTEMS: ReadonlySet<number> = new Set([FILESYSTEM.ext4, FILESYS
 export class WowFolders {
   constructor(private deps: WowFoldersDeps) {}
 
-  /** install.wowFolders (contracts.ts). */
-  async list(): Promise<{ choices: WowFolderChoice[] }> {
+  /** install.wowFolders (contracts.ts), for the client `versionUid`. */
+  async list(versionUid?: unknown): Promise<{ choices: WowFolderChoice[] }> {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
     const offered: Pick<WowFolderChoice, "folder" | "kind" | "card">[] = [
       { folder: join(this.deps.homeDir, "Games", WOW_FOLDER), kind: "default" },
     ];
-    for (const { name, battleNet } of await this.deps.cards.mounts()) {
-      if (LINUX_FILESYSTEMS.has(await this.#filesystem(battleNet.mount))) {
-        offered.push({ folder: join(battleNet.mount, WOW_FOLDER), kind: "card", card: name });
+    const onCards = new Map<string, MountedCard>();
+    for (const card of await this.deps.cards.mounts()) {
+      if (LINUX_FILESYSTEMS.has(await this.#filesystem(card.battleNet.mount))) {
+        const folder = join(card.battleNet.mount, WOW_FOLDER);
+        offered.push({ folder, kind: "card", card: card.name });
+        onCards.set(folder, card);
       }
     }
     const choices: WowFolderChoice[] = [];
@@ -71,7 +77,8 @@ export class WowFolders {
         log({ check: "wowFolders", kind: choice.kind, left: (err as EngineError).code });
         continue;
       }
-      choices.push({ ...choice, ...(await this.#drive(choice.folder)) });
+      const card = onCards.get(choice.folder);
+      choices.push({ ...choice, ...(card ? await this.#battleNet(card, versionUid) : {}), ...(await this.#drive(choice.folder)) });
     }
     return { choices };
   }
@@ -90,13 +97,26 @@ export class WowFolders {
     return usable ? this.#cardOf(folder) : null;
   }
 
-  /** install.checkWowFolder (contracts.ts). */
-  async check(folder: unknown): Promise<{ choice: WowFolderChoice }> {
+  /** install.checkWowFolder (contracts.ts), for the client `versionUid`. */
+  async check(folder: unknown, versionUid?: unknown): Promise<{ choice: WowFolderChoice }> {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
     if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
     await refuseUnusable(folder);
     const card = await this.#cardOf(folder);
-    return { choice: { folder, kind: "custom", ...(card ? { card: card.name } : {}), ...(await this.#drive(folder)) } };
+    return {
+      choice: {
+        folder,
+        kind: "custom",
+        ...(card ? { card: card.name, ...(await this.#battleNet(card, versionUid)) } : {}),
+        ...(await this.#drive(folder)),
+      },
+    };
+  }
+
+  /** The card's Battle.net, as the location page shows it for the client `versionUid`. */
+  async #battleNet(card: MountedCard, versionUid: unknown): Promise<Pick<WowFolderChoice, "battleNet">> {
+    const facts = await this.deps.cards.battleNetOn(card);
+    return { battleNet: cardBattleNetChoice(facts, typeof versionUid === "string" ? versionUid : null) };
   }
 
   /** The card formatted for Linux with `folder` below its mount, with its name; null when none has. */

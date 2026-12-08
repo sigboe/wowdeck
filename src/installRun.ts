@@ -47,15 +47,18 @@ export type InstallRunView =
   | { phase: "checking" }
   /**
    * The run is on `step`, for the client `versionUid`. `newBattleNet`: the
-   * run sets up a new Battle.net, rather than using one already here.
-   * `clientName`: the client's name as the engine's run gives it; null
-   * until the engine answered.
+   * run sets up a new Battle.net, rather than using one already here;
+   * `adopts`: it adopts a card's own into the new shortcut instead, so
+   * only the shortcut and getting it ready come first. `clientName`: the
+   * client's name as the engine's run gives it; null until the engine
+   * answered.
    */
   | {
       phase: "running";
       step: InstallRunStep;
       versionUid: string;
       newBattleNet: boolean;
+      adopts: boolean;
       clientName: string | null;
     }
   /**
@@ -123,6 +126,12 @@ export interface RunRequest {
   region: BlizzardRegion | null;
   battleNet: number | null;
   /**
+   * The card's own Battle.net, which this machine has no shortcut for,
+   * goes into the new shortcut (#442): the engine adopts it rather than
+   * setting one up.
+   */
+  adopts: boolean;
+  /**
    * The card the WoW folder is on (ADR 0025): a new Battle.net goes on it,
    * and `battleNet` is then the card's own when it has one; null for
    * internal storage.
@@ -174,6 +183,15 @@ const SETUP_REASONS: Record<string, string> = {
   setup_failed: "Blizzard's installer didn't finish.",
   setup_timeout: "Blizzard's installer didn't finish.",
   stop_failed: "Battle.net didn't close after setup.",
+  not_adoptable: "Couldn't add the Battle.net on the card to Steam.",
+};
+
+/** Why the engine didn't take a run, in a player's words (C05, C06); others read as the engine said. */
+const RUN_REFUSALS: Record<string, string> = {
+  has_client: "That Battle.net already has this WoW version. Go back and choose another location.",
+  card_battle_net: "The card's Battle.net changed. Go back and choose the location again.",
+  not_writable: "The Battle.net on the card belongs to another user.",
+  unknown_battle_net: "The card has a Battle.net WoWDeck didn't set up.",
 };
 
 function setupReason(error: { code: string; message: string } | null): string {
@@ -213,6 +231,7 @@ function requestOf(run: InstallRunState): RunRequest {
     lang: run.lang,
     region: run.region,
     battleNet: run.newBattleNet ? null : run.appId,
+    adopts: run.adopts,
     card: run.card,
   };
 }
@@ -284,6 +303,7 @@ export function createInstallRun({
         step: run.step,
         versionUid,
         newBattleNet: run.newBattleNet,
+        adopts: run.adopts,
         clientName: run.clientName,
       });
       return;
@@ -351,7 +371,8 @@ export function createInstallRun({
         await follow(other);
         return;
       }
-      set({ phase: "unstarted", reason: backendErrorMessage(e) });
+      const reason = (e instanceof RunRefusal && RUN_REFUSALS[e.code]) || backendErrorMessage(e);
+      set({ phase: "unstarted", reason });
       return;
     }
     if (following === asked && !asked.heard) await show(answer);
@@ -359,13 +380,27 @@ export function createInstallRun({
 
   async function run(request: RunRequest): Promise<void> {
     last = request;
-    const { versionUid, battleNet, branding, card } = request;
+    const { versionUid, battleNet, branding, card, adopts } = request;
     if (battleNet !== null) {
-      set({ phase: "running", step: "agent", versionUid, newBattleNet: false, clientName: null });
+      set({
+        phase: "running",
+        step: "agent",
+        versionUid,
+        newBattleNet: false,
+        adopts: false,
+        clientName: null,
+      });
       await runInEngine(battleNet, request);
       return;
     }
-    set({ phase: "running", step: "shortcut", versionUid, newBattleNet: true, clientName: null });
+    set({
+      phase: "running",
+      step: "shortcut",
+      versionUid,
+      newBattleNet: true,
+      adopts,
+      clientName: null,
+    });
     // One WoWDeck download at a time: with one under way, Start makes no shortcut.
     const other = await runningDownload();
     if (other) {

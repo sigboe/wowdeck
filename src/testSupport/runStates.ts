@@ -13,9 +13,14 @@ import type {
 } from "../../backend/src/api/contracts";
 import { newRun, runAt, runEnded } from "../../backend/src/wow/install/InstallRun";
 
-/** The run the engine starts for `request`, and the states it moves through. */
-export function runStates(request: InstallRunRequest, onCard = false) {
-  const first = newRun(request, onCard);
+/**
+ * The run the engine starts for `request`, and the states it moves
+ * through. `onCard`: its Battle.net is a card's own; `adopts`: the engine
+ * adopts the card's own into the new shortcut (the card's location answer
+ * was "found").
+ */
+export function runStates(request: InstallRunRequest, onCard = false, adopts = false) {
+  const first = newRun(request, onCard, adopts);
   return {
     /** install.run's answer: the run on its first step (a new Battle.net's setup, else the Agent). */
     first,

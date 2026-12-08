@@ -18,6 +18,7 @@ import type {
 import type { ShortcutApps } from "./battleNetShortcut";
 import type { ArtworkApps } from "./shortcutArtwork";
 import type { SteamLocale } from "./steamLocale";
+import { cardBattleNetChoice, type CardBattleNetFacts } from "../backend/src/wow/cards/CardChoice";
 import { downloadStates } from "./testSupport/downloadStates";
 import { runStates } from "./testSupport/runStates";
 import { createFakeEngine, engineFailure, settle, type Answers } from "./testSupport/fakeEngine";
@@ -468,11 +469,12 @@ const HOME_WOW: WowFolderChoice = {
   exists: false,
   freeBytes: 120 * GB,
 };
-/** A Steam-formatted SD card: no label, so it mounts by its UUID. */
+/** A Steam-formatted SD card: no label, so it mounts by its UUID. No Battle.net on it yet. */
 const SD_WOW: WowFolderChoice = {
   folder: "/run/media/deck/3f2a9c1e-5b7d-4e08-9a61-c0d2b4e6f810/World of Warcraft",
   kind: "card",
   card: "SD card",
+  battleNet: cardBattleNetChoice({ kind: "new", unknown: false }, null),
   exists: false,
   freeBytes: 58 * GB,
 };
@@ -598,7 +600,9 @@ describe("Install WoW's location page", () => {
     await press("Custom");
 
     expect(opened).toEqual([1]); // FileSelectionType.FOLDER, as Add WoW folder opens it
-    expect(fake.paramsOf("install.checkWowFolder")).toEqual([{ folder: "/home/deck/Wow" }]);
+    expect(fake.paramsOf("install.checkWowFolder")).toEqual([
+      { folder: "/home/deck/Wow", versionUid: "wow_classic_era" },
+    ]);
     expect(folderRows()).toEqual([
       "/home/deck/Games/World of Warcraft · Needs up to 5.6 GB · 120 GB free",
       "/home/deck/Wow · Needs up to 5.6 GB · 9.5 GB free ✓",
@@ -1050,7 +1054,14 @@ describe("Install WoW onto a card: the card gets its own Battle.net (ADR 0025)",
       "install.battleNets": { result: { battleNets: [OWN] }, error: null },
       "install.checkWowFolder": ({ folder }) => ({
         result: {
-          choice: { folder, kind: "custom", card: "WoWCard", exists: false, freeBytes: 58 * GB },
+          choice: {
+            folder,
+            kind: "custom",
+            card: "WoWCard",
+            battleNet: cardBattleNetChoice({ kind: "new", unknown: false }, null),
+            exists: false,
+            freeBytes: 58 * GB,
+          },
         },
         error: null,
       }),
@@ -1115,40 +1126,66 @@ describe("Install WoW onto a card: the card gets its own Battle.net (ADR 0025)",
 });
 
 /** The SD card's own Battle.net, set up on this machine by an earlier Install WoW (#419), holding Retail. */
-const CARD_BATTLE_NET: ExistingBattleNet = {
+const CARD_OWN: CardBattleNetFacts = {
+  kind: "own",
   appId: 2833419657,
   name: "World of Warcraft",
   clients: ["wow"],
-  cardFolder: SD_WOW.folder,
 };
 
-/** The location page's rows greyed out because the card's Battle.net already has the client. */
+/** The SD card's own Battle.net, set up on another machine: this one has no shortcut for it (#442). */
+const CARD_FOUND: CardBattleNetFacts = {
+  kind: "found",
+  branding: { branding: "world-of-warcraft", set: "main" },
+  writable: true,
+  clients: ["wow"],
+};
+
+/**
+ * Every answer the wizard needs, the engine taking the run at once, with
+ * the SD card's Battle.net `facts` as the engine answers the location page
+ * for the client asked about (CardChoice). `adopts`: the run adopts it.
+ */
+const onCard = (facts: CardBattleNetFacts, { adopts = false } = {}): Answers => ({
+  ...running(),
+  "install.wowFolders": ({ versionUid }) => ({
+    result: {
+      choices: [HOME_WOW, { ...SD_WOW, battleNet: cardBattleNetChoice(facts, versionUid ?? null) }],
+    },
+    error: null,
+  }),
+  "install.battleNets": { result: { battleNets: [] }, error: null },
+  "install.run": (request) => ({
+    result: { run: runStates(request, facts.kind !== "new", adopts).first },
+    error: null,
+  }),
+});
+
+/** The location page's rows greyed out because the engine refuses the card's Battle.net for the client. */
 const takenRows = () =>
   [...modalContainer.querySelectorAll("div[data-wow-folder][data-taken=true]")].map(
     (row) => row.querySelector("b")?.textContent,
   );
 
-describe("A second Install WoW onto a card uses the card's Battle.net (#419)", () => {
+describe("A second Install WoW onto a card uses the card's Battle.net (#419, #442)", () => {
   test("Start runs the install through the card's Battle.net in the engine: no shortcut, no setup", async () => {
-    const { wizard, fake } = wizardOn(runningWith([OWN, CARD_BATTLE_NET]));
+    const { wizard, fake, log } = wizardOn(onCard(CARD_OWN));
     await toStart(wizard, "Classic Era", "SD card");
 
     expect(modal()!.textContent).toContain("3 of 3");
-    expect(startRow("World of Warcraft")).toBeDefined();
     expect(description(startRow("World of Warcraft")!)).toBe("Use the Battle.net on SD card");
     await press("Start");
 
-    expect(fake.paramsOf("install.run")).toEqual([
-      existingRun(CARD_BATTLE_NET.appId, SD_WOW.folder),
-    ]);
+    expect(shortcutLog(log)).toEqual([]);
+    expect(fake.paramsOf("install.run")).toEqual([existingRun(2833419657, SD_WOW.folder)]);
     await engineRun(fake, { onCard: true }).end("started");
     // The card still carries Battle.net's "Keep me logged in".
     expect(modal()!.textContent).toContain(FIRST_PLAY);
     expect(modal()!.textContent).toContain(LEND);
   });
+
   test("a card whose Battle.net already has the client is greyed out, says so, and A on it stays on the page", async () => {
-    const holder = { ...CARD_BATTLE_NET, clients: ["wow_classic_era"] };
-    const { wizard } = wizardOn(withBattleNets([holder]));
+    const { wizard } = wizardOn(onCard({ ...CARD_OWN, clients: ["wow_classic_era"] }));
     await toLocation(wizard, "Classic Era");
 
     expect(folderRows()).toContain("SD card · Already has Classic Era");
@@ -1157,22 +1194,75 @@ describe("A second Install WoW onto a card uses the card's Battle.net (#419)", (
     expect(modal()!.textContent).toContain("2 of 3");
   });
 
-  test("a card's Battle.net is never offered for a WoW folder elsewhere: alone, there is no Battle.net page", async () => {
-    const { wizard } = wizardOn(withBattleNets([CARD_BATTLE_NET]));
-    await toStart(wizard);
+  test("the engine answers for the client chosen: the card holding Retail is greyed out for Retail only", async () => {
+    const { wizard } = wizardOn(onCard(CARD_OWN));
+    await toLocation(wizard, "Retail");
 
+    expect(folderRows()).toContain("SD card · Already has Retail");
+    await pressB();
+    await press("Classic Era");
+
+    expect(takenRows()).toEqual([]);
+    await press("SD card");
     expect(modal()!.textContent).toContain("3 of 3");
-    expect(description(startRow("Battle.net")!)).toBe("WoWDeck sets up a new Battle.net");
   });
 
-  test("a card's Battle.net is never offered for a WoW folder elsewhere: beside another, the page leaves it out", async () => {
-    const { wizard } = wizardOn(withBattleNets([CARD_BATTLE_NET, OWN]));
-    await toBattleNetPage(wizard);
+  test("a card whose Battle.net this machine has no shortcut for: Start adds it under its marker's branding, and the run adopts it rather than setting one up", async () => {
+    const { wizard, fake, log } = wizardOn(onCard(CARD_FOUND, { adopts: true }));
+    await toStart(wizard, "Classic Era", "SD card");
 
-    expect(battleNetRows()).toEqual([
-      "Battle.net · Use the Battle.net you have ✓",
-      "Set up a new Battle.net · Installs another Battle.net from Blizzard",
+    expect(description(startRow("Battle.net")!)).toBe("Use the Battle.net on SD card");
+    await press("Start");
+
+    expect(shortcutLog(log)).toEqual(["shortcut.create World of Warcraft on SD card"]);
+    expect(fake.paramsOf("install.run")).toEqual([
+      {
+        versionUid: "wow_classic_era",
+        folder: SD_WOW.folder,
+        lang: "enUS",
+        region: "us",
+        battleNet: APP_ID,
+        setup: {
+          branding: { branding: "world-of-warcraft", set: "main" },
+          card: { folder: SD_WOW.folder, name: "SD card" },
+        },
+      },
     ]);
+    expect(runSteps()).toEqual([
+      "Create the Battle.net shortcut: Working…",
+      "Prepare Windows files: ",
+      "Start Blizzard's downloader: ",
+      "Start downloading Classic Era: ",
+    ]);
+  });
+
+  test("a card whose Battle.net belongs to another user is greyed out and says so", async () => {
+    const { wizard } = wizardOn(onCard({ ...CARD_FOUND, writable: false }));
+    await toLocation(wizard, "Classic Era");
+
+    expect(folderRows()).toContain("SD card · Its Battle.net belongs to another user");
+    await press("SD card");
+    expect(modal()!.textContent).toContain("2 of 3");
+  });
+
+  test("a run the engine refuses because the Battle.net already has the client says why on the start page", async () => {
+    const { wizard } = wizardOn({
+      ...onCard(CARD_OWN),
+      "install.run": {
+        result: null,
+        error: {
+          code: "has_client",
+          message: "[has_client] This Battle.net already has the client",
+        },
+      },
+    });
+    await toStart(wizard, "Classic Era", "SD card");
+
+    await press("Start");
+
+    expect(modal()!.textContent).toContain(
+      "That Battle.net already has this WoW version. Go back and choose another location.",
+    );
   });
 
   test("the branding the player settles on for a card's shortcut goes into the card's marker", async () => {
@@ -1847,7 +1937,7 @@ describe("reopening Install WoW during the engine's run: the run's state decides
   });
 
   test("opened after a run through a card's Battle.net started, the last page still warns about lending the card", async () => {
-    const run = runStates(existingRun(CARD_BATTLE_NET.appId, SD_WOW.folder), true);
+    const run = runStates(existingRun(2833419657, SD_WOW.folder), true);
     const { wizard } = wizardOn({
       ...ready(),
       "install.runState": { run: run.ended("started") },

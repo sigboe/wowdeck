@@ -1229,7 +1229,10 @@ export type InstallRunRequest = {
  * `branding` is the branding the frontend created its shortcut under, which
  * the run keeps for the branding page and a card's marker; `card` is the
  * card the Battle.net goes on (ADR 0025), its WoW folder as
- * install.wowFolders offers it, absent for internal storage.
+ * install.wowFolders offers it, absent for internal storage. On a card
+ * whose own Battle.net this machine has no shortcut for (CardBattleNetChoice
+ * "found"), the run adopts that Battle.net into the shortcut rather than
+ * setting one up; `branding` is then the marker's.
  */
 export type NewBattleNet = {
   branding: ShortcutBranding;
@@ -1263,11 +1266,15 @@ export type InstallRunEnd = "started" | "refused" | "handoff" | "setupFailed";
  * event; GLOSSARY: Install run): the client `versionUid` going into
  * `folder` through the Battle.net of shortcut `appId`, in `lang` and
  * `region` (InstallRunRequest). `clientName` is the client's short name
- * (InstallableClient `name`). `newBattleNet`: the run sets that Battle.net
- * up first; `branding` is then the branding its shortcut was created
+ * (InstallableClient `name`). `newBattleNet`: the run made that shortcut's
+ * Battle.net its own first; `branding` is then the branding its shortcut was created
  * under, else the one the client preselects (Brandings.ts); `card` the card
  * a new Battle.net goes on (null for internal storage and an existing
- * Battle.net). `onCard`: the Battle.net is a card's own (ADR 0025), so the
+ * Battle.net). `adopts`: rather than setting Battle.net up, the run adopts
+ * the card's own Battle.net, found by WoWDeck's marker, into the new
+ * shortcut (CardBattleNetChoice "found"); its setup steps are then
+ * "shortcut" and "prefix" (the card's Battle.net getting ready on this
+ * machine) only. `onCard`: the Battle.net is a card's own (ADR 0025), so the
  * wizard warns about lending the card. `step` is where it is, or where it
  * ended; `ended` is null while it runs. `error`: why the setup failed, set
  * only when it ended "setupFailed".
@@ -1282,6 +1289,7 @@ export type InstallRunState = {
   branding: ShortcutBranding;
   newBattleNet: boolean;
   card: SetupCard | null;
+  adopts: boolean;
   onCard: boolean;
   step: InstallRunStep;
   ended: InstallRunEnd | null;
@@ -1341,16 +1349,44 @@ export type InstallProgress = {
  * so Install WoW doesn't download one of these into it. A download
  * cancelled before it finished leaves its client listed but not installed,
  * and the Agent takes it again (DEVICE kaptan 2026-12-03), so it isn't here.
- * `cardFolder`: set for a card's own Battle.net (ADR 0025), its card's WoW
- * folder as install.wowFolders offers it; Install WoW uses it only for that
- * folder, and a WoW folder anywhere else never goes through it.
+ * A card's own Battle.net (ADR 0025) is never one: only its card's WoW
+ * folders use it, and the location page's answer names it
+ * (CardBattleNetChoice).
  */
 export type ExistingBattleNet = {
   appId: number;
   name: string;
   clients: string[];
-  cardFolder?: string;
 };
+
+/**
+ * The Battle.net a WoW folder on a card installs through (ADR 0025), as
+ * the engine's card module decides it (install.wowFolders,
+ * install.checkWowFolder), and as install.run then uses it:
+ * - "own": the card's own Battle.net, found by WoWDeck's marker, which this
+ *   machine knows as shortcut `appId`, `name` being Steam's name for it.
+ *   Start runs the install through it, with no new shortcut.
+ * - "found": the card's own Battle.net, found by WoWDeck's marker, with no
+ *   shortcut on this machine (set up on another machine, or its shortcut
+ *   removed). Start creates one under `branding`, the marker's, and the
+ *   run adopts the card's Battle.net into it (GLOSSARY: Adopt).
+ * - "new": no Battle.net on the card yet. Start creates a shortcut and
+ *   the run sets a new Battle.net up on the card.
+ * `refused` says why Start can't install the client there, else null:
+ * "has_client" when the card's Battle.net already has the client asked
+ * about (its Agent refuses a second copy, #406; never without a client),
+ * "not_writable" when the card's Battle.net belongs to another user (adopt
+ * never changes ownership), "unknown_battle_net" when the card holds
+ * WoWDeck's prefix folder without a marker WoWDeck can read, so it can
+ * neither use that Battle.net nor set one up there.
+ */
+export type CardBattleNetChoice =
+  | { kind: "own"; appId: number; name: string; refused: CardRefusal | null }
+  | { kind: "found"; branding: ShortcutBranding; refused: CardRefusal | null }
+  | { kind: "new"; refused: CardRefusal | null };
+
+/** Why a card's WoW folder can't take the client (CardBattleNetChoice `refused`). */
+export type CardRefusal = "has_client" | "not_writable" | "unknown_battle_net";
 
 /**
  * A WoW client Install WoW can download (GLOSSARY: WoW client), from the
@@ -1374,7 +1410,8 @@ export type InstallableClient = {
  * card" or "USB drive" without one, never the mount folder's name, which is
  * the UUID for an unlabelled card; "custom" is the player's pick, with
  * `card` set too when it is on such a drive: any WoW folder on a card gets
- * the card's own Battle.net (ADR 0025).
+ * the card's own Battle.net (ADR 0025), which `battleNet` names (set
+ * exactly when `card` is).
  * `exists` is false while nothing is there yet (the Agent makes it).
  * `freeBytes` is the free space on the drive that would hold the folder,
  * read on the folder or, when it is absent, its nearest existing parent;
@@ -1384,6 +1421,7 @@ export type WowFolderChoice = {
   folder: string;
   kind: "default" | "card" | "custom";
   card?: string;
+  battleNet?: CardBattleNetChoice;
   exists: boolean;
   freeBytes: number | null;
 };
@@ -1683,12 +1721,8 @@ export interface MethodMap {
    * shortcut whose prefix in Steam's own `steamapps/compatdata` (where
    * install.setupBattleNet makes one) holds `Program Files (x86)/Battle.net`;
    * each appears once, in Steam's shortcut order.
-   * A card's own Battle.net (ADR 0025) comes with its `cardFolder` when this
-   * machine set it up for that shortcut and its card is in: the card's
-   * marker (GLOSSARY: WoWDeck's marker) carries the card id this machine
-   * recorded and names the prefix `<card>/WoWDeck/prefix`, which holds
-   * Battle.net. A marker that isn't a marker's shape, or whose prefix lies
-   * outside the card, also through a link, counts as none.
+   * A card's own Battle.net (ADR 0025) isn't listed: only its card's WoW
+   * folders use it, and install.wowFolders names it (CardBattleNetChoice).
    * `error.code`: "not_on_droiddeck".
    */
   "install.battleNets": {
@@ -1702,7 +1736,12 @@ export interface MethodMap {
    * prefix, so install.agentStart runs there (ADR 0020: the engine runs
    * Blizzard's programs only in a prefix it made or the player chose). The
    * shortcut is left as the player made it (ADR 0021). Registering again
-   * is harmless. `error.code`: "invalid_request" (not a shortcut appid),
+   * is harmless. A card's own Battle.net this machine knows registers too
+   * while its card is in: WoWDeck's marker on it carries the card id this
+   * machine recorded and names the prefix `<card>/WoWDeck/prefix`, which
+   * holds Battle.net. A marker that isn't a marker's shape, or whose prefix
+   * lies outside the card, also through a link, counts as none.
+   * `error.code`: "invalid_request" (not a shortcut appid),
    * "not_on_droiddeck", or "no_battle_net" (no Steam shortcut with this
    * appid has Battle.net in its prefix; nothing is registered).
    */
@@ -1924,11 +1963,13 @@ export interface MethodMap {
    * folder `World of Warcraft` at the top of each removable drive mounted
    * under the media folder (/run/media) and formatted for Linux (ext4,
    * btrfs, xfs, f2fs; exFAT, NTFS and FAT drives are left out). A folder
-   * install.checkWowFolder would refuse is left out too.
+   * install.checkWowFolder would refuse is left out too. A card's folder
+   * comes with the card's Battle.net (CardBattleNetChoice), refused for
+   * `versionUid` when that Battle.net already has it.
    * `error.code`: "not_on_droiddeck".
    */
   "install.wowFolders": {
-    params: Record<string, never>;
+    params: { versionUid?: string };
     result: Settled<{ choices: WowFolderChoice[] }>;
   };
 
@@ -1938,10 +1979,11 @@ export interface MethodMap {
    * "invalid_request" (not an absolute folder), "not_on_droiddeck",
    * "in_prefix" (inside a Proton prefix, `compatdata/<appid>/pfx`, also
    * through a link) or "not_a_folder" (a symlink or a file, which
-   * install.download refuses).
+   * install.download refuses). A folder on a card comes with the card's
+   * Battle.net, as install.wowFolders answers it for `versionUid`.
    */
   "install.checkWowFolder": {
-    params: { folder: string };
+    params: { folder: string; versionUid?: string };
     result: Settled<{ choice: WowFolderChoice }>;
   };
 
@@ -2256,9 +2298,21 @@ export interface MethodMap {
    * goes on from the Agent step, whose start stops the helper the earlier
    * engine left (#433). One that reached the download is over, and the
    * restored client download carries on.
+   * A `folder` on a card goes through the card's own Battle.net, as the
+   * card module decides it (CardBattleNetChoice): "own" with `battleNet`
+   * its shortcut and no `setup`; "found" and "new" with `setup` naming the
+   * card, "found" adopting the card's Battle.net into the new shortcut
+   * (its setup steps "shortcut", then "prefix" while it gets ready on this
+   * machine) rather than setting one up. Before anything runs, the run
+   * refuses a client the Battle.net already has, on a card or not.
    * `error.code`: "invalid_request" (not a shortcut appid, an absolute
    * folder, a locale, a region, a branding or a card), "not_installable",
-   * "not_on_droiddeck", or "busy" (a run is under way).
+   * "not_on_droiddeck", "busy" (a run is under way), "has_client" (the
+   * Battle.net already has the client), "not_writable" or
+   * "unknown_battle_net" (the card's Battle.net can't be used,
+   * CardBattleNetChoice `refused`), or "card_battle_net" (a folder on a
+   * card asked through another Battle.net than the card's, or without the
+   * setup its card needs).
    */
   "install.run": {
     params: InstallRunRequest;
