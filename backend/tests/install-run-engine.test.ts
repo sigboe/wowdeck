@@ -16,6 +16,7 @@ import type { InstallDownload, InstallRunRequest, InstallRunState } from "../src
 import { installHandlers } from "../src/api/handlers/install";
 import { JsonlServer } from "../src/bridge/jsonl";
 import { readSavedDownload, type SavedDownload } from "../src/wow/install/ClientDownload";
+import { readSavedRun } from "../src/wow/install/InstallRun";
 import { InstallWow } from "../src/wow/install/InstallWow";
 import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
 import { subset } from "./helpers/subset";
@@ -41,12 +42,12 @@ type EngineOptions = FakeAgentOptions & {
   onRun?: (run: InstallRunState) => void;
   /** The Agent of an engine before a restart: the same prefix, its helper maybe still running. */
   agent?: FakeAgent;
-  saved?: { record: SavedDownload | null };
+  saved?: { record: SavedDownload | null; run: InstallRunRequest | null };
 };
 
 function engine(options: EngineOptions = {}) {
   const agent = options.agent ?? new FakeAgent(PREFIX, options);
-  const saved = options.saved ?? { record: null };
+  const saved = options.saved ?? { record: null, run: null };
   const downloads: InstallDownload[] = [];
   const runs: InstallRunState[] = [];
   const listeners: (() => void)[] = [];
@@ -90,6 +91,13 @@ function engine(options: EngineOptions = {}) {
       load: () => readSavedDownload(saved.record && structuredClone(saved.record)),
       save: (record) => {
         if (!exited) saved.record = record && structuredClone(record);
+      },
+    },
+    savedRun: {
+      // As StateStore reads it back: through readSavedRun.
+      load: () => readSavedRun(saved.run && structuredClone(saved.run)),
+      save: (run) => {
+        if (!exited) saved.run = run && structuredClone(run);
       },
     },
   });
@@ -321,7 +329,7 @@ describe("a failed step ends the run in the client download's handoff, with the 
   });
 });
 
-describe("a reload mid-run (#433)", () => {
+describe("a reload mid-run (#433): the run lives in the engine", () => {
   test("a frontend reloaded mid-run reads the run's step from the engine, and the run goes on to the download", async () => {
     const e = engine();
     await e.run();
@@ -334,26 +342,57 @@ describe("a reload mid-run (#433)", () => {
     expect(await e.download(finished)).toMatchObject({ phase: "finished" });
   });
 
-  test("an engine restarted mid-run holds no run; the next run stops the helper the earlier engine left, starts a fresh one and reaches the download", async () => {
-    let exit = () => {};
-    const atForm = new Promise<void>((resolve) => (exit = resolve));
-    const before = engine({ onRun: (run) => run.step === "form" && exit() });
-    await before.run();
-    await atForm;
-    before.exit();
+  test("an engine restarted mid-run carries the run on at its start: the helper the earlier engine left is stopped, a fresh one starts, and the run reaches the download", async () => {
+    let atForm = () => {};
+    const formReached = new Promise<void>((resolve) => (atForm = resolve));
+    const before = engine({ onRun: (run) => run.step === "form" && atForm() });
+    await before.run({ lang: "deDE", region: "eu" });
+    await formReached;
     // The plugin reloads with the helper started: the engine ends, the helper runs on in the prefix.
+    before.exit();
     const after = engine({ agent: before.agent, saved: before.saved });
-    await after.restore();
-    expect(await after.runState()).toBeNull();
-    expect(await after.downloadState()).toBeNull();
     expect(await after.agent.runner.processes(PREFIX)).toContainEqual(expect.stringMatching(/agent-helper\.js/));
 
-    expect((await after.run()).error).toBeNull();
+    await after.restore();
 
+    // A wizard opened now finds the run, not an idle engine.
+    expect(await after.runState()).toMatchObject({ versionUid: "wow_classic_era", ended: null });
     expect(await after.ended()).toMatchObject({ ended: "started" });
     expect(after.agent.stops).toBe(1);
     expect(after.agent.runs).toHaveLength(2);
+    // In the language and region the run was started in.
+    const finalize = after.agent.requests.find((request) => request.path === "/install/wow_classic_era" && request.method === "POST")!;
+    expect(JSON.parse(finalize.body)).toMatchObject({ selected_locale: "dede", account_country: "FRA" });
     expect(await after.download(finished)).toMatchObject({ phase: "finished" });
+    expect(after.saved.run).toBeNull();
+  });
+
+  test("an engine restarted once the download started has no run to carry on: the restored download is the state", async () => {
+    const before = engine();
+    await before.run();
+    await before.ended();
+    await before.download((download) => download.phase === "downloading");
+    before.exit();
+    const after = engine({ agent: before.agent, saved: before.saved });
+
+    await after.restore();
+
+    expect(await after.runState()).toBeNull();
+    expect(await after.downloadState()).toMatchObject({ versionUid: "wow_classic_era", running: true });
+    expect(after.saved.run).toBeNull();
+  });
+
+  test("a run the earlier engine ended is not carried on", async () => {
+    const before = engine({ answers: "host" });
+    await before.run();
+    await before.ended();
+    before.exit();
+
+    const after = engine({ agent: before.agent, saved: before.saved });
+    await after.restore();
+
+    expect(await after.runState()).toBeNull();
+    expect(after.saved.run).toBeNull();
   });
 });
 

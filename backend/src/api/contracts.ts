@@ -2238,8 +2238,11 @@ export interface MethodMap {
    * download's own failure hands off as install.download does; any earlier
    * one is the handoff of a download that never started, removing
    * nothing). Once the download started, the run ends "started" and the
-   * client download is the state. A run isn't saved across an engine
-   * restart: the next one stops the helper the earlier engine left (#433).
+   * client download is the state. The run is saved until it ends: an
+   * engine restarted mid-run (a plugin reload) carries it on at its start
+   * from the Agent step, whose start stops the helper the earlier engine
+   * left (#433); one that reached the download is over, and the restored
+   * client download carries on.
    * `error.code`: "invalid_request" (not a shortcut appid, an absolute
    * folder, a locale or a region), "not_installable", "not_on_droiddeck",
    * or "busy" (a run is under way).
@@ -2249,7 +2252,7 @@ export interface MethodMap {
     result: Settled<{ run: InstallRunState }>;
   };
 
-  /** The install run under way, or the last one to end since the engine started; null when none ran. */
+  /** The install run under way (also one carried on after an engine restart), or the last one to end since the engine started; null when none ran. */
   "install.runState": {
     params: Record<string, never>;
     result: { run: InstallRunState | null };

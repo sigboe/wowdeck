@@ -490,6 +490,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     patchStatus: (product) => patchStatus(network, product),
     saved: { load: () => store.installWowDownload(), save: (saved) => store.setInstallWowDownload(saved) },
     leftClients: { load: () => store.installWowLeftClients(), save: (clients) => store.setInstallWowLeftClients(clients) },
+    savedRun: { load: () => store.installWowRun(), save: (run) => store.setInstallWowRun(run) },
   });
   const clientSizes = new ClientSizes({ network, playOwner });
   const artwork = new ArtworkDownloads({ network, playOwner, shortcuts: shortcutReadBack });

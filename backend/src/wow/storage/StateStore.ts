@@ -5,7 +5,7 @@
 
 import { join } from "node:path";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
-import type { PluginSettings } from "../../api/contracts";
+import type { InstallRunRequest, PluginSettings } from "../../api/contracts";
 import { defaultSettings, hasLegacySteamSettings, migrateLegacySteamSettings, normalizeStoredSettings } from "./settings";
 import type { RemovedInstallation, WowAddon, WowInstallation } from "../models";
 import { detectedSteamGames } from "../installation/LinkedGames";
@@ -13,6 +13,7 @@ import { AddonRecords, type AddonCommitEvidence, type AddonRecordsState, normali
 import { realStageFs, type FsStage, type StageFs } from "../fs/StageFs";
 import { UNREADABLE_STATE_MARKER } from "../addons/TransactionMarker";
 import { readSavedDownload, type SavedDownload } from "../install/ClientDownload";
+import { readSavedRun } from "../install/InstallRun";
 import { type LeftClient, readLeftClients } from "../install/LeftClients";
 import type { FolderMove } from "../cards/Cards";
 import { isShortcutAppId } from "../install/Shapes";
@@ -79,6 +80,11 @@ export interface EngineState {
    * that Battle.net has it forget them. Absent when there are none.
    */
   installWowLeftClients?: LeftClient[];
+  /**
+   * Install WoW's install run while it runs, before its download starts
+   * (InstallRun): an engine restart carries it on. Absent when none runs.
+   */
+  installWowRun?: InstallRunRequest;
 }
 
 /** A WoW folder Install WoW downloaded into, and its Battle.net shortcut (EngineState.installWowFolders). */
@@ -154,6 +160,7 @@ export class StateStore {
         ...gettingReadyFrom(parsed.installWowCardsGettingReady),
         ...downloadFrom(parsed.installWowDownload),
         ...leftClientsFrom(parsed.installWowLeftClients),
+        ...runFrom(parsed.installWowRun),
       };
       // The migration runs once: its result is written now, so the next
       // load finds no old keys to migrate again.
@@ -319,6 +326,20 @@ export class StateStore {
     const state = this.load();
     if (clients.length) state.installWowLeftClients = structuredClone(clients);
     else delete state.installWowLeftClients;
+    void this.persist();
+  }
+
+  /** Install WoW's saved install run (EngineState.installWowRun), or null. */
+  installWowRun(): InstallRunRequest | null {
+    const saved = this.load().installWowRun;
+    return saved ? structuredClone(saved) : null;
+  }
+
+  /** Save the install run, or clear it with null; written at once. */
+  setInstallWowRun(run: InstallRunRequest | null): void {
+    const state = this.load();
+    if (run) state.installWowRun = structuredClone(run);
+    else delete state.installWowRun;
     void this.persist();
   }
 
@@ -527,6 +548,12 @@ function gettingReadyFrom(stored: unknown): Pick<EngineState, "installWowCardsGe
 function downloadFrom(stored: unknown): Pick<EngineState, "installWowDownload"> {
   const saved = stored === undefined ? null : readSavedDownload(stored);
   return saved ? { installWowDownload: saved } : {};
+}
+
+/** A stored install run, dropped when damaged; nothing when there is none. */
+function runFrom(stored: unknown): Pick<EngineState, "installWowRun"> {
+  const saved = stored === undefined ? null : readSavedRun(stored);
+  return saved ? { installWowRun: saved } : {};
 }
 
 /** Stored left clients, malformed entries dropped; nothing when there are none. */

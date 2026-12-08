@@ -32,7 +32,7 @@ import { AgentHelper } from "./AgentHelper";
 import { type ClientDownloadDeps, ClientDownloadRunner, type OutsideFact, type RunningAgent } from "./ClientDownloadRunner";
 import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import { readInstallForm } from "./InstallForm";
-import { InstallRun } from "./InstallRun";
+import { InstallRun, type InstallRunDeps } from "./InstallRun";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
 import { isShortcutBranding, preselectedBranding } from "./Brandings";
@@ -44,6 +44,8 @@ export interface InstallWowDeps extends ClientDownloadDeps {
   progress: (event: InstallProgress) => void;
   /** The install run changed (`install.run`); absent: no one hears of it. */
   run?: (event: InstallRunState) => void;
+  /** The install run under way, saved for an engine restart (StateStore `installWowRun`); absent: kept in memory. */
+  savedRun?: InstallRunDeps["saved"];
   /** A Battle.net setup ended (`install.setupCompleted`). */
   completed: (event: InstallSetupCompletion) => void;
   /** The shortcut read-back (ShortcutReadBack). */
@@ -133,7 +135,12 @@ export class InstallWow {
         downloadMark: () => this.#downloads.mark(),
         handOffUnstarted: (start, error, mark) => this.#downloads.handOffUnstarted(start, error, mark),
       },
-      { playOwner: deps.playOwner, publish: (run) => deps.run?.(run), onCard: (appId) => this.#cardBattleNet(appId) !== null },
+      {
+        playOwner: deps.playOwner,
+        publish: (run) => deps.run?.(run),
+        onCard: (appId) => this.#cardBattleNet(appId) !== null,
+        ...(deps.savedRun ? { saved: deps.savedRun } : {}),
+      },
     );
   }
 
@@ -408,9 +415,14 @@ export class InstallWow {
     return agent;
   }
 
-  /** Engine start (#393): carry on the download an earlier engine saved (ClientDownloadRunner.restore). */
-  restore(): Promise<void> {
-    return this.#downloads.restore();
+  /**
+   * Engine start: carry on the download an earlier engine saved
+   * (ClientDownloadRunner.restore, #393), then the install run it had under
+   * way before the download (InstallRun.restore).
+   */
+  async restore(): Promise<void> {
+    await this.#downloads.restore();
+    this.#run.restore();
   }
 
   /**

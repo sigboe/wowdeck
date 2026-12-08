@@ -11,9 +11,11 @@
  * A step that fails ends the run in the client download's handoff (ADR
  * 0022), the one every view shows: the helper is stopped first when the
  * failure left it running, then the download is handed off, unless the
- * download's own start already did. The run is held in memory only: an
- * engine restart forgets it, and the next run stops the helper the earlier
- * engine left (#433).
+ * download's own start already did. The run is saved while it runs, so
+ * an engine restarted mid-run (a plugin reload) carries it on at its start
+ * from the Agent step; its Agent start stops the helper the earlier engine
+ * left (#433). One that reached the download is over: the restored client
+ * download carries on.
  *
  * The steps are InstallWow's own (RunSteps): the run sequences them and
  * owns no Agent state.
@@ -64,6 +66,12 @@ export interface InstallRunDeps {
   publish: (run: InstallRunState) => void;
   /** Whether the Battle.net of shortcut `appId` is a card's own (ADR 0025). */
   onCard: (appId: number) => boolean;
+  /**
+   * The run under way, saved in the engine's state file (StateStore
+   * `installWowRun`) from its start until it ends, so an engine restart
+   * carries it on. Absent: kept in memory only.
+   */
+  saved?: { load(): InstallRunRequest | null; save(run: InstallRunRequest | null): void };
 }
 
 export class InstallRun {
@@ -91,10 +99,30 @@ export class InstallRun {
       log({ run: "refused", reason: "download_running" });
       this.#end("refused");
     } else {
+      this.deps.saved?.save(checked);
       this.#publish();
       void this.#carry(checked.lang, checked.region);
     }
     return this.state() as { run: InstallRunState };
+  }
+
+  /**
+   * Engine start: carry on the run an earlier engine saved, from the Agent
+   * step, after the client download was restored. A download running by
+   * now means the run reached it, so the run is over. Never throws.
+   */
+  restore(): void {
+    const saved = this.deps.saved?.load() ?? null;
+    if (!saved) return;
+    if (this.steps.runningDownload()) {
+      this.deps.saved?.save(null);
+      log({ run: "restore", outcome: "download_running" });
+      return;
+    }
+    this.#run = newRun(saved, this.deps.onCard(saved.battleNet));
+    log({ run: "restore", outcome: "carried_on" });
+    this.#publish();
+    void this.#carry(saved.lang, saved.region);
   }
 
   async #carry(lang: string, region: BlizzardRegion): Promise<void> {
@@ -133,6 +161,7 @@ export class InstallRun {
 
   #end(ended: InstallRunEnd): void {
     this.#run = runEnded(this.#run!, ended);
+    this.deps.saved?.save(null);
     log({ run: ended, step: this.#run.step });
     this.#publish();
   }
@@ -169,6 +198,17 @@ export function runAt(run: InstallRunState, step: InstallRunStep): InstallRunSta
 /** The run ended (InstallRunEnd), on the step it was on. */
 export function runEnded(run: InstallRunState, ended: InstallRunEnd): InstallRunState {
   return { ...run, ended };
+}
+
+/** A saved run's request as StateStore reads it back; null when anything in it is off. */
+export function readSavedRun(stored: unknown): InstallRunRequest | null {
+  try {
+    const request = runRequest(stored);
+    installableClient(request.versionUid);
+    return request;
+  } catch {
+    return null;
+  }
 }
 
 /** install.run's params, checked; throws "invalid_request" naming what is off. */
