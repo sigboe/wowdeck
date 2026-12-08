@@ -1466,6 +1466,39 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
     ]);
     expect(fake.paramsOf("install.run")).toEqual([newRun()]);
   });
+
+  // A plugin reload restores the engine's run (#433): it can end while no frontend hears install.run.
+  const newBattleNet = runStates(newRun());
+  const existing = runStates({ ...newRun(), setup: undefined });
+  test.each([
+    [
+      "whose setup failed",
+      newBattleNet.ended("setupFailed", "installer", { code: "installer_failed", message: "x" }),
+    ],
+    ["the engine refused", newBattleNet.ended("refused", "shortcut")],
+  ])(
+    "a run %s while the frontend reloaded: the reloaded frontend removes its shortcut without the wizard opening",
+    async (_, ended) => {
+      const { log } = wizardOn({ ...running(), "install.runState": { run: ended } });
+
+      await act(async () => settle());
+
+      expect(shortcutLog(log)).toEqual([`shortcut.remove ${APP_ID}`]);
+    },
+  );
+
+  test.each([
+    ["still under way", newBattleNet.at("setup")],
+    ["that started its download", newBattleNet.ended("started")],
+    ["that handed off", newBattleNet.ended("handoff", "form")],
+    ["through an existing Battle.net that the engine refused", existing.ended("refused", "agent")],
+  ])("a run %s keeps its shortcut after a reload", async (_, run) => {
+    const { log } = wizardOn({ ...running(), "install.runState": { run } });
+
+    await act(async () => settle());
+
+    expect(shortcutLog(log)).toEqual([]);
+  });
 });
 
 describe("Start's failures", () => {

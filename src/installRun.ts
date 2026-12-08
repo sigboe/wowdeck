@@ -13,7 +13,8 @@
  * What only Steam's client can do stays here (ADR 0021). For a new
  * Battle.net, Start creates its shortcut under the branding the engine
  * preselects for the client (install.clients) before the run, and removes
- * it when the run reports the setup failed, or never took it. Once the engine started the
+ * it when the run reports the setup failed, or never took it, also when
+ * that report came while the frontend reloaded. Once the engine started the
  * download, the branding page lets the player pick another branding or
  * set; that pick settles the shortcut's branding (`settle`), and the
  * shortcut gets that set's art (shortcutArtwork); on a card, the card's
@@ -264,15 +265,24 @@ export function createInstallRun({
   let following: { heard: boolean } | null = null;
   const listeners = new Set<() => void>();
 
-  events.on("install.run", (run) => {
-    // A new Battle.net's shortcut that never got its Battle.net: only Steam's client removes it (ADR 0021).
+  /** A new Battle.net's shortcut that never got its Battle.net goes: only Steam's client removes it (ADR 0021). */
+  function removeUnused(run: InstallRunState): void {
     if (run.newBattleNet && (run.ended === "setupFailed" || run.ended === "refused")) {
       shortcut.remove(run.appId);
     }
+  }
+
+  events.on("install.run", (run) => {
+    removeUnused(run);
     if (!following) return;
     following.heard = true;
     void show(run);
   });
+  // A run the engine restored can end while the frontend reloads, unheard: its end is the engine's last run.
+  void rpc("install.runState", {}).then(
+    ({ run }) => run && removeUnused(run),
+    () => undefined,
+  );
 
   function set(next: InstallRunView): void {
     view = next;
