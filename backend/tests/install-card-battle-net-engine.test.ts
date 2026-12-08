@@ -149,8 +149,6 @@ function engine(options: Options = {}) {
     cardAt: (folder) => wowFolders.card(folder),
     cards,
     adopt: async (appId, folder) => void (await cardAdopt.adopt(appId, folder, true)),
-    progress: () => {},
-    completed: () => {},
     download: () => {},
     run: (event) => {
       runs.push(event);

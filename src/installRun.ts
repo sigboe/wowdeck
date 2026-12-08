@@ -11,9 +11,9 @@
  * (ADR 0021): no Steam call touches it.
  *
  * What only Steam's client can do stays here (ADR 0021). For a new
- * Battle.net, Start creates its shortcut under the branding the client
- * preselects (Brandings.ts) before the run, and removes it when the run
- * reports the setup failed, or never took it. Once the engine started the
+ * Battle.net, Start creates its shortcut under the branding the engine
+ * preselects for the client (install.clients) before the run, and removes
+ * it when the run reports the setup failed, or never took it. Once the engine started the
  * download, the branding page lets the player pick another branding or
  * set; that pick settles the shortcut's branding (`settle`), and the
  * shortcut gets that set's art (shortcutArtwork); on a card, the card's
@@ -23,7 +23,9 @@
  * doesn't stop it (G4, P6). Nothing here waits on its own (A10). A
  * reopened wizard reads where things are from the engine
  * (`install.runState`, `install.downloadState`), never from a copy of its
- * own.
+ * own. The client's name and the branding page's preselection are the
+ * engine's run's; before the engine answers, the name is the chosen
+ * client's from install.clients.
  */
 
 import type {
@@ -46,12 +48,10 @@ export type InstallRunView =
   /** Reading the engine's state as the wizard opens: a run or a download may be under way. */
   | { phase: "checking" }
   /**
-   * The run is on `step`, for the client `versionUid`. `newBattleNet`: the
-   * run sets up a new Battle.net, rather than using one already here;
-   * `adopts`: it adopts a card's own into the new shortcut instead, so
-   * only the shortcut and getting it ready come first. `clientName`: the
-   * client's name as the engine's run gives it; null until the engine
-   * answered.
+   * The run is on `step`, for the client `versionUid`, named `clientName`.
+   * `newBattleNet`: the run sets up a new Battle.net, rather than using one
+   * already here; `adopts`: it adopts a card's own into the new shortcut
+   * instead, so only the shortcut and getting it ready come first.
    */
   | {
       phase: "running";
@@ -59,18 +59,20 @@ export type InstallRunView =
       versionUid: string;
       newBattleNet: boolean;
       adopts: boolean;
-      clientName: string | null;
+      clientName: string;
     }
   /**
-   * The engine downloads `versionUid` through the new Battle.net of
-   * shortcut `appId`, created under `preselected`: the branding page.
-   * `renaming`: the player picked another branding, and Steam is saving
-   * the shortcut's new name. `card`: the card the Battle.net is on (ADR
-   * 0025), whose name a rename may add; null for internal storage.
+   * The engine downloads `versionUid`, named `clientName`, through the new
+   * Battle.net of shortcut `appId`, created under `preselected`: the
+   * branding page. `renaming`: the player picked another branding, and
+   * Steam is saving the shortcut's new name. `card`: the card the
+   * Battle.net is on (ADR 0025), whose name a rename may add; null for
+   * internal storage.
    */
   | {
       phase: "branding";
       versionUid: string;
+      clientName: string;
       appId: number;
       preselected: ShortcutBranding;
       renaming: boolean;
@@ -119,6 +121,8 @@ export type InstallRunView =
  */
 export interface RunRequest {
   versionUid: string;
+  /** The client's name, as install.clients gives it: the run's pages name it until the engine's run does. */
+  clientName: string;
   folder: string;
   /** The branding a new Battle.net's shortcut is created under; an existing one keeps its own. */
   branding: ShortcutBranding;
@@ -222,15 +226,21 @@ function settled<T>({
   return result;
 }
 
-/** The request that starts `run` over (Try again): a new Battle.net's gets a new shortcut. */
-function requestOf(run: InstallRunState): RunRequest {
+/**
+ * The request that starts `run` over (Try again), with a new shortcut
+ * under the branding its own was created under; null for a run through an
+ * existing Battle.net, whose setup can't fail.
+ */
+function retryOf(run: InstallRunState): RunRequest | null {
+  if (!run.branding) return null;
   return {
     versionUid: run.versionUid,
+    clientName: run.clientName,
     folder: run.folder,
     branding: run.branding,
     lang: run.lang,
     region: run.region,
-    battleNet: run.newBattleNet ? null : run.appId,
+    battleNet: null,
     adopts: run.adopts,
     card: run.card,
   };
@@ -309,10 +319,12 @@ export function createInstallRun({
       return;
     }
     following = null;
-    if (run.ended === "started" && run.newBattleNet) {
+    // A new Battle.net's shortcut was created under a branding: the branding page starts from it.
+    if (run.ended === "started" && run.branding) {
       set({
         phase: "branding",
         versionUid,
+        clientName: run.clientName,
         appId: run.appId,
         preselected: run.branding,
         renaming: false,
@@ -332,7 +344,7 @@ export function createInstallRun({
 
   /** Follow `run`, the engine's run under way. */
   async function follow(run: InstallRunState): Promise<void> {
-    last = requestOf(run);
+    last = retryOf(run);
     following = { heard: false };
     await show(run);
   }
@@ -380,7 +392,7 @@ export function createInstallRun({
 
   async function run(request: RunRequest): Promise<void> {
     last = request;
-    const { versionUid, battleNet, branding, card, adopts } = request;
+    const { versionUid, clientName, battleNet, branding, card, adopts } = request;
     if (battleNet !== null) {
       set({
         phase: "running",
@@ -388,7 +400,7 @@ export function createInstallRun({
         versionUid,
         newBattleNet: false,
         adopts: false,
-        clientName: null,
+        clientName,
       });
       await runInEngine(battleNet, request);
       return;
@@ -399,7 +411,7 @@ export function createInstallRun({
       versionUid,
       newBattleNet: true,
       adopts,
-      clientName: null,
+      clientName,
     });
     // One WoWDeck download at a time: with one under way, Start makes no shortcut.
     const other = await runningDownload();

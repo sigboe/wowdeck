@@ -490,8 +490,9 @@ answers it: the space it needs, its languages and its minimum specs. Right
 after the Agent starts, the space is Blizzard's high default (11.5 GB for
 Classic Era) and the form says the Agent is still estimating; read again a
 few seconds later, it holds the estimate (4.8 GB for Classic Era, which took
-4.6 GB). The estimate still runs a little high, so WoWDeck says the client
-needs up to that much.
+4.6 GB). The install run reads it once, for the client's languages, before
+it starts the download; the room WoWDeck says a client needs comes from
+Blizzard's patch data instead.
 _Avoid_: install dialog, download size
 
 **Client download**:

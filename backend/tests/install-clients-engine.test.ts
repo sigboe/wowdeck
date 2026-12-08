@@ -87,11 +87,36 @@ test("every installable client Blizzard still serves is listed, in client table 
   expect(await engine.call("install.clients", {})).toEqual({
     result: {
       clients: [
-        { versionUid: "wow", patchProduct: "wow", folder: "_retail_", name: "Retail" },
-        { versionUid: "wow_classic", patchProduct: "wow_classic", folder: "_classic_", name: "Classic" },
-        { versionUid: "wow_classic_era", patchProduct: "wow_classic_era", folder: "_classic_era_", name: "Classic Era" },
-        { versionUid: "wow_anniversary", patchProduct: "wow_anniversary", folder: "_anniversary_", name: "Anniversary" },
-        { versionUid: "wow_forever", patchProduct: "wowf", folder: "_forever_", name: "Forever" },
+        // Each with the branding a new Battle.net's shortcut for it is created under: its branding's first set.
+        { versionUid: "wow", patchProduct: "wow", folder: "_retail_", name: "Retail", branding: { branding: "world-of-warcraft", set: "main" } },
+        {
+          versionUid: "wow_classic",
+          patchProduct: "wow_classic",
+          folder: "_classic_",
+          name: "Classic",
+          branding: { branding: "mists-of-pandaria-classic", set: "main" },
+        },
+        {
+          versionUid: "wow_classic_era",
+          patchProduct: "wow_classic_era",
+          folder: "_classic_era_",
+          name: "Classic Era",
+          branding: { branding: "world-of-warcraft-classic", set: "alliance" },
+        },
+        {
+          versionUid: "wow_anniversary",
+          patchProduct: "wow_anniversary",
+          folder: "_anniversary_",
+          name: "Anniversary",
+          branding: { branding: "burning-crusade-anniversary", set: "main" },
+        },
+        {
+          versionUid: "wow_forever",
+          patchProduct: "wowf",
+          folder: "_forever_",
+          name: "Forever",
+          branding: { branding: "world-of-warcraft-forever", set: "alliance" },
+        },
       ],
     },
     error: null,

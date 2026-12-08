@@ -12,7 +12,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { EngineEvent, InstallDownload, Installation, LinkedGames } from "../src/api/contracts";
+import type { EngineEvent, InstallDownload, Installation, InstallRunState, LinkedGames } from "../src/api/contracts";
 import { configFromEnv, startEngine, type Engine } from "../src/engine";
 import type { LaunchWorld } from "../src/wow/launch/LaunchService";
 import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
@@ -42,11 +42,9 @@ const idleWorld: LaunchWorld = {
   ask: async () => null,
 };
 
-type Answer<T> = { result: T | null; error: { code: string; message: string } | null };
-
 /**
- * A home with Steam and Install WoW's Battle.net shortcut, its prefix made
- * by Install WoW, and a WoW folder no other detection source names (only
+ * A home with Steam and the player's Battle.net shortcut, Battle.net in its
+ * prefix, and a WoW folder no other detection source names (only
  * the download knows it belongs to the shortcut).
  */
 async function fixture(options: FakeAgentOptions & { inGames?: boolean } = { writesClient: true }) {
@@ -103,13 +101,21 @@ async function fixture(options: FakeAgentOptions & { inGames?: boolean } = { wri
         listeners.push(check);
         check();
       }),
-    /** The helper runs and Classic Era's form was read for the WoW folder. */
-    ready: async () => {
-      f.engine.deps.store.addInstallWowPrefix(APPID);
-      expect((await f.engine.call("install.agentStart", { appId: APPID })).error).toBeNull();
-      expect((await f.engine.call("install.form", { versionUid: "wow_classic_era", folder })).error).toBeNull();
+    /** Install WoW's Start (install.run): Classic Era into the WoW folder through the shortcut's Battle.net, waited out until the run ends. */
+    install: async () => {
+      const runs = () => events.filter((e) => e.event === "install.run").map((e) => e.params as InstallRunState);
+      const before = runs().length;
+      const asked = await f.engine.call("install.run", { versionUid: "wow_classic_era", folder, lang: "enUS", region: "us", battleNet: APPID });
+      expect(asked.error).toBeNull();
+      return new Promise<InstallRunState>((resolve) => {
+        const check = () => {
+          const end = runs().slice(before).find((run) => run.ended !== null);
+          if (end) resolve(end);
+        };
+        listeners.push(check);
+        check();
+      });
     },
-    download: async () => (await f.engine.call("install.download", { versionUid: "wow_classic_era", folder })) as Answer<unknown>,
     list: async () => (await f.engine.call("installations.list", {})).installations,
     linked: async () => (await f.engine.call("linkedGames.get", {})) as LinkedGames,
     restart: async () => {
@@ -123,10 +129,9 @@ const ended = (download: InstallDownload) => download.phase === "finished" || do
 
 test("a finished, playable download registers the installation, linked to the Battle.net shortcut, before it reads finished", async () => {
   const f = await fixture();
-  await f.ready();
   expect(await f.list()).toEqual([]);
 
-  expect((await f.download()).error).toBeNull();
+  expect(await f.install()).toMatchObject({ ended: "started" });
   const last = await f.until(ended);
 
   const installations = await f.list();
@@ -158,8 +163,7 @@ test("a finished, playable download registers the installation, linked to the Ba
 
 test("an installation Find WoW already registered during the download is linked, never registered twice", async () => {
   const f = await fixture({ writesClient: true, inGames: true });
-  await f.ready();
-  await f.download();
+  await f.install();
   await f.until((d) => d.phase === "downloading");
   // Spike #366 step 9: Find WoW mid-download finds the client folder, linked to nothing here.
   const found = (await f.engine.call("installations.detect", {})).installations;
@@ -176,8 +180,7 @@ test("an installation Find WoW already registered during the download is linked,
 
 test("the link outlasts later scans and a restart: detection keeps the download's WoW folder for its shortcut", async () => {
   const f = await fixture();
-  await f.ready();
-  await f.download();
+  await f.install();
   await f.until(ended);
 
   const detected = (await f.engine.call("installations.detect", {})).installations;
@@ -193,8 +196,7 @@ test("the link outlasts later scans and a restart: detection keeps the download'
 
 test("a removed installation in the folder the player just downloaded into comes back", async () => {
   const f = await fixture({ writesClient: true, inGames: true });
-  await f.ready();
-  await f.download();
+  await f.install();
   await f.until((d) => d.phase === "downloading");
   const [found] = (await f.engine.call("installations.detect", {})).installations;
   await f.engine.call("installations.remove", { installationId: found!.id });
@@ -209,8 +211,7 @@ test("a removed installation in the folder the player just downloaded into comes
 test("a client detection doesn't recognise is still finished and playable, with no installation", async () => {
   // The Agent writes nothing here, so the WoW folder holds no client to find.
   const f = await fixture({ writesClient: false });
-  await f.ready();
-  await f.download();
+  await f.install();
 
   const last = await f.until(ended);
 
@@ -225,10 +226,9 @@ test("a client detection doesn't recognise is still finished and playable, with 
 
 test("the engine saves the running download in its state file and reads it back at its next start (#393)", async () => {
   const f = await fixture();
-  await f.ready();
   const stateFile = () => JSON.parse(readFileSync(join(f.data, "state.json"), "utf8")) as { installWowDownload?: unknown };
 
-  await f.download();
+  await f.install();
   await f.until((d) => d.phase === "downloading");
   expect(stateFile().installWowDownload).toMatchObject({ appId: APPID, versionUid: "wow_classic_era", folder: f.folder, phase: "downloading" });
   await f.engine.call("install.pause", {});

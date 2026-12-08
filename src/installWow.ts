@@ -15,7 +15,6 @@ import type {
   ShortcutBranding,
   WowFolderChoice,
 } from "../backend/src/api/contracts";
-import { preselectedBranding } from "../backend/src/wow/install/Brandings";
 import { battleNetShortcut, type ShortcutRequest, type ShortcutResult } from "./battleNetShortcut";
 import { blizzardLocale, blizzardRegion } from "./blizzardLocale";
 import { systemClock, type Clock } from "./clock";
@@ -396,9 +395,10 @@ export function createInstallWow({
 
     /**
      * Start: the engine's run (installRun) through the chosen Battle.net,
-     * or a new shortcut named after the branding the client preselects (a
-     * card's found Battle.net: its marker's), in which the engine sets one
-     * up or adopts the card's. Does nothing until `canStart`.
+     * or a new shortcut named after the branding the engine preselects for
+     * the client (install.clients; a card's found Battle.net: its marker's),
+     * in which the engine sets one up or adopts the card's. Does nothing
+     * until `canStart`.
      */
     async start(): Promise<void> {
       const client = chosenClient();
@@ -409,8 +409,8 @@ export function createInstallWow({
       await run.start({
         versionUid: client.versionUid,
         folder: folder.folder,
-        branding:
-          battleNet.kind === "found" ? battleNet.branding : preselectedBranding(client.versionUid),
+        clientName: client.name,
+        branding: battleNet.kind === "found" ? battleNet.branding : client.branding,
         lang: inferred.lang,
         region: inferred.region,
         battleNet: battleNet.kind === "existing" ? battleNet.appId : null,

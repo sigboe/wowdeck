@@ -1,10 +1,10 @@
 /**
  * Install WoW's existing Battle.nets on the real engine: Steam shortcuts
  * whose prefix already holds Battle.net, offered before a new one
- * (install.battleNets) with the WoW clients each already has, the
- * player's choice registered (install.useBattleNet), and Install WoW
- * unavailable on DroidDeck (install.available). Steam's folder is a
- * fixture under a temporary home.
+ * (install.battleNets) with the WoW clients each already has, a card's own
+ * Battle.net offered only for its card's WoW folders (install.checkWowFolder),
+ * and Install WoW unavailable on DroidDeck (install.available). Steam's
+ * folder is a fixture under a temporary home.
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
@@ -12,6 +12,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configFromEnv, startEngine } from "../src/engine";
+import { FILESYSTEM } from "../src/wow/install/WowFolders";
 import { card } from "./helpers/card";
 import { writeProductDb } from "./helpers/productDb";
 import { writeShortcuts, type ShortcutFixture } from "./helpers/steamShortcuts";
@@ -165,48 +166,6 @@ test("an existing Battle.net lists the WoW clients it has installed, from its pr
   });
 });
 
-describe("the player's existing Battle.net (install.useBattleNet)", () => {
-  test("registers the prefix of a shortcut that holds Battle.net", async () => {
-    const { engine, steam, prefix } = await engineOverHome();
-    writeShortcuts(steam, [shortcut(SPIKE, "Battle.net")]);
-    prefix(SPIKE, true);
-
-    expect(await engine.call("install.useBattleNet", { appId: SPIKE })).toEqual({
-      result: { appId: SPIKE },
-      error: null,
-    });
-    // Past the registration: the Agent helper's start fails further on, with no Proton in this home.
-    const started = await engine.call("install.agentStart", { appId: SPIKE });
-    expect(started.error?.code).not.toBe("unknown_prefix");
-  });
-
-  test("refuses a shortcut whose prefix holds no Battle.net, and registers nothing", async () => {
-    const { engine, steam, prefix } = await engineOverHome();
-    writeShortcuts(steam, [shortcut(SPIKE, "Battle.net"), { appId: EBONHOLD, name: "Project Ebonhold", exe: "/opt/ebonhold/Wow.exe" }]);
-    prefix(EBONHOLD, false);
-
-    for (const appId of [EBONHOLD, SPIKE, SECOND]) {
-      expect(await engine.call("install.useBattleNet", { appId })).toMatchObject({
-        result: null,
-        error: { code: "no_battle_net" },
-      });
-      expect((await engine.call("install.agentStart", { appId })).error?.code).toBe("unknown_prefix");
-    }
-  });
-
-  test("refuses what isn't a shortcut appid, and DroidDeck", async () => {
-    const { engine } = await engineOverHome();
-    expect(await engine.call("install.useBattleNet", { appId: -1 })).toMatchObject({ error: { code: "invalid_request" } });
-
-    const droid = await engineOverHome({ droidDeck: true });
-    writeShortcuts(droid.steam, [shortcut(SPIKE, "Battle.net")]);
-    droid.prefix(SPIKE, true);
-    expect(await droid.engine.call("install.useBattleNet", { appId: SPIKE })).toMatchObject({
-      error: { code: "not_on_droiddeck" },
-    });
-  });
-});
-
 describe("a card's own Battle.net (ADR 0025)", () => {
   /**
    * A card Install WoW set up on this machine (the shared card fixture),
@@ -217,7 +176,8 @@ describe("a card's own Battle.net (ADR 0025)", () => {
   async function cardOverHome({ marker = {} as Record<string, unknown> | string, record = {} as Record<string, unknown> } = {}) {
     const root = mkdtempSync(join(tmpdir(), "wowdeck-card-battle-net-"));
     roots.push(root);
-    const home = join(root, "home");
+    // The user deck, whose cards udisks mounts in the media folder's `deck`.
+    const home = join(root, "home/deck");
     const steam = join(home, ".local/share/Steam");
     const data = join(root, "data");
     const c = card({ root, marker: typeof marker === "string" ? marker : { branding: "world-of-warcraft", artworkSet: "main", ...marker } });
@@ -233,24 +193,24 @@ describe("a card's own Battle.net (ADR 0025)", () => {
         network: new ReplayNetwork(await loadCassette("wowup-hub")),
         now: () => Date.UTC(2026, 11, 5),
         out: () => {},
+        // The card is formatted for Linux, whatever the test's temporary folder is on.
+        driveStats: async () => ({ type: FILESYSTEM.ext4, bavail: 1_000_000, bsize: 4096 }),
+        removableMedia: { root: join(root, "run/media") },
       });
-    return { root, steam, card: c.mount, wowFolder, prefix, engine: await start(), start };
+    /** The card's Battle.net as the location page offers it for the card's WoW folder. */
+    const onCard = async (engine: Awaited<ReturnType<typeof start>>) =>
+      ((await engine.call("install.checkWowFolder", { folder: wowFolder })).result?.choice.battleNet ?? null);
+    return { root, steam, card: c.mount, wowFolder, prefix, engine: await start(), start, onCard };
   }
 
-  test("is never offered on the Battle.net page, which is for WoW folders elsewhere, yet registers, also after an engine restart", async () => {
+  test("is never offered on the Battle.net page, which is for WoW folders elsewhere, yet is the card's own for its WoW folder, also after an engine restart", async () => {
     const f = await cardOverHome();
 
     expect(await f.engine.call("install.battleNets", {})).toEqual({ result: { battleNets: [] }, error: null });
+    expect(await f.onCard(f.engine)).toMatchObject({ kind: "own", appId: SPIKE });
     const restarted = await f.start();
     expect(await restarted.call("install.battleNets", {})).toEqual({ result: { battleNets: [] }, error: null });
-    expect(await restarted.call("install.useBattleNet", { appId: SPIKE })).toEqual({ result: { appId: SPIKE }, error: null });
-  });
-
-  test("the player's pick registers its prefix on the card", async () => {
-    const f = await cardOverHome();
-
-    expect(await f.engine.call("install.useBattleNet", { appId: SPIKE })).toEqual({ result: { appId: SPIKE }, error: null });
-    expect((await f.engine.call("install.agentStart", { appId: SPIKE })).error?.code).not.toBe("unknown_prefix");
+    expect(await f.onCard(restarted)).toMatchObject({ kind: "own", appId: SPIKE });
   });
 
   const ignored: [string, Parameters<typeof cardOverHome>[0]][] = [
@@ -263,14 +223,14 @@ describe("a card's own Battle.net (ADR 0025)", () => {
     ["a record from before card ids", { record: { cardId: undefined } }],
   ];
   for (const [what, options] of ignored) {
-    test(`${what} isn't registered`, async () => {
+    test(`${what} isn't the card's own`, async () => {
       const f = await cardOverHome(options);
 
-      expect((await f.engine.call("install.useBattleNet", { appId: SPIKE })).error?.code).toBe("no_battle_net");
+      expect((await f.onCard(f.engine))?.kind).not.toBe("own");
     });
   }
 
-  test("a prefix that leaves the card through a link isn't registered", async () => {
+  test("a prefix that leaves the card through a link isn't the card's own", async () => {
     const f = await cardOverHome();
     const elsewhere = join(f.root, "elsewhere");
     mkdirSync(elsewhere, { recursive: true });
@@ -279,20 +239,13 @@ describe("a card's own Battle.net (ADR 0025)", () => {
     writeFileSync(join(elsewhere, "prefix/pfx/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"), "MZ");
     symlinkSync(elsewhere, join(f.card, "WoWDeck"));
 
-    expect((await f.engine.call("install.useBattleNet", { appId: SPIKE })).error?.code).toBe("no_battle_net");
+    expect((await f.onCard(f.engine))?.kind).not.toBe("own");
   });
 
-  test("with the card out it isn't registered", async () => {
-    const f = await cardOverHome();
-    rmSync(f.card, { recursive: true });
-
-    expect((await f.engine.call("install.useBattleNet", { appId: SPIKE })).error?.code).toBe("no_battle_net");
-  });
-
-  test("once its shortcut is gone from Steam it isn't registered", async () => {
+  test("once its shortcut is gone from Steam it isn't the card's own", async () => {
     const f = await cardOverHome();
     writeShortcuts(f.steam, []);
 
-    expect((await f.engine.call("install.useBattleNet", { appId: SPIKE })).error?.code).toBe("no_battle_net");
+    expect((await f.onCard(f.engine))?.kind).not.toBe("own");
   });
 });

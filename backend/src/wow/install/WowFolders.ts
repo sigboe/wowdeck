@@ -150,8 +150,8 @@ export class WowFolders {
 }
 
 /**
- * Throws "not_a_folder" for a symlink or a file (install.download refuses
- * those) and "in_prefix" for a folder inside a Proton prefix, also one
+ * Throws "not_a_folder" for a symlink or a file (a download's start
+ * refuses those) and "in_prefix" for a folder inside a Proton prefix, also one
  * reached through a link on the way.
  */
 async function refuseUnusable(folder: string): Promise<void> {

@@ -24,7 +24,7 @@ import type { RecentErrorsBuffer } from "../../diagnostics/RecentErrors";
 import type { About } from "../../about/About";
 
 export interface HandlerDeps {
-  /** Install WoW: the prefix and the steps after it (install.createPrefix). */
+  /** Install WoW: Battle.nets, clients, the install run and the client download. */
   installWow: import("../../wow/install/InstallWow").InstallWow;
   /** Install WoW's location page: the WoW folders offered and the player's own pick checked. */
   wowFolders: import("../../wow/install/WowFolders").WowFolders;

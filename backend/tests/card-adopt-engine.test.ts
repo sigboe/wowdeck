@@ -402,17 +402,6 @@ describe("the adopted card's Battle.net getting ready", () => {
     expect(await f.engine.call("install.cardsGettingReady", {})).toEqual({ cards: [] });
     await f.stop();
   });
-
-  test("registers the card's prefix for the Agent helper, as Install WoW does for a prefix it made", async () => {
-    const f = await cardFixture();
-    f.saveShortcut();
-    expect((await f.engine.call("install.agentStart", { appId: APP_ID })).error?.code).toBe("unknown_prefix");
-
-    await f.engine.call("install.adopt", { appId: APP_ID, card: f.wowFolder });
-
-    expect((await f.engine.call("install.agentStart", { appId: APP_ID })).error?.code).not.toBe("unknown_prefix");
-    await f.stop();
-  });
 });
 
 describe("an adopted card at a new mount path", () => {
@@ -683,7 +672,6 @@ describe("an adopted shortcut the player removed", () => {
     // Made ready here when it was first adopted.
     expect(f.runs.length).toBe(1);
     expect(await f.engine.call("install.cardsGettingReady", {})).toEqual({ cards: [] });
-    expect((await f.engine.call("install.agentStart", { appId: NEW_APP_ID })).error?.code).not.toBe("unknown_prefix");
     // Back in the library: not offered again, by Find WoW or an insert.
     expect(await f.engine.call("install.adoptable", { findWow: true })).toEqual({ cards: [] });
     await f.restart();

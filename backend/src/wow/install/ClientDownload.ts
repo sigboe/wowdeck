@@ -58,8 +58,8 @@
  * - preparing, downloading, resuming: the Agent downloads (or is being
  *   started again to); the cleanup stops it, then removes the files.
  * - paused: the Agent is already stopped; the cleanup only removes them.
- * - starting: refused. The install call is in flight and install.download
- *   answers once the Agent took it (or once a refusal is handed off), so
+ * - starting: refused. The install call is in flight and the download's
+ *   start returns once the Agent took it (or once a refusal is handed off), so
  *   the window is one RPC long; a stop then would race the Agent writing
  *   its first files and the finalize's own handoff.
  * - checking, repairing: refused. The client is fully downloaded; a cancel
@@ -297,7 +297,7 @@ export function startDownload(start: { appId: number; versionUid: string; folder
 
 /**
  * The handoff of a download that never started: the install run failed
- * before install.download took it (InstallRun), so the Agent wrote nothing
+ * before its download step took it (InstallRun), so the Agent wrote nothing
  * and the cleanup has nothing to remove. The same "handoff" a failed
  * download ends in, through the state machine's own steps.
  */

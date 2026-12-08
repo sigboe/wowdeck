@@ -130,8 +130,6 @@ function engine(options: EngineOptions = {}) {
     },
     compatRoot: async () => COMPAT,
     prefixes: { add: (appId) => prefixes.add(appId), has: (appId) => prefixes.has(appId) },
-    progress: () => {},
-    completed: () => {},
     download: (event) => {
       if (exited) return;
       downloads.push(event);
@@ -246,7 +244,8 @@ describe("an install run into an existing Battle.net (install.run)", () => {
       folder: FOLDER,
       lang: "enUS",
       region: "us",
-      branding: { branding: "world-of-warcraft-classic", set: "alliance" },
+      // An existing Battle.net's shortcut keeps its own branding.
+      branding: null,
       newBattleNet: false,
       card: null,
       adopts: false,
