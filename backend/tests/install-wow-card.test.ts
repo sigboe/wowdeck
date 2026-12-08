@@ -14,10 +14,11 @@ import { dirname, join } from "node:path";
 import type { InstallDownload, InstallRunState, SavedShortcut } from "../src/api/contracts";
 import type { SavedDownload } from "../src/wow/install/ClientDownload";
 import { installHandlers } from "../src/api/handlers/install";
-import { JsonlServer } from "../src/bridge/jsonl";
+import { EngineError, JsonlServer } from "../src/bridge/jsonl";
 import { AGENT_CALL_MS, CARD_START_MS } from "../src/wow/install/AgentHelper";
 import { FORGET_WAIT_MS } from "../src/wow/install/LeftClients";
 import { Cards } from "../src/wow/cards/Cards";
+import { installCards } from "../src/wow/install/InstallCards";
 import { InstallWow } from "../src/wow/install/InstallWow";
 import type { PrefixRunner, ProtonRun } from "../src/wow/install/PrefixRunner";
 import { StateStore } from "../src/wow/storage/StateStore";
@@ -112,9 +113,7 @@ function engine({ saved = shortcut(), inSteam = [] as { appId: number; name: str
     runner: { run: (run) => runner.run(run), processes: (c) => runner.processes(c), stop: (c) => runner.stop(c) },
     compatRoot: async () => COMPAT,
     prefixes: { add: (appId) => void registered.push(appId), has: (appId) => registered.includes(appId) },
-    card: onCard,
-    cardAt: onCard,
-    cards,
+    cards: installCards(cards, { card: onCard }, noAdopt),
     download: () => {},
     run: (run) => events.publish(run),
     register: async () => null,
@@ -162,6 +161,13 @@ function engine({ saved = shortcut(), inSteam = [] as { appId: number; name: str
     record: () => store.installWowCard(APPID),
   };
 }
+
+/** No card is adopted here: CardAdopt's own refusal. */
+const noAdopt = {
+  adopt: async (): Promise<never> => {
+    throw new EngineError("not_adoptable", "No card WoWDeck can adopt holds this WoW folder");
+  },
+};
 
 /** The card module over `store`, with the fixture's media folder; a mounted card shows as "WoWCard". */
 function cardsOver(store: StateStore, runner: Pick<PrefixRunner, "run">, shortcuts: { find(appId: number): Promise<SavedShortcut | null> } = { find: async () => null }) {
@@ -443,9 +449,7 @@ function agentEngine(options: FakeAgentOptions & { saved?: SavedDownload } = {})
     runner: agent.runner,
     compatRoot: async () => COMPAT,
     prefixes: { add: () => {}, has: (appId) => appId === APPID },
-    card: onCard,
-    cardAt: onCard,
-    cards,
+    cards: installCards(cards, { card: onCard }, noAdopt),
     download: (event) => {
       downloads.push(event);
       for (const listener of listeners) listener(event);
