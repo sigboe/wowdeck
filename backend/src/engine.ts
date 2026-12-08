@@ -470,7 +470,11 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       if (adoptable) return adoptable.writable ? adoptable : null;
       return wowFolders.card(folder);
     },
+    // Which Battle.net a WoW folder on a card installs through is the card module's to say (#442).
+    cardAt: (folder) => wowFolders.card(folder),
     cards,
+    // An install run onto a card whose own Battle.net this machine has no shortcut for adopts it (#442).
+    adopt: async (appId, folder) => void (await cardAdopt.adopt(appId, folder, true)),
     progress: (event) => server.emit("install.progress", event),
     completed: (event) => server.emit("install.setupCompleted", event),
     download: (event) => server.emit("install.download", event),

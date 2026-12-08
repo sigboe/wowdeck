@@ -8,6 +8,7 @@
 
 import type {
   BlizzardRegion,
+  CardRefusal,
   ExistingBattleNet,
   InstallableClient,
   SetupCard,
@@ -40,8 +41,16 @@ export const MACHINE_KEY = "machine";
 export const WIZARD_STEPS = ["client", "location", "battleNet", "start"] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
 
-/** The Battle.net Start goes on with: one already here (its shortcut), or a new one. */
-export type BattleNetChoice = { kind: "existing"; battleNet: ExistingBattleNet } | { kind: "new" };
+/**
+ * The Battle.net Start goes on with: one already here (its shortcut and
+ * Steam's name for it), a card's own that this machine has no shortcut for
+ * (`found`: Start creates one under the marker's branding, and the engine
+ * adopts the card's Battle.net into it), or a new one.
+ */
+export type BattleNetChoice =
+  | { kind: "existing"; appId: number; name: string }
+  | { kind: "found"; branding: ShortcutBranding }
+  | { kind: "new" };
 
 export interface WizardState {
   step: WizardStep;
@@ -168,10 +177,14 @@ export function createInstallWow({
     revalidateOnReturn: false,
   });
 
-  /** The WoW folders the location page offers, in the engine's order. */
+  /**
+   * The WoW folders the location page offers, in the engine's order, by
+   * the client's version UID: a card's comes with the engine's answer for
+   * its Battle.net and that client (#442).
+   */
   const wowFolders: KeyedResource<WowFolderChoice[]> = createKeyedResource<WowFolderChoice[]>({
-    async read() {
-      const { result, error } = await rpc("install.wowFolders", {});
+    async read(versionUid) {
+      const { result, error } = await rpc("install.wowFolders", { versionUid });
       if (error) throw new EngineRefusal(error.code, error.message);
       if (!result) throw new Error("No answer");
       return result.choices;
@@ -196,9 +209,9 @@ export function createInstallWow({
   });
 
   /**
-   * The Battle.nets already on this machine: Start's Battle.net path is
-   * known once they are. With none, Start sets up a new one; with some,
-   * the Battle.net page offers them.
+   * The Battle.nets already on this machine, a card's own left out by the
+   * engine: Start's Battle.net path is known once they are. With none,
+   * Start sets up a new one; with some, the Battle.net page offers them.
    */
   const battleNets: KeyedResource<ExistingBattleNet[]> = createKeyedResource<ExistingBattleNet[]>({
     async read() {
@@ -263,37 +276,38 @@ export function createInstallWow({
 
   /** The folder Start would use, once it has room for the chosen client and can take it. */
   function startFolder(): WowFolderChoice | null {
-    const choice = state.wowFolder ?? defaultWowFolder();
-    return choice && room(choice) === "enough" && !taken(choice) ? choice : null;
+    const choice = chosenWowFolder();
+    return choice && room(choice) === "enough" && !refusal(choice) ? choice : null;
+  }
+
+  /** The WoW folders offered for the chosen client; null while they aren't known. */
+  function offeredWowFolders(): WowFolderChoice[] | null {
+    return wowFolders.get(chosenClient()?.versionUid ?? null).data;
   }
 
   /**
-   * The card's own Battle.net (ADR 0025) for `choice`, a card's WoW folder,
-   * when this machine set one up there; null for any other folder, and
-   * while WoWDeck doesn't know.
+   * The folder the wizard goes on with, as the engine last answered for
+   * it: the player's choice, or the default (else the first offered).
    */
-  function cardBattleNet(choice: WowFolderChoice | null): ExistingBattleNet | null {
-    if (!setupCard(choice)) return null;
-    return battleNets.get(MACHINE_KEY).data?.find((b) => b.cardFolder === choice!.folder) ?? null;
+  function chosenWowFolder(): WowFolderChoice | null {
+    const offered = offeredWowFolders();
+    if (!state.wowFolder) return offered?.find((c) => c.kind === "default") ?? offered?.[0] ?? null;
+    return offered?.find((c) => c.folder === state.wowFolder!.folder) ?? state.wowFolder;
   }
 
   /**
-   * Whether `choice` is a card whose own Battle.net already has the chosen
-   * client: it can't take a second copy, as for any Battle.net (#419).
+   * Why `choice`, a WoW folder on a card, can't take the chosen client, as
+   * the engine answered (CardBattleNetChoice, #442): its Battle.net already
+   * has the client, or can't be used. Null when it can, and for any other
+   * folder.
    */
-  function taken(choice: WowFolderChoice): boolean {
-    const onCard = cardBattleNet(choice);
-    return onCard !== null && hasClient(onCard);
+  function refusal(choice: WowFolderChoice): CardRefusal | null {
+    return choice.battleNet?.refused ?? null;
   }
 
-  /** The Battle.nets the Battle.net page offers: every one here but a card's own, which only its card uses. */
+  /** The Battle.nets the Battle.net page offers: the engine never lists a card's own, which only its card uses. */
   function machineBattleNets(): ExistingBattleNet[] | null {
-    return battleNets.get(MACHINE_KEY).data?.filter((b) => b.cardFolder === undefined) ?? null;
-  }
-
-  function defaultWowFolder(): WowFolderChoice | null {
-    const offered = wowFolders.get(MACHINE_KEY).data;
-    return offered?.find((c) => c.kind === "default") ?? offered?.[0] ?? null;
+    return battleNets.get(MACHINE_KEY).data;
   }
 
   /**
@@ -307,31 +321,34 @@ export function createInstallWow({
   }
 
   /**
-   * The Battle.net Start goes on with: on a card (ADR 0025), the card's own
-   * when this machine set one up there (#419), else a new one on the card;
-   * elsewhere the player's choice, else the first existing one without the
-   * chosen client, else a new one. Null while WoWDeck doesn't know which
-   * Battle.nets are here.
+   * The Battle.net Start goes on with: on a card (ADR 0025), the one the
+   * engine answered for the card (#442): its own, its own to adopt, or a
+   * new one on it; elsewhere the player's choice, else the first existing
+   * one without the chosen client, else a new one. Null while WoWDeck
+   * doesn't know which Battle.nets are here.
    */
   function battleNetChoice(): BattleNetChoice | null {
-    const folder = state.wowFolder ?? defaultWowFolder();
+    const folder = chosenWowFolder();
+    if (setupCard(folder)) {
+      const onCard = folder!.battleNet;
+      if (onCard?.kind === "own")
+        return { kind: "existing", appId: onCard.appId, name: onCard.name };
+      if (onCard?.kind === "found") return { kind: "found", branding: onCard.branding };
+      return onCard ? { kind: "new" } : null;
+    }
     const here = machineBattleNets();
     if (!here) return null;
-    if (setupCard(folder)) {
-      const onCard = cardBattleNet(folder);
-      return onCard ? { kind: "existing", battleNet: onCard } : { kind: "new" };
-    }
     if (state.battleNet === "new") return { kind: "new" };
     const usable = here.filter((battleNet) => !hasClient(battleNet));
     const chosen = usable.find((b) => b.appId === state.battleNet) ?? usable[0];
-    return chosen ? { kind: "existing", battleNet: chosen } : { kind: "new" };
+    return chosen ? { kind: "existing", appId: chosen.appId, name: chosen.name } : { kind: "new" };
   }
 
   /**
    * The pages shown, in order, with `folder` the location: the Battle.net
    * page only while a Battle.net is here and the location isn't a card.
    */
-  function steps(folder = state.wowFolder ?? defaultWowFolder()): WizardStep[] {
+  function steps(folder = chosenWowFolder()): WizardStep[] {
     const offered = (machineBattleNets()?.length ?? 0) > 0 && !setupCard(folder);
     return WIZARD_STEPS.filter((step) => step !== "battleNet" || offered);
   }
@@ -364,11 +381,11 @@ export function createInstallWow({
     locale,
     run,
     room,
-    taken,
+    refusal,
     machineBattleNets,
     canStart,
     /** The card the chosen location is on (ADR 0025); null for internal storage. */
-    card: (): SetupCard | null => setupCard(state.wowFolder ?? defaultWowFolder()),
+    card: (): SetupCard | null => setupCard(chosenWowFolder()),
     openBattleNet,
     steps,
     hasClient,
@@ -379,8 +396,9 @@ export function createInstallWow({
 
     /**
      * Start: the engine's run (installRun) through the chosen Battle.net,
-     * or a new one set up in a shortcut named after the branding the client
-     * preselects. Does nothing until `canStart`.
+     * or a new shortcut named after the branding the client preselects (a
+     * card's found Battle.net: its marker's), in which the engine sets one
+     * up or adopts the card's. Does nothing until `canStart`.
      */
     async start(): Promise<void> {
       const client = chosenClient();
@@ -391,10 +409,12 @@ export function createInstallWow({
       await run.start({
         versionUid: client.versionUid,
         folder: folder.folder,
-        branding: preselectedBranding(client.versionUid),
+        branding:
+          battleNet.kind === "found" ? battleNet.branding : preselectedBranding(client.versionUid),
         lang: inferred.lang,
         region: inferred.region,
-        battleNet: battleNet.kind === "existing" ? battleNet.battleNet.appId : null,
+        battleNet: battleNet.kind === "existing" ? battleNet.appId : null,
+        adopts: battleNet.kind === "found",
         card: setupCard(folder),
       });
     },
@@ -419,17 +439,16 @@ export function createInstallWow({
      * default folder (else the first offered). Null while the choices
      * aren't known and the player chose none.
      */
-    wowFolder(): WowFolderChoice | null {
-      return state.wowFolder ?? defaultWowFolder();
-    },
+    wowFolder: chosenWowFolder,
 
     /**
      * A on a WoW folder: choose it and go on to the next page, once the
-     * room the client needs is known and the folder has it, and a card's
-     * own Battle.net doesn't have the client yet; otherwise nothing happens.
+     * room the client needs is known and the folder has it, and the engine
+     * doesn't refuse its card's Battle.net (`refusal`); otherwise nothing
+     * happens.
      */
     chooseWowFolder(choice: WowFolderChoice): void {
-      if (room(choice) !== "enough" || taken(choice)) return;
+      if (room(choice) !== "enough" || refusal(choice)) return;
       set({ ...state, step: after("location", choice), wowFolder: choice, refusal: null });
     },
 
@@ -454,7 +473,11 @@ export function createInstallWow({
     async pickWowFolder(folder: string): Promise<void> {
       let choice: WowFolderChoice;
       try {
-        const { result, error } = await rpc("install.checkWowFolder", { folder });
+        const versionUid = chosenClient()?.versionUid;
+        const { result, error } = await rpc("install.checkWowFolder", {
+          folder,
+          ...(versionUid ? { versionUid } : {}),
+        });
         if (error) throw new EngineRefusal(error.code, error.message);
         if (!result) throw new Error("No answer");
         choice = result.choice;
@@ -487,7 +510,7 @@ export function createInstallWow({
      */
     reset(): void {
       clients.forget(MACHINE_KEY);
-      wowFolders.forget(MACHINE_KEY);
+      wowFolders.retainOnly([]);
       battleNets.forget(MACHINE_KEY);
       locale.forget(MACHINE_KEY);
       clientSize.retainOnly([]);

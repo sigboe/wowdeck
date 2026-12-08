@@ -17,6 +17,7 @@ import {
   type InstallDownload,
   type InstallForm,
   type InstallProgress,
+  type InstallRunRequest,
   type InstallRunState,
   type InstallSetupCompletion,
   type InstallSetupJob,
@@ -25,6 +26,7 @@ import {
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import type { CardBattleNet } from "../cards/CardBattleNet";
+import { cardBattleNetChoice } from "../cards/CardChoice";
 import type { Cards, MountedCard } from "../cards/Cards";
 import { installableWowClient, installableWowClients } from "../clients";
 import { installedProducts } from "../launch/BattleNetInstalls";
@@ -63,8 +65,15 @@ export interface InstallWowDeps extends ClientDownloadDeps {
    * folder. Absent: no card is offered.
    */
   card?: (wowFolder: string) => Promise<MountedCard | null>;
-  /** The card module (ADR 0025): each card Battle.net's shortcut's card, its marker and whether it is in. Absent: none is. */
-  cards?: Pick<Cards, "of" | "out" | "inserted" | "mark" | "brand">;
+  /**
+   * The card WoW folder `wowFolder` is on, any folder on a card formatted
+   * for Linux (WowFolders.card); null for any other folder. Absent: none is.
+   */
+  cardAt?: (wowFolder: string) => Promise<MountedCard | null>;
+  /** The card module (ADR 0025): each card Battle.net's shortcut's card, its marker and whether it is in, and which Battle.net a card's folder installs through. Absent: none is. */
+  cards?: Pick<Cards, "of" | "out" | "inserted" | "mark" | "brand" | "battleNetOn" | "ready">;
+  /** Adopt the card whose WoW folder is `folder` into shortcut `appId` (CardAdopt.adopt with findWow), as an install run's setup. */
+  adopt?: (appId: number, folder: string) => Promise<void>;
 }
 
 
@@ -89,6 +98,12 @@ const SETUP_POLLS = 900;
  */
 const STOP_POLL_MS = 500;
 const STOP_POLLS = 20;
+
+/** A run's refusal of a client its Battle.net already has: the Agent would refuse a second copy (#406, 2410). */
+function hasClient(): EngineError {
+  log({ run: "refused", reason: "has_client" });
+  return new EngineError("has_client", "This Battle.net already has the client");
+}
 
 /** A step's failure: the step it failed in and why. */
 class StepFailure extends Error {
@@ -125,6 +140,7 @@ export class InstallWow {
     });
     this.#run = new InstallRun(
       {
+        decide: (request) => this.#decide(request),
         setUp: (appId, setup, onStep) => this.#setUpForRun(appId, setup, onStep),
         useBattleNet: (appId) => this.useBattleNet(appId),
         agentStart: (appId) => this.agentStart(appId),
@@ -148,8 +164,38 @@ export class InstallWow {
   }
 
   /** install.run (contracts.ts). */
-  run(request: unknown): { run: InstallRunState } {
+  run(request: unknown): Promise<{ run: InstallRunState }> {
     return this.#run.start(request);
+  }
+
+  /**
+   * Before a run (RunSteps.decide, #442): a WoW folder on a card goes
+   * through the card's own Battle.net as the card module finds it, which
+   * must be the run's, and every Battle.net refuses a client it already
+   * has. No Agent call, nothing started.
+   */
+  async #decide(request: InstallRunRequest): Promise<{ adopts: boolean }> {
+    const card = this.deps.cards ? await this.deps.cardAt?.(request.folder) : null;
+    if (!card) {
+      const existing = request.setup ? undefined : (await this.#battleNetsHere()).find((b) => b.appId === request.battleNet);
+      // A card's own Battle.net is its card's WoW folders' only (ADR 0025).
+      if (existing?.onCard) throw new EngineError("card_battle_net", "A card's own Battle.net installs only onto its card");
+      if (existing?.clients.includes(request.versionUid)) throw hasClient();
+      return { adopts: false };
+    }
+    const on = await this.deps.cards!.battleNetOn(card);
+    const { refused } = cardBattleNetChoice(on, request.versionUid);
+    const fits = on.kind === "own" ? !request.setup && request.battleNet === on.appId : request.setup?.card !== undefined;
+    if (!fits) {
+      log({ run: "refused", reason: "card_battle_net", card: on.kind });
+      throw new EngineError("card_battle_net", "A WoW folder on this card installs through the card's own Battle.net");
+    }
+    if (refused === "has_client") throw hasClient();
+    if (refused) {
+      log({ run: "refused", reason: refused });
+      throw new EngineError(refused, "The card's Battle.net can't be used");
+    }
+    return { adopts: on.kind === "found" };
   }
 
   /** install.runState (contracts.ts). */
@@ -169,9 +215,21 @@ export class InstallWow {
    */
   async battleNets(): Promise<{ battleNets: ExistingBattleNet[] }> {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up Battle.net itself");
+    // A card's own is its card's folders' only (#442): the location page names it.
+    const here = await this.#battleNetsHere();
+    return { battleNets: here.filter((b) => !b.onCard).map(({ onCard: _onCard, ...battleNet }) => battleNet) };
+  }
+
+  /**
+   * Every Battle.net on this machine, a card's own too while its card is
+   * in: the shortcuts whose prefix holds Battle.net's folder, once each
+   * (two Steam folders can be one, linked), with the installable clients
+   * each one's product.db counts installed.
+   */
+  async #battleNetsHere(): Promise<(ExistingBattleNet & { onCard: boolean })[]> {
     const compatRoot = await this.deps.compatRoot();
-    if (!compatRoot) return { battleNets: [] };
-    const found = new Map<number, ExistingBattleNet>();
+    if (!compatRoot) return [];
+    const found = new Map<number, ExistingBattleNet & { onCard: boolean }>();
     for (const shortcut of await this.deps.steamShortcuts()) {
       if (found.has(shortcut.appId)) continue;
       const card = this.deps.cards?.of(shortcut.appId) ?? null;
@@ -185,15 +243,10 @@ export class InstallWow {
       if (await stat(join(compatData, ...BATTLE_NET_DIR)).then((s) => s.isDirectory(), () => false)) {
         const products = await installedProducts(join(compatData, "pfx"));
         const clients = products.filter((uid) => installableWowClient(uid) !== undefined);
-        found.set(shortcut.appId, {
-          appId: shortcut.appId,
-          name: shortcut.name ?? "",
-          clients,
-          ...(onCard ? { cardFolder: onCard.wowFolder } : {}),
-        });
+        found.set(shortcut.appId, { appId: shortcut.appId, name: shortcut.name ?? "", clients, onCard: onCard !== null });
       }
     }
-    return { battleNets: [...found.values()] };
+    return [...found.values()];
   }
 
   /**
@@ -204,8 +257,7 @@ export class InstallWow {
   async useBattleNet(appId: number): Promise<{ appId: number }> {
     if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up Battle.net itself");
-    const { battleNets } = await this.battleNets();
-    if (!battleNets.some((battleNet) => battleNet.appId === appId)) {
+    if (!(await this.#battleNetsHere()).some((battleNet) => battleNet.appId === appId)) {
       throw new EngineError("no_battle_net", "This shortcut's prefix holds no Battle.net");
     }
     this.deps.prefixes.add(appId);
@@ -304,9 +356,35 @@ export class InstallWow {
    * step's error.
    */
   async #setUpForRun(appId: number, setup: RunSetup, onStep: (step: InstallStep) => void): Promise<void> {
+    if (setup.card && (await this.#ownForRun(appId, setup.card.folder, onStep))) return;
     const { done } = await this.#beginSetup(appId, { ...setup, card: setup.card?.folder, onStep });
     const { error } = await done;
     if (error) throw new EngineError(error.code, error.message);
+  }
+
+  /**
+   * A run's setup on a card whose own Battle.net exists (#442): one found
+   * by WoWDeck's marker that this machine has no shortcut for is adopted
+   * into shortcut `appId`; one already shortcut `appId`'s (an earlier
+   * engine's run adopted or set it up) is used as it is. Either way the
+   * run waits while it gets ready on this machine ("prefix"). False when
+   * the card has no Battle.net of its own: it is set up as usual.
+   */
+  async #ownForRun(appId: number, folder: string, onStep: (step: InstallStep) => void): Promise<boolean> {
+    const card = this.deps.cards ? await this.deps.cardAt?.(folder) : null;
+    const on = card ? await this.deps.cards!.battleNetOn(card) : null;
+    if (on?.kind === "found") {
+      if (!this.deps.adopt) throw new EngineError("not_adoptable", "No card WoWDeck can adopt holds this WoW folder");
+      await this.deps.adopt(appId, on.card.folder);
+    } else if (on?.kind === "own" && on.appId === appId) {
+      this.deps.prefixes.add(appId);
+    } else {
+      return false;
+    }
+    onStep("prefix");
+    await this.deps.cards!.ready(appId);
+    log({ run: on.kind === "found" ? "adopted" : "own", appId });
+    return true;
   }
 
   /**

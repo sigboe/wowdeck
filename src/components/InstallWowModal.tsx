@@ -15,6 +15,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import type { InstallRunView } from "../installRun";
 import { FaCheck } from "react-icons/fa";
 import type {
+  CardRefusal,
   ExistingBattleNet,
   ShortcutBranding,
   WowFolderChoice,
@@ -198,7 +199,10 @@ function folderLabel(choice: WowFolderChoice): string {
  * why on the Custom row and keeps the earlier choice.
  */
 function LocationPage({ wizard }: { wizard: InstallWowStore }) {
-  const { data, error, refresh } = useResource(wizard.wowFolders, MACHINE_KEY);
+  const { data, error, refresh } = useResource(
+    wizard.wowFolders,
+    wizard.client()?.versionUid ?? null,
+  );
   const needs = useResource(wizard.clientSize, wizard.client()?.versionUid ?? null).data;
   const { refusal } = useSyncExternalStore(wizard.subscribe, wizard.get);
   const chosen = wizard.wowFolder();
@@ -245,8 +249,9 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
       )}
       {rows.map((choice) => {
         const room = wizard.room(choice);
-        // A card whose own Battle.net already has the client (#419).
-        const taken = wizard.taken(choice);
+        // A card whose own Battle.net the engine refuses for the client (#442).
+        const refused = wizard.refusal(choice);
+        const taken = refused !== null;
         // Greyed out like a switched-off row (S23), but still focusable so
         // its reason can be reached (G3); A does nothing on it, and it
         // carries no check even when it is the default (DEVICE kaptan
@@ -265,10 +270,8 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
                 grey ? <span style={greyStyle}>{folderLabel(choice)}</span> : folderLabel(choice)
               }
               description={
-                taken ? (
-                  <span style={factStyle}>
-                    Already has {wizard.client()?.name ?? "this WoW client"}
-                  </span>
+                refused ? (
+                  <span style={factStyle}>{refusalText(refused, wizard.client()?.name)}</span>
                 ) : (
                   <FactLine facts={spaceFacts(choice, needs, room)} style={factStyle} />
                 )
@@ -306,6 +309,18 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
   );
 }
 
+/** Why a card's WoW folder can't take the client, as its row says (C05). */
+function refusalText(refused: CardRefusal, client: string | undefined): string {
+  switch (refused) {
+    case "has_client":
+      return `Already has ${client ?? "this WoW client"}`;
+    case "not_writable":
+      return "Its Battle.net belongs to another user";
+    case "unknown_battle_net":
+      return "Has a Battle.net WoWDeck didn't set up";
+  }
+}
+
 /** The Battle.net page's rows' focus memory, by appid (and NEW_ROW). */
 export const BATTLE_NET_ROWS = "installWow.battleNet";
 const NEW_ROW = "new";
@@ -330,8 +345,7 @@ function BattleNetPage({ wizard }: { wizard: InstallWowStore }) {
   const data = wizard.machineBattleNets();
   useSyncExternalStore(wizard.subscribe, wizard.get);
   const choice = wizard.battleNet();
-  const chosen =
-    choice?.kind === "existing" ? String(choice.battleNet.appId) : choice ? NEW_ROW : undefined;
+  const chosen = choice?.kind === "existing" ? String(choice.appId) : choice ? NEW_ROW : undefined;
   // As on the client page: B from Start brings this one back.
   useEffect(() => {
     if (chosen) requestFocus(BATTLE_NET_ROWS, chosen);
@@ -415,11 +429,21 @@ function BattleNetRow({ wizard }: { wizard: InstallWowStore }) {
       </>
     );
   }
+  if (choice?.kind === "found" && card) {
+    // The card's own, which Start adds to Steam (#442).
+    return (
+      <Field
+        label="Battle.net"
+        focusable
+        description={<span style={descriptionStyle}>Use the Battle.net on {card.name}</span>}
+      />
+    );
+  }
   if (choice?.kind === "existing") {
     // On a card it is the card's own (ADR 0025, #419).
     return (
       <Field
-        label={choice.battleNet.name || "Battle.net"}
+        label={choice.name || "Battle.net"}
         focusable
         description={
           <span style={descriptionStyle}>
@@ -490,7 +514,8 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
   useResource(wizard.battleNets, MACHINE_KEY);
   const inferred = useResource(wizard.locale, MACHINE_KEY).data;
   const canStart = wizard.canStart();
-  const existing = wizard.battleNet()?.kind === "existing";
+  const kind = wizard.battleNet()?.kind;
+  const existing = kind === "existing" || kind === "found";
   const run = useSyncExternalStore(wizard.run.subscribe, wizard.run.get);
   useEffect(() => {
     requestFocus(START_ROW.view, START_ROW.key);
@@ -653,7 +678,8 @@ function RunPage({
   wizard: InstallWowStore;
   run: Extract<InstallRunView, { phase: "running" }>;
 }) {
-  const setupSteps = run.newBattleNet ? SETUP_STEPS : [];
+  // Adopting a card's own Battle.net (#442): the shortcut, then getting it ready, and no setup.
+  const setupSteps = run.adopts ? SETUP_STEPS.slice(0, 2) : run.newBattleNet ? SETUP_STEPS : [];
   // Start's row is gone: focus the first step rather than whichever row
   // took its place (DEVICE kaptan 2026-12-03). It stays there as steps move (S26).
   useEffect(() => {

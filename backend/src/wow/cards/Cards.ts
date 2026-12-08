@@ -38,13 +38,19 @@
  * its card's prefix at the card's mount. What the player added to the
  * launch option stays.
  *
+ * **Its Battle.net** (#442). A card's WoW folder installs through the
+ * card's own Battle.net: the one this machine knows (`own`), one WoWDeck's
+ * marker shows but this machine has no shortcut for (`found`, adopted into
+ * the new shortcut), or a new one (`new`). `battleNetOn` finds which, with
+ * the clients its Agent has (CardChoice turns that into the answer).
+ *
  * Record changes (adopt, a move) run one at a time, so neither writes back
  * a record the other replaced meanwhile. Nothing here logs a path, a card
  * id or the marker (AGENTS.md rule 8).
  */
 
 import { constants } from "node:fs";
-import { access, readdir } from "node:fs/promises";
+import { access, lstat, readdir } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 import type { AdoptableCard, CardGettingReady, CardOut, MovedCard, SavedShortcut, ShortcutBranding } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
@@ -53,7 +59,10 @@ import { log } from "../install/InstallCommon";
 import type { PrefixRunner, RunOutcome } from "../install/PrefixRunner";
 import type { InstallWowCard, StateStore } from "../storage/StateStore";
 import { systemClock, type Clock } from "../utils/clock";
+import { installableWowClient } from "../clients";
+import { installedProducts } from "../launch/BattleNetInstalls";
 import { CardBattleNet } from "./CardBattleNet";
+import type { CardBattleNetFacts } from "./CardChoice";
 import { findCardMarker, newCardId, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
 
 /** A folder that moved, and where to. */
@@ -81,6 +90,12 @@ export interface MountedCard {
 export interface FoundCard extends AdoptableCard {
   battleNet: CardBattleNet;
 }
+
+/** The Battle.net a card's WoW folder installs through (CardBattleNetFacts), with what using it takes. */
+export type CardBattleNetOn =
+  | (Extract<CardBattleNetFacts, { kind: "own" }> & { battleNet: CardBattleNet })
+  | (Extract<CardBattleNetFacts, { kind: "found" }> & { card: FoundCard })
+  | (Extract<CardBattleNetFacts, { kind: "new" }> & { battleNet: CardBattleNet });
 
 export interface CardsDeps {
   /** The card records and the shortcuts whose card is getting ready, in the engine's state file. */
@@ -116,6 +131,8 @@ export class Cards {
   #serial = new Serial();
   /** The setups getting a card ready that this engine runs now: the shortcut and its card's name. */
   #running = new Map<number, string>();
+  /** Each running setup's end, by shortcut. */
+  #readyAt = new Map<number, Promise<void>>();
 
   constructor(private deps: CardsDeps) {}
 
@@ -155,6 +172,37 @@ export class Cards {
       mounts.push({ name: await this.deps.cardName(mount), battleNet: new CardBattleNet(mount) });
     }
     return mounts;
+  }
+
+  /**
+   * The Battle.net the WoW folders on `card` install through (#442): the
+   * card's own when WoWDeck's marker on it names the card's prefix, as
+   * this machine knows it (a record of the marker's card id at this mount
+   * whose shortcut Steam still has) or else as one to adopt; otherwise a
+   * new one, which WoWDeck can't set up while its prefix folder is there.
+   */
+  async battleNetOn(card: MountedCard): Promise<CardBattleNetOn> {
+    const battleNet = card.battleNet;
+    const onCard = await this.#bounded(() => findCardMarker(battleNet.mount));
+    if (onCard && onCard.marker.prefixPath === battleNet.prefix) {
+      for (const record of this.deps.store.installWowCards()) {
+        if (record.cardId !== onCard.marker.cardId || record.mount !== battleNet.mount) continue;
+        const shortcut = await this.deps.shortcuts.find(record.appId);
+        if (shortcut) return { kind: "own", appId: record.appId, name: shortcut.name, clients: await clientsOf(battleNet), battleNet };
+      }
+      const found = (await this.adoptable(true)).find((adoptable) => adoptable.battleNet.mount === battleNet.mount);
+      if (found) {
+        const { branding, writable } = found;
+        return { kind: "found", branding, writable, clients: await clientsOf(battleNet), card: found };
+      }
+    }
+    const unknown = await lstat(battleNet.prefix).then(() => true, () => false);
+    return { kind: "new", unknown, battleNet };
+  }
+
+  /** Once the card shortcut `appId`'s Battle.net is ready: at once unless it is getting ready now. Never fails. */
+  ready(appId: number): Promise<void> {
+    return this.#readyAt.get(appId) ?? Promise.resolve();
   }
 
   /**
@@ -352,7 +400,7 @@ export class Cards {
     this.#running.set(appId, name);
     log({ cardReady: "started", appId });
     this.deps.gettingReadyChanged(this.gettingReady());
-    void this.deps.runner
+    const ended = this.deps.runner
       // Proton's own prefix setup, as Install WoW runs it for a new prefix: `ver` itself does nothing.
       .run({ compatData: battleNet.prefix, verb: "waitforexitandrun", command: ["cmd.exe", "/c", "ver"] })
       .catch((): RunOutcome => ({ status: "exited", code: -1 }))
@@ -371,8 +419,16 @@ export class Cards {
         } catch {
           log({ cardReady: "unannounced", appId });
         }
-      });
+      })
+      .finally(() => this.#readyAt.delete(appId));
+    this.#readyAt.set(appId, ended);
   }
+}
+
+/** The installable WoW clients the card's Agent has installed (its product.db); none when it can't be read. */
+async function clientsOf(battleNet: CardBattleNet): Promise<string[]> {
+  const products = await installedProducts(join(battleNet.prefix, "pfx"));
+  return products.filter((uid) => installableWowClient(uid) !== undefined);
 }
 
 /** Whether the user can write to the card's prefix and its Wine prefix, as Proton must. */

@@ -155,7 +155,7 @@ describe("install.wowFolders", () => {
     expect(answer.result).toEqual({
       choices: [
         { folder: DEFAULT(), kind: "default", exists: false, freeBytes: 120 * GB },
-        { folder: join(sd, "World of Warcraft"), kind: "card", card: "SD", exists: false, freeBytes: 58 * GB },
+        { folder: join(sd, "World of Warcraft"), kind: "card", card: "SD", battleNet: { kind: "new", refused: null }, exists: false, freeBytes: 58 * GB },
       ],
     });
   });
@@ -167,7 +167,7 @@ describe("naming a card (GLOSSARY: Card)", () => {
   test("an unlabelled SD card, mounted by its UUID, shows as SD card", async () => {
     const sd = card("3f2a9c1e-5b7d-4e08-9a61-c0d2b4e6f810", FILESYSTEM.ext4, 58 * GB, { device: "mmcblk0p1", label: null });
 
-    expect(await cards()).toEqual([{ folder: join(sd, "World of Warcraft"), kind: "card", card: "SD card", exists: false, freeBytes: 58 * GB }] as never);
+    expect(await cards()).toEqual([{ folder: join(sd, "World of Warcraft"), kind: "card", card: "SD card", battleNet: { kind: "new", refused: null }, exists: false, freeBytes: 58 * GB }] as never);
   });
 
   test("an unlabelled USB drive, mounted by its UUID, shows as USB drive", async () => {
@@ -210,7 +210,7 @@ describe("install.checkWowFolder", () => {
     const stick = card("Stick", FILESYSTEM.exfat, 30 * GB, { device: "sdb1" });
 
     expect((await engine().check(join(mount, "Games/WoW"))).result).toEqual({
-      choice: { folder: join(mount, "Games/WoW"), kind: "custom", card: "WoWCard", exists: false, freeBytes: 60 * GB },
+      choice: { folder: join(mount, "Games/WoW"), kind: "custom", card: "WoWCard", battleNet: { kind: "new", refused: null }, exists: false, freeBytes: 60 * GB },
     });
     expect((await engine().check(join(stick, "Games/WoW"))).result).toEqual({
       choice: { folder: join(stick, "Games/WoW"), kind: "custom", exists: false, freeBytes: 30 * GB },
