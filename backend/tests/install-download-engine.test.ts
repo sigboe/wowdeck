@@ -2585,3 +2585,25 @@ describe("a Start again between the Agent's start and the download (#433): the f
     await after.until(ended);
   });
 });
+
+describe("an Agent that took a cancelled operation up again (#436)", () => {
+  /** The Agent as #435 found it on kaptan: it keeps a cancelled client, and takes its operation up again at its next start. */
+  const keepsLeftovers: EngineOptions = { writesClient: true, leftovers: {} };
+
+  test("an Agent still clearing the operation it took up again (state 1202 in its first seconds): the download waits it out instead of handing off, and goes on", async () => {
+    // An engine from before this fix cancelled it, so nothing has the Agent forget the client.
+    const before = await readyFor("wow_classic_era", keepsLeftovers);
+    await before.download("wow_classic_era");
+    await before.until((event) => event.phase === "downloading" && event.percent > 5);
+    await before.cancel();
+    const e = engine({ agent: before.agent });
+    await e.start();
+    await e.form("wow_classic_era");
+
+    expect((await e.download("wow_classic_era")).error).toBeNull();
+
+    expect(await e.until(ended)).toMatchObject({ phase: "finished", versionUid: "wow_classic_era", error: null });
+    // The progress the 1202 answers carried (the cancelled download's) was never shown.
+    expect(e.events.slice(0, 3).map((event) => event.percent)).toEqual([0, 0, 0]);
+  });
+});
