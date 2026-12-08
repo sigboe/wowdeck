@@ -25,6 +25,8 @@ import {
   agentDownloading,
   downloadActions,
   type DownloadEvent,
+  type DownloadMark,
+  type DownloadStart,
   type DownloadState,
   downloadProgressing,
   downloadRecoverable,
@@ -229,11 +231,17 @@ export type OutsideFact =
   | { type: "mounts" }
   | { type: "moved"; moves: readonly FolderMove[] };
 
+/** WoWDeck's one client download (running, or the last one to end: ClientDownload) and where it puts its client. */
+interface CurrentDownload {
+  download: DownloadState;
+  target: DownloadTarget;
+}
+
 export class ClientDownloadRunner {
   /** A download's start between its checks and its first state: no second start may pass meanwhile. */
   #claimed = false;
-  /** WoWDeck's one client download (running, or the last one to end: ClientDownload) and where it puts its client. */
-  #current: { download: DownloadState; target: DownloadTarget } | null = null;
+  /** WoWDeck's one client download (CurrentDownload); null before the first. */
+  #current: CurrentDownload | null = null;
   /**
    * Whether the download's WoW folder was there at the engine's last look
    * (#wowFolderThere): a resume is refused while it isn't, naming the card
@@ -562,7 +570,7 @@ export class ClientDownloadRunner {
   }
 
   /** A mark of the download as it is now (InstallRun): every change replaces it. */
-  mark(): unknown {
+  mark(): DownloadMark {
     return this.#current;
   }
 
@@ -574,7 +582,7 @@ export class ClientDownloadRunner {
    * changed since `mark` (the download's start handed off itself) or one
    * runs.
    */
-  handOffUnstarted(start: { appId: number; versionUid: string; folder: string }, error: EngineError, mark: unknown): void {
+  handOffUnstarted(start: DownloadStart, error: EngineError, mark: DownloadMark): void {
     if (this.#current !== mark || downloadRunning(this.#download)) return;
     const client = installableClient(start.versionUid);
     this.#wowFolder = { there: true };

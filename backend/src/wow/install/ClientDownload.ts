@@ -278,9 +278,22 @@ export function downloadRecoverable(download: DownloadState | null, error: Engin
   return downloadProgressing(download) && LOST.includes(error.code);
 }
 
+/** A client download as it starts: the client, the WoW folder, the Battle.net's shortcut. */
+export interface DownloadStart {
+  appId: number;
+  versionUid: string;
+  folder: string;
+}
+
+/**
+ * A mark of the client download as it was at one moment
+ * (ClientDownloadRunner.mark): the runner tells by it whether the download
+ * changed since, as every change replaces it. Only compared, never read.
+ */
+export type DownloadMark = object | null;
 
 /** A new download, before the Agent has taken the install call. */
-export function startDownload(start: { appId: number; versionUid: string; folder: string }): DownloadState {
+export function startDownload(start: DownloadStart): DownloadState {
   return {
     ...start,
     phase: "starting",
@@ -301,7 +314,7 @@ export function startDownload(start: { appId: number; versionUid: string; folder
  * and the cleanup has nothing to remove. The same "handoff" a failed
  * download ends in, through the state machine's own steps.
  */
-export function unstartedHandoff(start: { appId: number; versionUid: string; folder: string }, error: EngineError): DownloadState {
+export function unstartedHandoff(start: DownloadStart, error: EngineError): DownloadState {
   return nextDownload(nextDownload(startDownload(start), { type: "failed", error }), { type: "cleaned" });
 }
 

@@ -256,7 +256,7 @@ export class InstallWow {
       throw new EngineError("no_battle_net", "This shortcut's prefix holds no Battle.net");
     }
     this.deps.prefixes.add(appId);
-    log({ useBattleNet: appId });
+    log({ battleNet: "registered", appId });
   }
 
   /**

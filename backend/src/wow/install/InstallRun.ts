@@ -44,6 +44,7 @@ import type {
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { isShortcutBranding } from "./Brandings";
+import type { DownloadMark, DownloadStart } from "./ClientDownload";
 import { clientLanguage } from "./ClientLanguage";
 import { asEngineError, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import type { InstallForm } from "./InstallForm";
@@ -63,13 +64,6 @@ export interface RunSetup extends NewBattleNet {
   region: BlizzardRegion;
   /** An earlier engine's setup of it was cut short: stop what it left running and remove its prefix first. */
   again: boolean;
-}
-
-/** A client download the run asks for: the client, the WoW folder, the Battle.net. */
-export interface RunDownload {
-  appId: number;
-  versionUid: string;
-  folder: string;
 }
 
 /** InstallWow's steps the run takes. */
@@ -99,9 +93,9 @@ export interface RunSteps {
   /** The client download running now, if any. */
   runningDownload(): InstallDownload | null;
   /** A mark of the client download as it is now, for `handOffUnstarted`. */
-  downloadMark(): unknown;
+  downloadMark(): DownloadMark;
   /** The handoff of `start`, a download that never started; nothing when the download changed since `mark` (its start handed off itself). */
-  handOffUnstarted(start: RunDownload, error: EngineError, mark: unknown): void;
+  handOffUnstarted(start: DownloadStart, error: EngineError, mark: DownloadMark): void;
 }
 
 export interface InstallRunDeps {
@@ -188,7 +182,7 @@ export class InstallRun {
     if (request.setup && !request.setUp && !(await this.#setUp(request, request.setup, again))) return;
     let helperStarted = false;
     /** The download as it was before the run asked for it, once it did. */
-    let asked: { mark: unknown } | null = null;
+    let asked: { mark: DownloadMark } | null = null;
     try {
       this.#step("agent");
       await this.steps.register(appId);
