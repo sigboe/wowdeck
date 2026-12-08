@@ -21,6 +21,7 @@ import { JsonlServer } from "../src/bridge/jsonl";
 import { Cards } from "../src/wow/cards/Cards";
 import { CardAdopt } from "../src/wow/install/CardAdopt";
 import { readSavedRun, type SavedRun } from "../src/wow/install/InstallRun";
+import { installCards } from "../src/wow/install/InstallCards";
 import { InstallWow } from "../src/wow/install/InstallWow";
 import type { RunOutcome } from "../src/wow/install/PrefixRunner";
 import { FILESYSTEM, WowFolders } from "../src/wow/install/WowFolders";
@@ -141,14 +142,7 @@ function engine(options: Options = {}) {
     compatRoot: async () => join(root, "steamapps/compatdata"),
     prefixes: { add: (appId) => prefixes.add(appId), has: (appId) => prefixes.has(appId) },
     // As engine.ts wires them.
-    card: async (folder) => {
-      const adoptable = (await cards.adoptable(true)).find((found) => found.folder === folder);
-      if (adoptable) return adoptable.writable ? adoptable : null;
-      return wowFolders.card(folder);
-    },
-    cardAt: (folder) => wowFolders.card(folder),
-    cards,
-    adopt: async (appId, folder) => void (await cardAdopt.adopt(appId, folder, true)),
+    cards: installCards(cards, wowFolders, cardAdopt),
     download: () => {},
     run: (event) => {
       runs.push(event);

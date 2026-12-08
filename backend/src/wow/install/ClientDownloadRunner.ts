@@ -13,17 +13,20 @@
  */
 
 import { mkdir, readdir, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type { BlizzardRegion, DownloadAction, GameplayReport, InstallDownload, PlayOwner } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClient } from "../clients";
 import { AgentHelper } from "./AgentHelper";
 import type { CardBattleNet } from "../cards/CardBattleNet";
-import type { Cards, FolderMove } from "../cards/Cards";
+import type { Cards } from "../cards/Cards";
+import { type FolderMove, movedPath } from "../cards/FolderMove";
 import {
   agentDownloading,
   downloadActions,
   type DownloadEvent,
+  type DownloadMark,
+  type DownloadStart,
   type DownloadState,
   downloadProgressing,
   downloadRecoverable,
@@ -228,11 +231,17 @@ export type OutsideFact =
   | { type: "mounts" }
   | { type: "moved"; moves: readonly FolderMove[] };
 
+/** WoWDeck's one client download (running, or the last one to end: ClientDownload) and where it puts its client. */
+interface CurrentDownload {
+  download: DownloadState;
+  target: DownloadTarget;
+}
+
 export class ClientDownloadRunner {
   /** A download's start between its checks and its first state: no second start may pass meanwhile. */
   #claimed = false;
-  /** WoWDeck's one client download (running, or the last one to end: ClientDownload) and where it puts its client. */
-  #current: { download: DownloadState; target: DownloadTarget } | null = null;
+  /** WoWDeck's one client download (CurrentDownload); null before the first. */
+  #current: CurrentDownload | null = null;
   /**
    * Whether the download's WoW folder was there at the engine's last look
    * (#wowFolderThere): a resume is refused while it isn't, naming the card
@@ -504,7 +513,7 @@ export class ClientDownloadRunner {
     this.#left.move(moves);
     const current = this.#current;
     if (!current || !downloadRunning(current.download)) return;
-    const to = movedFolder(current.target.wowFolder, moves);
+    const to = movedPath(current.target.wowFolder, moves);
     if (to === null) return;
     current.target.wowFolder = to;
     this.#current = { download: { ...current.download, folder: to }, target: current.target };
@@ -561,7 +570,7 @@ export class ClientDownloadRunner {
   }
 
   /** A mark of the download as it is now (InstallRun): every change replaces it. */
-  mark(): unknown {
+  mark(): DownloadMark {
     return this.#current;
   }
 
@@ -573,7 +582,7 @@ export class ClientDownloadRunner {
    * changed since `mark` (the download's start handed off itself) or one
    * runs.
    */
-  handOffUnstarted(start: { appId: number; versionUid: string; folder: string }, error: EngineError, mark: unknown): void {
+  handOffUnstarted(start: DownloadStart, error: EngineError, mark: DownloadMark): void {
     if (this.#current !== mark || downloadRunning(this.#download)) return;
     const client = installableClient(start.versionUid);
     this.#wowFolder = { there: true };
@@ -1239,14 +1248,4 @@ export class ClientDownloadRunner {
     this.deps.saved.save(savedDownload(download, target.existed, target.sharedExisted, target.folderLost));
     this.#savedPercent = download.percent;
   }
-}
-
-/** Where `folder` is after `moves`: the move's own folder, or a folder inside it; null when none moved it. */
-function movedFolder(folder: string, moves: readonly FolderMove[]): string | null {
-  for (const { from, to } of moves) {
-    const inside = relative(from, folder);
-    if (inside === "") return to;
-    if (!inside.startsWith("..") && !isAbsolute(inside)) return join(to, inside);
-  }
-  return null;
 }

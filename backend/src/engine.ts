@@ -2,6 +2,7 @@ import { LaunchIcons, type LaunchIconRead } from "./wow/launch/LaunchIcons";
 import { InstallationDetector } from "./wow/installation/InstallationDetector";
 import { LaunchService, type LaunchWorld } from "./wow/launch/LaunchService";
 import { localLaunchWorld } from "./wow/launch/LaunchProcesses";
+import { installCards } from "./wow/install/InstallCards";
 import { InstallWow } from "./wow/install/InstallWow";
 import { WowFolders, type WowFoldersDeps } from "./wow/install/WowFolders";
 import { CARD_DEVICES, cardName } from "./wow/cards/CardName";
@@ -463,20 +464,8 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       return client && join(client, "steamapps", "compatdata");
     },
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId), has: (appId) => store.installWowPrefixes().includes(appId) },
-    // A card's WoW folder Install WoW offers, or an adoptable card's (also one whose shortcut the player
-    // removed): its shortcut points into the card's prefix. An adoptable card whose prefix the user can't
-    // write is neither: Install WoW offers any folder on a Linux-formatted card (WowFolders.card), so without
-    // this a read-only adoptable card would get a shortcut into a prefix Proton can't write.
-    card: async (folder) => {
-      const adoptable = (await cards.adoptable(true)).find((found) => found.folder === folder);
-      if (adoptable) return adoptable.writable ? adoptable : null;
-      return wowFolders.card(folder);
-    },
-    // Which Battle.net a WoW folder on a card installs through is the card module's to say (#442).
-    cardAt: (folder) => wowFolders.card(folder),
-    cards,
-    // An install run onto a card whose own Battle.net this machine has no shortcut for adopts it (#442).
-    adopt: async (appId, folder) => void (await cardAdopt.adopt(appId, folder, true)),
+    // Every card question is the card module's (#442), an install run's adopt of a card's own Battle.net too.
+    cards: installCards(cards, wowFolders, cardAdopt),
     download: (event) => server.emit("install.download", event),
     run: (event) => server.emit("install.run", event),
     // Find WoW's own detection (foundListeners: linked games, update checks), then the list for My Addons.

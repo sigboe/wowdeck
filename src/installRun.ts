@@ -13,7 +13,8 @@
  * What only Steam's client can do stays here (ADR 0021). For a new
  * Battle.net, Start creates its shortcut under the branding the engine
  * preselects for the client (install.clients) before the run, and removes
- * it when the run reports the setup failed, or never took it. Once the engine started the
+ * it when the run reports the setup failed, or never took it, also when
+ * that report came while the frontend reloaded. Once the engine started the
  * download, the branding page lets the player pick another branding or
  * set; that pick settles the shortcut's branding (`settle`), and the
  * shortcut gets that set's art (shortcutArtwork); on a card, the card's
@@ -30,6 +31,7 @@
 
 import type {
   BlizzardRegion,
+  CardRefusal,
   InstallDownload,
   InstallRunState,
   InstallRunStep,
@@ -190,13 +192,34 @@ const SETUP_REASONS: Record<string, string> = {
   not_adoptable: "Couldn't add the Battle.net on the card to Steam.",
 };
 
-/** Why the engine didn't take a run, in a player's words (C05, C06); others read as the engine said. */
-const RUN_REFUSALS: Record<string, string> = {
-  has_client: "That Battle.net already has this WoW version. Go back and choose another location.",
-  card_battle_net: "The card's Battle.net changed. Go back and choose the location again.",
-  not_writable: "The Battle.net on the card belongs to another user.",
-  unknown_battle_net: "The card has a Battle.net WoWDeck didn't set up.",
-};
+/**
+ * Why a location's Battle.net can't take the client named `client`
+ * (CardRefusal, #442), as its row on the location page says it and the
+ * start page repeats it when the engine refuses the run (C05).
+ */
+export function refusalText(refused: CardRefusal, client: string | undefined): string {
+  switch (refused) {
+    case "has_client":
+      return `Already has ${client ?? "this WoW client"}`;
+    case "not_writable":
+      return "Its Battle.net belongs to another user";
+    case "unknown_battle_net":
+      return "Has a Battle.net WoWDeck didn't set up";
+  }
+}
+
+function isCardRefusal(code: string): code is CardRefusal {
+  return code === "has_client" || code === "not_writable" || code === "unknown_battle_net";
+}
+
+/** Why the engine didn't take a run of `client`, in a player's words (C05, C06); null for a reason the engine words itself. */
+function runRefusal(code: string, client: string): string | null {
+  if (code === "card_battle_net") {
+    return "The card's Battle.net changed. Go back and choose the location again.";
+  }
+  if (!isCardRefusal(code)) return null;
+  return `${refusalText(code, client)}. Go back and choose another location.`;
+}
 
 function setupReason(error: { code: string; message: string } | null): string {
   if (!error) return SETUP_REASONS.setup_failed!;
@@ -264,15 +287,24 @@ export function createInstallRun({
   let following: { heard: boolean } | null = null;
   const listeners = new Set<() => void>();
 
-  events.on("install.run", (run) => {
-    // A new Battle.net's shortcut that never got its Battle.net: only Steam's client removes it (ADR 0021).
+  /** A new Battle.net's shortcut that never got its Battle.net goes: only Steam's client removes it (ADR 0021). */
+  function removeUnused(run: InstallRunState): void {
     if (run.newBattleNet && (run.ended === "setupFailed" || run.ended === "refused")) {
       shortcut.remove(run.appId);
     }
+  }
+
+  events.on("install.run", (run) => {
+    removeUnused(run);
     if (!following) return;
     following.heard = true;
     void show(run);
   });
+  // A run the engine restored can end while the frontend reloads, unheard: its end is the engine's last run.
+  void rpc("install.runState", {}).then(
+    ({ run }) => run && removeUnused(run),
+    () => undefined,
+  );
 
   function set(next: InstallRunView): void {
     view = next;
@@ -358,7 +390,7 @@ export function createInstallRun({
    */
   async function runInEngine(
     battleNet: number,
-    { versionUid, folder, lang, region }: RunRequest,
+    { versionUid, clientName, folder, lang, region }: RunRequest,
     setup?: NewBattleNet,
   ): Promise<void> {
     const asked = { heard: false };
@@ -383,7 +415,8 @@ export function createInstallRun({
         await follow(other);
         return;
       }
-      const reason = (e instanceof RunRefusal && RUN_REFUSALS[e.code]) || backendErrorMessage(e);
+      const reason =
+        (e instanceof RunRefusal && runRefusal(e.code, clientName)) || backendErrorMessage(e);
       set({ phase: "unstarted", reason });
       return;
     }

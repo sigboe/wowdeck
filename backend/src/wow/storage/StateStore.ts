@@ -15,7 +15,7 @@ import { UNREADABLE_STATE_MARKER } from "../addons/TransactionMarker";
 import { readSavedDownload, type SavedDownload } from "../install/ClientDownload";
 import { readSavedRun, type SavedRun } from "../install/InstallRun";
 import { type LeftClient, readLeftClients } from "../install/LeftClients";
-import type { FolderMove } from "../cards/Cards";
+import { type FolderMove, movedPath } from "../cards/FolderMove";
 import { isShortcutAppId } from "../install/Shapes";
 
 /** One settings write: the settings before and after it. */
@@ -249,7 +249,7 @@ export class StateStore {
   moveInstallWowFolders(moves: FolderMove[]): void {
     const state = this.load();
     if (!state.installWowFolders?.length) return;
-    state.installWowFolders = state.installWowFolders.map((entry) => ({ ...entry, folder: movedPath(entry.folder, moves) }));
+    state.installWowFolders = state.installWowFolders.map((entry) => ({ ...entry, folder: movedPath(entry.folder, moves) ?? entry.folder }));
     void this.persist();
   }
 
@@ -560,15 +560,6 @@ function runFrom(stored: unknown): Pick<EngineState, "installWowRun"> {
 function leftClientsFrom(stored: unknown): Pick<EngineState, "installWowLeftClients"> {
   const clients = readLeftClients(stored);
   return clients.length ? { installWowLeftClients: clients } : {};
-}
-
-/** `path` at its new place when it is one of `moves`' folders or below one; as it is otherwise. */
-export function movedPath(path: string, moves: FolderMove[]): string {
-  for (const { from, to } of moves) {
-    if (path === from) return to;
-    if (path.startsWith(`${from}/`)) return to + path.slice(from.length);
-  }
-  return path;
 }
 
 /** Stored removed installations, malformed entries dropped; nothing when there are none. */

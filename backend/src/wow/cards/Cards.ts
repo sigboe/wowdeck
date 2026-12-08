@@ -64,12 +64,7 @@ import { installedProducts } from "../launch/BattleNetInstalls";
 import { CardBattleNet } from "./CardBattleNet";
 import type { CardBattleNetFacts } from "./CardChoice";
 import { findCardMarker, newCardId, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
-
-/** A folder that moved, and where to. */
-export interface FolderMove {
-  from: string;
-  to: string;
-}
+import type { FolderMove } from "./FolderMove";
 
 /** A card shortcut's card, as this machine recorded it. */
 export interface ShortcutCard {
@@ -257,6 +252,18 @@ export class Cards {
   }
 
   /**
+   * The adoptable card (adoptable) whose WoW folder is `folder`, when a
+   * shortcut may point into its prefix: "not_writable" when the user can't
+   * write that prefix (Proton couldn't either, and WoWDeck never changes a
+   * card's file ownership); null when no adoptable card has that folder.
+   */
+  async adoptableAt(folder: string, findWow = true): Promise<FoundCard | "not_writable" | null> {
+    const card = (await this.adoptable(findWow)).find((found) => found.folder === folder);
+    if (!card) return null;
+    return card.writable ? card : "not_writable";
+  }
+
+  /**
    * Record the adoptable card whose WoW folder is `folder` against shortcut
    * `appId` (install.adopt), and get its Battle.net ready, unless this
    * machine adopted it before. Throws "not_adoptable" for no such card or
@@ -266,9 +273,9 @@ export class Cards {
   adopt(appId: number, folder: string, findWow = false): Promise<FoundCard> {
     // The records are read and changed in one turn, so a card's move never writes back one replaced here.
     return this.#serial.run(async () => {
-      const card = (await this.adoptable(findWow)).find((found) => found.folder === folder);
-      if (!card || !card.writable) {
-        log({ adopt: "refused", reason: card ? "not_writable" : "not_adoptable" });
+      const card = await this.adoptableAt(folder, findWow);
+      if (card === null || card === "not_writable") {
+        log({ adopt: "refused", reason: card ?? "not_adoptable" });
         throw new EngineError("not_adoptable", "No card WoWDeck can adopt holds this WoW folder");
       }
       // Without its launch option, Steam would start the card's Battle.net in a prefix of its own.

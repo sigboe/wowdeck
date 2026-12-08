@@ -24,11 +24,12 @@ import type {
 import { EngineError } from "../../bridge/jsonl";
 import type { CardBattleNet } from "../cards/CardBattleNet";
 import { cardBattleNetChoice } from "../cards/CardChoice";
-import type { Cards, MountedCard } from "../cards/Cards";
+import type { CardBattleNetOn, MountedCard } from "../cards/Cards";
 import { installableWowClient, installableWowClients } from "../clients";
 import { installedProducts } from "../launch/BattleNetInstalls";
 import { AgentHelper } from "./AgentHelper";
 import { type ClientDownloadDeps, ClientDownloadRunner, type OutsideFact, type RunningAgent } from "./ClientDownloadRunner";
+import type { InstallCards } from "./InstallCards";
 import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import { type InstallForm, readInstallForm } from "./InstallForm";
 import { InstallRun, type InstallRunDeps, type RunSetup } from "./InstallRun";
@@ -54,21 +55,12 @@ export interface InstallWowDeps extends ClientDownloadDeps {
   /** A patch product live or retired on Blizzard's patch service (PatchVersions.patchStatus). */
   patchStatus: (patchProduct: string) => Promise<PatchStatus>;
   /**
-   * The card a new Battle.net for WoW folder `wowFolder` goes on: the one
-   * install.wowFolders offers or the player picked on a card, or an
-   * adoptable card's (WowFolders.card, Cards.adoptable); null for any other
-   * folder. Absent: no card is offered.
+   * The card module as Install WoW asks it (InstallCards, ADR 0025): each
+   * card Battle.net's shortcut's card, its marker and whether it is in, the
+   * card a WoW folder is on and which Battle.net it installs through, and
+   * adopting a card's own. Absent: no card is offered, set up or adopted.
    */
-  card?: (wowFolder: string) => Promise<MountedCard | null>;
-  /**
-   * The card WoW folder `wowFolder` is on, any folder on a card formatted
-   * for Linux (WowFolders.card); null for any other folder. Absent: none is.
-   */
-  cardAt?: (wowFolder: string) => Promise<MountedCard | null>;
-  /** The card module (ADR 0025): each card Battle.net's shortcut's card, its marker and whether it is in, and which Battle.net a card's folder installs through. Absent: none is. */
-  cards?: Pick<Cards, "of" | "out" | "inserted" | "mark" | "brand" | "battleNetOn" | "ready">;
-  /** Adopt the card whose WoW folder is `folder` into shortcut `appId` (CardAdopt.adopt with findWow), as an install run's setup. */
-  adopt?: (appId: number, folder: string) => Promise<void>;
+  cards?: InstallCards;
 }
 
 
@@ -172,15 +164,14 @@ export class InstallWow {
    * has. No Agent call, nothing started.
    */
   async #decide(request: InstallRunRequest): Promise<{ adopts: boolean }> {
-    const card = this.deps.cards ? await this.deps.cardAt?.(request.folder) : null;
-    if (!card) {
+    const on = await this.#battleNetAt(request.folder);
+    if (!on) {
       const existing = request.setup ? undefined : (await this.#battleNetsHere()).find((b) => b.appId === request.battleNet);
       // A card's own Battle.net is its card's WoW folders' only (ADR 0025).
       if (existing?.onCard) throw new EngineError("card_battle_net", "A card's own Battle.net installs only onto its card");
       if (existing?.clients.includes(request.versionUid)) throw hasClient();
       return { adopts: false };
     }
-    const on = await this.deps.cards!.battleNetOn(card);
     const { refused } = cardBattleNetChoice(on, request.versionUid);
     const fits = on.kind === "own" ? !request.setup && request.battleNet === on.appId : request.setup?.card !== undefined;
     if (!fits) {
@@ -193,6 +184,13 @@ export class InstallWow {
       throw new EngineError(refused, "The card's Battle.net can't be used");
     }
     return { adopts: on.kind === "found" };
+  }
+
+  /** The Battle.net WoW folder `folder` installs through when it is on a card (Cards.battleNetOn); null for any other folder. */
+  async #battleNetAt(folder: string): Promise<CardBattleNetOn | null> {
+    const cards = this.deps.cards;
+    const card = cards ? await cards.cardAt(folder) : null;
+    return cards && card ? cards.battleNetOn(card) : null;
   }
 
   /** install.runState (contracts.ts). */
@@ -229,9 +227,10 @@ export class InstallWow {
     const found = new Map<number, ExistingBattleNet & { onCard: boolean }>();
     for (const shortcut of await this.deps.steamShortcuts()) {
       if (found.has(shortcut.appId)) continue;
-      const card = this.deps.cards?.of(shortcut.appId) ?? null;
+      const cards = this.deps.cards;
+      const card = cards?.of(shortcut.appId) ?? null;
       // A card Battle.net is offered while its card is in; its shortcut has no prefix of its own in compatdata (ADR 0025).
-      const onCard = card ? await this.deps.cards!.inserted(shortcut.appId) : null;
+      const onCard = cards && card ? await cards.inserted(shortcut.appId) : null;
       if (card && !onCard) {
         log({ check: "cardBattleNet", outcome: "not_in" });
         continue;
@@ -257,7 +256,7 @@ export class InstallWow {
       throw new EngineError("no_battle_net", "This shortcut's prefix holds no Battle.net");
     }
     this.deps.prefixes.add(appId);
-    log({ useBattleNet: appId });
+    log({ battleNet: "registered", appId });
   }
 
   /**
@@ -298,9 +297,20 @@ export class InstallWow {
     return { exe: join(startDir, LAUNCHER), startDir, launchOptions: "" };
   }
 
-  /** The card whose offered WoW folder is `folder`; throws "not_a_card" for any other. */
+  /**
+   * The card a new card Battle.net's shortcut for WoW folder `folder`
+   * points into: an adoptable card's whose prefix the user can write
+   * (Cards.adoptableAt), else the card the folder is on, the one
+   * install.wowFolders offers or the player picked (WowFolders.card).
+   * Throws "not_a_card" for any other folder, and for an adoptable card's
+   * the user can't write: the card a folder is on counts any
+   * Linux-formatted card, which would point a shortcut into a prefix
+   * Proton can't write.
+   */
   async #card(folder: unknown): Promise<MountedCard & { folder: string }> {
-    const card = isFolder(folder) && this.deps.cards ? await this.deps.card?.(folder) : null;
+    const cards = this.deps.cards;
+    const adoptable = cards && isFolder(folder) ? await cards.adoptableAt(folder) : null;
+    const card = cards && isFolder(folder) && adoptable !== "not_writable" ? (adoptable ?? (await cards.cardAt(folder))) : null;
     if (!card) throw new EngineError("not_a_card", "Not a card's WoW folder Install WoW offers");
     return { ...card, folder: folder as string };
   }
@@ -334,18 +344,18 @@ export class InstallWow {
    * the card has no Battle.net of its own: it is set up as usual.
    */
   async #ownForRun(appId: number, folder: string, onStep: (step: InstallStep) => void): Promise<boolean> {
-    const card = this.deps.cards ? await this.deps.cardAt?.(folder) : null;
-    const on = card ? await this.deps.cards!.battleNetOn(card) : null;
-    if (on?.kind === "found") {
-      if (!this.deps.adopt) throw new EngineError("not_adoptable", "No card WoWDeck can adopt holds this WoW folder");
-      await this.deps.adopt(appId, on.card.folder);
-    } else if (on?.kind === "own" && on.appId === appId) {
+    const cards = this.deps.cards;
+    const on = await this.#battleNetAt(folder);
+    if (!cards || !on) return false;
+    if (on.kind === "found") {
+      await cards.adopt(appId, on.card.folder);
+    } else if (on.kind === "own" && on.appId === appId) {
       this.deps.prefixes.add(appId);
     } else {
       return false;
     }
     onStep("prefix");
-    await this.deps.cards!.ready(appId);
+    await cards.ready(appId);
     log({ run: on.kind === "found" ? "adopted" : "own", appId });
     return true;
   }
