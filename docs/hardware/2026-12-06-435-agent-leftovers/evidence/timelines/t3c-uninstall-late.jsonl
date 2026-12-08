@@ -1,0 +1,36 @@
+{"t":"10:49:13.588","start":"/home/sigurdb/project/wowdeck-435/.scratch/kt/t3a.mjs"}
+{"t":"10:49:14.015","useBattleNet":{"appId":2811602936}}
+{"t":"10:50:19.738","agentStart":{"appId":2811602936},"ms":65843}
+{"t":"resumed+3s","update":"404 {}","install":"404 {}"}
+{"t":"10:50:31.128","snap":"t3c-uninstall-late-resumed","rc":0}
+{"t":"10:50:31.940","procs":["598246\tpython3\t","598248\tsteam.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","598250\twineserver\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","598254\tservices.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","598257\twinedevice.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","598267\tplugplay.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","598273\tsvchost.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","598280\twinedevice.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","598297\tcscript.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","598299\tconhost.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","598301\texplorer.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","598334\trpcss.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","598345\ttabtip.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","598351\tAgent.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ "," 598250 wineserver      /home/sigurdb/.local/share/Steam/steamapps/common/Proton - Experimental/files/lib/wine/../../bin/wineserver"," 598351 Agent.exe       C:\\ProgramData\\Battle.net\\Agent\\Agent.9886\\Agent.exe --internalclienttools","wine-procs-done"]}
+{"t":"before-uninstall (after 45s more)","update":"404 {}","install":"404 {}"}
+{"t":"10:51:17.959","uninstall":"200 {\"error\":2421}","ms":306}
+{"t":"after-uninstall+5s","update":"404 {}","install":"404 {}"}
+{"t":"10:51:24.060","uninstallState":"404 {}"}
+{"t":"after-uninstall+10s","update":"404 {}","install":"404 {}"}
+{"t":"10:51:30.013","uninstallState":"404 {}"}
+{"t":"after-uninstall+15s","update":"404 {}","install":"404 {}"}
+{"t":"10:51:35.937","uninstallState":"404 {}"}
+{"t":"after-uninstall+20s","update":"404 {}","install":"404 {}"}
+{"t":"10:51:41.893","uninstallState":"404 {}"}
+{"t":"after-uninstall+25s","update":"404 {}","install":"404 {}"}
+{"t":"10:51:47.926","uninstallState":"404 {}"}
+{"t":"after-uninstall+30s","update":"404 {}","install":"404 {}"}
+{"t":"10:51:53.968","uninstallState":"404 {}"}
+{"t":"after-uninstall+35s","update":"404 {}","install":"404 {}"}
+{"t":"10:51:59.914","uninstallState":"404 {}"}
+{"t":"after-uninstall+40s","update":"404 {}","install":"404 {}"}
+{"t":"10:52:05.946","uninstallState":"404 {}"}
+{"t":"after-uninstall+45s","update":"404 {}","install":"404 {}"}
+{"t":"10:52:11.878","uninstallState":"404 {}"}
+{"t":"after-uninstall+50s","update":"404 {}","install":"404 {}"}
+{"t":"10:52:17.834","uninstallState":"404 {}"}
+{"t":"after-uninstall+55s","update":"404 {}","install":"404 {}"}
+{"t":"10:52:23.772","uninstallState":"404 {}"}
+{"t":"after-uninstall+60s","update":"404 {}","install":"404 {}"}
+{"t":"10:52:29.812","uninstallState":"404 {}"}
+{"t":"10:52:31.778","snap":"t3c-uninstall-late-after","rc":0}
+{"t":"10:52:34.086","agentStop":{"appId":2811602936},"ms":2308}
+{"t":"10:52:36.753","procs":["wine-procs-done"]}
+{"t":"10:52:36.967","engineLog":["[2026-12-06 10:49:14,010][INFO]: [engine] {\"component\":\"install\",\"useBattleNet\":2811602936}","[2026-12-06 10:50:19,732][INFO]: [engine] {\"component\":\"install\",\"agent\":\"ready\"}","[2026-12-06 10:52:34,082][INFO]: [engine] {\"component\":\"install\",\"agent\":\"stopped\"}"]}

@@ -1,0 +1,23 @@
+{"t":"10:40:24.151","start":"/home/sigurdb/project/wowdeck-435/.scratch/kt/t3a.mjs"}
+{"t":"10:40:24.565","useBattleNet":{"appId":2811602936}}
+{"t":"10:41:39.034","agentStart":{"appId":2811602936},"ms":74589}
+{"t":"resumed+3s","update":"200 {\"state\":1003,\"installed\":true,\"playable\":false,\"progress\":0.016983619519188413,\"current\":0,\"total\":0}","install":"404 {}"}
+{"t":"10:41:45.177","snap":"t3a-install-resumed","rc":0}
+{"t":"resumed+4s","update":"404 {}","install":"404 {}"}
+{"t":"10:41:56.603","procs":["589656\tpython3\t","589659\tsteam.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","589661\twineserver\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","589665\tservices.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","589668\twinedevice.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","589678\tplugplay.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","589684\tsvchost.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","589691\twinedevice.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","589708\tcscript.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","589710\tconhost.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","589714\texplorer.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","589744\trpcss.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","589755\ttabtip.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","589760\tAgent.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ "," 589661 wineserver      /home/sigurdb/.local/share/Steam/steamapps/common/Proton - Experimental/files/lib/wine/../../bin/wineserver"," 589760 Agent.exe       C:\\ProgramData\\Battle.net\\Agent\\Agent.9886\\Agent.exe --internalclienttools","wine-procs-done"]}
+{"t":"10:41:57.044","form":"201 {\"response_uri\":\"/install/wow_classic\"}","ms":439}
+{"t":"10:41:57.369","finalize":"200 {\"response_uri\":\"/install/wow_classic\"}","ms":325}
+{"t":"10:42:01.267","s":1,"answers":"install 200 {\"state\":1008,\"installed\":true,\"playable\":false,\"progress\":0.016983619519188413,\"current\":0,\"total\":0} | update 200 {\"state\":1202,\"installed\":true,\"playable\":false,\"progress\":0.016983619519188413,\"current\":0,\"total\":0}"}
+{"t":"10:42:02.866","s":2,"answers":"install 404 {} | update 200 {\"state\":1010,\"installed\":true,\"playable\":false,\"progress\":0.016983619519188413,\"current\":0,\"total\":0}"}
+{"t":"10:42:14.100","s":9,"answers":"install 401 | update 200 {\"state\":1010,\"installed\":true,\"playable\":false,\"progress\":0.016983619519188413,\"current\":0,\"total\":0}"}
+{"t":"10:42:15.709","s":10,"answers":"install 404 {} | update 200 {\"state\":1010,\"installed\":true,\"playable\":false,\"progress\":0.016983619519188413,\"current\":0,\"total\":0}"}
+{"t":"10:42:35.102","s":22,"answers":"install 401 | update 401"}
+{"t":"10:42:36.730","s":23,"answers":"install 404 {} | update 200 {\"state\":1010,\"installed\":true,\"playable\":false,\"progress\":0.016983619519188413,\"current\":0,\"total\":0}"}
+{"t":"10:43:36.503","s":57,"answers":"install  | update 200 {\"state\":1010,\"installed\":true,\"playable\":false,\"progress\":0.016983619519188413,\"current\":0,\"total\":0}"}
+{"t":"10:43:38.106","s":58,"answers":"install 404 {} | update 200 {\"state\":1010,\"installed\":true,\"playable\":false,\"progress\":0.016983619519188413,\"current\":0,\"total\":0}"}
+{"t":"10:44:03.925","s":74,"answers":"install 404 {} | update 401"}
+{"t":"10:44:05.545","s":75,"answers":"install 404 {} | update 200 {\"state\":1010,\"installed\":true,\"playable\":false,\"progress\":0.016983619519188413,\"current\":0,\"total\":0}"}
+{"t":"10:44:48.961","snap":"t3a-install-after","rc":0}
+{"t":"10:44:51.273","agentStop":{"appId":2811602936},"ms":2312}
+{"t":"10:44:53.899","procs":["wine-procs-done"]}
+{"t":"10:44:54.081","engineLog":["[2026-12-06 10:41:39,028][INFO]: [engine] {\"component\":\"install\",\"agent\":\"ready\"}","[2026-12-06 10:44:51,268][INFO]: [engine] {\"component\":\"install\",\"agent\":\"stopped\"}"]}

@@ -1,0 +1,43 @@
+--- Operations-20261206T102100.log
+[I 2026-12-06 10:21:01.0464] Queue operation - OP_UPDATE for 'agent'
+[I 2026-12-06 10:21:01.0465] Active operation nullptr replaced by OP_UPDATE for 'agent'
+[I 2026-12-06 10:21:06.0131] Process finished OP_UPDATE for 'agent'
+[I 2026-12-06 10:21:06.0132] OP_UPDATE for 'agent' completed
+[I 2026-12-06 10:21:22.0147] Reservation Created for wow_classic:OP_UPDATE
+[I 2026-12-06 10:21:22.0304] Queue operation - OP_UPDATE for 'wow_classic'
+[I 2026-12-06 10:21:22.0305] Active operation nullptr replaced by OP_UPDATE for 'wow_classic'
+--- Operations-20261206T102229.log
+[I 2026-12-06 10:22:29.0852] Reservation Canceled for agent:OP_VERSION
+[I 2026-12-06 10:22:29.0919] Concurrent operation OP_VERSION for 'agent' completed
+[I 2026-12-06 10:22:50.0175] Reservation Created for wow_classic:OP_UPDATE
+[I 2026-12-06 10:22:50.0327] Queue operation - OP_UPDATE for 'wow_classic'
+[I 2026-12-06 10:22:50.0327] Active operation nullptr replaced by OP_UPDATE for 'wow_classic'
+--- Operations-20261206T102527.log
+[I 2026-12-06 10:25:27.0608] Resuming OP_UPDATE for 'wow_classic'
+[I 2026-12-06 10:25:27.0623] Reservation Created for wow_classic:OP_UPDATE
+[I 2026-12-06 10:25:27.0885] Queue operation - OP_UPDATE for 'agent'
+[I 2026-12-06 10:25:27.0885] Active operation nullptr replaced by OP_UPDATE for 'agent'
+[I 2026-12-06 10:25:27.0888] Queue operation - OP_UPDATE for 'wow_classic'
+[I 2026-12-06 10:25:30.0807] Process finished OP_UPDATE for 'agent'
+[I 2026-12-06 10:25:30.0807] OP_UPDATE for 'agent' completed
+[I 2026-12-06 10:25:30.0807] Active operation nullptr replaced by OP_UPDATE for 'wow_classic'
+[I 2026-12-06 10:25:37.0573] Cancel requested for active operation - OP_UPDATE for 'wow_classic'
+[I 2026-12-06 10:25:37.0669] Process finished OP_UPDATE for 'wow_classic'
+[I 2026-12-06 10:25:37.0669] OP_UPDATE for 'wow_classic' done Canceling
+[I 2026-12-06 10:25:48.0815] Reservation Created for wow_classic:OP_UPDATE
+[I 2026-12-06 10:25:48.0970] Queue operation - OP_UPDATE for 'wow_classic'
+[I 2026-12-06 10:25:48.0971] Active operation nullptr replaced by OP_UPDATE for 'wow_classic'
+--- Operations-20261206T102700.log
+[I 2026-12-06 10:27:01.0362] Reservation Canceled for agent:OP_VERSION
+[I 2026-12-06 10:27:01.0449] Concurrent operation OP_VERSION for 'agent' completed
+[I 2026-12-06 10:27:22.0118] Reservation Created for wow_classic:OP_UPDATE
+[I 2026-12-06 10:27:22.0271] Queue operation - OP_UPDATE for 'wow_classic'
+[I 2026-12-06 10:27:22.0271] Active operation nullptr replaced by OP_UPDATE for 'wow_classic'
+--- Operations-20261206T102814.log
+[I 2026-12-06 10:28:15.0580] Queue operation - OP_UPDATE for 'agent'
+[I 2026-12-06 10:28:15.0581] Active operation nullptr replaced by OP_UPDATE for 'agent'
+[I 2026-12-06 10:28:17.0557] Process finished OP_UPDATE for 'agent'
+[I 2026-12-06 10:28:17.0557] OP_UPDATE for 'agent' completed
+[I 2026-12-06 10:29:13.0038] Reservation Created for wow_classic:OP_UPDATE
+[I 2026-12-06 10:29:13.0191] Queue operation - OP_UPDATE for 'wow_classic'
+[I 2026-12-06 10:29:13.0192] Active operation nullptr replaced by OP_UPDATE for 'wow_classic'

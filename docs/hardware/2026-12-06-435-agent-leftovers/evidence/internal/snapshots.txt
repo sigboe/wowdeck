@@ -1,0 +1,217 @@
+== 435/i0
+  utc: 2026-12-06T10:04:37Z  agent_session: 20261203T224328
+  prefix processes:
+  client folders:
+  Data size:
+  .build.info: absent
+  WoW .product.db: absent
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable True complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    stored operation: /install/wow_classic_era, /update/wow_classic_era by C:/windows/system32/cscript.exe pid 212
+== 435/q1-end
+  utc: 2026-12-06T10:06:51Z  agent_session: 20261206T100541
+  prefix processes:
+    611645 steam.exe
+    611647 wineserver
+    611651 services.exe
+    611654 winedevice.exe
+    611664 plugplay.exe
+    611670 svchost.exe
+    611677 winedevice.exe
+    611713 rpcss.exe
+    611738 cscript.exe
+    611740 conhost.exe
+    611742 explorer.exe
+    611750 tabtip.exe
+    611759 Agent.exe
+  client folders:
+    _classic_: 7 entries, 276M
+  .build.info rows: wow_classic (eu 5.5.4.71317)
+  WoW .product.db: not a message
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable False complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    wow_classic: path Z:/home/sigurdb/Games/WoW-435/_classic_ region eu | exists True playable True complete False | version 5.5.4.71317 | progress 0.026103865483392084 bytes 15575868535
+    stored operation: /install/wow_classic, /update/wow_classic by C:/windows/system32/cscript.exe pid 344
+== 435/q1-cancelled
+  utc: 2026-12-06T10:06:59Z  agent_session: 20261206T100541
+  prefix processes:
+  client folders:
+  Data size:
+  .build.info: absent
+  WoW .product.db: absent
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable False complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    wow_classic: path Z:/home/sigurdb/Games/WoW-435/_classic_ region eu | exists True playable True complete False | version 5.5.4.71317 | progress 0.026103865483392084 bytes 15575868535
+    stored operation: /install/wow_classic, /update/wow_classic by C:/windows/system32/cscript.exe pid 344
+== 435/q2-end
+  utc: 2026-12-06T10:21:54Z  agent_session: 20261206T102100
+  prefix processes:
+    614552 steam.exe
+    614554 wineserver
+    614558 services.exe
+    614561 winedevice.exe
+    614571 plugplay.exe
+    614577 svchost.exe
+    614584 winedevice.exe
+    614601 cscript.exe
+    614603 conhost.exe
+    614607 explorer.exe
+    614636 rpcss.exe
+    614648 tabtip.exe
+    614654 Agent.exe
+  client folders:
+    _classic_: 0 entries, 0
+  .build.info: absent
+  WoW .product.db: absent
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable False complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    wow_classic: path Z:/home/sigurdb/Games/WoW-435/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.026103865483392084 bytes 0
+    stored operation: /install/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/q2-cancelled
+  utc: 2026-12-06T10:22:03Z  agent_session: 20261206T102100
+  prefix processes:
+  client folders:
+  Data size:
+  .build.info: absent
+  WoW .product.db: absent
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable False complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    wow_classic: path Z:/home/sigurdb/Games/WoW-435/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.026103865483392084 bytes 0
+    stored operation: /install/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/q3-end
+  utc: 2026-12-06T10:24:00Z  agent_session: 20261206T102229
+  prefix processes:
+    617029 steam.exe
+    617031 wineserver
+    617035 services.exe
+    617038 winedevice.exe
+    617048 plugplay.exe
+    617054 svchost.exe
+    617061 winedevice.exe
+    617078 cscript.exe
+    617080 conhost.exe
+    617084 explorer.exe
+    617112 rpcss.exe
+    617125 tabtip.exe
+    617130 Agent.exe
+  client folders:
+    _classic_: 7 entries, 276M
+  .build.info rows: wow_classic (eu 5.5.4.71317)
+  WoW .product.db: not a message
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable False complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    wow_classic: path Z:/home/sigurdb/Games/WoW-435/_classic_ region eu | exists True playable True complete False | version 5.5.4.71317 | progress 0.034564060444764566 bytes 15575868535
+    stored operation: /install/wow_classic, /update/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/q3-cancelled
+  utc: 2026-12-06T10:24:10Z  agent_session: 20261206T102229
+  prefix processes:
+  client folders:
+  Data size:
+  .build.info: absent
+  WoW .product.db: not a message
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable False complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    wow_classic: path Z:/home/sigurdb/Games/WoW-435/_classic_ region eu | exists True playable True complete False | version 5.5.4.71317 | progress 0.034564060444764566 bytes 15575868535
+    stored operation: /install/wow_classic, /update/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/q4-end
+  utc: 2026-12-06T10:26:16Z  agent_session: 20261206T102527
+  prefix processes:
+    619551 steam.exe
+    619553 wineserver
+    619557 services.exe
+    619560 winedevice.exe
+    619570 plugplay.exe
+    619576 svchost.exe
+    619583 winedevice.exe
+    619600 cscript.exe
+    619602 conhost.exe
+    619605 explorer.exe
+    619634 rpcss.exe
+    619648 tabtip.exe
+    619653 Agent.exe
+  client folders:
+    _classic_: 0 entries, 0
+  .build.info: absent
+  WoW .product.db: not a message
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable False complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    wow_classic: path Z:/home/sigurdb/Games/WoW-435/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.034564060444764566 bytes 0
+    stored operation: /install/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/q4-cancelled
+  utc: 2026-12-06T10:26:25Z  agent_session: 20261206T102527
+  prefix processes:
+  client folders:
+  .build.info: absent
+  WoW .product.db: not a message
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable False complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    wow_classic: path Z:/home/sigurdb/Games/WoW-435/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.034564060444764566 bytes 0
+    stored operation: /install/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/q5-end
+  utc: 2026-12-06T10:27:25Z  agent_session: 20261206T102700
+  prefix processes:
+    622092 steam.exe
+    622094 wineserver
+    622098 services.exe
+    622101 winedevice.exe
+    622111 plugplay.exe
+    622117 svchost.exe
+    622124 winedevice.exe
+    622141 cscript.exe
+    622143 conhost.exe
+    622145 explorer.exe
+    622175 rpcss.exe
+    622189 tabtip.exe
+    622194 Agent.exe
+  client folders:
+    _classic_: 0 entries, 0
+  .build.info: absent
+  WoW .product.db (404 B) products: wow_classic
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable False complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    wow_classic: path Z:/home/sigurdb/Games/WoW-435/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.034564060444764566 bytes 0
+    stored operation: /install/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/q6-end
+  utc: 2026-12-06T10:29:16Z  agent_session: 20261206T102814
+  prefix processes:
+    624594 steam.exe
+    624596 wineserver
+    624600 services.exe
+    624603 winedevice.exe
+    624613 plugplay.exe
+    624619 svchost.exe
+    624626 winedevice.exe
+    624643 cscript.exe
+    624645 conhost.exe
+    624649 explorer.exe
+    624677 rpcss.exe
+    624690 tabtip.exe
+    624695 Agent.exe
+  client folders:
+    _classic_: 0 entries, 0
+  .build.info: absent
+  WoW .product.db (413 B) products: wow_classic
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable False complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    wow_classic: path Z:/home/sigurdb/Games/WoW-435/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.034564060444764566 bytes 0
+    stored operation: /install/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/q6-cancelled
+  utc: 2026-12-06T10:29:24Z  agent_session: 20261206T102814
+  prefix processes:
+  client folders:
+  .build.info: absent
+  WoW .product.db (413 B) products: wow_classic
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable False complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    wow_classic: path Z:/home/sigurdb/Games/WoW-435/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.034564060444764566 bytes 0
+    stored operation: /install/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/u1-internal-after
+  utc: 2026-12-06T10:36:20Z  agent_session: 20261206T103554
+  prefix processes:
+  client folders:
+  Data size:
+  .build.info: absent
+  WoW .product.db: absent
+  Agent product.db:
+    wow_classic_era: path Z:/home/sigurdb/Games/World of Warcraft/_classic_era_ region eu | exists True playable False complete False | version 1.15.9.70576 | progress 0.11003837981783389 bytes 4279690592
+    stored operation: none
