@@ -1254,9 +1254,10 @@ export type InstallRunEnd = "started" | "refused" | "handoff" | "setupFailed";
  * `folder` through the Battle.net of shortcut `appId`, in `lang` and
  * `region` (InstallRunRequest). `clientName` is the client's short name
  * (InstallableClient `name`). `newBattleNet`: the run made that shortcut's
- * Battle.net its own first; `branding` is then the branding its shortcut was created
- * under, else the one the client preselects (Brandings.ts); `card` the card
- * a new Battle.net goes on (null for internal storage and an existing
+ * Battle.net its own first; `branding` is then the branding its shortcut
+ * was created under, which the branding page starts from, and null for an
+ * existing Battle.net, whose shortcut keeps its own; `card` the card a new
+ * Battle.net goes on (null for internal storage and an existing
  * Battle.net). `adopts`: rather than setting Battle.net up, the run adopts
  * the card's own Battle.net, found by WoWDeck's marker, into the new
  * shortcut (CardBattleNetChoice "found"); its setup steps are then
@@ -1273,7 +1274,7 @@ export type InstallRunState = {
   folder: string;
   lang: string;
   region: BlizzardRegion;
-  branding: ShortcutBranding;
+  branding: ShortcutBranding | null;
   newBattleNet: boolean;
   card: SetupCard | null;
   adopts: boolean;
@@ -1365,12 +1366,16 @@ export type CardRefusal = "has_client" | "not_writable" | "unknown_battle_net";
  * Version UID); `patchProduct` names its files on Blizzard's patch service
  * (GLOSSARY: Patch product). `folder` is the flavor folder it lands in
  * inside the WoW folder; `name` is its short, player-facing name.
+ * `branding` is the branding it preselects (GLOSSARY: Branding): a new
+ * Battle.net's shortcut for it is created under it, and the branding page
+ * starts from it.
  */
 export type InstallableClient = {
   versionUid: string;
   patchProduct: string;
   folder: string;
   name: string;
+  branding: ShortcutBranding;
 };
 
 /**

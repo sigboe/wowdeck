@@ -311,23 +311,27 @@ describe("Install WoW in the Set up WoW widget", () => {
   });
 });
 
+/** The clients as install.clients answers them, each with the branding the engine preselects for it. */
 const RETAIL: InstallableClient = {
   versionUid: "wow",
   patchProduct: "wow",
   folder: "_retail_",
   name: "Retail",
+  branding: { branding: "world-of-warcraft", set: "main" },
 };
 const CLASSIC_ERA: InstallableClient = {
   versionUid: "wow_classic_era",
   patchProduct: "wow_classic_era",
   folder: "_classic_era_",
   name: "Classic Era",
+  branding: { branding: "world-of-warcraft-classic", set: "alliance" },
 };
 const FOREVER: InstallableClient = {
   versionUid: "wow_classic_titan",
   patchProduct: "wowf",
   folder: "_classic_titan_",
   name: "Forever",
+  branding: { branding: "world-of-warcraft-forever", set: "alliance" },
 };
 
 const live = (clients: InstallableClient[]): Answers => ({
@@ -966,6 +970,23 @@ describe("Start with a new Battle.net: the shortcut, then the engine's run", () 
     expect(modal()!.textContent).toContain(BRANDING_PAGE);
     expect(runSteps()).toEqual([]);
     expect(shortcutLog(log)).toEqual(["shortcut.create World of Warcraft Classic"]);
+  });
+
+  test("Start creates the shortcut under the branding the engine's client list preselects for the client", async () => {
+    const battleNetBranded = {
+      ...CLASSIC_ERA,
+      branding: { branding: "battle-net", set: "main" },
+    } as const;
+    const { wizard, fake, log } = wizardOn({ ...running(), ...live([RETAIL, battleNetBranded]) });
+    await toStart(wizard, "Classic Era", HOME_WOW.folder);
+
+    await press("Start");
+
+    expect(shortcutLog(log)).toEqual(["shortcut.create Battle.net"]);
+    expect(fake.paramsOf("install.run")[0]?.setup?.branding).toEqual({
+      branding: "battle-net",
+      set: "main",
+    });
   });
 
   test("B during the run closes the wizard and cancels nothing: the run goes on to the branding page", async () => {

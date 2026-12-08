@@ -43,7 +43,7 @@ import type {
   PlayOwner,
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
-import { isShortcutBranding, preselectedBranding } from "./Brandings";
+import { isShortcutBranding } from "./Brandings";
 import { clientLanguage } from "./ClientLanguage";
 import { asEngineError, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import type { InstallForm } from "./InstallForm";
@@ -129,7 +129,7 @@ export class InstallRun {
 
   /** install.runState (contracts.ts). */
   state(): { run: InstallRunState | null } {
-    return { run: this.#run && { ...this.#run, branding: { ...this.#run.branding } } };
+    return { run: this.#run && { ...this.#run, branding: this.#run.branding && { ...this.#run.branding } } };
   }
 
   /** install.run (contracts.ts): checks the request, answers with the run's first state, and runs the steps in the background. */
@@ -255,8 +255,8 @@ export class InstallRun {
 /**
  * A run's first state, for an installable client's request: on the
  * setup's first step for a new Battle.net, else on the Agent step, with
- * the client's name and the branding the shortcut was created under (or
- * the one the client preselects). `onCard`: the Battle.net is a card's own
+ * the client's name and the branding a new Battle.net's shortcut was
+ * created under. `onCard`: the Battle.net is a card's own
  * (a new one on a card is). `adopts`: the setup adopts a card's own
  * Battle.net. Pure, so the frontend's tests build the states the engine
  * sends from it.
@@ -271,7 +271,7 @@ export function newRun(request: InstallRunRequest, onCard: boolean, adopts = fal
     folder: request.folder,
     lang: request.lang,
     region: request.region,
-    branding: setup ? { ...setup.branding } : preselectedBranding(request.versionUid),
+    branding: setup ? { ...setup.branding } : null,
     newBattleNet: setup !== undefined,
     card: setup?.card ? { ...setup.card } : null,
     adopts: setup !== undefined && adopts,

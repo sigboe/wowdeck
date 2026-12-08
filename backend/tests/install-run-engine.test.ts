@@ -244,7 +244,8 @@ describe("an install run into an existing Battle.net (install.run)", () => {
       folder: FOLDER,
       lang: "enUS",
       region: "us",
-      branding: { branding: "world-of-warcraft-classic", set: "alliance" },
+      // An existing Battle.net's shortcut keeps its own branding.
+      branding: null,
       newBattleNet: false,
       card: null,
       adopts: false,

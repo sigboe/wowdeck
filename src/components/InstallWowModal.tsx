@@ -671,13 +671,7 @@ function HandoffPage({
  * The run after Start: Battle.net's setup steps (none for an existing
  * Battle.net), then the run's own, the current one working.
  */
-function RunPage({
-  wizard,
-  run,
-}: {
-  wizard: InstallWowStore;
-  run: Extract<InstallRunView, { phase: "running" }>;
-}) {
+function RunPage({ run }: { run: Extract<InstallRunView, { phase: "running" }> }) {
   // Adopting a card's own Battle.net (#442): the shortcut, then getting it ready, and no setup.
   const setupSteps = run.adopts ? SETUP_STEPS.slice(0, 2) : run.newBattleNet ? SETUP_STEPS : [];
   // Start's row is gone: focus the first step rather than whichever row
@@ -685,9 +679,7 @@ function RunPage({
   useEffect(() => {
     requestFocus(RUN_ROWS, run.newBattleNet ? SETUP_STEPS[0]![0] : "agent");
   }, []);
-  // The run's own client: a reopened wizard starts afresh, with no choice of its own.
-  const listed = useClientName(wizard, run.versionUid);
-  const client = run.clientName || listed;
+  const client = run.clientName;
   const steps: [string, string][] = [
     ...setupSteps,
     ["agent", "Start Blizzard's downloader"],
@@ -715,7 +707,7 @@ function BrandingPage({
   wizard: InstallWowStore;
   view: Extract<InstallRunView, { phase: "branding" }>;
 }) {
-  const client = useClientName(wizard, view.versionUid);
+  const client = view.clientName;
   const preselected = brandingKey(view.preselected);
   // The run page's rows are gone: focus the preselection (S21).
   useEffect(() => {
@@ -907,7 +899,7 @@ export function InstallWowModal({
     body = <SetupFailedPage wizard={wizard} reason={run.reason} />;
   else if (run.phase === "handoff")
     body = <HandoffPage wizard={wizard} appId={run.appId} close={closeModal} />;
-  else if (run.phase === "running") body = <RunPage wizard={wizard} run={run} />;
+  else if (run.phase === "running") body = <RunPage run={run} />;
   else body = Page && <Page wizard={wizard} />;
 
   return (

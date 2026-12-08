@@ -3,7 +3,7 @@
  * WoW creates gets, and the artwork sets it can wear. One branding per
  * installable client plus Battle.net (#409). This is the only list of
  * brandings and sets: the branding page's rows, the client's preselection
- * and the install run's check all read it. The artwork
+ * (install.clients) and the install run's check all read it. The artwork
  * catalogue (#409) adds each set's five pinned images by `BrandingId` and
  * `ArtworkSetId`.
  *

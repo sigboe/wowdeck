@@ -35,7 +35,7 @@ import { InstallRun, type InstallRunDeps, type RunSetup } from "./InstallRun";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
 import { makePrefix, throwIfNotStarted } from "./ProtonPrefix";
-import { isShortcutBranding } from "./Brandings";
+import { isShortcutBranding, preselectedBranding } from "./Brandings";
 import { isFolder, isShortcutAppId } from "./Shapes";
 
 export interface InstallWowDeps extends ClientDownloadDeps {
@@ -285,6 +285,7 @@ export class InstallWow {
         patchProduct: client.patchProduct,
         folder: client.folder,
         name: client.shortName,
+        branding: preselectedBranding(client.versionUid),
       })),
     };
   }
