@@ -383,20 +383,26 @@ describe("a card at a new mount path", () => {
 
   test("an adopt that replaces a removed shortcut while the card's move waits on its name isn't undone by the move", async () => {
     let named: ((name: string) => void) | undefined;
+    let askedName!: () => void;
+    const moveAsksName = new Promise<void>((resolve) => (askedName = resolve));
     const f = cardsOver({
       records: recorded("WoWCard"),
       // The move asks the new mount's name; the adopt's name answers at once.
-      cardName: (mount) => (named === undefined ? new Promise((resolve) => (named = resolve)) : Promise.resolve(basename(mount))),
+      cardName: (mount) => {
+        if (named !== undefined) return Promise.resolve(basename(mount));
+        askedName();
+        return new Promise((resolve) => (named = resolve));
+      },
       shortcuts: (c) => [{ appId: OTHER_APP_ID, name: "", exe: "", startDir: "", launchOptions: c.launchOptions, icon: "" }],
     });
     f.card.relabel("Relabelled");
 
     const following = f.cards.follow();
-    for (let turn = 0; turn < 200 && named === undefined; turn++) await new Promise((r) => setTimeout(r, 1));
-    let adopted = false;
-    const adopting = f.cards.adopt(OTHER_APP_ID, f.card.wowFolder, true).finally(() => (adopted = true));
-    // Before the move ends, the adopt either finished (records unguarded) or waits its turn.
-    for (let turn = 0; turn < 200 && !adopted; turn++) await new Promise((r) => setTimeout(r, 1));
+    await moveAsksName;
+    const adopting = f.cards.adopt(OTHER_APP_ID, f.card.wowFolder, true);
+    // Before the move ends, the adopt either finished (records unguarded: it is done once the same read
+    // of the adoptable cards is, its records written a few turns later) or waits its turn.
+    await Promise.race([adopting, f.cards.adoptable(true).then(settle)]);
     named!("Relabelled");
     await following;
     await adopting;
