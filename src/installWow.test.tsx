@@ -28,6 +28,8 @@ import { qamAction, qamActionNames } from "./testSupport/qamActions";
 /** What Steam's folder picker answers next: a folder, or a rejection when the player backs out. */
 let picker: (type: number, start: string) => Promise<{ path: string }> = () =>
   Promise.reject(new Error("no picker in this test"));
+/** The routes the wizard navigated to, in order. */
+const navigated: string[] = [];
 mock.module("@decky/api", () => ({
   toaster: { toast: () => {} },
   FileSelectionType: { FOLDER: 1 },
@@ -40,11 +42,21 @@ type CancelProps = { children?: ReactNode; onCancelButton?: () => void };
 mock.module("@decky/ui", () => ({
   ...deckyUiStub,
   // Steam's primary (blue) button, told apart from its plain one.
-  DialogButtonPrimary: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) => (
-    <button data-primary="" onClick={onClick}>
+  DialogButtonPrimary: ({
+    children,
+    disabled,
+    onClick,
+  }: {
+    children?: ReactNode;
+    disabled?: boolean;
+    onClick?: () => void;
+  }) => (
+    <button data-primary="" disabled={disabled} onClick={onClick}>
       {children}
     </button>
   ),
+  // The game page a started download opens (InstallWowModal).
+  Navigation: { Navigate: (path: string) => void navigated.push(path) },
   ModalRoot: ({
     children,
     onCancel,
@@ -86,7 +98,7 @@ const { createShortcutArtwork } = await import("./shortcutArtwork");
 const { createEventRouter } = await import("./engineLink");
 const { rememberedFocus, rememberFocus, forgetFocus } = await import("./focusMemory");
 const { QAM_VIEW } = await import("./qamState");
-const { BATTLE_NET_ROWS, BRANDING_ROWS, CLIENT_ROWS, FOLDER_ROWS, RUN_ROWS, openInstallWowModal } =
+const { BATTLE_NET_ROWS, BRANDING_ROWS, CLIENT_ROWS, FOLDER_ROWS, openInstallWowModal } =
   await import("./components/InstallWowModal");
 
 let dom: JSDOM;
@@ -111,6 +123,7 @@ beforeEach(() => {
   dom.window.document.body.append(modalContainer);
   modalRoot = null;
   steamStarts = true;
+  navigated.length = 0;
 });
 
 afterEach(async () => {
@@ -199,12 +212,6 @@ function wizardOn(
       : (appId) => {
           log.push(`shortcut.start ${appId}`);
           return steamStarts;
-        },
-    renameShortcut: real
-      ? (appId, name, card) => real.rename(appId, name, card)
-      : async (appId, name, card) => {
-          log.push(`shortcut.rename ${appId} ${name}${card ? ` on ${card.name}` : ""}`);
-          return true;
         },
     fillArtwork: artwork
       ? (appId, branding) => artwork.fill(appId, branding)
@@ -346,12 +353,15 @@ const clientRows = () =>
     (row) => `${row.querySelector("b")?.textContent}${row.querySelector("svg") ? " ✓" : ""}`,
   );
 
-/** A on the modal's row labelled `label`. */
+/** A on the modal's row labelled `label`, else on its footer button `label` (Next, Start, Try again). */
 const press = (label: string) =>
   act(async () =>
-    [...modalContainer.querySelectorAll("div")]
-      .find((d) => d.querySelector(":scope > b")?.textContent === label)!
-      .dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })),
+    (
+      [...modalContainer.querySelectorAll("div")].find(
+        (d) => d.querySelector(":scope > b")?.textContent === label,
+      ) ??
+      [...modalContainer.querySelectorAll("footer button")].find((b) => b.textContent === label)!
+    ).dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })),
   );
 
 async function openFromWidget(wizard: ReturnType<typeof createInstallWow>): Promise<void> {
@@ -365,7 +375,7 @@ describe("Install WoW's client page", () => {
     await openFromWidget(wizard);
 
     expect(modal()).not.toBeNull();
-    expect(modal()!.textContent).toContain("1 of 3");
+    expect(modal()!.textContent).toContain("1 of 4");
     expect(clientRows()).toEqual(["Retail ✓", "Classic Era", "Forever"]);
   });
 
@@ -417,11 +427,11 @@ describe("moving through Install WoW", () => {
     await openFromWidget(wizard);
 
     await press("Classic Era");
-    expect(modal()!.textContent).toContain("2 of 3");
+    expect(modal()!.textContent).toContain("2 of 4");
     expect(clientRows()).toEqual([]);
 
     await pressB();
-    expect(modal()!.textContent).toContain("1 of 3");
+    expect(modal()!.textContent).toContain("1 of 4");
     expect(clientRows()).toEqual(["Retail", "Classic Era ✓", "Forever"]);
     // Focus goes back to the chosen client, not the first row (S21).
     expect(rememberedFocus(CLIENT_ROWS)).toBe("wow_classic_era");
@@ -460,7 +470,7 @@ describe("moving through Install WoW", () => {
 
     await openFromWidget(wizard);
 
-    expect(modal()!.textContent).toContain("1 of 3");
+    expect(modal()!.textContent).toContain("1 of 4");
     expect(clientRows()).toEqual(["Retail ✓", "Classic Era"]);
     expect(fake.paramsOf("install.clients")).toHaveLength(2);
   });
@@ -550,7 +560,7 @@ describe("Install WoW's location page", () => {
     const { wizard } = wizardOn(offering([HOME_WOW, SD_WOW]));
     await toLocation(wizard);
 
-    expect(modal()!.textContent).toContain("2 of 3");
+    expect(modal()!.textContent).toContain("2 of 4");
     expect(folderRows()).toEqual([
       "/home/deck/Games/World of Warcraft · Needs up to 5.6 GB · 120 GB free ✓",
       "SD card · Needs up to 5.6 GB · 58 GB free",
@@ -582,7 +592,7 @@ describe("Install WoW's location page", () => {
 
     await press("SD card");
 
-    expect(modal()!.textContent).toContain("3 of 3");
+    expect(modal()!.textContent).toContain("3 of 4");
     expect(wizard.wowFolder()).toEqual(SD_WOW);
   });
 
@@ -612,12 +622,12 @@ describe("Install WoW's location page", () => {
       "/home/deck/Wow · Needs up to 5.6 GB · 9.5 GB free ✓",
       "Custom · Choose a folder",
     ]);
-    expect(modal()!.textContent).toContain("2 of 3");
+    expect(modal()!.textContent).toContain("2 of 4");
     // Focus lands on the folder just picked (S36).
     expect(rememberedFocus(FOLDER_ROWS)).toBe("/home/deck/Wow");
 
     await press("/home/deck/Wow");
-    expect(modal()!.textContent).toContain("3 of 3");
+    expect(modal()!.textContent).toContain("3 of 4");
   });
 
   test("a refused pick says why and leaves the earlier choice selected", async () => {
@@ -679,11 +689,11 @@ describe("Install WoW's location page", () => {
     await press("SD card");
 
     await pressB();
-    expect(modal()!.textContent).toContain("2 of 3");
+    expect(modal()!.textContent).toContain("2 of 4");
     expect(folderRows()[1]).toBe("SD card · Needs up to 5.6 GB · 58 GB free ✓");
 
     await pressB();
-    expect(modal()!.textContent).toContain("1 of 3");
+    expect(modal()!.textContent).toContain("1 of 4");
     expect(clientRows()).toEqual(["Retail", "Classic Era ✓"]);
 
     await press("Classic Era");
@@ -739,9 +749,9 @@ describe("the room the client needs, on the location page", () => {
     expect(greyedRows()).toEqual([HOME_WOW.folder, "SD card"]);
 
     await press("SD card");
-    expect(modal()!.textContent).toContain("2 of 3");
+    expect(modal()!.textContent).toContain("2 of 4");
     await press(HOME_WOW.folder);
-    expect(modal()!.textContent).toContain("2 of 3");
+    expect(modal()!.textContent).toContain("2 of 4");
   });
 
   test("a Custom folder with room is taken while the drives without room stay greyed out", async () => {
@@ -760,7 +770,7 @@ describe("the room the client needs, on the location page", () => {
     expect(greyedRows()).toEqual(["SD card"]);
 
     await press("/home/deck/Big");
-    expect(modal()!.textContent).toContain("3 of 3");
+    expect(modal()!.textContent).toContain("3 of 4");
   });
 
   test("while the figure is read the page says so, and A on a choice stays on the page", async () => {
@@ -773,7 +783,7 @@ describe("the room the client needs, on the location page", () => {
     expect(modal()!.textContent).toContain("Reading how much room Classic Era needs");
     expect(folderRows()[0]).toBe("/home/deck/Games/World of Warcraft · 120 GB free ✓");
     await press(HOME_WOW.folder);
-    expect(modal()!.textContent).toContain("2 of 3");
+    expect(modal()!.textContent).toContain("2 of 4");
 
     await act(() =>
       fake.next("install.clientSize").resolve({
@@ -783,7 +793,7 @@ describe("the room the client needs, on the location page", () => {
     );
     expect(modal()!.textContent).not.toContain("Reading how much room");
     await press(HOME_WOW.folder);
-    expect(modal()!.textContent).toContain("3 of 3");
+    expect(modal()!.textContent).toContain("3 of 4");
   });
 
   test("a failed read says why with Try again, and no choice moves on until a read succeeds", async () => {
@@ -804,7 +814,7 @@ describe("the room the client needs, on the location page", () => {
       "Blizzard's servers didn't answer. Check your connection and try again.",
     );
     await press(HOME_WOW.folder);
-    expect(modal()!.textContent).toContain("2 of 3");
+    expect(modal()!.textContent).toContain("2 of 4");
 
     await press("Try again");
     await act(() =>
@@ -815,7 +825,7 @@ describe("the room the client needs, on the location page", () => {
     );
     expect(modal()!.textContent).not.toContain("Couldn't read how much room");
     await press(HOME_WOW.folder);
-    expect(modal()!.textContent).toContain("3 of 3");
+    expect(modal()!.textContent).toContain("3 of 4");
   });
 });
 
@@ -831,7 +841,15 @@ const startRow = (label: string) =>
     (d) => d.querySelector(":scope > b")?.textContent === label,
   );
 
-/** Open the wizard and choose `client` and `folder` to reach the start page. */
+/** The footer's primary button: Next, or Start on the start page. */
+const primaryButton = () =>
+  modalContainer.querySelector<HTMLButtonElement>("footer button[data-primary]")!;
+
+/**
+ * Open the wizard and choose `client` and `folder` to reach the start
+ * page, past the branding page (Next keeps its preselection) when Start
+ * would create a shortcut.
+ */
 async function toStart(
   wizard: ReturnType<typeof createInstallWow>,
   client = "Classic Era",
@@ -839,6 +857,7 @@ async function toStart(
 ) {
   await toLocation(wizard, client);
   await press(folder);
+  if (wizard.get().step === "branding") await press("Next");
 }
 
 describe("Install WoW's start page", () => {
@@ -846,7 +865,7 @@ describe("Install WoW's start page", () => {
     const { wizard } = wizardOn(ready());
     await toStart(wizard, "Classic Era", "SD card");
 
-    expect(modal()!.textContent).toContain("3 of 3");
+    expect(modal()!.textContent).toContain("4 of 4");
     expect(startRow("Classic Era")).toBeDefined();
     expect(description(startRow("SD card")!)).toBe("Needs up to 5.6 GB · 58 GB free");
     expect(description(startRow("Battle.net")!)).toBe(
@@ -858,7 +877,7 @@ describe("Install WoW's start page", () => {
     const { wizard, fake, log } = wizardOn({ ...ready(), "install.battleNets": undefined });
     await toStart(wizard);
 
-    expect(startRow("Start")!.dataset.disabled).toBe("true");
+    expect(primaryButton().disabled).toBe(true);
     expect(description(startRow("Battle.net")!)).toBe("Checking for Battle.net…");
     await press("Start");
     expect(log.filter((line) => line.startsWith("shortcut"))).toEqual([]);
@@ -866,7 +885,7 @@ describe("Install WoW's start page", () => {
     await act(() =>
       fake.next("install.battleNets").resolve({ result: { battleNets: [] }, error: null }),
     );
-    expect(startRow("Start")!.dataset.disabled).toBeUndefined();
+    expect(primaryButton().disabled).toBe(false);
   });
 
   test("a failed Battle.net check says why with Try again, and Start stays disabled until it succeeds", async () => {
@@ -880,13 +899,13 @@ describe("Install WoW's start page", () => {
     );
 
     expect(startRow("Couldn't check for Battle.net")).toBeDefined();
-    expect(startRow("Start")!.dataset.disabled).toBe("true");
+    expect(primaryButton().disabled).toBe(true);
 
     await press("Try again");
     await act(() =>
       fake.next("install.battleNets").resolve({ result: { battleNets: [] }, error: null }),
     );
-    expect(startRow("Start")!.dataset.disabled).toBeUndefined();
+    expect(primaryButton().disabled).toBe(false);
   });
 });
 
@@ -894,17 +913,23 @@ describe("Install WoW's start page", () => {
 const BRANDING_PAGE = "Library name and artwork";
 
 /** The last page's words, as subspec #372 has them. */
-const FIRST_PLAY =
-  "Tick Keep me logged in when Battle.net asks you to sign in, then press Play in Battle.net.";
+const FIRST_PLAY = "Tip: Tick “Keep me logged in” when Battle.net asks you to sign in.";
 
 /** Every answer the wizard needs, the engine taking the run at once (install.run). */
 const running = (): Answers => ({ ...ready(), "install.run": RUN });
 
-/** The run page's step rows: label and what it says ("Done", "Working…" or nothing). */
+/** The run page's step rows: label and their state ("Done" with its check, "Working…" with its clock, or nothing). */
 const runSteps = () =>
-  [...modalContainer.querySelectorAll("div[data-step]")].map(
-    (row) => `${row.querySelector("b")?.textContent}: ${row.querySelector("i")?.textContent ?? ""}`,
-  );
+  [...modalContainer.querySelectorAll<HTMLElement>("div[data-step]")].map((row) => {
+    const state = row.dataset.state;
+    const said =
+      state === "done" && row.querySelector("svg")
+        ? "Done"
+        : state === "working" && row.querySelector("i")?.textContent?.startsWith("Working… ")
+          ? "Working…"
+          : "";
+    return `${row.querySelector("b")?.textContent}: ${said}`;
+  });
 
 /** The shortcut changes Start made through Steam (the fake shortcut module's log), in order. */
 const shortcutLog = (log: string[]) => log.filter((line) => line.startsWith("shortcut."));
@@ -955,21 +980,23 @@ describe("Start with a new Battle.net: the shortcut, then the engine's run", () 
       "Prepare Windows files: Working…",
       "Download Blizzard's installer: ",
     ]);
-    expect(modal()!.textContent).not.toContain("3 of 3");
-    // Focus starts on the first step, not on whichever row took Start's place (DEVICE kaptan 2026-12-03).
-    expect(rememberedFocus(RUN_ROWS)).toBe("shortcut");
+    expect(modal()!.textContent).not.toContain("4 of 4");
+    // The sign-in tip shows while the long setup runs (owner, 2026-12-08).
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
     await run.at("agent");
     expect(runSteps()[runSteps().length - 2]).toBe("Start Blizzard's downloader: Working…");
     await run.at("form");
     expect(runSteps()[runSteps().length - 1]).toBe("Start downloading Classic Era: Working…");
-    expect(rememberedFocus(RUN_ROWS)).toBe("shortcut");
-    expect(modal()!.textContent).not.toContain(FIRST_PLAY);
 
     await run.end("started");
 
-    expect(modal()!.textContent).toContain(BRANDING_PAGE);
-    expect(runSteps()).toEqual([]);
-    expect(shortcutLog(log)).toEqual(["shortcut.create World of Warcraft Classic"]);
+    // The download started: the wizard closes onto the game page, which shows it.
+    expect(modal()).toBeNull();
+    expect(navigated).toEqual([`/library/app/${APP_ID}`]);
+    expect(shortcutLog(log)).toEqual([
+      "shortcut.create World of Warcraft Classic",
+      "shortcut.artwork 3434826859 world-of-warcraft-classic/alliance",
+    ]);
   });
 
   test("Start creates the shortcut under the branding the engine's client list preselects for the client", async () => {
@@ -989,7 +1016,7 @@ describe("Start with a new Battle.net: the shortcut, then the engine's run", () 
     });
   });
 
-  test("B during the run closes the wizard and cancels nothing: the run goes on to the branding page", async () => {
+  test("B during the run closes the wizard and cancels nothing: the download still starts, and no game page opens", async () => {
     const { wizard, fake, log } = wizardOn(running());
     await toStart(wizard);
     await press("Start");
@@ -1000,51 +1027,50 @@ describe("Start with a new Battle.net: the shortcut, then the engine's run", () 
     expect(modal()).toBeNull();
 
     await run.end("started");
-    expect(wizard.run.get().phase).toBe("branding");
-    expect(shortcutLog(log)).toEqual(["shortcut.create World of Warcraft Classic"]);
+    expect(wizard.run.get().phase).toBe("started");
+    expect(navigated).toEqual([]);
+    expect(shortcutLog(log)[0]).toBe("shortcut.create World of Warcraft Classic");
     expect(log.some((line) => /install\.(cancel|pause)/.test(line))).toBe(false);
   });
 
-  test("on the last page B closes the wizard and focus goes back to Install WoW; reopened, it is back on the last page while the engine downloads, and on page 1 once it doesn't", async () => {
+  test("once the download starts the wizard closes onto the game page; reopened while the engine downloads it says so with the tip, B closes it, and it is back on page 1 once nothing downloads", async () => {
     const { wizard, fake } = wizardOn(running());
     forgetFocus(QAM_VIEW.setup);
     await toStart(wizard);
     await press("Start");
     await engineRun(fake).end("started");
-    // B on the branding page keeps the preselection.
-    await pressB();
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()).toBeNull();
+    expect(navigated).toEqual([`/library/app/${APP_ID}`]);
 
+    fake.answers["install.downloadState"] = { download: downloadStates.downloading() };
+    await openFromWidget(wizard);
+    expect(modal()!.textContent).toContain("is downloading");
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
     await pressB();
     expect(modal()).toBeNull();
     expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow");
 
-    fake.answers["install.downloadState"] = { download: downloadStates.downloading() };
-    await openFromWidget(wizard);
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
-    await pressB();
-
     fake.answers["install.downloadState"] = { download: downloadStates.cancelled() };
     await openFromWidget(wizard);
-    expect(modal()!.textContent).toContain("1 of 3");
+    expect(modal()!.textContent).toContain("1 of 4");
   });
 
-  test("A on the last page closes the wizard too", async () => {
+  test("OK on the downloading page closes the wizard", async () => {
     const { wizard, fake } = wizardOn(running());
     await toStart(wizard);
     await press("Start");
     await engineRun(fake).end("started");
-    await pressB();
+    fake.answers["install.downloadState"] = { download: downloadStates.downloading() };
+    await openFromWidget(wizard);
 
-    await press("Classic Era is downloading");
+    await press("OK");
 
     expect(modal()).toBeNull();
   });
 });
 
 /** The last page's line for a card (ADR 0025). */
-const LEND =
-  "Anyone with this card can open your Battle.net. Sign out in Battle.net before you lend it.";
+const LEND = "Sign out in Battle.net before you lend this card";
 
 describe("Install WoW onto a card: the card gets its own Battle.net (ADR 0025)", () => {
   test("a card location skips the Battle.net page, even with a Battle.net here, and Start sets up a new one on the card", async () => {
@@ -1054,7 +1080,7 @@ describe("Install WoW onto a card: the card gets its own Battle.net (ADR 0025)",
     });
     await toStart(wizard, "Classic Era", "SD card");
 
-    expect(modal()!.textContent).toContain("3 of 3");
+    expect(modal()!.textContent).toContain("4 of 4");
     expect(battleNetRows()).toEqual([]);
     expect(description(startRow("Battle.net")!)).toBe(
       "WoWDeck sets up a new Battle.net on SD card",
@@ -1092,7 +1118,8 @@ describe("Install WoW onto a card: the card gets its own Battle.net (ADR 0025)",
     await press("Custom");
     await press(picked);
 
-    expect(modal()!.textContent).toContain("3 of 3");
+    expect(modal()!.textContent).toContain("3 of 4");
+    await press("Next");
     expect(description(startRow("Battle.net")!)).toBe(
       "WoWDeck sets up a new Battle.net on WoWCard",
     );
@@ -1105,42 +1132,42 @@ describe("Install WoW onto a card: the card gets its own Battle.net (ADR 0025)",
     ]);
   });
 
-  test("B from Start on a card goes back to the location page, past no Battle.net page", async () => {
+  test("B from Start on a card goes back through the branding page to the location page, past no Battle.net page", async () => {
     const { wizard } = wizardOn(withBattleNets([OWN]));
     await toStart(wizard, "Classic Era", "SD card");
 
     await pressB();
+    expect(modal()!.textContent).toContain("3 of 4");
+    await pressB();
 
-    expect(modal()!.textContent).toContain("2 of 3");
+    expect(modal()!.textContent).toContain("2 of 4");
     expect(folderRows().length).toBeGreaterThan(0);
   });
 
-  test("another branding on the branding page renames the card's shortcut for the card", async () => {
-    const { wizard, fake, log } = wizardOn(running());
-    await toStart(wizard, "Classic Era", "SD card");
-    await press("Start");
-    await engineRun(fake).end("started");
+  test("a branding picked before Start names the card's shortcut, with the card's name after it", async () => {
+    const { wizard, log } = wizardOn(running());
+    await toLocation(wizard, "Classic Era");
+    await press("SD card");
 
     await press("Battle.net");
+    await press("Start");
 
-    expect(log).toContain(`shortcut.rename ${APP_ID} Battle.net on SD card`);
+    expect(log).toContain("shortcut.create Battle.net on SD card");
   });
 
-  test("the last page warns about lending the card, only for a card", async () => {
+  test("the run page warns about lending the card, only for a card", async () => {
     const card = wizardOn(running());
     await toStart(card.wizard, "Classic Era", "SD card");
     await press("Start");
-    await engineRun(card.fake).end("started");
-    await pressB();
+    await engineRun(card.fake, { onCard: true }).at("prefix");
     expect(modal()!.textContent).toContain(FIRST_PLAY);
     expect(modal()!.textContent).toContain(LEND);
-    await press("Classic Era is downloading");
+    await pressB();
 
     const internal = wizardOn(running());
     await toStart(internal.wizard);
     await press("Start");
-    await engineRun(internal.fake).end("started");
-    await pressB();
+    await engineRun(internal.fake).at("prefix");
     expect(modal()!.textContent).toContain(FIRST_PLAY);
     expect(modal()!.textContent).not.toContain(LEND);
   });
@@ -1193,16 +1220,17 @@ describe("A second Install WoW onto a card uses the card's Battle.net (#419, #44
     const { wizard, fake, log } = wizardOn(onCard(CARD_OWN));
     await toStart(wizard, "Classic Era", "SD card");
 
+    // The card's own Battle.net keeps its name: no branding page.
     expect(modal()!.textContent).toContain("3 of 3");
     expect(description(startRow("World of Warcraft")!)).toBe("Use the Battle.net on SD card");
     await press("Start");
 
     expect(shortcutLog(log)).toEqual([]);
     expect(fake.paramsOf("install.run")).toEqual([existingRun(2833419657, SD_WOW.folder)]);
-    await engineRun(fake, { onCard: true }).end("started");
     // The card still carries Battle.net's "Keep me logged in".
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
     expect(modal()!.textContent).toContain(LEND);
+    await engineRun(fake, { onCard: true }).end("started");
+    expect(navigated).toEqual(["/library/app/2833419657"]);
   });
 
   test("a card whose Battle.net already has the client is greyed out, says so, and A on it stays on the page", async () => {
@@ -1212,7 +1240,7 @@ describe("A second Install WoW onto a card uses the card's Battle.net (#419, #44
     expect(folderRows()).toContain("SD card · Already has Classic Era");
     expect(takenRows()).toEqual(["SD card"]);
     await press("SD card");
-    expect(modal()!.textContent).toContain("2 of 3");
+    expect(modal()!.textContent).toContain("2 of 4");
   });
 
   test("the engine answers for the client chosen: the card holding Retail is greyed out for Retail only", async () => {
@@ -1263,7 +1291,7 @@ describe("A second Install WoW onto a card uses the card's Battle.net (#419, #44
 
     expect(folderRows()).toContain("SD card · Its Battle.net belongs to another user");
     await press("SD card");
-    expect(modal()!.textContent).toContain("2 of 3");
+    expect(modal()!.textContent).toContain("2 of 4");
   });
 
   test("a run the engine refuses because the Battle.net already has the client says why on the start page", async () => {
@@ -1288,18 +1316,19 @@ describe("A second Install WoW onto a card uses the card's Battle.net (#419, #44
 
   test("the branding the player settles on for a card's shortcut goes into the card's marker", async () => {
     const card = wizardOn(running());
-    await toStart(card.wizard, "Classic Era", "SD card");
-    await press("Start");
-    await engineRun(card.fake).end("started");
-
+    await toLocation(card.wizard, "Classic Era");
+    await press("SD card");
     await press("Battle.net");
+    await press("Start");
+
+    await engineRun(card.fake).end("started");
 
     expect(card.fake.paramsOf("install.cardBranding")).toEqual([
       { appId: APP_ID, branding: { branding: "battle-net", set: "main" } },
     ]);
   });
 
-  test("a branding the card's marker can't take is said, with why; the page stays", async () => {
+  test("a branding the card's marker can't take is said, with why; the download goes on", async () => {
     const card = wizardOn({
       ...running(),
       "install.cardBranding": {
@@ -1313,24 +1342,22 @@ describe("A second Install WoW onto a card uses the card's Battle.net (#419, #44
     });
     await toStart(card.wizard, "Classic Era", "SD card");
     await press("Start");
-    await engineRun(card.fake).end("started");
 
-    await press("Battle.net");
+    await engineRun(card.fake).end("started");
     await settle();
 
     expect(card.log).toContain(
       "toast Couldn't save the branding on SD card | The card isn't in, or isn't the one this shortcut belongs to",
     );
-    expect(modal()!.textContent).toContain(LEND);
+    expect(navigated).toEqual([`/library/app/${APP_ID}`]);
   });
 
   test("a shortcut on internal storage has no marker to write", async () => {
     const internal = wizardOn(running());
     await toStart(internal.wizard);
     await press("Start");
-    await engineRun(internal.fake).end("started");
 
-    await press("Battle.net");
+    await engineRun(internal.fake).end("started");
 
     expect(internal.fake.paramsOf("install.cardBranding")).toEqual([]);
   });
@@ -1397,10 +1424,10 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
 
     expect(modal()!.textContent).toContain(FIRST_PLAY);
     expect(modal()!.textContent).toContain("Classic Era is downloading");
-    expect(modal()!.textContent).not.toContain("1 of 3");
+    expect(modal()!.textContent).not.toContain("1 of 4");
   });
 
-  test("closed during the setup and opened again, it shows the setup's current step, then the branding page once the download started", async () => {
+  test("closed during the setup and opened again, it shows the setup's current step, then the game page once the download started", async () => {
     const { wizard, fake, log } = wizardOn(running());
     await toStart(wizard);
     await press("Start");
@@ -1412,16 +1439,17 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
 
     await openFromWidget(wizard);
 
-    expect(modal()!.textContent).not.toContain("1 of 3");
+    expect(modal()!.textContent).not.toContain("1 of 4");
     expect(runSteps()[3]).toBe("Install Battle.net: Working…");
     // Named from the run, not from the wizard that opened afresh (DEVICE kaptan 2026-12-03: "WoW").
     expect(runSteps()[runSteps().length - 1]).toBe("Start downloading Classic Era: ");
     await run.end("started");
-    expect(modal()!.textContent).toContain(BRANDING_PAGE);
-    expect(shortcutLog(log)).toEqual(["shortcut.create World of Warcraft Classic"]);
+    expect(modal()).toBeNull();
+    expect(navigated).toEqual([`/library/app/${APP_ID}`]);
+    expect(shortcutLog(log)[0]).toBe("shortcut.create World of Warcraft Classic");
   });
 
-  test("after a reload during the setup, it shows the engine's setup step, focused on the first, and the branding page once the download started; it starts nothing itself", async () => {
+  test("after a reload during the setup, it shows the engine's setup step, and the game page once the download started; it starts nothing itself", async () => {
     // A fresh wizard, as after a plugin reload, on an engine whose run is setting Battle.net up.
     const run = runStates(newRun());
     const { wizard, fake, log } = wizardOn({
@@ -1433,12 +1461,14 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
 
     expect(runSteps()[3]).toBe("Install Battle.net: Working…");
     expect(runSteps()[runSteps().length - 1]).toBe("Start downloading Classic Era: ");
-    expect(rememberedFocus(RUN_ROWS)).toBe("shortcut");
     await emitRun(fake, run.ended("started"));
-    expect(modal()!.textContent).toContain(BRANDING_PAGE);
-    expect(modal()!.textContent).toContain("Classic Era is downloading");
+    expect(modal()).toBeNull();
+    expect(navigated).toEqual([`/library/app/${APP_ID}`]);
     expect(fake.paramsOf("install.run")).toEqual([]);
-    expect(shortcutLog(log)).toEqual([]);
+    // Only the art of the branding the run was created under: no new shortcut.
+    expect(shortcutLog(log)).toEqual([
+      "shortcut.artwork 3434826859 world-of-warcraft-classic/alliance",
+    ]);
   });
 
   test("a run re-attached after a reload whose setup then fails says why; its shortcut is removed, and Try again makes a new one and starts the run over", async () => {
@@ -1515,7 +1545,7 @@ describe("Start's failures", () => {
     expect(description(startRow("Couldn't set up Battle.net")!)).toBe(
       "Proton Experimental isn't installed. Install it from your Steam library, then try again.",
     );
-    expect(rememberedFocus("installWow.runAction")).toBe("action");
+    expect(rememberedFocus("installWow.primary")).toBe("primary");
     expect(shortcutLog(log)).toEqual([
       "shortcut.create World of Warcraft Classic",
       `shortcut.remove ${APP_ID}`,
@@ -1531,8 +1561,9 @@ describe("Start's failures", () => {
       "shortcut.create World of Warcraft Classic",
       `shortcut.remove ${APP_ID}`,
       "shortcut.create World of Warcraft Classic",
+      "shortcut.artwork 3434826859 world-of-warcraft-classic/alliance",
     ]);
-    expect(modal()!.textContent).toContain(BRANDING_PAGE);
+    expect(navigated).toEqual([`/library/app/${APP_ID}`]);
   });
 
   test("with Steam's own client: a setup failure removes the shortcut Start created, and a handoff leaves it", async () => {
@@ -1594,7 +1625,7 @@ describe("Start's failures", () => {
     expect(modal()).toBeNull();
   });
 
-  test("when Steam can't start Battle.net, the row says so and the wizard stays", async () => {
+  test("when Steam can't start Battle.net, the page says so and the wizard stays", async () => {
     const { wizard, fake } = wizardOn(running());
     await toStart(wizard);
     await press("Start");
@@ -1604,7 +1635,7 @@ describe("Start's failures", () => {
     await press("Open Battle.net");
 
     expect(modal()).not.toBeNull();
-    expect(description(startRow("Open Battle.net")!)).toBe(
+    expect(description(startRow("Couldn't open Battle.net")!)).toBe(
       "Couldn't open Battle.net. Start it from your library.",
     );
   });
@@ -1621,7 +1652,7 @@ describe("Start's failures", () => {
 
     expect(shortcutLog(log)).toEqual([]);
     expect(fake.paramsOf("install.run")).toEqual([]);
-    expect(modal()!.textContent).toContain("3 of 3");
+    expect(modal()!.textContent).toContain("4 of 4");
     expect(description(startRow("Couldn't start the download")!)).toBe(
       "WoWDeck is already downloading Retail. One download runs at a time.",
     );
@@ -1658,7 +1689,7 @@ describe("Start's failures", () => {
 
     await press("Start");
 
-    expect(modal()!.textContent).toContain("3 of 3");
+    expect(modal()!.textContent).toContain("4 of 4");
     expect(startRow("Couldn't start the download")).toBeDefined();
     expect(shortcutLog(log)).toEqual([
       "shortcut.create World of Warcraft Classic",
@@ -1710,13 +1741,13 @@ describe("Install WoW with an existing Battle.net: its own page before Start", (
     expect(modal()!.textContent).toContain("1 of 4");
   });
 
-  test("with none, there is no such page: the location leads to Start, step 3 of 3", async () => {
+  test("with none, there is no such page: the location leads past the branding page to Start, step 4 of 4", async () => {
     const { wizard } = wizardOn(ready());
     await toStart(wizard);
 
-    expect(modal()!.textContent).toContain("3 of 3");
+    expect(modal()!.textContent).toContain("4 of 4");
     expect(battleNetRows()).toEqual([]);
-    expect(startRow("Start")).toBeDefined();
+    expect(primaryButton().textContent).toBe("Start");
   });
 
   test("A on a Battle.net takes it on to Start, step 4 of 4, which names it; B comes back to it", async () => {
@@ -1727,7 +1758,7 @@ describe("Install WoW with an existing Battle.net: its own page before Start", (
 
     expect(modal()!.textContent).toContain("4 of 4");
     expect(description(startRow("Battle.net")!)).toBe("Use the Battle.net you have");
-    expect(description(startRow("Start")!)).toBe("Starts the download in this Battle.net");
+    expect(primaryButton().textContent).toBe("Start");
 
     await pressB();
     expect(modal()!.textContent).toContain("3 of 4");
@@ -1772,7 +1803,7 @@ const runningWith = (battleNets: ExistingBattleNet[]): Answers => ({
 });
 
 describe("Start with an existing Battle.net", () => {
-  test("Start runs the install in the engine with one call and draws the steps the engine reports, then the last page: no shortcut, no setup, no Steam call", async () => {
+  test("Start runs the install in the engine with one call and draws the steps the engine reports, then opens its game page: no shortcut, no setup, no Steam call", async () => {
     const steamCalls: string[] = [];
     const { wizard, fake, log } = wizardOn(
       withBattleNets([OWN]),
@@ -1788,7 +1819,6 @@ describe("Start with an existing Battle.net", () => {
       "Start Blizzard's downloader: Working…",
       "Start downloading Classic Era: ",
     ]);
-    expect(rememberedFocus(RUN_ROWS)).toBe("agent");
     expect(fake.paramsOf("install.run")).toEqual([existingRun(OWN.appId)]);
     const run = runStates(existingRun(OWN.appId));
     await act(() => fake.next("install.run").resolve({ result: { run: run.first }, error: null }));
@@ -1798,12 +1828,13 @@ describe("Start with an existing Battle.net", () => {
       "Start Blizzard's downloader: Done",
       "Start downloading Classic Era: Working…",
     ]);
-    expect(rememberedFocus(RUN_ROWS)).toBe("agent");
+    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()!.textContent).not.toContain(LEND);
 
     await emitRun(fake, run.ended("started"));
 
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
-    expect(modal()!.textContent).not.toContain(LEND);
+    expect(modal()).toBeNull();
+    expect(navigated).toEqual([`/library/app/${OWN.appId}`]);
     expect(
       log.filter((line) =>
         /install\.(shortcut|launcher|createPrefix|useBattleNet|agentStart|form|download )/.test(
@@ -1819,7 +1850,10 @@ describe("Start with an existing Battle.net", () => {
     await toBattleNetPage(wizard);
 
     await press("Set up a new Battle.net");
-    expect(modal()!.textContent).toContain("4 of 4");
+    // A new Battle.net gets a new shortcut, so its name and artwork come first.
+    expect(modal()!.textContent).toContain("4 of 5");
+    await press("Next");
+    expect(modal()!.textContent).toContain("5 of 5");
     expect(description(startRow("Battle.net")!)).toBe("WoWDeck sets up a new Battle.net");
     await press("Start");
 
@@ -1851,6 +1885,7 @@ describe("Start with an existing Battle.net", () => {
     ]);
     expect(rememberedFocus(BATTLE_NET_ROWS)).toBe("new");
     await press("Set up a new Battle.net");
+    await press("Next");
     await press("Start");
     expect(shortcutLog(log)).toEqual(["shortcut.create World of Warcraft Classic"]);
     expect(fake.paramsOf("install.run")).toEqual([newRun()]);
@@ -1874,7 +1909,7 @@ describe("Start with an existing Battle.net", () => {
     expect(description(startRow("Couldn't start the download")!)).toBe(
       "Open Battle.net and install World of Warcraft there.",
     );
-    expect(rememberedFocus("installWow.runAction")).toBe("action");
+    expect(rememberedFocus("installWow.primary")).toBe("primary");
     await press("Open Battle.net");
     expect(log[log.length - 1]).toBe(`shortcut.start ${OWN.appId}`);
     expect(modal()).toBeNull();
@@ -1939,12 +1974,13 @@ describe("Start with an existing Battle.net", () => {
       "Start downloading Classic Era: Working…",
     ]);
     await emitRun(fake, other.ended("started"));
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()).toBeNull();
+    expect(navigated).toEqual([`/library/app/${OWN.appId}`]);
   });
 });
 
 describe("reopening Install WoW during the engine's run: the run's state decides the page", () => {
-  test("closed during the run and opened again, it shows the step the engine is on, then the last page once the download started", async () => {
+  test("closed during the run and opened again, it shows the step the engine is on, then the game page once the download started", async () => {
     const { wizard, fake } = wizardOn(runningWith([OWN]));
     await toBattleNetPage(wizard);
     await press("Battle.net");
@@ -1962,9 +1998,9 @@ describe("reopening Install WoW during the engine's run: the run's state decides
       "Start Blizzard's downloader: Done",
       "Start downloading Classic Era: Working…",
     ]);
-    expect(rememberedFocus(RUN_ROWS)).toBe("agent");
     await emitRun(fake, run.ended("started"));
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()).toBeNull();
+    expect(navigated).toEqual([`/library/app/${OWN.appId}`]);
   });
 
   test("a wizard opened after a reload mid-run shows the engine's run, named from it, and never a second Start", async () => {
@@ -2073,25 +2109,48 @@ const CLASSIC_ERA_PRESELECTED = [
   "Battle.net",
 ];
 
-/** A wizard over the fake Steam, run up to the branding page (or only to Start): Classic Era into ~/Games. */
-async function toBranding(answers: Answers = running(), started = true) {
+/** The grid artwork the branding page previews beside its rows; null while there is none. */
+const preview = () =>
+  modalContainer.querySelector("[data-preview] img")?.getAttribute("src") ?? null;
+
+/** Focus the branding row of `key` (`branding/set`), as the D-pad does. */
+const focusBranding = (key: string) =>
+  act(async () =>
+    modalContainer
+      .querySelector(`div[data-branding="${key}"]`)!
+      .dispatchEvent(new dom.window.FocusEvent("focusin", { bubbles: true })),
+  );
+
+/** Open the wizard over a fake engine and choose Classic Era and ~/Games: the branding page. */
+async function toBrandingPage(answers: Answers = running()) {
+  const on = wizardOn(answers);
+  await toLocation(on.wizard);
+  await press(HOME_WOW.folder);
+  return on;
+}
+
+/**
+ * A wizard over the fake Steam, run to Start and pressed: Classic Era into
+ * ~/Games, under the branding row `pick` (else the preselection). `started`:
+ * the engine then reports the download started.
+ */
+async function toStarted(
+  answers: Answers = running(),
+  { started = true, pick }: { started?: boolean; pick?: string } = {},
+) {
   const shortcuts = fakeSteamShortcuts();
   const on = wizardOn({ ...answers, ...shortcuts.answers }, STEAM_EN_US, shortcuts.apps);
-  await toStart(on.wizard);
+  await toLocation(on.wizard);
+  await press(HOME_WOW.folder);
+  await press(pick ?? "Next");
   await press("Start");
   if (started) await engineRun(on.fake).end("started");
   return { ...on, ...shortcuts };
 }
 
-/** What the run settled on for the shortcut once the branding page is done; null before. */
-const branded = (wizard: ReturnType<typeof createInstallWow>) => {
-  const view = wizard.run.get();
-  return view.phase === "started" ? view.branded : null;
-};
-
 describe("Install WoW names the shortcut after its branding (#408)", () => {
   test("the new shortcut is created under the client's branding, and the engine's run carries it", async () => {
-    const { steam, fake } = await toBranding();
+    const { steam, fake } = await toStarted();
 
     expect(steam.calls.slice(0, 2)).toEqual([
       "AddShortcut World of Warcraft Classic",
@@ -2101,126 +2160,86 @@ describe("Install WoW names the shortcut after its branding (#408)", () => {
     expect(fake.paramsOf("install.run")[0]?.setup?.branding).toEqual(CLASSIC_ALLIANCE);
   });
 
-  test("the branding page comes only once the engine started the download, the preselected branding's first set focused", async () => {
-    const { fake, wizard } = await toBranding(running(), false);
+  test("the branding page comes before Start for a new Battle.net, the client's preselection checked and focused, its grid artwork beside the rows", async () => {
+    await toBrandingPage({ ...running(), ...ARTWORK });
 
-    await engineRun(fake).at("download");
-    expect(brandingRows()).toEqual([]);
-    expect(runSteps()[runSteps().length - 1]).toBe("Start downloading Classic Era: Working…");
-    await engineRun(fake).end("started");
-
+    expect(modal()!.textContent).toContain("3 of 4");
+    expect(modal()!.textContent).toContain(BRANDING_PAGE);
     expect(brandingRows()).toEqual(CLASSIC_ERA_PRESELECTED);
     expect(rememberedFocus(BRANDING_ROWS)).toBe("world-of-warcraft-classic/alliance");
-    expect(modal()!.textContent).not.toContain(FIRST_PLAY);
-    expect(branded(wizard)).toBeNull();
+    expect(preview()).toBe("data:image/png;base64,world-of-warcraft-classic/alliance/grid");
   });
 
-  test("A on another branding renames the shortcut, and the last page comes once Steam saved the name", async () => {
-    const { steam, fake, wizard } = await toBranding();
-    delete fake.answers["install.shortcut"];
+  test("the preview follows focus; a preview that can't be read says so and changes nothing", async () => {
+    const { fake } = await toBrandingPage({ ...running(), ...ARTWORK });
+
+    await focusBranding("battle-net/main");
+    expect(preview()).toBe("data:image/png;base64,battle-net/main/grid");
+
+    fake.answers["install.artwork"] = {
+      result: null,
+      error: { code: "artwork_vanished", message: "gone" },
+    };
+    await focusBranding("world-of-warcraft-forever/horde");
+    await settle();
+    expect(preview()).toBeNull();
+    expect(modal()!.textContent).toContain("No preview");
+    expect(brandingRows()).toEqual(CLASSIC_ERA_PRESELECTED);
+  });
+
+  test("A on another branding goes on to Start, which names it; Start creates the shortcut under it", async () => {
+    const { fake, log } = await toBrandingPage();
 
     await press("Battle.net");
 
-    expect(steam.calls[steam.calls.length - 1]).toBe(`SetShortcutName ${APP_ID} Battle.net`);
-    expect(modal()!.textContent).not.toContain(FIRST_PLAY);
-    await act(() => fake.next("install.shortcut").resolve({ shortcut: steam.saved.get(APP_ID)! }));
-
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
-    expect(branded(wizard)).toEqual({
-      appId: APP_ID,
-      branding: { branding: "battle-net", set: "main" },
+    expect(modal()!.textContent).toContain("4 of 4");
+    expect(startRow("Battle.net")).toBeDefined();
+    await press("Start");
+    expect(shortcutLog(log)).toEqual(["shortcut.create Battle.net"]);
+    expect(fake.paramsOf("install.run")[0]?.setup?.branding).toEqual({
+      branding: "battle-net",
+      set: "main",
     });
   });
 
-  test("A on the other faction of the same branding keeps the name and changes only the set", async () => {
-    const { steam, wizard } = await toBranding();
-    const before = steam.calls.length;
+  test("the other faction of the same branding keeps the name and changes only the set", async () => {
+    const { fake, log } = await toBrandingPage();
 
     await press("World of Warcraft Classic (Horde)");
+    expect(description(startRow("World of Warcraft Classic (Horde)")!)).toBe(
+      "Name and artwork in your library",
+    );
+    await press("Start");
 
-    expect(steam.calls.length).toBe(before);
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
-    expect(branded(wizard)).toEqual({
-      appId: APP_ID,
-      branding: { branding: "world-of-warcraft-classic", set: "horde" },
-    });
+    expect(shortcutLog(log)).toEqual(["shortcut.create World of Warcraft Classic"]);
+    expect(fake.paramsOf("install.run")).toEqual([
+      newRun({ branding: { branding: "world-of-warcraft-classic", set: "horde" } }),
+    ]);
   });
 
-  test("B keeps the preselection and goes on to the last page", async () => {
-    const { steam, wizard } = await toBranding();
-    const before = steam.calls.length;
+  test("B from Start comes back to the branding page with the pick kept; another client forgets it", async () => {
+    const { wizard } = await toBrandingPage();
+    await press("World of Warcraft Classic (Horde)");
 
     await pressB();
+    expect(brandingRows()[3]).toBe("World of Warcraft Classic (Horde) ✓");
 
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
-    expect(steam.calls.length).toBe(before);
-    expect(branded(wizard)).toEqual({
-      appId: APP_ID,
-      branding: { branding: "world-of-warcraft-classic", set: "alliance" },
-    });
-  });
-
-  test("a rename Steam refuses keeps the preselected name and says so once; the download goes on", async () => {
-    const { steam, wizard, fake, log } = await toBranding();
-    steam.refusesName = true;
-
-    await press("Battle.net");
-
-    expect(steam.saved.get(APP_ID)?.name).toBe("World of Warcraft Classic");
-    expect(description(startRow("Couldn't rename the shortcut")!)).toBe(
-      "It keeps the name World of Warcraft Classic.",
-    );
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
-    expect(branded(wizard)?.branding).toEqual({
-      branding: "world-of-warcraft-classic",
-      set: "alliance",
-    });
-    expect(log.some((line) => /install\.(cancel|pause|agentStop)/.test(line))).toBe(false);
-
-    // Once: the last page shown again doesn't repeat it.
     await pressB();
-    fake.answers["install.downloadState"] = { download: downloadStates.downloading() };
-    await openFromWidget(wizard);
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
-    expect(startRow("Couldn't rename the shortcut")).toBeUndefined();
-  });
-
-  test("a rename Steam never saves keeps the preselected name and says so too", async () => {
-    const { steam, fake, wizard } = await toBranding();
-    steam.saves = false;
-    const reads = fake.paramsOf("install.shortcut").length;
-
-    await press("Battle.net");
-
-    expect(fake.paramsOf("install.shortcut").length - reads).toBe(20);
-    expect(startRow("Couldn't rename the shortcut")).toBeDefined();
-    expect(branded(wizard)?.branding.branding).toBe("world-of-warcraft-classic");
-  });
-
-  test("closed on the branding page and opened again, it shows the branding page again", async () => {
-    const { fake, wizard } = await toBranding();
-    fake.answers["install.downloadState"] = { download: downloadStates.downloading() };
-
-    await act(async () =>
-      [...modalContainer.querySelectorAll("button")]
-        .find((b) => b.textContent === "Close")!
-        .click(),
-    );
-    expect(modal()).toBeNull();
-    await openFromWidget(wizard);
-
-    expect(brandingRows()).toEqual(CLASSIC_ERA_PRESELECTED);
+    await pressB();
+    await press("Retail");
+    expect(wizard.branding()).toEqual({ branding: "world-of-warcraft", set: "main" });
   });
 
   test("an existing Battle.net never sees the page: its shortcut keeps the player's name", async () => {
-    const { wizard, fake } = wizardOn(runningWith([OWN]));
+    const { wizard, fake, log } = wizardOn(runningWith([OWN]));
     await toBattleNetPage(wizard);
     await press("Battle.net");
-    await press("Start");
-    await engineRun(fake).end("started");
 
     expect(brandingRows()).toEqual([]);
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(modal()!.textContent).toContain("4 of 4");
+    await press("Start");
+    await engineRun(fake).end("started");
+    expect(shortcutLog(log)).toEqual([]);
   });
 });
 
@@ -2251,21 +2270,17 @@ describe("Try again and a re-attached run keep the branding (#408)", () => {
     newRun({ branding: { branding: "world-of-warcraft-classic", set: "horde" } }),
   );
 
-  test("a run re-attached after a reload keeps its set: the branding page preselects it", async () => {
-    const { wizard, fake } = wizardOn({
+  test("a run re-attached after a reload keeps its set: the shortcut gets that set's art once the download started", async () => {
+    const { wizard, fake, log } = wizardOn({
       ...running(),
       "install.runState": { run: HORDE_RUN.at("setup") },
     });
     await openFromWidget(wizard);
     await emitRun(fake, HORDE_RUN.ended("started"));
 
-    expect(brandingRows()[3]).toBe("World of Warcraft Classic (Horde) ✓");
-    expect(rememberedFocus(BRANDING_ROWS)).toBe("world-of-warcraft-classic/horde");
-    await pressB();
-    expect(branded(wizard)?.branding).toEqual({
-      branding: "world-of-warcraft-classic",
-      set: "horde",
-    });
+    expect(shortcutLog(log)).toEqual([
+      `shortcut.artwork ${APP_ID} world-of-warcraft-classic/horde`,
+    ]);
   });
 
   test("a re-attached run whose setup fails: Try again creates the shortcut under the run's branding and set", async () => {
@@ -2316,10 +2331,8 @@ const artworkSet = (calls: string[]) =>
     .map((call) => call.replace("SetCustomArtworkForApp ", ""));
 
 describe("Install WoW fills the shortcut's art from its branding's set (#410)", () => {
-  test("B keeps the preselection: the shortcut gets its set's grid, wide grid, hero, logo and icon", async () => {
-    const { steam, fake } = await toBranding({ ...running(), ...ARTWORK });
-
-    await pressB();
+  test("once the download started, the shortcut gets its set's grid, wide grid, hero, logo and icon", async () => {
+    const { steam, fake } = await toStarted({ ...running(), ...ARTWORK });
 
     expect(artworkSet(steam.calls)).toEqual([
       `${APP_ID} world-of-warcraft-classic/alliance/grid`,
@@ -2335,64 +2348,51 @@ describe("Install WoW fills the shortcut's art from its branding's set (#410)", 
     );
   });
 
-  test("no art before the branding is settled", async () => {
-    const { steam, fake } = await toBranding({ ...running(), ...ARTWORK });
+  test("no art before the download started: only the branding page's preview was read", async () => {
+    const { steam, fake } = await toStarted({ ...running(), ...ARTWORK }, { started: false });
 
-    expect(fake.paramsOf("install.artwork")).toEqual([]);
+    expect(fake.paramsOf("install.artwork")).toEqual([
+      { branding: CLASSIC_ALLIANCE, slot: "grid" },
+    ]);
     expect(fake.paramsOf("install.icon")).toEqual([]);
     expect(artworkSet(steam.calls)).toEqual([]);
   });
 
-  test("the other faction gets that faction's art", async () => {
-    const { steam } = await toBranding({ ...running(), ...ARTWORK });
-
-    await press("World of Warcraft Classic (Horde)");
-
-    expect(artworkSet(steam.calls)).toEqual([
+  test("the other faction gets that faction's art, and Battle.net's branding Battle.net's", async () => {
+    const horde = await toStarted(
+      { ...running(), ...ARTWORK },
+      { pick: "World of Warcraft Classic (Horde)" },
+    );
+    expect(artworkSet(horde.steam.calls)).toEqual([
       `${APP_ID} world-of-warcraft-classic/horde/grid`,
       `${APP_ID} world-of-warcraft-classic/horde/wideGrid`,
       `${APP_ID} world-of-warcraft-classic/horde/hero`,
       `${APP_ID} world-of-warcraft-classic/horde/logo`,
     ]);
-  });
-
-  test("another branding's art comes once the shortcut has its name; a refused rename keeps the preselection's art", async () => {
-    const renamed = await toBranding({ ...running(), ...ARTWORK });
-    await press("Battle.net");
-    expect(artworkSet(renamed.steam.calls)[0]).toBe(`${APP_ID} battle-net/main/grid`);
-    expect(
-      renamed.steam.calls.indexOf(`SetShortcutName ${APP_ID} Battle.net`) <
-        renamed.steam.calls.findIndex((call) => call.startsWith("SetCustomArtworkForApp")),
-    ).toBe(true);
     await act(async () => root.unmount());
-    await act(async () => modalRoot?.unmount());
     root = createRoot(container);
 
-    const refused = await toBranding({ ...running(), ...ARTWORK });
-    refused.steam.refusesName = true;
-    await press("Battle.net");
-    expect(artworkSet(refused.steam.calls)[0]).toBe(
-      `${APP_ID} world-of-warcraft-classic/alliance/grid`,
-    );
+    const battleNet = await toStarted({ ...running(), ...ARTWORK }, { pick: "Battle.net" });
+    expect(battleNet.steam.saved.get(APP_ID)?.name).toBe("Battle.net");
+    expect(artworkSet(battleNet.steam.calls)[0]).toBe(`${APP_ID} battle-net/main/grid`);
   });
 
-  test("art that fails keeps Steam's default and never touches the download or the last page", async () => {
-    const { steam, log } = await toBranding({
+  test("art that fails keeps Steam's default and never touches the download or the game page", async () => {
+    const { steam, log } = await toStarted({
       ...running(),
       "install.artwork": ({ slot }) =>
         slot === "hero"
           ? { result: null, error: { code: "artwork_vanished", message: "gone" } }
           : { result: { image: { slot, format: "png", base64: slot } }, error: null },
     });
-
-    await pressB();
+    await settle();
 
     expect(artworkSet(steam.calls)).toEqual([
       `${APP_ID} grid`,
       `${APP_ID} wideGrid`,
       `${APP_ID} logo`,
     ]);
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
+    expect(navigated).toEqual([`/library/app/${APP_ID}`]);
     expect(log.some((line) => /install\.(cancel|pause|agentStop)/.test(line))).toBe(false);
   });
 
@@ -2409,7 +2409,6 @@ describe("Install WoW fills the shortcut's art from its branding's set (#410)", 
     await press("Start");
     await engineRun(fake).end("started");
 
-    expect(modal()!.textContent).toContain(FIRST_PLAY);
     expect(fake.paramsOf("install.artwork")).toEqual([]);
     expect(fake.paramsOf("install.icon")).toEqual([]);
     expect(steamCalls).toEqual([]);

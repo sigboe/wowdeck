@@ -11,22 +11,19 @@
  * (ADR 0021): no Steam call touches it.
  *
  * What only Steam's client can do stays here (ADR 0021). For a new
- * Battle.net, Start creates its shortcut under the branding the engine
- * preselects for the client (install.clients) before the run, and removes
- * it when the run reports the setup failed, or never took it, also when
- * that report came while the frontend reloaded. Once the engine started the
- * download, the branding page lets the player pick another branding or
- * set; that pick settles the shortcut's branding (`settle`), and the
- * shortcut gets that set's art (shortcutArtwork); on a card, the card's
- * marker records it.
+ * Battle.net, Start creates its shortcut under the branding the player
+ * chose on the wizard's branding page before the run, and removes it when
+ * the run reports the setup failed, or never took it, also when that
+ * report came while the frontend reloaded. Once the engine started the
+ * download, the shortcut gets that branding's set's art (shortcutArtwork,
+ * `settle`); on a card, the card's marker records it.
  *
  * The view lives in module scope, outside the modal, so closing the modal
  * doesn't stop it (G4, P6). Nothing here waits on its own (A10). A
  * reopened wizard reads where things are from the engine
  * (`install.runState`, `install.downloadState`), never from a copy of its
- * own. The client's name and the branding page's preselection are the
- * engine's run's; before the engine answers, the name is the chosen
- * client's from install.clients.
+ * own. The client's name and the branding are the engine's run's; before
+ * the engine answers, the name is the chosen client's from install.clients.
  */
 
 import type {
@@ -54,6 +51,8 @@ export type InstallRunView =
    * `newBattleNet`: the run sets up a new Battle.net, rather than using one
    * already here; `adopts`: it adopts a card's own into the new shortcut
    * instead, so only the shortcut and getting it ready come first.
+   * `onCard`: the run sets up or uses a card's own Battle.net (ADR 0025),
+   * so the run page warns about lending the card.
    */
   | {
       phase: "running";
@@ -62,39 +61,23 @@ export type InstallRunView =
       newBattleNet: boolean;
       adopts: boolean;
       clientName: string;
+      onCard: boolean;
     }
   /**
-   * The engine downloads `versionUid`, named `clientName`, through the new
-   * Battle.net of shortcut `appId`, created under `preselected`: the
-   * branding page. `renaming`: the player picked another branding, and
-   * Steam is saving the shortcut's new name. `card`: the card the
-   * Battle.net is on (ADR 0025), whose name a rename may add; null for
-   * internal storage.
-   */
-  | {
-      phase: "branding";
-      versionUid: string;
-      clientName: string;
-      appId: number;
-      preselected: ShortcutBranding;
-      renaming: boolean;
-      card: SetupCard | null;
-    }
-  /**
-   * The engine downloads `versionUid` and follows it now. `branded`: the
-   * new shortcut and the branding it settled on; null when the run made
-   * none (an existing Battle.net, or a download the wizard found running).
-   * `keptName`: the name the shortcut kept because Steam didn't rename it,
-   * said once on the last page; null when nothing went wrong. `onCard`:
-   * the run set up or used a card's own Battle.net (ADR 0025), so the last
-   * page warns about lending the card; false for internal storage, another
-   * existing Battle.net or a download the wizard found running.
+   * The engine downloads `versionUid` and follows it now. `appId`: the
+   * Battle.net shortcut it downloads through, whose game page shows the
+   * download; null for a download the wizard found running. `branded`:
+   * the new shortcut and its branding; null when the run made none (an
+   * existing Battle.net, or a download the wizard found running).
+   * `onCard`: the run set up or used a card's own Battle.net (ADR 0025),
+   * so the page warns about lending the card; false for internal storage,
+   * another existing Battle.net or a download the wizard found running.
    */
   | {
       phase: "started";
       versionUid: string;
+      appId: number | null;
       branded: BrandedShortcut | null;
-      keptName: string | null;
       onCard: boolean;
     }
   /**
@@ -160,12 +143,6 @@ export interface InstallRunDeps {
     create(request: ShortcutRequest): Promise<ShortcutResult>;
     remove(appId: number): void;
   };
-  /**
-   * Rename shortcut `appId` through Steam and wait for Steam to save it
-   * (battleNetShortcut); a card's shortcut has the card's name after it.
-   * False when it didn't.
-   */
-  rename: (appId: number, name: string, card?: SetupCard) => Promise<boolean>;
   /** Set the art of `branding`'s set on shortcut `appId` (shortcutArtwork); a slot that fails keeps Steam's default. */
   artwork: (appId: number, branding: ShortcutBranding) => Promise<unknown>;
   /** Tell the player something the run's pages don't show (pluginToast). */
@@ -269,14 +246,7 @@ function retryOf(run: InstallRunState): RunRequest | null {
   };
 }
 
-export function createInstallRun({
-  rpc,
-  events,
-  shortcut,
-  rename,
-  artwork,
-  toast,
-}: InstallRunDeps) {
+export function createInstallRun({ rpc, events, shortcut, artwork, toast }: InstallRunDeps) {
   let view: InstallRunView = { phase: "idle" };
   /** The run the last Start or the followed run went for, so Try again starts it over. */
   let last: RunRequest | null = null;
@@ -332,10 +302,9 @@ export function createInstallRun({
   }
 
   /**
-   * Draw the engine's run (InstallRunState): its step while it runs, then
-   * the branding page (a new Battle.net) or the last page once the
-   * download started, the setup's failure, the start page's refusal, or
-   * the client download's handoff.
+   * Draw the engine's run (InstallRunState): its step while it runs, the
+   * started download (a new shortcut's branding settled), the setup's
+   * failure, the start page's refusal, or the client download's handoff.
    */
   async function show(run: InstallRunState): Promise<void> {
     const { versionUid } = run;
@@ -347,23 +316,16 @@ export function createInstallRun({
         newBattleNet: run.newBattleNet,
         adopts: run.adopts,
         clientName: run.clientName,
+        onCard: run.onCard,
       });
       return;
     }
     following = null;
-    // A new Battle.net's shortcut was created under a branding: the branding page starts from it.
+    // A new Battle.net's shortcut was created under the branding the player chose.
     if (run.ended === "started" && run.branding) {
-      set({
-        phase: "branding",
-        versionUid,
-        clientName: run.clientName,
-        appId: run.appId,
-        preselected: run.branding,
-        renaming: false,
-        card: run.card,
-      });
+      settle(versionUid, { appId: run.appId, branding: run.branding }, run.card);
     } else if (run.ended === "started") {
-      set({ phase: "started", versionUid, branded: null, keptName: null, onCard: run.onCard });
+      set({ phase: "started", versionUid, appId: run.appId, branded: null, onCard: run.onCard });
     } else if (run.ended === "handoff") {
       set({ phase: "handoff", appId: run.appId });
     } else if (run.ended === "setupFailed") {
@@ -434,6 +396,7 @@ export function createInstallRun({
         newBattleNet: false,
         adopts: false,
         clientName,
+        onCard: card !== null,
       });
       await runInEngine(battleNet, request);
       return;
@@ -445,6 +408,7 @@ export function createInstallRun({
       newBattleNet: true,
       adopts,
       clientName,
+      onCard: card !== null,
     });
     // One WoWDeck download at a time: with one under way, Start makes no shortcut.
     const other = await runningDownload();
@@ -473,26 +437,27 @@ export function createInstallRun({
     }
   }
 
-  /** A run under way: running, being read, or waiting on the branding page. */
+  /** A run under way: running, or being read. */
   function busy(): boolean {
-    return view.phase === "running" || view.phase === "checking" || view.phase === "branding";
+    return view.phase === "running" || view.phase === "checking";
   }
 
   /**
-   * The new shortcut's branding is settled: the last page, while the
+   * The new shortcut's download started: the started view, while the
    * shortcut gets its set's art (#410) in the background, and a card's
    * marker gets the branding (#419), so a machine that adopts the card
    * gives it the same look. Neither touches the download or the page when
    * it fails: the art keeps Steam's default, the marker its earlier pick,
    * and a toast says why the marker didn't take it.
    */
-  function settle(
-    versionUid: string,
-    branded: BrandedShortcut,
-    keptName: string | null,
-    card: SetupCard | null,
-  ): void {
-    set({ phase: "started", versionUid, branded, keptName, onCard: card !== null });
+  function settle(versionUid: string, branded: BrandedShortcut, card: SetupCard | null): void {
+    set({
+      phase: "started",
+      versionUid,
+      appId: branded.appId,
+      branded,
+      onCard: card !== null,
+    });
     void artwork(branded.appId, branded.branding).catch(() => undefined);
     if (card) {
       const couldnt = (why: string) => toast(`Couldn't save the branding on ${card.name}`, why);
@@ -542,8 +507,8 @@ export function createInstallRun({
         set({
           phase: "started",
           versionUid: download.versionUid,
+          appId: null,
           branded: null,
-          keptName: null,
           onCard: await startedOnCard(download),
         });
         return;
@@ -551,33 +516,7 @@ export function createInstallRun({
       set({ phase: "idle" });
     },
 
-    /**
-     * A on a branding page row: settle on `choice`. Another branding's name
-     * renames the shortcut first, and waits for Steam to save it; one Steam
-     * doesn't rename keeps the preselection, which the last page says. The
-     * other set of the same branding keeps the name: no Steam call.
-     */
-    async chooseBranding(choice: ShortcutBranding): Promise<void> {
-      if (view.phase !== "branding" || view.renaming) return;
-      const { versionUid, appId, preselected, card } = view;
-      const name = brandingName(choice);
-      if (name === brandingName(preselected)) {
-        settle(versionUid, { appId, branding: choice }, null, card);
-        return;
-      }
-      set({ ...view, renaming: true });
-      const renamed = await rename(appId, name, card ?? undefined);
-      if (renamed) settle(versionUid, { appId, branding: choice }, null, card);
-      else settle(versionUid, { appId, branding: preselected }, brandingName(preselected), card);
-    },
-
-    /** B on the branding page: keep the preselection. */
-    keepBranding(): void {
-      if (view.phase !== "branding" || view.renaming) return;
-      settle(view.versionUid, { appId: view.appId, branding: view.preselected }, null, view.card);
-    },
-
-    /** Forget a run that ended; one that runs, or waits for its branding, carries on. */
+    /** Forget a run that ended; one that runs carries on. */
     reset(): void {
       if (busy()) return;
       last = null;

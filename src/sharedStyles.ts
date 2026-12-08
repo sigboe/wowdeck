@@ -114,10 +114,22 @@ export function wowupModalStyleCss(): string {
  * the value Steam's focus scroller reads to keep a row clear of Decky's sticky
  * title (guide S21).
  */
+/**
+ * Install WoW's choice rows: each choice its own rounded row on Steam's
+ * faint white lift, 8 px apart (S10), so a list of choices reads as
+ * separate buttons rather than one grey block (owner, 2026-12-08). Our own
+ * wrapper class only (S3): Steam's Field inside keeps its own focus
+ * highlight, clipped to the rounded corners.
+ */
+export const WIZARD_CHOICE_CSS = `.wowdeck-choice {
+  border-radius: 4px; overflow: hidden; background: rgba(255,255,255,.06); margin-bottom: 8px;
+}
+`;
+
 export function wowdeckSharedStyleCss(): string {
   // The pane slot's motion, kept with the tab styles it belongs to.
   return `${QAM_MOTION_CSS}
-.wowdeck-tab {
+${WIZARD_CHOICE_CSS}.wowdeck-tab {
   display: flex; align-items: center; gap: 6px; height: 22px; padding: 6px 10px;
   position: relative; border-radius: 64px; white-space: nowrap; cursor: pointer;
   font-size: 12px; font-weight: bold; letter-spacing: .5px; text-transform: uppercase;

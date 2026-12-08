@@ -27,17 +27,22 @@ import { createKeyedResource, type KeyedResource } from "./keyedResource";
 import type { Rpc } from "./services/envelope";
 import { steamLocale, type SteamLocaleSource } from "./steamLocale";
 
+/** A branding and set as one key: the branding page's rows and `artworkPreview`. */
+export const brandingKey = (choice: ShortcutBranding): string => `${choice.branding}/${choice.set}`;
+
 /** The one key of each read here: there is one machine. */
 export const MACHINE_KEY = "machine";
 
 /**
  * The wizard's pages before Start, in order. "battleNet" shows only while
  * a Battle.net is already here and the location isn't a card (`steps`): a
- * card always gets its own Battle.net (ADR 0025). The step counter ("1 of 3")
- * counts the pages shown. Pages after Start (the run, branding, first
- * Play) follow the run (installRun.ts) and aren't counted.
+ * card always gets its own Battle.net (ADR 0025). "branding" shows only
+ * when Start creates a shortcut (a new Battle.net, or a card's found one):
+ * an existing Battle.net keeps the player's name. The step counter ("1 of
+ * 3") counts the pages shown. Pages after Start (the run, the started
+ * download) follow the run (installRun.ts) and aren't counted.
  */
-export const WIZARD_STEPS = ["client", "location", "battleNet", "start"] as const;
+export const WIZARD_STEPS = ["client", "location", "battleNet", "branding", "start"] as const;
 export type WizardStep = (typeof WIZARD_STEPS)[number];
 
 /**
@@ -62,6 +67,8 @@ export interface WizardState {
   battleNet: number | "new" | null;
   /** The WoW folder the player chose; null keeps the default. */
   wowFolder: WowFolderChoice | null;
+  /** The branding the player chose for a new shortcut; null keeps the preselection (`branding`). */
+  branding: ShortcutBranding | null;
   /** Why the player's last Custom pick was refused, in a player's words; null when it wasn't. */
   refusal: string | null;
 }
@@ -71,6 +78,7 @@ const FIRST_PAGE: WizardState = {
   client: null,
   battleNet: null,
   wowFolder: null,
+  branding: null,
   refusal: null,
 };
 
@@ -127,12 +135,6 @@ export interface InstallWowDeps {
   };
   /** Start Battle.net's shortcut through Steam (the handoff); false when Steam couldn't. */
   openBattleNet: (appId: number) => boolean;
-  /**
-   * Rename the shortcut Install WoW made through Steam, once Steam saved it;
-   * a card's has the card's name after it. False when it didn't (the
-   * branding page).
-   */
-  renameShortcut: (appId: number, name: string, card?: SetupCard) => Promise<boolean>;
   /** Give the shortcut Install WoW made its branding set's art (shortcutArtwork); never fails. */
   fillArtwork: (appId: number, branding: ShortcutBranding) => Promise<unknown>;
   /** What Steam says about the player's language and country. */
@@ -147,7 +149,6 @@ export function createInstallWow({
   clock,
   shortcut,
   openBattleNet,
-  renameShortcut,
   fillArtwork,
   steam,
   toast,
@@ -208,6 +209,31 @@ export function createInstallWow({
   });
 
   /**
+   * The branding page's preview of a set's grid artwork, as a data URL, by
+   * `brandingKey`: the same pinned image the shortcut gets (install.artwork).
+   * Data only, shown as an image (AGENTS.md rule 6).
+   */
+  const artworkPreview: KeyedResource<string> = createKeyedResource<string>({
+    async read(key) {
+      const [branding, set] = key.split("/") as [
+        ShortcutBranding["branding"],
+        ShortcutBranding["set"],
+      ];
+      const { result, error } = await rpc("install.artwork", {
+        branding: { branding, set },
+        slot: "grid",
+      });
+      if (error) throw new EngineRefusal(error.code, error.message);
+      if (!result) throw new Error("No answer");
+      const { format, base64 } = result.image;
+      return `data:image/${format === "jpg" ? "jpeg" : "png"};base64,${base64}`;
+    },
+    errorText: backendErrorMessage,
+    clock,
+    revalidateOnReturn: false,
+  });
+
+  /**
    * The Battle.nets already on this machine, a card's own left out by the
    * engine: Start's Battle.net path is known once they are. With none,
    * Start sets up a new one; with some, the Battle.net page offers them.
@@ -243,7 +269,6 @@ export function createInstallWow({
     rpc,
     events,
     shortcut,
-    rename: renameShortcut,
     artwork: fillArtwork,
     toast,
   });
@@ -326,8 +351,7 @@ export function createInstallWow({
    * one without the chosen client, else a new one. Null while WoWDeck
    * doesn't know which Battle.nets are here.
    */
-  function battleNetChoice(): BattleNetChoice | null {
-    const folder = chosenWowFolder();
+  function battleNetChoice(folder = chosenWowFolder()): BattleNetChoice | null {
     if (setupCard(folder)) {
       const onCard = folder!.battleNet;
       if (onCard?.kind === "own")
@@ -349,7 +373,23 @@ export function createInstallWow({
    */
   function steps(folder = chosenWowFolder()): WizardStep[] {
     const offered = (machineBattleNets()?.length ?? 0) > 0 && !setupCard(folder);
-    return WIZARD_STEPS.filter((step) => step !== "battleNet" || offered);
+    const named = battleNetChoice(folder)?.kind !== "existing";
+    return WIZARD_STEPS.filter(
+      (step) => (step !== "battleNet" || offered) && (step !== "branding" || named),
+    );
+  }
+
+  /**
+   * The branding Start creates a new shortcut under: the player's pick,
+   * else a card's found Battle.net's (its marker's), else the one the
+   * engine preselects for the client (install.clients). Null while the
+   * client isn't known.
+   */
+  function brandingChoice(): ShortcutBranding | null {
+    if (state.branding) return state.branding;
+    const battleNet = battleNetChoice();
+    if (battleNet?.kind === "found") return battleNet.branding;
+    return chosenClient()?.branding ?? null;
   }
 
   /** The page after `step`, with `folder` the location. */
@@ -371,12 +411,13 @@ export function createInstallWow({
     );
   }
 
-  return {
+  const api = {
     availability,
     clients,
     wowFolders,
     clientSize,
     battleNets,
+    artworkPreview,
     locale,
     run,
     room,
@@ -410,7 +451,7 @@ export function createInstallWow({
         versionUid: client.versionUid,
         folder: folder.folder,
         clientName: client.name,
-        branding: battleNet.kind === "found" ? battleNet.branding : client.branding,
+        branding: brandingChoice() ?? client.branding,
         lang: inferred.lang,
         region: inferred.region,
         battleNet: battleNet.kind === "existing" ? battleNet.appId : null,
@@ -429,9 +470,62 @@ export function createInstallWow({
 
     client: chosenClient,
 
-    /** A on a client: choose it and go on to the next page. */
+    /**
+     * A on a client: choose it and go on to the next page. Another client
+     * forgets the branding picked for the earlier one.
+     */
     chooseClient(versionUid: string): void {
-      set({ ...state, step: after("client"), client: versionUid });
+      const branding = versionUid === chosenClient()?.versionUid ? state.branding : null;
+      set({ ...state, step: after("client"), client: versionUid, branding });
+    },
+
+    /** The branding a new shortcut gets: the player's pick, else the preselection. */
+    branding: brandingChoice,
+
+    /** A on a branding and artwork set: choose it and go on to Start. */
+    chooseBranding(choice: ShortcutBranding): void {
+      set({ ...state, step: after("branding"), branding: choice });
+    },
+
+    /** Whether Next can take this page's checked choice (`next`). */
+    canNext(): boolean {
+      switch (state.step) {
+        case "client":
+          return chosenClient() !== null;
+        case "location": {
+          const folder = chosenWowFolder();
+          return folder !== null && room(folder) === "enough" && !refusal(folder);
+        }
+        case "battleNet":
+          return battleNetChoice() !== null;
+        case "branding":
+          return brandingChoice() !== null;
+        case "start":
+          return canStart();
+      }
+    },
+
+    /** Next: take this page's checked choice, as A on its row does; on the start page, Start. */
+    async next(): Promise<void> {
+      if (!api.canNext()) return;
+      switch (state.step) {
+        case "client":
+          api.chooseClient(chosenClient()!.versionUid);
+          return;
+        case "location":
+          api.chooseWowFolder(chosenWowFolder()!);
+          return;
+        case "battleNet": {
+          const battleNet = battleNetChoice()!;
+          api.chooseBattleNet(battleNet.kind === "existing" ? battleNet.appId : "new");
+          return;
+        }
+        case "branding":
+          api.chooseBranding(brandingChoice()!);
+          return;
+        case "start":
+          await api.start();
+      }
     },
 
     /**
@@ -462,7 +556,9 @@ export function createInstallWow({
         const existing = machineBattleNets()?.find((b) => b.appId === choice);
         if (!existing || hasClient(existing)) return;
       }
-      set({ ...state, step: after("battleNet"), battleNet: choice });
+      // The next page follows this choice: a new Battle.net gets the branding page.
+      state = { ...state, battleNet: choice };
+      set({ ...state, step: after("battleNet") });
     },
 
     /**
@@ -514,10 +610,12 @@ export function createInstallWow({
       battleNets.forget(MACHINE_KEY);
       locale.forget(MACHINE_KEY);
       clientSize.retainOnly([]);
+      artworkPreview.retainOnly([]);
       run.reset();
       set(FIRST_PAGE);
     },
   };
+  return api;
 }
 
 export type InstallWowStore = ReturnType<typeof createInstallWow>;
@@ -548,7 +646,6 @@ export const installWow = createInstallWow({
   clock: systemClock,
   shortcut: battleNetShortcut,
   openBattleNet: (appId) => battleNetShortcut.start(appId),
-  renameShortcut: (appId, name, card) => battleNetShortcut.rename(appId, name, card),
   fillArtwork: (appId, branding) => shortcutArtwork.fill(appId, branding),
   steam: steamLocale,
   toast: pluginToast,

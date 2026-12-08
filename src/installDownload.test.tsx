@@ -92,7 +92,6 @@ function widgetOn(
       remove: () => {},
     },
     openBattleNet: () => true,
-    renameShortcut: async () => true,
     fillArtwork: async () => undefined,
     steam: { read: async () => ({ language: "english", country: "US" }) },
     toast: () => {},

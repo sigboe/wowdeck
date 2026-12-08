@@ -325,17 +325,6 @@ describe("a card's Battle.net shortcut (ADR 0025)", () => {
     ]);
   });
 
-  test("a rename on the branding page keeps the card's name after the new branding's", async () => {
-    const { steam, shortcut } = cardShortcut(savedAs);
-
-    expect(await shortcut.rename(APP_ID, "World of Warcraft Classic", CARD)).toBe(true);
-    expect(await shortcut.rename(APP_ID, "World of Warcraft", CARD)).toBe(true);
-    expect(steam.calls.filter((c) => c[0] === "SetShortcutName")).toEqual([
-      ["SetShortcutName", APP_ID, "World of Warcraft Classic (WoWCard)"],
-      ["SetShortcutName", APP_ID, "World of Warcraft (WoWCard)"],
-    ]);
-  });
-
   test("a shortcut on internal storage keeps the branding's own name", async () => {
     const steam = fakeSteam();
     const fake = engineWith({ "install.shortcut": { shortcut: saved } });

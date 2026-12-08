@@ -633,8 +633,8 @@ Burning Crusade Anniversary, World of Warcraft: Forever and Battle.net. Each
 client preselects its own, and only a pick gives Battle.net. Each branding has
 one curated artwork set, except World of Warcraft Classic and World of
 Warcraft: Forever, which have two: Alliance and Horde. Alliance is preselected.
-The shortcut is created under the preselected branding. The player picks once,
-while the download already runs, and another branding renames the shortcut.
+The player picks once, on the wizard's branding page before Start, and the
+shortcut is created under that pick.
 A shortcut the player made keeps its name.
 _Avoid_: theme, skin, art pack
 

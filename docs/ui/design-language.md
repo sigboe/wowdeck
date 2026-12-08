@@ -64,7 +64,7 @@ settings modal colours its "Copying from <version>" section header
 
 **S9 [PROJECT] MUST** present an action in a modal or list as a whole-row
 `Field` (label, description, `onClick`, `focusable`), not as a free-standing
-button. Steam's settings are rows. Use focusable `DialogButton`s only in the
+button. Steam's settings are rows (a wizard's choices: S40). Use focusable `DialogButton`s only in the
 footer; buttons shown inside a row are for touch and are `focusable={false}`
 (S14). Two stacked `wowdeck-btn-row`s touched each other
 (0 px) on the backup modal; Steam's minimum between rows is 6.
@@ -711,6 +711,23 @@ text nodes (`updatesSectionNames.test.tsx`). Why: the
 icons mean the same thing everywhere, so players can tell what A does
 before they press it, and a screen reader or the focus hint can name the
 button (spec #183, stories 53 and 54).
+
+**S40 [PROJECT] MUST** build a wizard modal, one choice per page like
+Install WoW, with Back and Next in the footer and its choices as
+separate rows. Each choice is its own rounded row (`ChoiceRow`, class
+`.wowdeck-choice`, 8 px apart), and the chosen one carries Steam's green
+check. A on a choice takes it and moves on. Next (`DialogButtonPrimary`)
+takes the checked choice, so a preselected one needs only Next. The
+footer's left button is Cancel on the first page and Back after it.
+Lines that only inform (a summary, a run's steps, a hint) take no focus:
+A would do nothing on them. A page with nothing to choose focuses its
+primary button (Start, Try again, OK). A tip the player must act on later
+gets a coloured "Tip:" before one short sentence, shown while the player
+waits. Ask every choice before a long wait, never after it. This is the
+exception to S9 for wizards. Why: owner, 2026-12-08, on PR #383. Stacked
+`Field` rows read as one grey block, informational rows read as buttons
+that didn't work, a preselected choice had no way forward but A, and the
+grey paragraphs on the last page went unread.
 
 **Preview without a Deck.** Chromium can render Steam's real stylesheets against
 a static copy of the DOM: copy `css/sp.css` and `library.css`, wrap the markup in
