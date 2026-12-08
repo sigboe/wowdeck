@@ -28,7 +28,6 @@ const { FindWowWidget } = await import("./components/FindWowWidget");
 const { createInstallWow } = await import("./installWow");
 const { createInstallDownload } = await import("./installDownload");
 const { createCardsGettingReady } = await import("./cardsGettingReady");
-const { createBattleNetSetup } = await import("./battleNetSetup");
 const { createEventRouter } = await import("./engineLink");
 const { rememberFocus, rememberedFocus, forgetFocus } = await import("./focusMemory");
 const { QAM_VIEW } = await import("./qamState");
@@ -77,7 +76,6 @@ function widgetOn(
   const fake = createFakeEngine({
     "install.available": { available: true },
     "install.downloadState": { download },
-    "install.setupJob": { job: null },
     "install.runState": { run: null },
     ...answers,
   });
@@ -89,14 +87,10 @@ function widgetOn(
     rpc: fake.rpc,
     events: router,
     clock: createManualClock(),
-    setup: createBattleNetSetup({
-      rpc: fake.rpc,
-      events: router,
-      shortcut: {
-        create: async () => ({ ok: false, reason: "test" }) as never,
-        remove: () => {},
-      },
-    }),
+    shortcut: {
+      create: async () => ({ ok: false, error: "test" }),
+      remove: () => {},
+    },
     openBattleNet: () => true,
     renameShortcut: async () => true,
     fillArtwork: async () => undefined,

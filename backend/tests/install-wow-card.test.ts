@@ -322,16 +322,6 @@ describe("a card's Battle.net (install.setupBattleNet with a card)", () => {
     expect(e.record()).toBeUndefined();
   });
 
-  test("the job carries the card, so Try again and a re-attached view set it up on the same card", async () => {
-    const e = engine();
-
-    await e.setup();
-    const { job } = await e.job();
-    await e.done;
-
-    expect(job?.card).toEqual({ folder: WOW_FOLDER, name: "WoWCard" });
-  });
-
   test("a folder that isn't on a card is refused before anything starts", async () => {
     const e = engine();
 

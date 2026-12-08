@@ -26,3 +26,11 @@ We considered depending on another Decky plugin that adds non-Steam games,
 and rejected it. Players would need a second plugin, and WoWDeck would be
 coupled to how that plugin behaves. Steam's API is already reachable from
 our frontend.
+
+The install run (#441, 2026-12-08). The engine now sets up a new
+Battle.net inside its install run, but the shortcut still comes from the
+frontend, since only Steam's client can make or remove one. The wizard
+creates it before it starts the run and passes the run its app id. When
+the run reports that the setup failed, or never took the run, the wizard
+removes the shortcut, as it did when it ran the setup itself. A handoff
+keeps it, because Battle.net is set up in it.

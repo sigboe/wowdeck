@@ -258,41 +258,16 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
     expect(e.steps.slice(-2)).toEqual(["setup failed", "stop"]);
   });
 
-  test("the running setup is the engine's job, so a reopened view can re-attach", async () => {
+  test("the running setup is the engine's job: its shortcut, its step, and the language and region it runs in; what follows the setup is the install run's", async () => {
     const e = engine();
 
     expect((await e.job()).result).toEqual({ job: null });
-    await e.setup({ appId: APPID, lang: "frFR" });
-    // Started without a client download, so the job carries none.
-    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, lang: "frFR", region: null, download: null } });
+    await e.setup({ appId: APPID, lang: "frFR", region: "kr", branding: { branding: "world-of-warcraft-classic", set: "horde" } });
+    const { job } = (await e.job()).result as { job: Record<string, unknown> };
+    expect(job).toMatchObject({ appId: APPID, lang: "frFR", region: "kr" });
+    expect(Object.keys(job).sort()).toEqual(["appId", "lang", "region", "step"]);
     await e.done;
     expect((await e.job()).result).toEqual({ job: null });
-  });
-
-  test("the job carries the client download Start goes on with, so a view re-attached after a reload carries the run on", async () => {
-    const e = engine();
-    const download = { versionUid: "wow_classic_era", folder: "/home/deck/Games/World of Warcraft" };
-
-    await e.setup({ appId: APPID, lang: "enUS", region: "kr", download });
-    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, lang: "enUS", region: "kr", download } });
-    await e.done;
-  });
-
-  test("the job carries the branding the shortcut was created under, so Try again and a re-attached view keep its name and set", async () => {
-    const e = engine();
-    const branding = { branding: "world-of-warcraft-classic", set: "horde" };
-
-    await e.setup({ appId: APPID, branding });
-    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, branding } });
-    await e.done;
-  });
-
-  test("a setup started without a branding carries none", async () => {
-    const e = engine();
-
-    await e.setup({ appId: APPID });
-    expect((await e.job()).result).toMatchObject({ job: { appId: APPID, branding: null } });
-    await e.done;
   });
 
   test("a branding or set the catalogue doesn't have is refused before anything starts", async () => {
@@ -304,16 +279,6 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
       "battle-net",
     ]) {
       const answer = await e.setup({ appId: APPID, branding });
-      expect(answer.result).toMatchObject({ error: { code: "invalid_request" } });
-    }
-    expect((await e.job()).result).toEqual({ job: null });
-  });
-
-  test("a download that isn't a version UID and an absolute folder is refused before anything starts", async () => {
-    const e = engine();
-
-    for (const download of [{ versionUid: "wow_classic_era", folder: "Games" }, { versionUid: 3, folder: "/home/deck" }, "wow"]) {
-      const answer = await e.setup({ appId: APPID, download });
       expect(answer.result).toMatchObject({ error: { code: "invalid_request" } });
     }
     expect((await e.job()).result).toEqual({ job: null });

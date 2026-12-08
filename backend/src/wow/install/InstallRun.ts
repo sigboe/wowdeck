@@ -1,21 +1,25 @@
 /**
  * WoWDeck's install run, engine side (GLOSSARY: Install run): Install
- * WoW's Start with an existing Battle.net as one engine operation
- * (install.run). It registers the Battle.net, starts the Agent helper,
- * reads the client's install form, picks the client's language and starts
- * the client download, in that order, publishing its state at every step
+ * WoW's Start as one engine operation (install.run). For a new Battle.net
+ * it first sets Battle.net up in the shortcut the frontend created; then it
+ * registers the Battle.net, starts the Agent helper, reads the client's
+ * install form, picks the client's language and starts the client
+ * download, in that order, publishing its state at every step
  * (`install.run`), so a reopened wizard or a reloaded frontend reads where
  * it stands (install.runState). Once the download started, the client
  * download is the state.
  *
- * A step that fails ends the run in the client download's handoff (ADR
- * 0022), the one every view shows: the helper is stopped first when the
- * failure left it running, then the download is handed off, unless the
- * download's own start already did. The run is saved while it runs, so
- * an engine restarted mid-run (a plugin reload) carries it on at its start
- * from the Agent step; its Agent start stops the helper the earlier engine
- * left (#433). One that reached the download is over: the restored client
- * download carries on.
+ * A failed setup ends the run "setupFailed": the setup removed its prefix,
+ * and there is no Battle.net to hand off to. A step after it that fails
+ * ends the run in the client download's handoff (ADR 0022), the one every
+ * view shows: the helper is stopped first when the failure left it
+ * running, then the download is handed off, unless the download's own
+ * start already did. The run is saved while it runs (SavedRun), so an
+ * engine restarted mid-run (a plugin reload) carries it on: mid-setup, the
+ * setup starts again over what the earlier one left; past it, from the
+ * Agent step, whose start stops the helper the earlier engine left (#433).
+ * One that reached the download is over: the restored client download
+ * carries on.
  *
  * The steps are InstallWow's own (RunSteps): the run sequences them and
  * owns no Agent state.
@@ -29,13 +33,31 @@ import type {
   InstallRunRequest,
   InstallRunState,
   InstallRunStep,
+  InstallStep,
+  NewBattleNet,
   PlayOwner,
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
-import { preselectedBranding } from "./Brandings";
+import { isShortcutBranding, preselectedBranding } from "./Brandings";
 import { clientLanguage } from "./ClientLanguage";
 import { asEngineError, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import { isBlizzardRegion, isFolder, isRecord, isShortcutAppId, LOCALE } from "./Shapes";
+
+/**
+ * The run under way as the engine's state file keeps it (StateStore
+ * `installWowRun`): its request, and `setUp` once its new Battle.net's
+ * setup finished, so a restart goes on from the Agent step rather than
+ * setting it up again.
+ */
+export type SavedRun = InstallRunRequest & { setUp?: true };
+
+/** A new Battle.net's setup as the run asks for it (RunSteps.setUp). */
+export interface RunSetup extends NewBattleNet {
+  lang: string;
+  region: BlizzardRegion;
+  /** An earlier engine's setup of it was cut short: stop what it left running and remove its prefix first. */
+  again: boolean;
+}
 
 /** A client download the run asks for: the client, the WoW folder, the Battle.net. */
 export interface RunDownload {
@@ -46,6 +68,12 @@ export interface RunDownload {
 
 /** InstallWow's steps the run takes, each as its own method does it. */
 export interface RunSteps {
+  /**
+   * Set up a new Battle.net in shortcut `appId`'s prefix, as
+   * install.setupBattleNet does, reporting each setup step to `onStep`;
+   * throws the failed step's error once the setup removed its prefix.
+   */
+  setUp(appId: number, setup: RunSetup, onStep: (step: InstallStep) => void): Promise<void>;
   useBattleNet(appId: number): Promise<unknown>;
   agentStart(appId: number): Promise<unknown>;
   form(versionUid: string, folder: string, region: BlizzardRegion): Promise<{ form: InstallForm }>;
@@ -71,7 +99,7 @@ export interface InstallRunDeps {
    * `installWowRun`) from its start until it ends, so an engine restart
    * carries it on. Absent: kept in memory only.
    */
-  saved?: { load(): InstallRunRequest | null; save(run: InstallRunRequest | null): void };
+  saved?: { load(): SavedRun | null; save(run: SavedRun | null): void };
 }
 
 export class InstallRun {
@@ -101,7 +129,7 @@ export class InstallRun {
     } else {
       this.deps.saved?.save(checked);
       this.#publish();
-      void this.#carry(checked.lang, checked.region);
+      void this.#carry(checked, false);
     }
     return this.state() as { run: InstallRunState };
   }
@@ -119,18 +147,28 @@ export class InstallRun {
       log({ run: "restore", outcome: "download_running" });
       return;
     }
-    this.#run = newRun(saved, this.deps.onCard(saved.battleNet));
-    log({ run: "restore", outcome: "carried_on" });
+    const setUp = saved.setUp === true;
+    this.#run = newRun(saved, this.deps.onCard(saved.battleNet) || saved.setup?.card !== undefined);
+    if (setUp) this.#run = runAt(this.#run, "agent");
+    log({ run: "restore", outcome: "carried_on", setUp });
     this.#publish();
-    void this.#carry(saved.lang, saved.region);
+    void this.#carry(saved, saved.setup !== undefined && !setUp);
   }
 
-  async #carry(lang: string, region: BlizzardRegion): Promise<void> {
+  /**
+   * Run the steps from where the run is: a new Battle.net's setup first
+   * (`again`: an earlier engine's setup was cut short), then the Agent
+   * step on.
+   */
+  async #carry(request: SavedRun, again: boolean): Promise<void> {
+    const { lang, region } = request;
     const { appId, versionUid, folder } = this.#run!;
+    if (request.setup && !request.setUp && !(await this.#setUp(request, request.setup, again))) return;
     let helperStarted = false;
     /** The download as it was before install.download, once the run asked for it. */
     let asked: { mark: unknown } | null = null;
     try {
+      this.#step("agent");
       await this.steps.useBattleNet(appId);
       await this.steps.agentStart(appId);
       helperStarted = true;
@@ -154,13 +192,34 @@ export class InstallRun {
     }
   }
 
+  /**
+   * The new Battle.net's setup, each of its steps published. Once it is
+   * set up, the saved run says so; a setup that fails ends the run
+   * "setupFailed" with its error. False when it failed.
+   */
+  async #setUp(request: SavedRun, setup: NewBattleNet, again: boolean): Promise<boolean> {
+    const { lang, region, battleNet } = request;
+    try {
+      await this.steps.setUp(battleNet, { ...setup, lang, region, again }, (step) => this.#step(step));
+    } catch (err) {
+      const error = asEngineError(err);
+      log({ run: "setupFailed", step: this.#run!.step, code: error.code });
+      this.#end("setupFailed", { code: error.code, message: error.message });
+      return false;
+    }
+    this.deps.saved?.save({ ...request, setUp: true });
+    return true;
+  }
+
+  /** The run moved on to `step`; published unless it is there already. */
   #step(step: InstallRunStep): void {
+    if (this.#run!.step === step) return;
     this.#run = runAt(this.#run!, step);
     this.#publish();
   }
 
-  #end(ended: InstallRunEnd): void {
-    this.#run = runEnded(this.#run!, ended);
+  #end(ended: InstallRunEnd, error: InstallRunState["error"] = null): void {
+    this.#run = runEnded(this.#run!, ended, error);
     this.deps.saved?.save(null);
     log({ run: ended, step: this.#run.step });
     this.#publish();
@@ -172,21 +231,30 @@ export class InstallRun {
 }
 
 /**
- * A run's first state, for an installable client's request: on the Agent
- * step, with the client's name and the branding it preselects. Pure, so
- * the frontend's tests build the states the engine sends from it.
+ * A run's first state, for an installable client's request: on the
+ * setup's first step for a new Battle.net, else on the Agent step, with
+ * the client's name and the branding the shortcut was created under (or
+ * the one the client preselects). `onCard`: the Battle.net is a card's own
+ * (a new one on a card is). Pure, so the frontend's tests build the states
+ * the engine sends from it.
  */
 export function newRun(request: InstallRunRequest, onCard: boolean): InstallRunState {
   const client = installableClient(request.versionUid);
+  const { setup } = request;
   return {
     appId: request.battleNet,
     versionUid: request.versionUid,
     clientName: client.shortName,
     folder: request.folder,
-    branding: preselectedBranding(request.versionUid),
-    onCard,
-    step: "agent",
+    lang: request.lang,
+    region: request.region,
+    branding: setup ? { ...setup.branding } : preselectedBranding(request.versionUid),
+    newBattleNet: setup !== undefined,
+    card: setup?.card ? { ...setup.card } : null,
+    onCard: onCard || setup?.card !== undefined,
+    step: setup ? "shortcut" : "agent",
     ended: null,
+    error: null,
   };
 }
 
@@ -195,17 +263,22 @@ export function runAt(run: InstallRunState, step: InstallRunStep): InstallRunSta
   return { ...run, step };
 }
 
-/** The run ended (InstallRunEnd), on the step it was on. */
-export function runEnded(run: InstallRunState, ended: InstallRunEnd): InstallRunState {
-  return { ...run, ended };
+/** The run ended (InstallRunEnd), on the step it was on; `error` says why a setup failed. */
+export function runEnded(
+  run: InstallRunState,
+  ended: InstallRunEnd,
+  error: InstallRunState["error"] = null,
+): InstallRunState {
+  return { ...run, ended, error };
 }
 
-/** A saved run's request as StateStore reads it back; null when anything in it is off. */
-export function readSavedRun(stored: unknown): InstallRunRequest | null {
+/** A saved run as StateStore reads it back; null when anything in it is off. */
+export function readSavedRun(stored: unknown): SavedRun | null {
   try {
     const request = runRequest(stored);
     installableClient(request.versionUid);
-    return request;
+    const setUp = isRecord(stored) && stored.setUp === true && request.setup !== undefined;
+    return setUp ? { ...request, setUp } : request;
   } catch {
     return null;
   }
@@ -219,5 +292,20 @@ function runRequest(request: unknown): InstallRunRequest {
   if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
   if (typeof lang !== "string" || !LOCALE.test(lang)) throw new EngineError("invalid_request", "Not a Blizzard locale");
   if (!isBlizzardRegion(region)) throw new EngineError("invalid_request", "Not a region Install WoW sets up for");
-  return { versionUid: versionUid as string, folder, lang, region, battleNet };
+  const checked: InstallRunRequest = { versionUid: versionUid as string, folder, lang, region, battleNet };
+  if (request.setup !== undefined) checked.setup = newBattleNet(request.setup);
+  return checked;
+}
+
+/** install.run's `setup`, checked; throws "invalid_request" naming what is off. */
+function newBattleNet(setup: unknown): NewBattleNet {
+  if (!isRecord(setup) || !isShortcutBranding(setup.branding)) {
+    throw new EngineError("invalid_request", "Not a branding and one of its artwork sets");
+  }
+  const { branding, card } = setup;
+  if (card === undefined) return { branding: { branding: branding.branding, set: branding.set } };
+  if (!isRecord(card) || !isFolder(card.folder) || typeof card.name !== "string" || card.name === "") {
+    throw new EngineError("invalid_request", "Not a card's WoW folder and name");
+  }
+  return { branding: { branding: branding.branding, set: branding.set }, card: { folder: card.folder, name: card.name } };
 }

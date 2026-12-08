@@ -96,3 +96,8 @@ whole install into an existing Battle.net (install.run). When a step before
 the download fails, it stops the helper and ends the client download in the
 handoff, with nothing removed. Every view shows that handoff, as it shows
 any other.
+
+A new Battle.net's setup joined the install run (#441, 2026-12-08). A
+setup that fails isn't a handoff, because no Battle.net exists to hand
+off to. The run ends with the setup's error, the engine removes the
+half-made prefix, and the wizard offers Try again.

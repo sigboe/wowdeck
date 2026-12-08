@@ -36,7 +36,7 @@ import { STEAM, STEAM_FONT, descriptionStyle } from "../steamTheme";
 import { formatBytes } from "../text";
 import { useResource } from "../useResource";
 import { openFolderPicker } from "./addWowFolderUi";
-import { SETUP_STEPS, StepRows } from "./BattleNetSetupView";
+import { SETUP_STEPS, StepRows } from "./StepRows";
 import { FactLine } from "./FactLine";
 import { RowGlyph } from "./RowGlyph";
 import { ScrollBuffer } from "./ScrollBuffer";
@@ -646,28 +646,28 @@ function HandoffPage({
  * The run after Start: Battle.net's setup steps (none for an existing
  * Battle.net), then the run's own, the current one working.
  */
-function RunPage({ wizard, run }: { wizard: InstallWowStore; run: InstallRunView }) {
-  const setupView = useSyncExternalStore(wizard.setup.subscribe, wizard.setup.get);
+function RunPage({
+  wizard,
+  run,
+}: {
+  wizard: InstallWowStore;
+  run: Extract<InstallRunView, { phase: "running" }>;
+}) {
+  const setupSteps = run.newBattleNet ? SETUP_STEPS : [];
   // Start's row is gone: focus the first step rather than whichever row
   // took its place (DEVICE kaptan 2026-12-03). It stays there as steps move (S26).
-  const setsUp = run.phase !== "running" || run.newBattleNet;
-  const setupSteps = setsUp ? SETUP_STEPS : [];
   useEffect(() => {
-    requestFocus(RUN_ROWS, setsUp ? SETUP_STEPS[0]![0] : "agent");
+    requestFocus(RUN_ROWS, run.newBattleNet ? SETUP_STEPS[0]![0] : "agent");
   }, []);
   // The run's own client: a reopened wizard starts afresh, with no choice of its own.
-  const listed = useClientName(wizard, run.phase === "running" ? run.versionUid : null);
-  const client = (run.phase === "running" && run.clientName) || listed;
+  const listed = useClientName(wizard, run.versionUid);
+  const client = run.clientName || listed;
   const steps: [string, string][] = [
     ...setupSteps,
     ["agent", "Start Blizzard's downloader"],
     ["download", `Start downloading ${client}`],
   ];
-  const step = run.phase === "running" ? run.step : "download";
-  const current =
-    step === "battleNet"
-      ? SETUP_STEPS.findIndex(([s]) => setupView.phase === "running" && s === setupView.step)
-      : steps.findIndex(([s]) => s === (step === "form" ? "download" : step));
+  const current = steps.findIndex(([s]) => s === (run.step === "form" ? "download" : run.step));
   return <StepRows steps={steps} current={Math.max(current, 0)} focusView={RUN_ROWS} />;
 }
 
@@ -881,7 +881,7 @@ export function InstallWowModal({
     body = <SetupFailedPage wizard={wizard} reason={run.reason} />;
   else if (run.phase === "handoff")
     body = <HandoffPage wizard={wizard} appId={run.appId} close={closeModal} />;
-  else if (afterStart) body = <RunPage wizard={wizard} run={run} />;
+  else if (run.phase === "running") body = <RunPage wizard={wizard} run={run} />;
   else body = Page && <Page wizard={wizard} />;
 
   return (

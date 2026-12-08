@@ -5,7 +5,7 @@
 
 import { join } from "node:path";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
-import type { InstallRunRequest, PluginSettings } from "../../api/contracts";
+import type { PluginSettings } from "../../api/contracts";
 import { defaultSettings, hasLegacySteamSettings, migrateLegacySteamSettings, normalizeStoredSettings } from "./settings";
 import type { RemovedInstallation, WowAddon, WowInstallation } from "../models";
 import { detectedSteamGames } from "../installation/LinkedGames";
@@ -13,7 +13,7 @@ import { AddonRecords, type AddonCommitEvidence, type AddonRecordsState, normali
 import { realStageFs, type FsStage, type StageFs } from "../fs/StageFs";
 import { UNREADABLE_STATE_MARKER } from "../addons/TransactionMarker";
 import { readSavedDownload, type SavedDownload } from "../install/ClientDownload";
-import { readSavedRun } from "../install/InstallRun";
+import { readSavedRun, type SavedRun } from "../install/InstallRun";
 import { type LeftClient, readLeftClients } from "../install/LeftClients";
 import type { FolderMove } from "../cards/Cards";
 import { isShortcutAppId } from "../install/Shapes";
@@ -82,9 +82,9 @@ export interface EngineState {
   installWowLeftClients?: LeftClient[];
   /**
    * Install WoW's install run while it runs, before its download starts
-   * (InstallRun): an engine restart carries it on. Absent when none runs.
+   * (InstallRun, SavedRun): an engine restart carries it on. Absent when none runs.
    */
-  installWowRun?: InstallRunRequest;
+  installWowRun?: SavedRun;
 }
 
 /** A WoW folder Install WoW downloaded into, and its Battle.net shortcut (EngineState.installWowFolders). */
@@ -330,13 +330,13 @@ export class StateStore {
   }
 
   /** Install WoW's saved install run (EngineState.installWowRun), or null. */
-  installWowRun(): InstallRunRequest | null {
+  installWowRun(): SavedRun | null {
     const saved = this.load().installWowRun;
     return saved ? structuredClone(saved) : null;
   }
 
   /** Save the install run, or clear it with null; written at once. */
-  setInstallWowRun(run: InstallRunRequest | null): void {
+  setInstallWowRun(run: SavedRun | null): void {
     const state = this.load();
     if (run) state.installWowRun = structuredClone(run);
     else delete state.installWowRun;
