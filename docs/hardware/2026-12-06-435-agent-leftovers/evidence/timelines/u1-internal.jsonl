@@ -1,0 +1,14 @@
+{"t":"11:35:14.014","start":"/home/sigurdb/project/wowdeck-435/.scratch/kt/uninst.mjs"}
+{"t":"11:35:14.333","useBattleNet":{"appId":2559571446}}
+{"t":"11:35:21.642","agentStart":{"appId":2559571446},"ms":7309}
+{"t":"11:35:29.956","before":"404 {}"}
+{"t":"11:35:30.259","uninstall":"200 { \"error\": 2421 }"}
+{"t":"11:35:45.567","uninstallState":"404 {}"}
+{"t":"11:35:48.140","agentStop":{"appId":2559571446},"ms":33807}
+{"t":"11:35:55.705","agentStart2":{"appId":2559571446},"ms":7563}
+{"t":"11:36:16.115","uninstallState2":"404 {}"}
+{"t":"11:36:16.411","uninstallAgain":"200 { \"error\": 2421 }"}
+{"t":"11:36:18.972","agentStop2":{"appId":2559571446}}
+{"t":"11:36:22.149","snap":"u1-internal-after","rc":0}
+{"t":"11:36:22.732","procs":["wine-procs-done"]}
+{"t":"11:36:22.922","engineLog":["[2026-12-06 11:35:21,638][INFO]: [engine] {\"component\":\"install\",\"agent\":\"ready\"}","[2026-12-06 11:35:48,136][INFO]: [engine] {\"component\":\"install\",\"agent\":\"stopped\"}","[2026-12-06 11:35:55,700][INFO]: [engine] {\"component\":\"install\",\"agent\":\"ready\"}","[2026-12-06 11:36:18,968][INFO]: [engine] {\"component\":\"install\",\"agent\":\"stopped\"}"]}

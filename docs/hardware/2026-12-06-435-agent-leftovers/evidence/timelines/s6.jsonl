@@ -1,0 +1,10 @@
+{"t":"11:32:27.655","start":"/home/sigurdb/project/wowdeck-435/.scratch/kt/t3a.mjs"}
+{"t":"11:32:27.972","useBattleNet":{"appId":2811602936}}
+{"t":"11:33:54.867","agentStart":{"appId":2811602936},"ms":87016}
+{"t":"resumed+3s","update":"404 {}","install":"404 {}"}
+{"t":"11:34:00.420","snap":"s6-resumed","rc":0}
+{"t":"resumed+4s","update":"404 {}","install":"404 {}"}
+{"t":"11:34:11.819","procs":["630824\tpython3\t","630829\tsteam.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","630831\twineserver\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","630835\tservices.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","630838\twinedevice.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","630848\tplugplay.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","630854\tsvchost.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","630861\twinedevice.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","630878\tcscript.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","630880\tconhost.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","630882\texplorer.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","630912\trpcss.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","630926\ttabtip.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ ","630932\tAgent.exe\tWINEPREFIX=/run/media/sigurdb/WoWCard/WoWDeck/prefix/pfx/ "," 630831 wineserver      /home/sigurdb/.local/share/Steam/steamapps/common/Proton - Experimental/files/lib/wine/../../bin/wineserver"," 630932 Agent.exe       C:\\ProgramData\\Battle.net\\Agent\\Agent.9886\\Agent.exe --internalclienttools","wine-procs-done"]}
+{"t":"11:34:17.214","agentStop":{"appId":2811602936},"ms":5395}
+{"t":"11:34:19.815","procs":["wine-procs-done"]}
+{"t":"11:34:20.030","engineLog":["[2026-12-06 11:33:54,861][INFO]: [engine] {\"component\":\"install\",\"agent\":\"ready\"}","[2026-12-06 11:34:17,208][INFO]: [engine] {\"component\":\"install\",\"agent\":\"stopped\"}"]}
