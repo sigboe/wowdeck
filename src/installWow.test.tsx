@@ -1282,7 +1282,7 @@ describe("A second Install WoW onto a card uses the card's Battle.net (#419, #44
     await press("Start");
 
     expect(modal()!.textContent).toContain(
-      "That Battle.net already has this WoW version. Go back and choose another location.",
+      "Already has Classic Era. Go back and choose another location.",
     );
   });
 

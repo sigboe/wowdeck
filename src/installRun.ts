@@ -31,6 +31,7 @@
 
 import type {
   BlizzardRegion,
+  CardRefusal,
   InstallDownload,
   InstallRunState,
   InstallRunStep,
@@ -191,13 +192,34 @@ const SETUP_REASONS: Record<string, string> = {
   not_adoptable: "Couldn't add the Battle.net on the card to Steam.",
 };
 
-/** Why the engine didn't take a run, in a player's words (C05, C06); others read as the engine said. */
-const RUN_REFUSALS: Record<string, string> = {
-  has_client: "That Battle.net already has this WoW version. Go back and choose another location.",
-  card_battle_net: "The card's Battle.net changed. Go back and choose the location again.",
-  not_writable: "The Battle.net on the card belongs to another user.",
-  unknown_battle_net: "The card has a Battle.net WoWDeck didn't set up.",
-};
+/**
+ * Why a location's Battle.net can't take the client named `client`
+ * (CardRefusal, #442), as its row on the location page says it and the
+ * start page repeats it when the engine refuses the run (C05).
+ */
+export function refusalText(refused: CardRefusal, client: string | undefined): string {
+  switch (refused) {
+    case "has_client":
+      return `Already has ${client ?? "this WoW client"}`;
+    case "not_writable":
+      return "Its Battle.net belongs to another user";
+    case "unknown_battle_net":
+      return "Has a Battle.net WoWDeck didn't set up";
+  }
+}
+
+function isCardRefusal(code: string): code is CardRefusal {
+  return code === "has_client" || code === "not_writable" || code === "unknown_battle_net";
+}
+
+/** Why the engine didn't take a run of `client`, in a player's words (C05, C06); null for a reason the engine words itself. */
+function runRefusal(code: string, client: string): string | null {
+  if (code === "card_battle_net") {
+    return "The card's Battle.net changed. Go back and choose the location again.";
+  }
+  if (!isCardRefusal(code)) return null;
+  return `${refusalText(code, client)}. Go back and choose another location.`;
+}
 
 function setupReason(error: { code: string; message: string } | null): string {
   if (!error) return SETUP_REASONS.setup_failed!;
@@ -368,7 +390,7 @@ export function createInstallRun({
    */
   async function runInEngine(
     battleNet: number,
-    { versionUid, folder, lang, region }: RunRequest,
+    { versionUid, clientName, folder, lang, region }: RunRequest,
     setup?: NewBattleNet,
   ): Promise<void> {
     const asked = { heard: false };
@@ -393,7 +415,8 @@ export function createInstallRun({
         await follow(other);
         return;
       }
-      const reason = (e instanceof RunRefusal && RUN_REFUSALS[e.code]) || backendErrorMessage(e);
+      const reason =
+        (e instanceof RunRefusal && runRefusal(e.code, clientName)) || backendErrorMessage(e);
       set({ phase: "unstarted", reason });
       return;
     }

@@ -12,10 +12,9 @@ import {
   Spinner,
 } from "@decky/ui";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { InstallRunView } from "../installRun";
+import { refusalText, type InstallRunView } from "../installRun";
 import { FaCheck } from "react-icons/fa";
 import type {
-  CardRefusal,
   ExistingBattleNet,
   ShortcutBranding,
   WowFolderChoice,
@@ -309,18 +308,6 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
   );
 }
 
-/** Why a card's WoW folder can't take the client, as its row says (C05). */
-function refusalText(refused: CardRefusal, client: string | undefined): string {
-  switch (refused) {
-    case "has_client":
-      return `Already has ${client ?? "this WoW client"}`;
-    case "not_writable":
-      return "Its Battle.net belongs to another user";
-    case "unknown_battle_net":
-      return "Has a Battle.net WoWDeck didn't set up";
-  }
-}
-
 /** The Battle.net page's rows' focus memory, by appid (and NEW_ROW). */
 export const BATTLE_NET_ROWS = "installWow.battleNet";
 const NEW_ROW = "new";
@@ -328,7 +315,7 @@ const NEW_ROW = "new";
 /** What an existing Battle.net row says: it can be used, or why not. */
 function battleNetFacts(wizard: InstallWowStore, battleNet: ExistingBattleNet): string {
   return wizard.hasClient(battleNet)
-    ? `Already has ${wizard.client()?.name ?? "this WoW client"}`
+    ? refusalText("has_client", wizard.client()?.name)
     : "Use the Battle.net you have";
 }
 
