@@ -1,30 +1,36 @@
 /**
- * Install WoW's run after Start (GLOSSARY: Install WoW): set up a new
- * Battle.net (battleNetSetup), or register the player's existing one
- * (`install.useBattleNet`), start the Agent helper in its prefix, read the
- * client's install form for the WoW folder, then start the client download
- * (`install.download`). Once the engine took the download, the engine
- * follows it; the run is done. An existing Battle.net's shortcut is left as
- * the player made it (ADR 0021): no Steam call touches it.
+ * Install WoW's run after Start (GLOSSARY: Install WoW, Install run).
  *
- * A new Battle.net's shortcut is created under the branding the client
- * preselects (Brandings.ts). Once the engine took the download, the
- * branding page lets the player pick another branding or set; that pick
- * settles the shortcut's branding (`settle`), and the shortcut gets that
- * set's art (shortcutArtwork); on a card, the card's marker records it. An
- * existing Battle.net, a card's own included, gets none.
+ * With an existing Battle.net, the engine runs the whole install from one
+ * call (`install.run`): it registers the Battle.net, starts the Agent
+ * helper, reads the install form, picks the client's language and starts
+ * the client download, and publishes where it is (`install.run`). This view
+ * only draws that state; a failure is the client download's handoff, which
+ * the engine keeps and every view shows. An existing Battle.net's shortcut
+ * is left as the player made it (ADR 0021): no Steam call touches it.
+ *
+ * A new Battle.net is still sequenced here: set it up (battleNetSetup),
+ * then start the Agent helper in its prefix, read the client's install
+ * form for the WoW folder and start the client download
+ * (`install.download`), until that path runs through the engine too. Its
+ * shortcut is created under the branding the client preselects
+ * (Brandings.ts). Once the engine took the download, the branding page
+ * lets the player pick another branding or set; that pick settles the
+ * shortcut's branding (`settle`), and the shortcut gets that set's art
+ * (shortcutArtwork); on a card, the card's marker records it.
  *
  * The run lives in module scope, outside the modal, so closing the modal
  * doesn't stop it (G4, P6). Each step is one engine call or job; nothing
  * here waits on its own (A10). A reopened wizard reads where things are
- * from the engine (`install.downloadState`, `install.setupJob`), never
- * from a copy of its own.
+ * from the engine (`install.runState`, `install.downloadState`,
+ * `install.setupJob`), never from a copy of its own.
  */
 
 import {
   AGENT_HANDOFF_CODES,
   type BlizzardRegion,
   type InstallDownload,
+  type InstallRunState,
   type SetupCard,
   type SetupDownload,
   type ShortcutBranding,
@@ -32,7 +38,8 @@ import {
 import { brandingName, preselectedBranding } from "../backend/src/wow/install/Brandings";
 import type { BattleNetSetup, BattleNetSetupView } from "./battleNetSetup";
 import { clientLanguage, ENGLISH } from "./blizzardLocale";
-import { errorText } from "./errors";
+import type { EventRouter } from "./engineLink";
+import { backendErrorMessage, errorText } from "./errors";
 import type { Rpc } from "./services/envelope";
 
 /** The run's steps in order; "battleNet" is the setup job's own steps (InstallStep). */
@@ -45,9 +52,17 @@ export type InstallRunView =
   /**
    * The run is on `step`, for the client `versionUid` (null: a re-attached
    * setup with no download to go on with). `newBattleNet`: the run sets up
-   * a new Battle.net, rather than using one already here.
+   * a new Battle.net, rather than using one already here. `clientName`:
+   * the client's name as the engine's run gives it; null when the run
+   * isn't the engine's.
    */
-  | { phase: "running"; step: RunStep; versionUid: string | null; newBattleNet: boolean }
+  | {
+      phase: "running";
+      step: RunStep;
+      versionUid: string | null;
+      newBattleNet: boolean;
+      clientName: string | null;
+    }
   /**
    * The engine downloads `versionUid` through the new Battle.net of
    * shortcut `appId`, created under `preselected`: the branding page.
@@ -68,9 +83,9 @@ export type InstallRunView =
    * new shortcut and the branding it settled on; null when the run made
    * none (an existing Battle.net, or a download the wizard found running).
    * `keptName`: the name the shortcut kept because Steam didn't rename it,
-   * said once on the last page; null when nothing went wrong. `card`: the
-   * card whose own Battle.net the run set up or used (ADR 0025), so the
-   * last page warns about lending it; null for internal storage, another
+   * said once on the last page; null when nothing went wrong. `onCard`:
+   * the run set up or used a card's own Battle.net (ADR 0025), so the last
+   * page warns about lending the card; false for internal storage, another
    * existing Battle.net or a download the wizard found running.
    */
   | {
@@ -78,7 +93,7 @@ export type InstallRunView =
       versionUid: string;
       branded: BrandedShortcut | null;
       keptName: string | null;
-      card: SetupCard | null;
+      onCard: boolean;
     }
   /**
    * Battle.net's setup failed, with the setup's reason. The setup already
@@ -91,7 +106,9 @@ export type InstallRunView =
    */
   | { phase: "handoff"; appId: number }
   /** Another WoWDeck download, of `versionUid`, already runs: Start started nothing. */
-  | { phase: "refused"; versionUid: string };
+  | { phase: "refused"; versionUid: string }
+  /** The engine didn't take the run (`reason`, in the player's words): Start started nothing. */
+  | { phase: "unstarted"; reason: string };
 
 /**
  * What a run sets up and downloads: the client download (the client's
@@ -125,6 +142,8 @@ export interface BrandedShortcut {
 
 export interface InstallRunDeps {
   rpc: Rpc;
+  /** The engine's run changes (`install.run`). */
+  events: Pick<EventRouter, "on">;
   setup: BattleNetSetup;
   /**
    * Rename shortcut `appId` through Steam and wait for Steam to save it
@@ -161,11 +180,22 @@ function settled<T>({
   return result;
 }
 
-export function createInstallRun({ rpc, setup, rename, artwork, toast }: InstallRunDeps) {
+export function createInstallRun({ rpc, events, setup, rename, artwork, toast }: InstallRunDeps) {
   let view: InstallRunView = { phase: "idle" };
   /** The download the last run went for, so Try again starts it over. */
   let last: RunRequest | null = null;
+  /**
+   * The engine's run this view draws, until it ends; `heard`: an event
+   * came, so install.run's answer, which may arrive after it, is older.
+   */
+  let following: { heard: boolean } | null = null;
   const listeners = new Set<() => void>();
+
+  events.on("install.run", (run) => {
+    if (!following) return;
+    following.heard = true;
+    void show(run);
+  });
 
   function set(next: InstallRunView): void {
     view = next;
@@ -218,9 +248,9 @@ export function createInstallRun({ rpc, setup, rename, artwork, toast }: Install
   }
 
   /**
-   * Download through the Battle.net of shortcut `appId`: its Agent helper,
-   * the form, then the download. An existing Battle.net is registered
-   * first; whatever fails then ends in the handoff to it.
+   * Download through the new Battle.net of shortcut `appId`, once its setup
+   * is ready: its Agent helper, the form, then the download. Whatever fails
+   * then ends in the handoff to it.
    */
   async function downloadThrough(
     appId: number,
@@ -229,42 +259,35 @@ export function createInstallRun({ rpc, setup, rename, artwork, toast }: Install
   ): Promise<void> {
     const { versionUid, folder } = wanted;
     const { region } = request;
-    const newBattleNet = request.battleNet === null;
+    const running = (step: RunStep): InstallRunView => ({
+      phase: "running",
+      step,
+      versionUid,
+      newBattleNet: true,
+      clientName: null,
+    });
     let helperStarted = false;
     let downloadAsked = false;
     try {
-      set({ phase: "running", step: "agent", versionUid, newBattleNet });
-      if (!newBattleNet) settled(await rpc("install.useBattleNet", { appId }));
+      set(running("agent"));
       settled(await rpc("install.agentStart", { appId }));
       helperStarted = true;
-      set({ phase: "running", step: "form", versionUid, newBattleNet });
+      set(running("form"));
       const { form } = settled(
         await rpc("install.form", { versionUid, folder, ...(region ? { region } : {}) }),
       );
-      set({ phase: "running", step: "download", versionUid, newBattleNet });
+      set(running("download"));
       downloadAsked = true;
       const language = clientLanguage(request.lang, form.languages);
       const started = settled(await rpc("install.download", { versionUid, folder, language }));
-      const downloading = started.download.versionUid;
-      set(
-        newBattleNet
-          ? {
-              phase: "branding",
-              versionUid: downloading,
-              appId,
-              preselected: request.branding,
-              renaming: false,
-              card: request.card,
-            }
-          : {
-              phase: "started",
-              versionUid: downloading,
-              branded: null,
-              keptName: null,
-              // A card's own Battle.net (#419) carries its sign-in as a new one does.
-              card: request.card,
-            },
-      );
+      set({
+        phase: "branding",
+        versionUid: started.download.versionUid,
+        appId,
+        preselected: request.branding,
+        renaming: false,
+        card: request.card,
+      });
     } catch (e) {
       // A download that handed off stopped its helper already; any other
       // failure leaves it running, and Battle.net's own Agent needs the
@@ -283,26 +306,101 @@ export function createInstallRun({ rpc, setup, rename, artwork, toast }: Install
     }
   }
 
+  /**
+   * Draw the engine's run (InstallRunState): its step while it runs, then
+   * the last page once the download started, the start page's refusal, or
+   * the client download's handoff.
+   */
+  async function show(run: InstallRunState): Promise<void> {
+    const { versionUid } = run;
+    if (run.ended === null) {
+      set({
+        phase: "running",
+        step: run.step,
+        versionUid,
+        newBattleNet: false,
+        clientName: run.clientName,
+      });
+      return;
+    }
+    following = null;
+    if (run.ended === "started") {
+      set({ phase: "started", versionUid, branded: null, keptName: null, onCard: run.onCard });
+    } else if (run.ended === "handoff") {
+      set({ phase: "handoff", appId: run.appId });
+    } else {
+      const other = await runningDownload();
+      set({ phase: "refused", versionUid: other?.versionUid ?? versionUid });
+    }
+  }
+
+  /**
+   * Start through an existing Battle.net: the engine runs the whole
+   * install (install.run) and this view follows it. An engine that already
+   * runs one shows that one instead.
+   */
+  async function runInEngine(
+    battleNet: number,
+    { versionUid, folder }: SetupDownload,
+    { lang, region }: RunRequest,
+  ): Promise<void> {
+    set({ phase: "running", step: "agent", versionUid, newBattleNet: false, clientName: null });
+    const asked = { heard: false };
+    following = asked;
+    let answer: InstallRunState;
+    try {
+      answer = settled(
+        await rpc("install.run", {
+          versionUid,
+          folder,
+          lang,
+          region: region ?? "us",
+          battleNet,
+        }),
+      ).run;
+    } catch (e) {
+      if (following === asked) following = null;
+      if (e instanceof RunRefusal && e.code === "busy" && (await followEngineRun())) return;
+      set({ phase: "unstarted", reason: backendErrorMessage(e) });
+      return;
+    }
+    if (following === asked && !asked.heard) await show(answer);
+  }
+
+  /** Follow the run the engine has under way, if any; false when none runs. */
+  async function followEngineRun(): Promise<boolean> {
+    let run: InstallRunState | null;
+    try {
+      ({ run } = await rpc("install.runState", {}));
+    } catch {
+      return false;
+    }
+    if (!run || run.ended !== null) return false;
+    following = { heard: false };
+    await show(run);
+    return true;
+  }
+
   async function run(request: RunRequest): Promise<void> {
     last = request;
     const versionUid = request.download?.versionUid ?? null;
     const existing = request.battleNet;
     set(
       existing === null
-        ? { phase: "running", step: "battleNet", versionUid, newBattleNet: true }
-        : { phase: "running", step: "agent", versionUid, newBattleNet: false },
+        ? { phase: "running", step: "battleNet", versionUid, newBattleNet: true, clientName: null }
+        : { phase: "running", step: "agent", versionUid, newBattleNet: false, clientName: null },
     );
+    const { download, lang, region } = request;
+    if (existing !== null) {
+      // Start always carries a download; with none there is nothing to do in a Battle.net already set up.
+      if (download) await runInEngine(existing, download, request);
+      else set({ phase: "handoff", appId: existing });
+      return;
+    }
     // One WoWDeck download at a time: with one under way, Start starts nothing.
     const other = await runningDownload();
     if (other) {
       set({ phase: "refused", versionUid: other.versionUid });
-      return;
-    }
-    const { download, lang, region } = request;
-    if (existing !== null) {
-      // Start always carries a download; with none there is nothing to do in a Battle.net already set up.
-      if (download) await downloadThrough(existing, download, request);
-      else set({ phase: "handoff", appId: existing });
       return;
     }
     await setup.start({
@@ -313,6 +411,16 @@ export function createInstallRun({ rpc, setup, rename, artwork, toast }: Install
       ...(request.card ? { card: request.card } : {}),
     });
     await afterSetup(request);
+  }
+
+  /** Whether the engine's last run started `download` through a card's own Battle.net (ADR 0025). */
+  async function startedOnCard(download: InstallDownload): Promise<boolean> {
+    try {
+      const { run } = await rpc("install.runState", {});
+      return run?.ended === "started" && run.versionUid === download.versionUid && run.onCard;
+    } catch {
+      return false;
+    }
   }
 
   /** A run under way: running, being read, or waiting on the branding page. */
@@ -334,7 +442,7 @@ export function createInstallRun({ rpc, setup, rename, artwork, toast }: Install
     keptName: string | null,
     card: SetupCard | null,
   ): void {
-    set({ phase: "started", versionUid, branded, keptName, card });
+    set({ phase: "started", versionUid, branded, keptName, onCard: card !== null });
     void artwork(branded.appId, branded.branding).catch(() => undefined);
     if (card) {
       const couldnt = (why: string) => toast(`Couldn't save the branding on ${card.name}`, why);
@@ -375,6 +483,7 @@ export function createInstallRun({ rpc, setup, rename, artwork, toast }: Install
     async attach(): Promise<void> {
       if (busy()) return;
       set({ phase: "checking" });
+      if (await followEngineRun()) return;
       const download = await runningDownload();
       if (download) {
         set({
@@ -382,7 +491,7 @@ export function createInstallRun({ rpc, setup, rename, artwork, toast }: Install
           versionUid: download.versionUid,
           branded: null,
           keptName: null,
-          card: null,
+          onCard: await startedOnCard(download),
         });
         return;
       }
@@ -406,6 +515,7 @@ export function createInstallRun({ rpc, setup, rename, artwork, toast }: Install
         step: "battleNet",
         versionUid: job.download?.versionUid ?? null,
         newBattleNet: true,
+        clientName: null,
       });
       await afterSetup(last);
     },

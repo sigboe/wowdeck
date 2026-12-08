@@ -23,6 +23,7 @@ import type {
   BlizzardRegion,
   InstallDownload,
   InstallForm,
+  InstallRunEnd,
   InstallRunRequest,
   InstallRunState,
   InstallRunStep,
@@ -82,25 +83,16 @@ export class InstallRun {
   /** install.run (contracts.ts): checks the request, answers with the run's first state, and runs the steps in the background. */
   start(request: unknown): { run: InstallRunState } {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
-    const { versionUid, folder, lang, region, battleNet } = runRequest(request);
-    const client = installableClient(versionUid);
+    const checked = runRequest(request);
+    const run = newRun(checked, this.deps.onCard(checked.battleNet));
     if (this.#run && this.#run.ended === null) throw new EngineError("busy", "An install run is under way");
-    this.#run = {
-      appId: battleNet,
-      versionUid,
-      clientName: client.shortName,
-      folder,
-      branding: preselectedBranding(versionUid),
-      onCard: this.deps.onCard(battleNet),
-      step: "agent",
-      ended: null,
-    };
+    this.#run = run;
     if (this.steps.runningDownload()) {
       log({ run: "refused", reason: "download_running" });
       this.#end("refused");
     } else {
       this.#publish();
-      void this.#carry(lang, region);
+      void this.#carry(checked.lang, checked.region);
     }
     return this.state() as { run: InstallRunState };
   }
@@ -135,12 +127,12 @@ export class InstallRun {
   }
 
   #step(step: InstallRunStep): void {
-    this.#run = { ...this.#run!, step };
+    this.#run = runAt(this.#run!, step);
     this.#publish();
   }
 
-  #end(ended: NonNullable<InstallRunState["ended"]>): void {
-    this.#run = { ...this.#run!, ended };
+  #end(ended: InstallRunEnd): void {
+    this.#run = runEnded(this.#run!, ended);
     log({ run: ended, step: this.#run.step });
     this.#publish();
   }
@@ -148,6 +140,35 @@ export class InstallRun {
   #publish(): void {
     this.deps.publish(this.state().run!);
   }
+}
+
+/**
+ * A run's first state, for an installable client's request: on the Agent
+ * step, with the client's name and the branding it preselects. Pure, so
+ * the frontend's tests build the states the engine sends from it.
+ */
+export function newRun(request: InstallRunRequest, onCard: boolean): InstallRunState {
+  const client = installableClient(request.versionUid);
+  return {
+    appId: request.battleNet,
+    versionUid: request.versionUid,
+    clientName: client.shortName,
+    folder: request.folder,
+    branding: preselectedBranding(request.versionUid),
+    onCard,
+    step: "agent",
+    ended: null,
+  };
+}
+
+/** The run moved on to `step`. */
+export function runAt(run: InstallRunState, step: InstallRunStep): InstallRunState {
+  return { ...run, step };
+}
+
+/** The run ended (InstallRunEnd), on the step it was on. */
+export function runEnded(run: InstallRunState, ended: InstallRunEnd): InstallRunState {
+  return { ...run, ended };
 }
 
 /** install.run's params, checked; throws "invalid_request" naming what is off. */
