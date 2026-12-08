@@ -1,8 +1,9 @@
 /**
  * WoWDeck's one client download, engine side (GLOSSARY: Client download):
  * the runner that drives ClientDownload's state machine through Blizzard's
- * Agent. It answers install.download, install.pause, install.resume,
- * install.cancel and install.downloadState for InstallWow, learns outside
+ * Agent. It starts the download for the install run, answers
+ * install.pause, install.resume, install.cancel and
+ * install.downloadState for InstallWow, learns outside
  * facts (Steam's gameplay rule, a mount, a card's move) through one entry
  * point (learn), and carries a saved download on at engine start (restore).
  * It follows the download, recovers a lost Agent, checks the client is
@@ -228,7 +229,7 @@ export type OutsideFact =
   | { type: "moved"; moves: readonly FolderMove[] };
 
 export class ClientDownloadRunner {
-  /** An install.download between its checks and its first state: no second start may pass meanwhile. */
+  /** A download's start between its checks and its first state: no second start may pass meanwhile. */
   #claimed = false;
   /** WoWDeck's one client download (running, or the last one to end: ClientDownload) and where it puts its client. */
   #current: { download: DownloadState; target: DownloadTarget } | null = null;
@@ -270,9 +271,10 @@ export class ClientDownloadRunner {
   }
 
   /**
-   * install.agentStart (InstallWow): start the Agent helper in `appId`'s
-   * prefix with `start`, then have the Agent forget the clients a cleanup
-   * removed from its WoW folders (LeftClients), before the install form.
+   * The install run's Agent start (InstallWow): start the Agent helper in
+   * `appId`'s prefix with `start`, then have the Agent forget the clients a
+   * cleanup removed from its WoW folders (LeftClients), before the install
+   * form.
    * What is on disk is looked at before the Agent starts, since it puts
    * things back as it starts.
    */
@@ -293,9 +295,9 @@ export class ClientDownloadRunner {
   }
 
   /**
-   * Whether the download runs through the Agent now (install.agentStop
-   * refuses then). A paused download holds no helper: one the player
-   * started meanwhile may stop.
+   * Whether the download runs through the Agent now (the install run's
+   * stop of the helper after a failure refuses then). A paused download
+   * holds no helper.
    */
   holdsAgent(): boolean {
     return downloadRunning(this.#download) && this.#download!.phase !== "paused";
@@ -514,8 +516,8 @@ export class ClientDownloadRunner {
   }
 
   /**
-   * install.download (contracts.ts): finalize the client's form, then
-   * follow the download in the background until it ends.
+   * The install run's download step (InstallRun): finalize the client's
+   * form, then follow the download in the background until it ends.
    */
   async download(versionUid: string, folder: string, language = "enUS"): Promise<{ download: InstallDownload }> {
     refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
@@ -565,10 +567,11 @@ export class ClientDownloadRunner {
 
   /**
    * The handoff of a download that never started (InstallRun, ADR 0022):
-   * the install run failed before install.download published one, so the
+   * the install run failed before its download step published one, so the
    * download is in "handoff" through `start.appId`, with nothing removed
    * and nothing for the Agent to forget. Nothing changes when the download
-   * changed since `mark` (install.download handed off itself) or one runs.
+   * changed since `mark` (the download's start handed off itself) or one
+   * runs.
    */
   handOffUnstarted(start: { appId: number; versionUid: string; folder: string }, error: EngineError, mark: unknown): void {
     if (this.#current !== mark || downloadRunning(this.#download)) return;
@@ -1178,7 +1181,7 @@ export class ClientDownloadRunner {
       this.#left.left({ appId, versionUid, wowFolder: target.wowFolder, clientFolder: target.clientFolder, sharedExisted: [...target.sharedExisted] });
     } catch (err) {
       if (err instanceof NotAFolder) {
-        // Swapped for a link since install.download checked it: everything under it is the link's target.
+        // Swapped for a link since the download's start checked it: everything under it is the link's target.
         log({ cleanup: "kept", reason: err.code });
         return;
       }

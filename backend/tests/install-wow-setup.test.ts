@@ -1,16 +1,20 @@
 /**
- * Setting up a new Battle.net, engine side: install.setupBattleNet. Given
- * the shortcut the frontend created, the engine checks it was saved, makes
- * its prefix, fetches Blizzard's installer, runs it headless and stops the
- * Battle.net it starts. A fake prefix runner stands in for Proton and a
- * fake fetch for downloader.battle.net: no test runs Wine or reaches the
- * network (AGENTS.md rule 7).
+ * Setting up a new Battle.net, engine side: the setup an install run
+ * (install.run with `setup`) runs first. Given the shortcut the frontend
+ * created, the engine checks it was saved, makes its prefix, fetches
+ * Blizzard's installer, runs it headless and stops the Battle.net it
+ * starts, publishing each step as the run's. A fake prefix runner stands
+ * in for Proton and a fake fetch for downloader.battle.net: no test runs
+ * Wine or reaches the network (AGENTS.md rule 7). No Agent is installed
+ * here: a run whose setup succeeds goes on to its Agent step and hands off
+ * there, past what these tests look at (install-run-engine.test.ts follows
+ * a run to its download).
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { EventMap, InstallStep, SavedShortcut } from "../src/api/contracts";
+import type { InstallRunRequest, InstallRunState, InstallStep, SavedShortcut } from "../src/api/contracts";
 import { installHandlers } from "../src/api/handlers/install";
 import { EngineError, JsonlServer } from "../src/bridge/jsonl";
 import { InstallWow } from "../src/wow/install/InstallWow";
@@ -24,6 +28,15 @@ const PREFIX = join(COMPAT, String(APPID));
 const BATTLE_NET = join(PREFIX, "pfx/drive_c/Program Files (x86)/Battle.net");
 const RUNNING_BATTLE_NET = "C:\\Program Files (x86)\\Battle.net\\Battle.net.exe --from-setup";
 const SHORTCUT: SavedShortcut = { appId: APPID, name: "Battle.net", exe: '"x"', startDir: '"y"', icon: "", launchOptions: "" };
+/** Start through a new Battle.net in the shortcut the frontend just created: Classic Era, Steam in English in the US. */
+const REQUEST: InstallRunRequest = {
+  versionUid: "wow_classic_era",
+  folder: join(ROOT, "home/deck/Games/World of Warcraft"),
+  lang: "enUS",
+  region: "us",
+  battleNet: APPID,
+  setup: { branding: { branding: "world-of-warcraft-classic", set: "horde" } },
+};
 
 interface Options {
   shortcut?: SavedShortcut | null;
@@ -54,17 +67,18 @@ function engine({
   owner = "wowdeck",
 }: Options = {}) {
   const runs: ProtonRun[] = [];
-  const registered: number[] = [];
+  /** What happened, in order: the run's steps as it published them, and each stop the runner was asked for. */
   const steps: string[] = [];
-  const progress: EventMap["install.progress"][] = [];
+  const published: InstallRunState[] = [];
+  const listeners: (() => void)[] = [];
   const fetched: string[] = [];
   let running: string[] = [];
   let endSetup: ((outcome: RunOutcome) => void) | null = null;
-  let completed!: (event: EventMap["install.setupCompleted"]) => void;
-  const done = new Promise<EventMap["install.setupCompleted"]>((resolve) => (completed = resolve));
   const installWow = new InstallWow({
     runner: {
       async run(run) {
+        // The Agent helper: there is no Agent here, so it never comes up.
+        if (run.command[0]!.endsWith("cscript.exe")) return { status: "exited", code: 1 };
         runs.push(run);
         if (!run.headless) {
           // Like Proton: no compat data folder, no prefix (it can't take `pfx.lock`).
@@ -85,22 +99,22 @@ function engine({
         return running;
       },
       async stop() {
-        steps.push("stop");
+        steps.push("runner stop");
         running = stuck ? ["C:\\ProgramData\\Battle.net\\Agent\\Agent.exe"] : [];
         if (!unstoppable) endSetup?.({ status: "exited", code: 143 });
       },
     },
     compatRoot: async () => COMPAT,
-    prefixes: { add: (appId) => void registered.push(appId), has: () => false },
-    progress: (event) => {
-      progress.push(event);
-      steps.push(`${event.step} ${event.status}`);
-    },
-    completed: (event) => completed(event),
+    prefixes: { add: () => {}, has: () => true },
     download: () => {},
+    run: (run) => {
+      published.push(run);
+      if (run.ended === null && steps.at(-1) !== run.step) steps.push(run.step);
+      listeners.forEach((listener) => listener());
+    },
     register: async () => null,
     shortcuts: { find: async (appId) => (shortcut?.appId === appId ? shortcut : null) },
-    steamShortcuts: async () => [],
+    steamShortcuts: async () => [{ appId: APPID, name: SHORTCUT.name }],
     fetchInstaller: async (destination) => {
       fetched.push(destination);
       if (installer !== "ok") throw installer;
@@ -120,15 +134,26 @@ function engine({
     await rpc.handleLine(JSON.stringify({ id: 1, method, params }));
     return response;
   };
+  /** Resolves once the run published a state that `match` takes. */
+  const when = (match: (run: InstallRunState) => boolean) =>
+    new Promise<InstallRunState>((resolve) => {
+      const check = () => {
+        const found = published.find(match);
+        if (found) resolve(found);
+        return found !== undefined;
+      };
+      if (!check()) listeners.push(check);
+    });
   return {
-    setup: (params: unknown) => call("install.setupBattleNet", params),
-    job: () => call("install.setupJob", {}),
+    /** Start through the new Battle.net (install.run): `REQUEST`, changed by `request`. */
+    start: (request: Record<string, unknown> = {}) => call("install.run", { ...REQUEST, ...request }),
+    /** The setup is over: it failed, or the run went on to its Agent step. */
+    setUp: () => when((run) => run.ended !== null || run.step === "agent"),
+    /** The run's end. */
+    ended: () => when((run) => run.ended !== null),
     launcher: (appId: unknown) => call("install.launcher", { appId }),
-    done,
     runs,
-    registered,
     steps,
-    progress,
     fetched,
   };
 }
@@ -142,29 +167,23 @@ afterEach(() => {
   rmSync(ROOT, { recursive: true, force: true });
 });
 
-describe("setting up a new Battle.net (install.setupBattleNet)", () => {
-  test("answers at once, then runs every step in order and reports each", async () => {
+describe("setting up a new Battle.net, as an install run's first steps (install.run)", () => {
+  test("answers at once, then runs every setup step in order, publishing each, and goes on to the Agent", async () => {
     const e = engine();
 
-    const response = await e.setup({ appId: APPID });
-    const outcome = await e.done;
+    const response = await e.start();
+    const setUp = await e.setUp();
 
-    expect(response.result).toEqual({ result: { appId: APPID }, error: null });
-    expect(outcome).toEqual({ appId: APPID, error: null });
-    expect(e.steps).toEqual([
-      "shortcut running", "shortcut done",
-      "prefix running", "prefix done",
-      "installer running", "installer done",
-      "setup running", "setup done",
-      "stop running", "stop", "stop done",
-    ]);
+    expect(response.result).toMatchObject({ result: { run: { appId: APPID, step: "shortcut", ended: null } }, error: null });
+    expect(setUp).toMatchObject({ step: "agent", ended: null, error: null });
+    expect(e.steps).toEqual(["shortcut", "prefix", "installer", "setup", "stop", "runner stop", "agent"]);
   });
 
-  test("runs Blizzard's installer headless, with the language and Battle.net's own folder in the prefix", async () => {
+  test("runs Blizzard's installer headless, with the language, the region in its upper case, and Battle.net's own folder in the prefix", async () => {
     const e = engine();
 
-    await e.setup({ appId: APPID, lang: "deDE" });
-    await e.done;
+    await e.start({ lang: "deDE", region: "eu" });
+    await e.setUp();
 
     expect(e.runs).toEqual([
       { compatData: PREFIX, verb: "waitforexitandrun", command: ["cmd.exe", "/c", "ver"] },
@@ -172,53 +191,21 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
         compatData: PREFIX,
         verb: "run",
         headless: true,
-        command: [e.fetched[0]!, "--lang=deDE", "--installpath=C:\\Program Files (x86)\\Battle.net"],
+        command: [e.fetched[0]!, "--lang=deDE", "--region=EU", "--installpath=C:\\Program Files (x86)\\Battle.net"],
       },
     ]);
     expect(e.runs[1]!.command.join(" ")).not.toContain("DefaultInstallPath");
   });
 
-  test("registers the prefix only once Battle.net is in and stopped, and keeps no installer or config of its own", async () => {
+  test("keeps no installer or config of its own once Battle.net is in", async () => {
     const e = engine();
 
-    await e.setup({ appId: APPID });
-    await e.done;
+    await e.start();
+    await e.setUp();
 
-    expect(e.registered).toEqual([APPID]);
     expect(existsSync(e.fetched[0]!)).toBe(false);
     expect(existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"))).toBe(true);
     expect(existsSync(join(PREFIX, "pfx/drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config"))).toBe(false);
-  });
-
-  test("tells Blizzard's installer the player's region, in its upper case", async () => {
-    const e = engine();
-
-    await e.setup({ appId: APPID, lang: "deDE", region: "eu" });
-    await e.done;
-
-    expect(e.runs[1]!.command.slice(1)).toEqual([
-      "--lang=deDE",
-      "--region=EU",
-      "--installpath=C:\\Program Files (x86)\\Battle.net",
-    ]);
-  });
-
-  test("leaves the region to Blizzard's installer when none is given", async () => {
-    const e = engine();
-
-    await e.setup({ appId: APPID });
-    await e.done;
-
-    expect(e.runs[1]!.command.some((arg) => arg.startsWith("--region"))).toBe(false);
-  });
-
-  test("uses English when no language is given", async () => {
-    const e = engine();
-
-    await e.setup({ appId: APPID });
-    await e.done;
-
-    expect(e.runs[1]!.command[1]).toBe("--lang=enUS");
   });
 
   const failures: [string, Options, InstallStep, string][] = [
@@ -235,16 +222,13 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
     ["a timed-out setup whose run never returns after stop", { setup: "never-starts-battle-net", unstoppable: true }, "setup", "setup_timeout"],
   ];
 
-  test.each(failures)("%s fails its step, reaches the frontend, and leaves no Battle.net registered", async (_name, options, step, code) => {
+  test.each(failures)("%s ends the run setupFailed on its step, and leaves no Battle.net behind", async (_name, options, step, code) => {
     const e = engine(options);
 
-    const response = await e.setup({ appId: APPID });
-    const outcome = await e.done;
+    await e.start();
+    const ended = await e.ended();
 
-    expect(response.result).toEqual({ result: { appId: APPID }, error: null });
-    expect(outcome).toMatchObject({ appId: APPID, error: { code } });
-    expect(e.progress.at(-1)).toEqual({ appId: APPID, step, status: "failed" });
-    expect(e.registered).toEqual([]);
+    expect(ended).toMatchObject({ appId: APPID, ended: "setupFailed", step, error: { code } });
     expect(existsSync(PREFIX)).toBe(false);
     expect(readdirSync(COMPAT)).toEqual([]);
   });
@@ -252,78 +236,64 @@ describe("setting up a new Battle.net (install.setupBattleNet)", () => {
   test("a failed setup stops whatever it started before removing the prefix", async () => {
     const e = engine({ setup: "never-starts-battle-net" });
 
-    await e.setup({ appId: APPID });
-    await e.done;
+    await e.start();
+    await e.ended();
 
-    expect(e.steps.slice(-2)).toEqual(["setup failed", "stop"]);
+    expect(e.steps).toEqual(["shortcut", "prefix", "installer", "setup", "runner stop"]);
   });
 
-  test("the running setup is the engine's job: its shortcut, its step, and the language and region it runs in; what follows the setup is the install run's", async () => {
-    const e = engine();
-
-    expect((await e.job()).result).toEqual({ job: null });
-    await e.setup({ appId: APPID, lang: "frFR", region: "kr", branding: { branding: "world-of-warcraft-classic", set: "horde" } });
-    const { job } = (await e.job()).result as { job: Record<string, unknown> };
-    expect(job).toMatchObject({ appId: APPID, lang: "frFR", region: "kr" });
-    expect(Object.keys(job).sort()).toEqual(["appId", "lang", "region", "step"]);
-    await e.done;
-    expect((await e.job()).result).toEqual({ job: null });
-  });
-
-  test("a branding or set the catalogue doesn't have is refused before anything starts", async () => {
-    const e = engine();
-
-    for (const branding of [
-      { branding: "world-of-warcraft", set: "horde" },
-      { branding: "starcraft", set: "main" },
-      "battle-net",
-    ]) {
-      const answer = await e.setup({ appId: APPID, branding });
-      expect(answer.result).toMatchObject({ error: { code: "invalid_request" } });
-    }
-    expect((await e.job()).result).toEqual({ job: null });
-  });
-
-  test("a setup whose run never returns still ends, so the next one can start", async () => {
+  test("a setup whose run never returns still ends, so the next run can start", async () => {
     const e = engine({ unstoppable: true });
 
-    await e.setup({ appId: APPID });
-    await e.done;
+    await e.start();
+    await e.ended();
 
-    expect((await e.job()).result).toEqual({ job: null });
-    expect((await e.setup({ appId: APPID + 1 })).result).toMatchObject({ error: null });
+    expect((await e.start({ battleNet: APPID + 1 })).result).toMatchObject({ error: null });
   });
 
-  test("a second setup is refused while one runs", async () => {
+  test("a second run is refused while one sets Battle.net up", async () => {
     const e = engine();
 
-    await e.setup({ appId: APPID });
-    const second = await e.setup({ appId: APPID + 1 });
-    await e.done;
+    await e.start();
+    const second = await e.start({ battleNet: APPID + 1 });
+    await e.setUp();
 
     expect(second.result).toMatchObject({ result: null, error: { code: "busy" } });
   });
 
-  test.each([
-    ["a shortcut that already has compat data", () => mkdirSync(PREFIX, { recursive: true }), { appId: APPID }, "prefix_exists"],
-    ["an appid that isn't a shortcut's", () => {}, { appId: 0 }, "invalid_request"],
-    ["a language that isn't Blizzard's form", () => {}, { appId: APPID, lang: "en; rm -rf" }, "invalid_request"],
-    ["a region Blizzard's installer isn't given (China has none)", () => {}, { appId: APPID, region: "cn" }, "invalid_request"],
-  ])("%s is refused before anything starts", async (_name, arrange, params, code) => {
-    arrange();
+  test("a shortcut that already has compat data keeps it as it is: the setup fails before anything runs", async () => {
+    mkdirSync(join(PREFIX, "pfx"), { recursive: true });
+    writeFileSync(join(PREFIX, "pfx/player.reg"), "kept");
     const e = engine();
 
-    const response = await e.setup(params);
+    await e.start();
 
-    expect(response.result).toMatchObject({ result: null, error: { code } });
+    expect(await e.ended()).toMatchObject({ ended: "setupFailed", error: { code: "prefix_exists" } });
     expect(e.runs).toEqual([]);
-    expect(e.progress).toEqual([]);
+    expect(existsSync(join(PREFIX, "pfx/player.reg"))).toBe(true);
+  });
+
+  test.each([
+    ["an appid that isn't a shortcut's", { battleNet: 0 }],
+    ["a language that isn't Blizzard's form", { lang: "en; rm -rf" }],
+    ["a region Blizzard's installer isn't given (China has none)", { region: "cn" }],
+    ["a branding the catalogue doesn't have", { setup: { branding: { branding: "starcraft", set: "main" } } }],
+    ["a set its branding doesn't have", { setup: { branding: { branding: "world-of-warcraft", set: "horde" } } }],
+    ["no branding", { setup: { branding: "battle-net" } }],
+  ])("%s is refused before anything starts", async (_name, request) => {
+    const e = engine();
+
+    const response = await e.start(request);
+
+    expect(response.result).toMatchObject({ result: null, error: { code: "invalid_request" } });
+    expect(e.runs).toEqual([]);
+    expect(e.steps).toEqual([]);
   });
 
   test("on DroidDeck nothing starts", async () => {
     const e = engine({ owner: "droiddeck" });
 
-    const response = await e.setup({ appId: APPID });
+    const response = await e.start();
 
     expect(response.result).toMatchObject({ result: null, error: { code: "not_on_droiddeck" } });
     expect(e.runs).toEqual([]);

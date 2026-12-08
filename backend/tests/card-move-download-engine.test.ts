@@ -13,11 +13,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { InstallDownload, RpcEvent } from "../src/api/contracts";
+import type { InstallDownload, InstallRunState, RpcEvent } from "../src/api/contracts";
 import { assembleEngine, configFromEnv, type EngineConfig } from "../src/engine";
 import type { SavedDownload } from "../src/wow/install/ClientDownload";
+import { FILESYSTEM } from "../src/wow/install/WowFolders";
 import { card, mediaWatch } from "./helpers/card";
 import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
+import { writeShortcuts } from "./helpers/steamShortcuts";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
 const APP_ID = 3434826859;
@@ -49,7 +51,7 @@ interface Setup {
 
 /**
  * The engine serving, with a card Install WoW set up here mounted at
- * `<media>/deck/WoWCard`, its Battle.net registered for the Agent helper.
+ * `<media>/deck/WoWCard`: its record, and its Battle.net's shortcut in Steam.
  */
 async function cardFixture(setup: Setup = {}) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-card-move-download-"));
@@ -66,6 +68,8 @@ async function cardFixture(setup: Setup = {}) {
   // Steam's own compatdata, with a Battle.net on internal storage.
   const internalPrefix = join(home, ".local/share/Steam/steamapps/compatdata", String(INTERNAL_APP_ID));
   mkdirSync(join(internalPrefix, BATTLE_NET_DIR), { recursive: true });
+  // The card Battle.net's shortcut, as Install WoW made it in Steam.
+  writeShortcuts(join(home, ".local/share/Steam"), [{ appId: APP_ID, name: NAME, exe: c.launcher, startDir: dirname(c.launcher), launchOptions: c.launchOptions }]);
   mkdirSync(data, { recursive: true });
   const saved = setup.saved?.({ home, wowFolder: join(recorded, "World of Warcraft") });
   writeFileSync(
@@ -88,6 +92,8 @@ async function cardFixture(setup: Setup = {}) {
     now: () => Date.UTC(2026, 11, 5),
     prefixRunner: agent.runner,
     installWait: (ms) => agent.advance(ms),
+    // The card is formatted for Linux, whatever the test's temporary folder is on.
+    driveStats: async () => ({ type: FILESYSTEM.ext4, bavail: 1_000_000, bsize: 4096 }),
     out: (line) => {
       const message = JSON.parse(line) as RpcEvent;
       if (!("event" in message)) return;
@@ -138,11 +144,20 @@ async function cardFixture(setup: Setup = {}) {
         };
         if (!check()) listeners.push(check);
       }),
-    /** Start the Agent helper in the card's Battle.net and download `versionUid` into its WoW folder. */
-    async download(versionUid: string) {
-      expect((await answer("install.agentStart", { appId: APP_ID })).error).toBeNull();
-      expect((await answer("install.form", { versionUid, folder: wowFolder })).error).toBeNull();
-      expect((await answer("install.download", { versionUid, folder: wowFolder })).error).toBeNull();
+    /** Install WoW's Start (install.run): `versionUid` into the WoW folder `folder` through the card's own Battle.net, until the run ends. */
+    async download(versionUid: string, folder = wowFolder) {
+      const runs = () => events.filter((event) => event.event === "install.run").map((event) => event.params as InstallRunState);
+      const before = runs().length;
+      expect((await answer("install.run", { versionUid, folder, lang: "enUS", region: "us", battleNet: APP_ID })).error).toBeNull();
+      const end = await new Promise<InstallRunState>((resolve) => {
+        const check = () => {
+          const ended = runs().slice(before).find((run) => run.ended !== null);
+          if (ended) resolve(ended);
+          return ended !== undefined;
+        };
+        if (!check()) listeners.push(check);
+      });
+      expect(end.ended).toBe("started");
     },
     /** Unmount the card and mount it again at `<media>/deck/<label>`, as a relabel does. */
     async relabel(label: string) {
@@ -449,10 +464,9 @@ describe("a card relabelled after a cancel beside another client on it (#436)", 
       { appId: APP_ID, versionUid: "wow_classic_era", wowFolder: newFolder, clientFolder: "_classic_era_", sharedExisted: expect.any(Array), agent: "left" },
     ]);
 
-    expect((await f.answer("install.agentStart", { appId: APP_ID })).error).toBeNull();
-    expect(f.agent.records.has("wow_classic_era")).toBe(false);
-    expect((await f.answer("install.form", { versionUid: "wow_classic_era", folder: newFolder })).error).toBeNull();
-    expect((await f.answer("install.download", { versionUid: "wow_classic_era", folder: newFolder })).error).toBeNull();
+    await f.download("wow_classic_era", newFolder);
+    const forget = f.agent.requests.filter((request) => request.method === "POST" && request.path === "/uninstall");
+    expect(forget.map((request) => JSON.parse(request.body).uid)).toContain("wow_classic_era");
 
     expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: newFolder, error: null });
     expect(f.state().installWowLeftClients).toBeUndefined();

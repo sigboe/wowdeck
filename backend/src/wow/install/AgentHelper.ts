@@ -15,7 +15,6 @@
 
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { AgentStatus } from "../../api/contracts";
 import type { AgentAnswer } from "./Shapes";
 import { EngineError } from "../../bridge/jsonl";
 import { errorCode, log } from "./InstallCommon";
@@ -28,6 +27,22 @@ export interface AgentHelperDeps {
 }
 
 export type { AgentAnswer } from "./Shapes";
+
+/**
+ * Blizzard's Agent as the helper reads it (AgentHelper.status): from the
+ * Agent's own `GET /agent`, its `version`, `region` (`us`, `eu`, …) and
+ * `state` code (1004 when idle, spike #366), plus `polls`, how many times
+ * the helper has kept the Agent alive since it connected (about once a
+ * second, so it grows while nothing else calls the Agent). `appId` is the
+ * shortcut whose prefix the Agent runs in.
+ */
+export interface AgentStatus {
+  appId: number;
+  version: string;
+  region: string;
+  state: number;
+  polls: number;
+}
 
 /** Beside the prefix, as Battle.net's setup keeps its installer (InstallWow). */
 const MAILBOX = "wowdeck-agent";
@@ -48,9 +63,9 @@ const READY_POLLS = 400;
  * late, and the Agent answered about 105 s after the helper started it.
  * The helper gives the Agent CARD_ANSWER_MS, and a start waits for that
  * plus the helper's own start: CARD_START_MS (about 7 minutes). The
- * bridge's deadline for install.agentStart, install.resume and
- * install.cancel (main.py AGENT_START_TIMEOUT) covers that plus one Agent
- * call, with room to spare.
+ * bridge's deadline for install.resume and install.cancel (main.py
+ * AGENT_START_TIMEOUT) covers that plus one Agent call, with room to
+ * spare; an install run answers before its Agent step.
  */
 const CARD_ANSWER_MS = 300_000;
 export const CARD_START_MS = 400_000;

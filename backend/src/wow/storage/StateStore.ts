@@ -42,7 +42,7 @@ export interface EngineState {
   deviceId?: string;
   /**
    * The Steam shortcuts whose Proton prefix Install WoW made, or whose
-   * existing Battle.net the player chose (install.useBattleNet). ADR 0020:
+   * existing Battle.net the player chose (an install run through it). ADR 0020:
    * the engine runs Blizzard's programs only in those. Absent in older
    * files and until the first one.
    */

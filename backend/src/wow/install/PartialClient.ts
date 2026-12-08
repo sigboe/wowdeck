@@ -29,7 +29,7 @@
  *   Blizzard's (`_retail_`, `_classic_`, `_ptr_`, `_event1_`, …), whether
  *   WoWDeck's client table knows it or not;
  * - and only the shared root entries the download made: one that was there
- *   before it (`existingSharedEntries`, taken at install.download) stays.
+ *   before it (`existingSharedEntries`, taken at the download's start) stays.
  *   A `Data` in a folder that was never a WoW folder (`~/Games/Data`) is the
  *   player's, and an old Retail's `Data` beside its renamed `_retail_.old`
  *   (not a client folder name) still holds that client's files;
@@ -40,7 +40,7 @@
  * client folder) is removed as a link, and what it points to stays. A WoW
  * folder that is itself a link (or a file) is refused whole, since
  * everything under it would be the link's target (`NotAFolder`);
- * install.download refuses such a folder from the start
+ * the download's start refuses such a folder
  * (`assertWowFolder`), so only a folder swapped for a link meanwhile gets
  * here.
  */

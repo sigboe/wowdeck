@@ -3,7 +3,7 @@ import { InstallationDetector } from "./wow/installation/InstallationDetector";
 import { LaunchService, type LaunchWorld } from "./wow/launch/LaunchService";
 import { localLaunchWorld } from "./wow/launch/LaunchProcesses";
 import { InstallWow } from "./wow/install/InstallWow";
-import { WowFolders } from "./wow/install/WowFolders";
+import { WowFolders, type WowFoldersDeps } from "./wow/install/WowFolders";
 import { CARD_DEVICES, cardName } from "./wow/cards/CardName";
 import { Cards } from "./wow/cards/Cards";
 import { localPrefixRunner, localRunnerHost, steamClientFolder, type PrefixRunner } from "./wow/install/PrefixRunner";
@@ -120,6 +120,8 @@ export interface EngineConfig {
   prefixRunner?: PrefixRunner;
   /** How Install WoW waits between its polls; real timers unless tests advance a fake clock. */
   installWait?: (ms: number) => Promise<void>;
+  /** How Install WoW reads a drive's filesystem and free space; statfs unless tests stand in a card formatted for Linux. */
+  driveStats?: WowFoldersDeps["statfs"];
   /** Bounded launch artwork file reads; real filesystem unless overridden in tests. */
   launchIconRead?: LaunchIconRead;
   /** Atomic launch artwork publication; overridable for filesystem failure tests. */
@@ -442,7 +444,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     // Only a linked game's page says which card to insert, as only its page launches.
     async (appId) => (linkedGames.isLinked(appId) ? cards.out(appId) : null),
   );
-  const wowFolders = new WowFolders({ homeDir, playOwner, statfs, cards });
+  const wowFolders = new WowFolders({ homeDir, playOwner, statfs: config.driveStats ?? statfs, cards });
   // Adopt (ADR 0021, 0025): a card set up on another machine gets its shortcut here.
   const cardAdopt = new CardAdopt({
     playOwner,
@@ -475,8 +477,6 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     cards,
     // An install run onto a card whose own Battle.net this machine has no shortcut for adopts it (#442).
     adopt: async (appId, folder) => void (await cardAdopt.adopt(appId, folder, true)),
-    progress: (event) => server.emit("install.progress", event),
-    completed: (event) => server.emit("install.setupCompleted", event),
     download: (event) => server.emit("install.download", event),
     run: (event) => server.emit("install.run", event),
     // Find WoW's own detection (foundListeners: linked games, update checks), then the list for My Addons.

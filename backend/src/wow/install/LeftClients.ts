@@ -79,8 +79,8 @@ const LEFTOVERS: readonly string[] = ["libxell.dll", "WowClassic_loader.dll"].ma
  * again ended within ten seconds on kaptan, and a taken uninstall
  * completed within a second once it ran. An Agent call that never answers
  * (AgentHelper AGENT_CALL_MS) ends the wait. A card's start takes up to
- * AgentHelper CARD_START_MS: all three fit the bridge's deadline for
- * install.agentStart (main.py AGENT_START_TIMEOUT).
+ * AgentHelper CARD_START_MS: all three fit within the bridge's deadline
+ * for a resume (main.py AGENT_START_TIMEOUT).
  */
 const FORGET_POLL_MS = 2000;
 export const FORGET_WAIT_MS = 50_000;
@@ -184,7 +184,7 @@ export class LeftClients {
     return this.#load().find((client) => client.appId === appId && client.versionUid === versionUid && client.wowFolder === wowFolder) ?? null;
   }
 
-  /** install.download of `versionUid` through `appId`'s Battle.net: the new download replaces the record of an earlier one. */
+  /** A download of `versionUid` started through `appId`'s Battle.net: it replaces the record of an earlier one. */
   drop(appId: number, versionUid: string): void {
     const found = this.#load().find((client) => client.appId === appId && client.versionUid === versionUid);
     if (found) this.#update(found, null);

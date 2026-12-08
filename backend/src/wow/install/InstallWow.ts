@@ -1,28 +1,25 @@
 /**
- * Install WoW, engine side (GLOSSARY: Install WoW). It answers every
- * `install.*` method; each step starts its processes only through the
- * prefix runner (ADR 0020). It owns Battle.net's setup, the Agent helper's
- * lifecycle, the client list and the install form; the client download
- * itself is ClientDownloadRunner's, which reaches the helper through this.
+ * Install WoW, engine side (GLOSSARY: Install WoW). It answers the
+ * `install.*` methods of Battle.nets, clients and the install run; each
+ * step starts its processes only through the prefix runner (ADR 0020). It
+ * owns the steps the install run (InstallRun) sequences: Battle.net's
+ * setup, the Agent helper's lifecycle and the install form; the client
+ * download itself is ClientDownloadRunner's, which reaches the helper
+ * through this.
  */
 
 import { lstat, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  type BlizzardRegion,
-  type ShortcutBranding,
-  type AgentStatus,
-  type ExistingBattleNet,
-  type InstallableClient,
-  type InstallDownload,
-  type InstallForm,
-  type InstallProgress,
-  type InstallRunRequest,
-  type InstallRunState,
-  type InstallSetupCompletion,
-  type InstallSetupJob,
-  type InstallStep,
-  type SavedShortcut,
+import type {
+  BlizzardRegion,
+  ShortcutBranding,
+  ExistingBattleNet,
+  InstallableClient,
+  InstallDownload,
+  InstallRunRequest,
+  InstallRunState,
+  InstallStep,
+  SavedShortcut,
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import type { CardBattleNet } from "../cards/CardBattleNet";
@@ -33,23 +30,21 @@ import { installedProducts } from "../launch/BattleNetInstalls";
 import { AgentHelper } from "./AgentHelper";
 import { type ClientDownloadDeps, ClientDownloadRunner, type OutsideFact, type RunningAgent } from "./ClientDownloadRunner";
 import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
-import { readInstallForm } from "./InstallForm";
+import { type InstallForm, readInstallForm } from "./InstallForm";
 import { InstallRun, type InstallRunDeps, type RunSetup } from "./InstallRun";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
-import { isShortcutBranding, preselectedBranding } from "./Brandings";
-import { isBlizzardRegion, isFolder, isShortcutAppId, LOCALE } from "./Shapes";
+import { makePrefix, throwIfNotStarted } from "./ProtonPrefix";
+import { isShortcutBranding } from "./Brandings";
+import { isFolder, isShortcutAppId } from "./Shapes";
 
 export interface InstallWowDeps extends ClientDownloadDeps {
   /** The prefixes Install WoW made or the player chose (ADR 0020: the engine runs Blizzard's programs only in those). */
   prefixes: { add(appId: number): void; has(appId: number): boolean };
-  progress: (event: InstallProgress) => void;
   /** The install run changed (`install.run`); absent: no one hears of it. */
   run?: (event: InstallRunState) => void;
   /** The install run under way, saved for an engine restart (StateStore `installWowRun`); absent: kept in memory. */
   savedRun?: InstallRunDeps["saved"];
-  /** A Battle.net setup ended (`install.setupCompleted`). */
-  completed: (event: InstallSetupCompletion) => void;
   /** The shortcut read-back (ShortcutReadBack). */
   shortcuts: { find(appId: number): Promise<SavedShortcut | null> };
   /** Every Steam user's shortcuts, as Find WoW reads them (InstallationDetector.steamShortcuts). */
@@ -105,6 +100,9 @@ function hasClient(): EngineError {
   return new EngineError("has_client", "This Battle.net already has the client");
 }
 
+/** How a Battle.net setup ended: null when Battle.net is ready, else the failed step's error. */
+type SetupEnd = EngineError | null;
+
 /** A step's failure: the step it failed in and why. */
 class StepFailure extends Error {
   constructor(
@@ -116,9 +114,8 @@ class StepFailure extends Error {
 }
 
 export class InstallWow {
-  /** A step is running: Install WoW makes one prefix at a time. */
+  /** A Battle.net setup is running: Install WoW makes one prefix at a time. */
   #busy = false;
-  #job: InstallSetupJob | null = null;
   /** The one Agent helper: starting (helper null) or running. */
   #agent: RunningAgent | null = null;
   /** WoWDeck's one client download, through this Agent helper. */
@@ -142,11 +139,11 @@ export class InstallWow {
       {
         decide: (request) => this.#decide(request),
         setUp: (appId, setup, onStep) => this.#setUpForRun(appId, setup, onStep),
-        useBattleNet: (appId) => this.useBattleNet(appId),
-        agentStart: (appId) => this.agentStart(appId),
-        form: (versionUid, folder, region) => this.form(versionUid, folder, region),
-        download: (versionUid, folder, language) => this.download(versionUid, folder, language),
-        agentStop: () => this.agentStop(),
+        register: (appId) => this.#register(appId),
+        agentStart: (appId) => this.#agentStart(appId),
+        form: (versionUid, folder, region) => this.#form(versionUid, folder, region),
+        download: (versionUid, folder, language) => this.#downloads.download(versionUid, folder, language),
+        agentStop: () => this.#agentStop(),
         runningDownload: () => {
           const { download } = this.downloadState();
           return download?.running ? download : null;
@@ -250,19 +247,17 @@ export class InstallWow {
   }
 
   /**
-   * install.useBattleNet (contracts.ts): register the prefix of the
-   * existing Battle.net the player chose, so the Agent helper may run there
-   * (ADR 0020). Only a Battle.net install.battleNets offers is registered.
+   * The install run's Battle.net (RunSteps.register): register its prefix,
+   * so the Agent helper may run there (ADR 0020), while its prefix holds
+   * Battle.net: the existing one the player chose, a card's own, or the
+   * one the run just set up.
    */
-  async useBattleNet(appId: number): Promise<{ appId: number }> {
-    if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
-    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up Battle.net itself");
+  async #register(appId: number): Promise<void> {
     if (!(await this.#battleNetsHere()).some((battleNet) => battleNet.appId === appId)) {
       throw new EngineError("no_battle_net", "This shortcut's prefix holds no Battle.net");
     }
     this.deps.prefixes.add(appId);
     log({ useBattleNet: appId });
-    return { appId };
   }
 
   /**
@@ -294,17 +289,6 @@ export class InstallWow {
     };
   }
 
-  /** install.createPrefix (contracts.ts). Throws an EngineError naming the failure. */
-  async createPrefix(appId: number): Promise<{ appId: number }> {
-    this.#refuseToStart(appId);
-    this.#busy = true;
-    try {
-      return await this.#createPrefix(appId);
-    } finally {
-      this.#busy = false;
-    }
-  }
-
   /** install.launcher (contracts.ts). */
   async launcher(appId: number, card?: unknown): Promise<{ exe: string; startDir: string; launchOptions: string }> {
     if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
@@ -329,37 +313,15 @@ export class InstallWow {
     return { appId };
   }
 
-  /** install.setupJob (contracts.ts). */
-  setupJob(): InstallSetupJob | null {
-    return this.#job && { ...this.#job };
-  }
-
   /**
-   * install.setupBattleNet (contracts.ts): checks what it can at once,
-   * then runs the setup as a job and answers without waiting for it.
-   */
-  async setupBattleNet(
-    appId: number,
-    lang = "enUS",
-    region?: unknown,
-    branding?: unknown,
-    card?: unknown,
-  ): Promise<{ appId: number }> {
-    const { done } = await this.#beginSetup(appId, { lang, region, branding, card, again: false });
-    void done.then((completion) => this.deps.completed(completion));
-    return { appId };
-  }
-
-  /**
-   * The install run's setup step (RunSteps.setUp): the setup job, its
+   * The install run's setup step (RunSteps.setUp): Battle.net's setup, its
    * steps told to `onStep`, waited for; throws the refusal or the failed
    * step's error.
    */
   async #setUpForRun(appId: number, setup: RunSetup, onStep: (step: InstallStep) => void): Promise<void> {
     if (setup.card && (await this.#ownForRun(appId, setup.card.folder, onStep))) return;
-    const { done } = await this.#beginSetup(appId, { ...setup, card: setup.card?.folder, onStep });
-    const { error } = await done;
-    if (error) throw new EngineError(error.code, error.message);
+    const error = await this.#runSetup(appId, setup, onStep);
+    if (error) throw error;
   }
 
   /**
@@ -388,113 +350,51 @@ export class InstallWow {
   }
 
   /**
-   * Check a setup's request and start it as the engine's one setup job;
-   * the answer is its completion. `again`: an earlier engine's setup of
-   * this Battle.net was cut short, so whatever it left running in the
-   * prefix is stopped and its prefix removed first. `onStep` hears each
-   * setup step as it begins.
+   * Battle.net's setup for shortcut `appId`, the run's one at a time
+   * (`#busy`); answers null once Battle.net is ready, or the failed step's
+   * error once the setup removed its prefix. `again`: an earlier engine's
+   * setup of this Battle.net was cut short, so whatever it left running in
+   * the prefix is stopped and its prefix removed first. `onStep` hears each
+   * setup step as it begins. Throws the refusal of a setup that can't
+   * begin: "busy", "steam_missing", "not_a_card" or "prefix_exists".
    */
-  async #beginSetup(
-    appId: number,
-    request: {
-      lang: unknown;
-      region?: unknown;
-      branding?: unknown;
-      card?: unknown;
-      again: boolean;
-      onStep?: (step: InstallStep) => void;
-    },
-  ): Promise<{ done: Promise<InstallSetupCompletion> }> {
-    const { lang, region, branding, card } = request;
-    this.#refuseToStart(appId);
-    if (typeof lang !== "string" || !LOCALE.test(lang)) throw new EngineError("invalid_request", "Not a Blizzard locale");
-    if (region !== undefined && !isBlizzardRegion(region)) {
-      throw new EngineError("invalid_request", "Not a region Install WoW sets up for");
-    }
-    if (branding !== undefined && !isShortcutBranding(branding)) {
-      throw new EngineError("invalid_request", "Not a branding and one of its artwork sets");
-    }
+  async #runSetup(appId: number, setup: RunSetup, onStep: (step: InstallStep) => void): Promise<SetupEnd> {
+    if (this.#busy) throw new EngineError("busy", "A prefix is already being made");
     this.#busy = true;
-    let compatData: string;
-    let onCard: (MountedCard & { folder: string }) | null = null;
     try {
-      if (card !== undefined) onCard = await this.#card(card);
-      if (request.again) await this.#discardPrefix(onCard?.battleNet.prefix ?? (await this.#compatData(appId)), null);
-      compatData = await this.#freshCompatData(appId, onCard?.battleNet ?? null);
-    } catch (err) {
-      this.#busy = false;
-      throw err;
-    }
-    this.#job = {
-      appId,
-      step: "shortcut",
-      lang,
-      region: region ?? null,
-    };
-    const settled = branding ?? preselectedBranding(null);
-    const target = onCard && { card: onCard, wowFolder: onCard.folder, branding: settled };
-    this.#setupSteps = request.onStep ?? null;
-    const done = this.#setup(appId, compatData, lang, region ?? null, target).then((completion) => {
-      // Free first, so a view told of the end finds no job running.
-      this.#job = null;
+      const onCard = setup.card ? await this.#card(setup.card.folder) : null;
+      if (setup.again) await this.#discardPrefix(onCard?.battleNet.prefix ?? (await this.#compatData(appId)), null);
+      const compatData = await this.#freshCompatData(appId, onCard?.battleNet ?? null);
+      const target = onCard && { card: onCard, wowFolder: onCard.folder, branding: setup.branding };
+      this.#setupSteps = onStep;
+      return await this.#setup(appId, compatData, setup.lang, setup.region, target);
+    } finally {
       this.#setupSteps = null;
       this.#busy = false;
-      return completion;
-    });
-    return { done };
-  }
-
-  /** install.agentStart (contracts.ts). */
-  async agentStart(appId: number): Promise<{ appId: number }> {
-    if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
-    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck runs Battle.net's Agent itself");
-    // ADR 0020: Blizzard's programs run only in a prefix Install WoW made.
-    if (!this.deps.prefixes.has(appId)) throw new EngineError("unknown_prefix", "Install WoW didn't make this prefix");
-    if (this.#busy) throw new EngineError("busy", "A Battle.net setup is running");
-    if (this.#reusable(appId)) {
-      log({ agent: "reused" });
-      return { appId };
     }
-    if (this.#agent) throw new EngineError("busy", "The Agent helper already runs");
-    await this.#downloads.startForgetting(appId, () => this.#startAgent(appId));
-    return { appId };
   }
 
   /**
-   * The running helper serves a new start for its own Battle.net (#433): a
-   * frontend reload between the Agent's start and the download leaves it
-   * running, with nothing to stop it. Not while it still starts, has ended,
-   * or a download runs through it.
+   * The install run's Agent step (RunSteps.agentStart): a fresh Agent
+   * helper in the registered prefix of shortcut `appId`, which first has
+   * the Agent forget what a cancel or a handoff left (#436).
    */
-  #reusable(appId: number): boolean {
-    const agent = this.#agent;
-    return agent?.appId === appId && agent.helper !== null && !agent.helper.ended && !this.#downloads.holdsAgent();
+  async #agentStart(appId: number): Promise<void> {
+    // ADR 0020: Blizzard's programs run only in a prefix Install WoW made or the player chose.
+    if (!this.deps.prefixes.has(appId)) throw new EngineError("unknown_prefix", "Install WoW didn't make this prefix");
+    if (this.#busy) throw new EngineError("busy", "A Battle.net setup is running");
+    if (this.#agent) throw new EngineError("busy", "The Agent helper already runs");
+    await this.#downloads.startForgetting(appId, () => this.#startAgent(appId));
   }
 
-  /** install.agentStatus (contracts.ts). */
-  async agentStatus(): Promise<{ agent: AgentStatus | null }> {
-    const agent = this.#agent;
-    if (!agent?.helper) return { agent: null };
-    const helper = agent.helper;
-    return { agent: await this.#throughAgent(agent, () => helper.status(agent.appId)) };
-  }
-
-  /** install.form (contracts.ts): one read per call, never retried (ADR 0022); the caller re-reads while `estimating`. */
-  async form(versionUid: string, folder: string, region?: unknown): Promise<{ form: InstallForm }> {
-    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
-    if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
-    if (region !== undefined && !isBlizzardRegion(region)) {
-      throw new EngineError("invalid_request", "Not a region Install WoW sets up for");
-    }
+  /** The install run's form step (RunSteps.form): one read through the running helper, never retried (ADR 0022). */
+  async #form(versionUid: string, folder: string, region: BlizzardRegion): Promise<{ form: InstallForm }> {
     const client = installableClient(versionUid);
     const agent = this.#agent;
     if (!agent?.helper) throw new EngineError("agent_not_running", "The Agent helper isn't running");
     const helper = agent.helper;
-    const read = { folder, region: region ?? null };
-    const form = await this.#throughAgent(agent, () =>
-      readInstallForm((...args) => helper.call(...args), client, folder, read.region),
-    );
-    agent.forms.set(versionUid, read);
+    const form = await this.#throughAgent(agent, () => readInstallForm((...args) => helper.call(...args), client, folder, region));
+    agent.forms.set(versionUid, { folder, region });
     log({ form: versionUid, needsUpTo: form.needsUpTo, estimating: form.estimating });
     return { form };
   }
@@ -551,11 +451,6 @@ export class InstallWow {
     return this.#downloads.downloadState();
   }
 
-  /** install.download (contracts.ts). */
-  download(versionUid: string, folder: string, language = "enUS"): Promise<{ download: InstallDownload }> {
-    return this.#downloads.download(versionUid, folder, language);
-  }
-
   /** install.pause (contracts.ts). */
   pause(): Promise<{ download: InstallDownload }> {
     return this.#downloads.pause();
@@ -584,10 +479,10 @@ export class InstallWow {
     }
   }
 
-  /** install.agentStop (contracts.ts). */
-  async agentStop(): Promise<{ appId: number | null }> {
+  /** The install run's stop of the Agent helper after a failure (RunSteps.agentStop); refused while a download runs through it. */
+  async #agentStop(): Promise<void> {
     const agent = this.#agent;
-    if (!agent?.helper) return { appId: null };
+    if (!agent?.helper) return;
     if (this.#downloads.holdsAgent()) {
       throw new EngineError("download_running", "WoWDeck's download runs through the Agent");
     }
@@ -596,13 +491,6 @@ export class InstallWow {
     } finally {
       this.#agent = null;
     }
-    return { appId: agent.appId };
-  }
-
-  #refuseToStart(appId: number): void {
-    if (!isShortcutAppId(appId)) throw new EngineError("invalid_request", "Not a Steam shortcut appid");
-    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up Battle.net itself");
-    if (this.#busy) throw new EngineError("busy", "A prefix is already being made");
   }
 
   /** The card Battle.net shortcut `appId` is; null for one on internal storage. */
@@ -627,35 +515,16 @@ export class InstallWow {
     return compatData;
   }
 
-  async #createPrefix(appId: number): Promise<{ appId: number }> {
-    const compatData = await this.#freshCompatData(appId);
-    try {
-      await this.#step(appId, "prefix", () => this.#makePrefix(compatData));
-    } catch (err) {
-      // Proton may have written part of a prefix, which Steam would reuse.
-      await rm(compatData, { recursive: true, force: true });
-      throw err instanceof StepFailure ? err.cause : err;
-    }
-    this.deps.prefixes.add(appId);
-    return { appId };
-  }
-
-  /** Run one step between its "running" and its "done" or "failed" progress. */
+  /** Run one setup step, told to the run as it begins; its failure says which step it was. */
   async #step<T>(appId: number, step: InstallStep, work: () => Promise<T>): Promise<T> {
-    if (this.#job) {
-      this.#job.step = step;
-      this.#setupSteps?.(step);
-    }
-    this.deps.progress({ appId, step, status: "running" });
+    this.#setupSteps?.(step);
     try {
       const result = await work();
       log({ step, appId, outcome: "done" });
-      this.deps.progress({ appId, step, status: "done" });
       return result;
     } catch (err) {
       const cause = err instanceof EngineError ? err : new EngineError(`${step}_failed`, `The ${step} step failed`);
       log({ step, appId, outcome: cause.code });
-      this.deps.progress({ appId, step, status: "failed" });
       throw new StepFailure(step, cause);
     }
   }
@@ -666,7 +535,7 @@ export class InstallWow {
     lang: string,
     region: BlizzardRegion | null,
     onCard: { card: MountedCard; wowFolder: string; branding: ShortcutBranding } | null,
-  ): Promise<InstallSetupCompletion> {
+  ): Promise<SetupEnd> {
     const card = onCard?.card.battleNet ?? null;
     let setupRun: Promise<RunOutcome> | null = null;
     try {
@@ -679,7 +548,7 @@ export class InstallWow {
         }
       });
       await this.#step(appId, "prefix", async () => {
-        await this.#makePrefix(compatData);
+        await makePrefix(this.deps.runner, compatData);
         if (card && onCard) await card.prepare(onCard.wowFolder);
       });
       const installer = join(compatData, INSTALLER_DIR, "Battle.net-Setup.exe");
@@ -716,10 +585,10 @@ export class InstallWow {
     } catch (err) {
       const failure = err instanceof StepFailure ? err.cause : new EngineError("setup_failed", "Battle.net setup failed");
       await this.#discardPrefix(compatData, setupRun as Promise<RunOutcome> | null);
-      return { appId, error: { code: failure.code, message: failure.message } };
+      return failure;
     }
     this.deps.prefixes.add(appId);
-    return { appId, error: null };
+    return null;
   }
 
   /**
@@ -745,7 +614,7 @@ export class InstallWow {
       // Set by the run's callback; TypeScript can't see that.
       const finished = ended as RunOutcome | null;
       if (finished) {
-        this.#throwIfNotStarted(finished);
+        throwIfNotStarted(finished);
         // Spike #366 (kaptan): setup never ended by itself; its run returned
         // only once the Battle.net it started was killed. So a run that ends
         // here, before the engine stopped anything, must end cleanly: a
@@ -774,35 +643,5 @@ export class InstallWow {
     void run.then(() => (ended = true));
     for (let poll = 0; poll < STOP_POLLS && !ended; poll++) await this.deps.wait(STOP_POLL_MS);
     return ended;
-  }
-
-  #throwIfNotStarted(outcome: RunOutcome): void {
-    if (outcome.status === "runtime_missing") {
-      throw new EngineError("runtime_missing", "Steam Linux Runtime 4 is not installed or cannot run here");
-    }
-    if (outcome.status === "proton_missing") {
-      throw new EngineError("proton_missing", "Proton Experimental is not installed");
-    }
-    if (outcome.status === "gamescope_missing") {
-      throw new EngineError("gamescope_missing", "gamescope was not found");
-    }
-  }
-
-  async #makePrefix(compatData: string): Promise<void> {
-    let outcome;
-    try {
-      // Steam makes this folder at a shortcut's first launch; before that it
-      // doesn't exist, and Proton fails on its `pfx.lock`.
-      await mkdir(compatData, { recursive: true });
-      outcome = await this.deps.runner.run({ compatData, verb: "waitforexitandrun", command: ["cmd.exe", "/c", "ver"] });
-    } catch {
-      throw new EngineError("prefix_failed", "Proton could not be started");
-    }
-    if (outcome.status !== "exited") this.#throwIfNotStarted(outcome);
-    if (outcome.status === "exited" && outcome.code !== 0) {
-      throw new EngineError("prefix_failed", `Proton exited with code ${outcome.code}`);
-    }
-    const made = await stat(join(compatData, "pfx", "drive_c")).then((s) => s.isDirectory(), () => false);
-    if (!made) throw new EngineError("prefix_failed", "Proton left no prefix");
   }
 }

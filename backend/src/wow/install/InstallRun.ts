@@ -34,7 +34,6 @@
 import type {
   BlizzardRegion,
   InstallDownload,
-  InstallForm,
   InstallRunEnd,
   InstallRunRequest,
   InstallRunState,
@@ -47,6 +46,7 @@ import { EngineError } from "../../bridge/jsonl";
 import { isShortcutBranding, preselectedBranding } from "./Brandings";
 import { clientLanguage } from "./ClientLanguage";
 import { asEngineError, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
+import type { InstallForm } from "./InstallForm";
 import { isBlizzardRegion, isFolder, isRecord, isShortcutAppId, LOCALE } from "./Shapes";
 
 /**
@@ -72,7 +72,7 @@ export interface RunDownload {
   folder: string;
 }
 
-/** InstallWow's steps the run takes, each as its own method does it. */
+/** InstallWow's steps the run takes. */
 export interface RunSteps {
   /**
    * Before anything runs: throws the refusal of a run whose Battle.net
@@ -81,23 +81,26 @@ export interface RunSteps {
    */
   decide(request: InstallRunRequest): Promise<{ adopts: boolean }>;
   /**
-   * Set up a new Battle.net in shortcut `appId`'s prefix, as
-   * install.setupBattleNet does, or adopt a card's own into it, reporting
-   * each setup step to `onStep`; throws the failed step's error once the
-   * setup removed its prefix.
+   * Set up a new Battle.net in shortcut `appId`'s prefix, or adopt a
+   * card's own into it, reporting each setup step to `onStep`; throws the
+   * failed step's error once the setup removed its prefix.
    */
   setUp(appId: number, setup: RunSetup, onStep: (step: InstallStep) => void): Promise<void>;
-  useBattleNet(appId: number): Promise<unknown>;
-  agentStart(appId: number): Promise<unknown>;
+  /** Register the Battle.net of shortcut `appId` for the Agent helper (ADR 0020); throws "no_battle_net" when its prefix holds none. */
+  register(appId: number): Promise<void>;
+  /** Start the Agent helper in the registered prefix. */
+  agentStart(appId: number): Promise<void>;
+  /** Read the client's install form for the WoW folder through the running helper. */
   form(versionUid: string, folder: string, region: BlizzardRegion): Promise<{ form: InstallForm }>;
+  /** Start the client download of the form just read (ClientDownloadRunner.download); its own failure hands off. */
   download(versionUid: string, folder: string, language: string): Promise<{ download: InstallDownload }>;
   /** Stop the Agent helper; refused while a download runs through it. */
-  agentStop(): Promise<unknown>;
+  agentStop(): Promise<void>;
   /** The client download running now, if any. */
   runningDownload(): InstallDownload | null;
   /** A mark of the client download as it is now, for `handOffUnstarted`. */
   downloadMark(): unknown;
-  /** The handoff of `start`, a download that never started; nothing when the download changed since `mark`. */
+  /** The handoff of `start`, a download that never started; nothing when the download changed since `mark` (its start handed off itself). */
   handOffUnstarted(start: RunDownload, error: EngineError, mark: unknown): void;
 }
 
@@ -184,11 +187,11 @@ export class InstallRun {
     const { appId, versionUid, folder } = this.#run!;
     if (request.setup && !request.setUp && !(await this.#setUp(request, request.setup, again))) return;
     let helperStarted = false;
-    /** The download as it was before install.download, once the run asked for it. */
+    /** The download as it was before the run asked for it, once it did. */
     let asked: { mark: unknown } | null = null;
     try {
       this.#step("agent");
-      await this.steps.useBattleNet(appId);
+      await this.steps.register(appId);
       await this.steps.agentStart(appId);
       helperStarted = true;
       this.#step("form");

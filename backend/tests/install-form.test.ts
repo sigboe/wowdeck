@@ -1,62 +1,42 @@
 /**
- * Install WoW's install form (install.form): what a WoW client needs before
- * its download starts, read from Blizzard's Agent through the Agent helper.
- * The fake runner runs the real helper script against the Agent's answers
- * recorded on kaptan for all five installable clients (spike #366), with a
- * clock the engine's waits advance: no Wine, no network, no wall clock
- * (AGENTS.md rule 7).
+ * Install WoW's install form (InstallForm): what a WoW client needs before
+ * its download starts, read from Blizzard's Agent through the Agent helper,
+ * as the install run reads it before it downloads. The fake runner runs the
+ * real helper script against the Agent's answers recorded on kaptan for all
+ * five installable clients (spike #366), with a clock the helper's waits
+ * advance: no Wine, no network, no wall clock (AGENTS.md rule 7).
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { AGENT_HANDOFF_CODES } from "../src/api/contracts";
-import { installHandlers } from "../src/api/handlers/install";
-import { JsonlServer } from "../src/bridge/jsonl";
-import { InstallWow } from "../src/wow/install/InstallWow";
+import { AGENT_HANDOFF_CODES, type BlizzardRegion } from "../src/api/contracts";
+import { EngineError } from "../src/bridge/jsonl";
+import { AgentHelper } from "../src/wow/install/AgentHelper";
+import { installableClient } from "../src/wow/install/InstallCommon";
+import { type InstallForm, readInstallForm } from "../src/wow/install/InstallForm";
 import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
-import { subset } from "./helpers/subset";
 
 const ROOT = "/tmp/opencode/wowdeck-tests/install-form";
-const COMPAT = join(ROOT, "steamapps/compatdata");
-const APPID = 3434826859;
-const PREFIX = join(COMPAT, String(APPID));
+const PREFIX = join(ROOT, "steamapps/compatdata/3434826859");
 const FOLDER = "/home/deck/Games/World of Warcraft";
 
 const consoleError = console.error;
 
-function engine(options: FakeAgentOptions & { playOwner?: "wowdeck" | "droiddeck" } = {}) {
+/** The Agent helper started in the prefix, and the form of `versionUid` read through it: the form, or the error it was refused with. */
+async function helper(options: FakeAgentOptions = {}) {
   const agent = new FakeAgent(PREFIX, options);
-  const installWow = new InstallWow({
-    runner: agent.runner,
-    compatRoot: async () => COMPAT,
-    prefixes: { add: () => {}, has: (appId) => appId === APPID },
-    progress: () => {},
-    completed: () => {},
-    download: () => {},
-    register: async () => null,
-    shortcuts: { find: async () => null },
-    steamShortcuts: async () => [],
-    fetchInstaller: async () => {},
-    wait: (ms) => agent.advance(ms),
-    playOwner: options.playOwner ?? "wowdeck",
-    patchStatus: async () => "live",
-    saved: { load: () => null, save: () => {} },
-  });
-  const call = async (method: string, params: unknown = {}) => {
-    let response: { result?: unknown; error?: unknown } = {};
-    const rpc = new JsonlServer((line) => {
-      response = JSON.parse(line);
-    });
-    rpc.handle(installHandlers(subset<Parameters<typeof installHandlers>[0]>({ installWow })));
-    await rpc.handleLine(JSON.stringify({ id: 1, method, params }));
-    return response.result as { result: Record<string, unknown> | null; error: { code: string } | null };
-  };
+  const started = await AgentHelper.start({ runner: agent.runner, wait: (ms) => agent.advance(ms) }, PREFIX);
   return {
     agent,
-    start: () => call("install.agentStart", { appId: APPID }),
-    form: (versionUid: string, folder: unknown = FOLDER, region?: unknown) =>
-      call("install.form", { versionUid, folder, ...(region === undefined ? {} : { region }) }),
+    form: async (versionUid: string, region: BlizzardRegion | null = null): Promise<{ form: InstallForm | null; error: EngineError | null }> => {
+      try {
+        const call = (method: string, path: string, body?: string) => started.call(method, path, body);
+        return { form: await readInstallForm(call, installableClient(versionUid), FOLDER, region), error: null };
+      } catch (err) {
+        return { form: null, error: err as EngineError };
+      }
+    },
   };
 }
 
@@ -85,15 +65,15 @@ afterEach(() => {
   rmSync(ROOT, { recursive: true, force: true });
 });
 
-describe("a client's install form (install.form)", () => {
+describe("a client's install form", () => {
   test("reads Classic Era's form from the Agent: needs up to 11.5 GB, ten languages, its minimum specs", async () => {
-    const e = engine();
-    await e.start();
+    const e = await helper();
 
     const answer = await e.form("wow_classic_era");
 
     expect(answer.error).toBeNull();
-    expect(answer.result).toEqual({
+    expect(answer).toEqual({
+      error: null,
       form: {
         versionUid: "wow_classic_era",
         folder: FOLDER,
@@ -123,13 +103,12 @@ describe("a client's install form (install.form)", () => {
     // Forever's game_dir.error is 801 against the Agent's default folder, which WoWDeck never uses.
     ["wow_forever", "wowf", 128_000_000_000, 10, { os: "Windows 10", ramMb: 8192, cpuMhz: 3000, requires64bit: true }],
   ])("reads %s's recorded form, asking for patch product %s", async (versionUid, patchProduct, needsUpTo, languageCount, minSpec) => {
-    const e = engine();
-    await e.start();
+    const e = await helper();
 
     const answer = await e.form(versionUid);
 
     expect(answer.error).toBeNull();
-    const form = answer.result!.form as { needsUpTo: number; languages: string[]; minSpec: unknown };
+    const form = answer.form!;
     expect(form).toMatchObject({ versionUid, folder: FOLDER, needsUpTo, minSpec });
     expect(form.languages).toHaveLength(languageCount);
     expect(form.languages[0]).toBe("enUS");
@@ -142,10 +121,9 @@ describe("a client's install form (install.form)", () => {
   test.each(["eu", "kr", "tw", "us"])(
     "reads the form from region %s's patch service: the Agent downloads in the region its patch URL names (E-39 on kaptan)",
     async (region) => {
-      const e = engine();
-      await e.start();
+      const e = await helper();
 
-      const answer = await e.form("wow_classic_era", FOLDER, region);
+      const answer = await e.form("wow_classic_era", region as BlizzardRegion);
 
       expect(answer.error).toBeNull();
       expect(JSON.parse(formCalls(e.agent)[0]!.body)).toEqual({
@@ -156,43 +134,31 @@ describe("a client's install form (install.form)", () => {
     },
   );
 
-  test("refuses a region Install WoW doesn't set up for, China's included, without calling the Agent", async () => {
-    const e = engine();
-    await e.start();
-
-    for (const region of ["cn", "EU", 3]) {
-      expect((await e.form("wow_classic_era", FOLDER, region)).error).toMatchObject({ code: "invalid_request" });
-    }
-    expect(formCalls(e.agent)).toEqual([]);
-  });
-
   test("while the Agent still estimates the size, says so; a later read has the estimate (E-23 on kaptan)", async () => {
     const [pending, done] = estimate.wow_classic_era!;
     let reads = 0;
-    const e = engine({
+    const e = await helper({
       answer: (request) => {
         if (request.path !== "/install") return undefined;
         const recorded = reads++ === 0 ? pending! : done!;
         return { status: recorded.status, text: recorded.body };
       },
     });
-    await e.start();
 
     const first = await e.form("wow_classic_era");
     const second = await e.form("wow_classic_era");
 
-    expect(first.result!.form).toMatchObject({ needsUpTo: 11_500_000_000, estimating: true });
-    expect(second.result!.form).toMatchObject({ needsUpTo: 4_800_000_000, estimating: false });
-    // One POST /install per read: the engine never re-reads on its own.
+    expect(first.form).toMatchObject({ needsUpTo: 11_500_000_000, estimating: true });
+    expect(second.form).toMatchObject({ needsUpTo: 4_800_000_000, estimating: false });
+    // One POST /install per read: a read never repeats on its own.
     expect(formCalls(e.agent)).toHaveLength(2);
   });
 
   test("Retail offers Italian, which the Classic clients don't", async () => {
-    const e = engine();
-    await e.start();
+    const e = await helper();
 
-    expect((await e.form("wow")).result!.form).toMatchObject({ languages: expect.arrayContaining(["itIT"]) });
-    expect((await e.form("wow_classic")).result!.form).toMatchObject({ languages: expect.not.arrayContaining(["itIT"]) });
+    expect((await e.form("wow")).form).toMatchObject({ languages: expect.arrayContaining(["itIT"]) });
+    expect((await e.form("wow_classic")).form).toMatchObject({ languages: expect.not.arrayContaining(["itIT"]) });
   });
 
   describe("an unexpected answer is a handoff error, asked once and never retried", () => {
@@ -223,20 +189,18 @@ describe("a client's install form (install.form)", () => {
       ["a minimum spec without RAM", 201, changed((b) => delete b.form!.min_spec!.required_ram)],
       ["a minimum spec without CPU speeds", 201, changed((b) => (b.form!.min_spec!.required_cpu_speed = []))],
     ])("%s", async (_, status, text) => {
-      const e = engine({ answer: (request) => (request.path === "/install" ? { status, text } : undefined) });
-      await e.start();
+      const e = await helper({ answer: (request) => (request.path === "/install" ? { status, text } : undefined) });
 
       const answer = await e.form("wow_classic_era");
 
-      expect(answer.result).toBeNull();
+      expect(answer.form).toBeNull();
       expect(answer.error?.code).toBe("agent_unexpected");
       expect(AGENT_HANDOFF_CODES).toContain(answer.error!.code as (typeof AGENT_HANDOFF_CODES)[number]);
       expect(formCalls(e.agent)).toHaveLength(1);
     });
 
     test("a 401 even after the helper fetched a new token is the handoff error \"unauthorized\"", async () => {
-      const e = engine({ answer: (request) => (request.path === "/install" ? { status: 401, text: "" } : undefined) });
-      await e.start();
+      const e = await helper({ answer: (request) => (request.path === "/install" ? { status: 401, text: "" } : undefined) });
 
       const answer = await e.form("wow_classic_era");
 
@@ -245,28 +209,5 @@ describe("a client's install form (install.form)", () => {
       // The helper's one token refresh, then the one repeat: no retry loop.
       expect(formCalls(e.agent)).toHaveLength(2);
     });
-  });
-
-  test("needs a running Agent helper", async () => {
-    const e = engine();
-
-    const answer = await e.form("wow_classic_era");
-
-    expect(answer.error?.code).toBe("agent_not_running");
-    expect(e.agent.runs).toEqual([]);
-  });
-
-  test("refuses a client Install WoW can't download, a relative folder, and DroidDeck, without calling the Agent", async () => {
-    const e = engine();
-    await e.start();
-
-    expect((await e.form("wow_beta")).error?.code).toBe("not_installable");
-    expect((await e.form("wowf")).error?.code).toBe("not_installable");
-    expect((await e.form("wow_classic_era", "Games/World of Warcraft")).error?.code).toBe("invalid_request");
-    expect((await e.form("wow_classic_era", 7)).error?.code).toBe("invalid_request");
-    expect(formCalls(e.agent)).toEqual([]);
-
-    const droid = engine({ playOwner: "droiddeck" });
-    expect((await droid.form("wow_classic_era")).error?.code).toBe("not_on_droiddeck");
   });
 });

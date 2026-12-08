@@ -1,8 +1,9 @@
 /**
- * A WoW client's install form on Blizzard's Agent (install.form): what the
- * client needs before its download starts. `POST /install` answers 201
- * with `{form, response_uri: "/install/<uid>"}` and writes nothing to disk
- * (spike #366, all five installable clients on kaptan). The download
+ * A WoW client's install form on Blizzard's Agent, as the install run
+ * reads it: what the client needs before its download starts. `POST
+ * /install` answers 201 with `{form, response_uri: "/install/<uid>"}` and
+ * writes nothing to disk (spike #366, all five installable clients on
+ * kaptan). The download
  * itself is the call to that `response_uri` (finalizeInstall), which the
  * Agent takes once per form.
  *
@@ -20,11 +21,10 @@
  * "agent_unexpected".
  */
 
-import type { BlizzardRegion, InstallableClient, InstallForm } from "../../api/contracts";
+import type { BlizzardRegion, InstallableClient } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
-import type { AgentAnswer } from "./AgentHelper";
 import { log } from "./InstallCommon";
-import { isRecord, unexpected as unexpectedAnswer } from "./Shapes";
+import { type AgentAnswer, isRecord, unexpected as unexpectedAnswer } from "./Shapes";
 
 /**
  * The region's patch service the Agent reads the client from. DEVICE
@@ -36,6 +36,31 @@ import { isRecord, unexpected as unexpectedAnswer } from "./Shapes";
 const patchUrl = (region: BlizzardRegion) => `http://${region}.patch.battle.net:1119`;
 
 type AgentCall = (method: string, path: string, body?: string) => Promise<AgentAnswer>;
+
+/**
+ * What a WoW client needs before its download starts, from its install
+ * form on Blizzard's Agent. `needsUpTo` is the space in bytes the client
+ * needs up to: the Agent's estimate runs high (11.5 GB for Classic Era,
+ * which downloaded 4.4 GB and took 4.6 GB on disk; spike #366).
+ * `estimating` is true while the Agent still estimates that space: then
+ * `needsUpTo` is Blizzard's high default (11.5 GB for Classic Era), and a
+ * later read has the estimate (4.8 GB for Classic Era, 2 to 12 s after an
+ * Agent start's first read on kaptan) with `estimating` false. One read
+ * per call, never retried. `languages` are Blizzard's locales the client
+ * offers (`enUS`, `deDE`, …) in the Agent's order: the install run picks
+ * the client's language from them. `minSpec` is Blizzard's minimum:
+ * Windows version, RAM in MB, CPU speed in MHz, and whether it needs a
+ * 64-bit system. `folder` is the WoW folder the form was read for: the
+ * client downloads into that folder itself, with no extra level.
+ */
+export interface InstallForm {
+  versionUid: string;
+  folder: string;
+  needsUpTo: number;
+  estimating: boolean;
+  languages: string[];
+  minSpec: { os: string; ramMb: number; cpuMhz: number; requires64bit: boolean };
+}
 
 /** The request body: as recorded for Classic Era in spike #366, from the region's patch service (us without one). */
 export function installRequest(
