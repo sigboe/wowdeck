@@ -451,15 +451,18 @@ Battle.net in Battle.net's own window; WoWDeck never handles the account.
 _Avoid_: WoW installer, setup wizard
 
 **Install run**:
-What Install WoW's Start does with a Battle.net that is already here. The
-engine registers the Battle.net, starts the Agent helper, reads the install
-form, picks the client's language and starts the client download, after
-one request from the wizard. It keeps the run's state: the step it is on,
-and how it ended. The run ends when the download starts, when another download
-already runs, or in the handoff. A wizard that is closed and opened again,
-or reopened after a plugin reload, reads that state and shows the run's
-step. The engine saves the run until it ends, so a plugin reload doesn't
-stop it. Start with a new Battle.net still runs its steps from the wizard.
+What Install WoW's Start does, after one request from the wizard. For a new
+Battle.net, the wizard first creates its Steam shortcut, and the engine sets
+Battle.net up in it. Then the engine registers the Battle.net, starts the
+Agent helper, reads the install form, picks the client's language and
+starts the client download. It keeps the run's state: the step it is on,
+and how it ended. The run ends when the download starts, when another
+download already runs, when a new Battle.net's setup fails, or in the
+handoff. After a failed setup the wizard removes the shortcut it created. A
+wizard that is closed and opened again, or reopened after a plugin reload,
+reads that state and shows the run's step. The engine saves the run until
+it ends, so a plugin reload doesn't stop it; a reload mid-setup starts the
+setup again.
 _Avoid_: install job, start sequence
 
 **Prefix runner**:
