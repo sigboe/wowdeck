@@ -4,7 +4,7 @@
  */
 
 import { isAbsolute } from "node:path";
-import { BLIZZARD_REGIONS, type BlizzardRegion, type SetupDownload } from "../../api/contracts";
+import { BLIZZARD_REGIONS, type BlizzardRegion } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 
 /** Blizzard's locale form: `enUS`, `deDE`, `zhTW`. */
@@ -28,11 +28,6 @@ export function isShortcutAppId(appId: unknown): appId is number {
 /** An absolute host path with no control characters. */
 export function isFolder(folder: unknown): folder is string {
   return typeof folder === "string" && isAbsolute(folder) && !/\p{Cc}/u.test(folder);
-}
-
-/** A client download Start goes on with (SetupDownload): a version UID and an absolute WoW folder. */
-export function isSetupDownload(value: unknown): value is SetupDownload {
-  return isRecord(value) && typeof value.versionUid === "string" && value.versionUid !== "" && isFolder(value.folder);
 }
 
 /**

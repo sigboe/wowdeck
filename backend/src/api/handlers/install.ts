@@ -19,8 +19,8 @@ export function installHandlers({
     "install.shortcut": async ({ appId }) => ({ shortcut: await shortcutReadBack.find(appId) }),
     "install.createPrefix": ({ appId }) => settle(() => installWow.createPrefix(appId)),
     "install.launcher": ({ appId, card }) => settle(() => installWow.launcher(appId, card)),
-    "install.setupBattleNet": ({ appId, lang, region, download, branding, card }) =>
-      settle(() => installWow.setupBattleNet(appId, lang, download, region, branding, card)),
+    "install.setupBattleNet": ({ appId, lang, region, branding, card }) =>
+      settle(() => installWow.setupBattleNet(appId, lang, region, branding, card)),
     "install.cardBranding": ({ appId, branding }) => settle(() => installWow.cardBranding(appId, branding)),
     "install.adoptable": (params) => cardAdopt.adoptable(params?.findWow === true),
     "install.adopt": ({ appId, card, findWow }) => settle(() => cardAdopt.adopt(appId, card, findWow === true)),

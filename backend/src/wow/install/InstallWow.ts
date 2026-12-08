@@ -36,7 +36,7 @@ import { InstallRun, type InstallRunDeps, type RunSetup } from "./InstallRun";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { RunOutcome } from "./PrefixRunner";
 import { isShortcutBranding, preselectedBranding } from "./Brandings";
-import { isBlizzardRegion, isFolder, isSetupDownload, isShortcutAppId, LOCALE } from "./Shapes";
+import { isBlizzardRegion, isFolder, isShortcutAppId, LOCALE } from "./Shapes";
 
 export interface InstallWowDeps extends ClientDownloadDeps {
   /** The prefixes Install WoW made or the player chose (ADR 0020: the engine runs Blizzard's programs only in those). */
@@ -289,16 +289,11 @@ export class InstallWow {
   async setupBattleNet(
     appId: number,
     lang = "enUS",
-    download?: unknown,
     region?: unknown,
     branding?: unknown,
     card?: unknown,
   ): Promise<{ appId: number }> {
-    if (download !== undefined && !isSetupDownload(download)) {
-      this.#refuseToStart(appId);
-      throw new EngineError("invalid_request", "Not a client download: a version UID and an absolute folder");
-    }
-    const { done } = await this.#beginSetup(appId, { lang, region, branding, card, download, again: false });
+    const { done } = await this.#beginSetup(appId, { lang, region, branding, card, again: false });
     void done.then((completion) => this.deps.completed(completion));
     return { appId };
   }
@@ -328,12 +323,11 @@ export class InstallWow {
       region?: unknown;
       branding?: unknown;
       card?: unknown;
-      download?: unknown;
       again: boolean;
       onStep?: (step: InstallStep) => void;
     },
   ): Promise<{ done: Promise<InstallSetupCompletion> }> {
-    const { lang, region, branding, card, download } = request;
+    const { lang, region, branding, card } = request;
     this.#refuseToStart(appId);
     if (typeof lang !== "string" || !LOCALE.test(lang)) throw new EngineError("invalid_request", "Not a Blizzard locale");
     if (region !== undefined && !isBlizzardRegion(region)) {
@@ -342,7 +336,6 @@ export class InstallWow {
     if (branding !== undefined && !isShortcutBranding(branding)) {
       throw new EngineError("invalid_request", "Not a branding and one of its artwork sets");
     }
-    const wanted = isSetupDownload(download) ? download : null;
     this.#busy = true;
     let compatData: string;
     let onCard: (MountedCard & { folder: string }) | null = null;
@@ -359,11 +352,8 @@ export class InstallWow {
       step: "shortcut",
       lang,
       region: region ?? null,
-      download: wanted && { versionUid: wanted.versionUid, folder: wanted.folder },
-      branding: branding ? { branding: branding.branding, set: branding.set } : null,
-      card: onCard && { folder: onCard.folder, name: onCard.name },
     };
-    const settled = branding ?? preselectedBranding(wanted?.versionUid ?? null);
+    const settled = branding ?? preselectedBranding(null);
     const target = onCard && { card: onCard, wowFolder: onCard.folder, branding: settled };
     this.#setupSteps = request.onStep ?? null;
     const done = this.#setup(appId, compatData, lang, region ?? null, target).then((completion) => {

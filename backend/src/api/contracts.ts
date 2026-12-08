@@ -1142,16 +1142,6 @@ export const BLIZZARD_REGIONS = ["us", "eu", "kr", "tw"] as const;
 export type BlizzardRegion = (typeof BLIZZARD_REGIONS)[number];
 
 /**
- * The client download Install WoW's Start goes on with once its Battle.net
- * is ready (install.setupBattleNet): the client's version UID and the WoW
- * folder, an absolute host path.
- */
-export type SetupDownload = {
-  versionUid: string;
-  folder: string;
-};
-
-/**
  * A branding (GLOSSARY: Branding), by the id the branding catalogue
  * (wow/install/Brandings.ts) keys it by. Stable: setup jobs carry it.
  */
@@ -1203,24 +1193,15 @@ export type ArtworkImage = {
 /**
  * The Battle.net setup that is running (install.setupJob): its shortcut,
  * the step it is on, and the installer language and region it was started
- * with (`region` null: none given), so a re-attached view can try the same
- * setup again and download in them. `download` is the client
- * download Start goes on with once Battle.net is ready, so a view that
- * re-attaches after a plugin reload carries the run on; null when the
- * setup was started without one. `branding`: the branding the shortcut was
- * created under, so Try again creates it under the same name and the run
- * keeps the set; null when none was given. `card`: the card the Battle.net
- * is set up on (ADR 0025), so Try again and a re-attached view set it up on
- * the same card; null for a Battle.net on internal storage.
+ * with (`region` null: none given). What follows the setup (the client
+ * download, the branding page, the card's name) is the install run's
+ * (InstallRunState), not the job's.
  */
 export type InstallSetupJob = {
   appId: number;
   step: InstallStep;
   lang: string;
   region: BlizzardRegion | null;
-  download: SetupDownload | null;
-  branding: ShortcutBranding | null;
-  card: SetupCard | null;
 };
 
 /**
@@ -1798,11 +1779,9 @@ export interface MethodMap {
    * setup then installs from that region (`https://eu.version.battle.net`)
    * and starts Battle.net with `--setregion=EU`. Absent leaves it to the
    * installer (US on kaptan).
-   * `download`: the client download Start goes on with once Battle.net is
-   * ready; the engine only keeps it on the job (install.setupJob) and
-   * starts nothing with it.
-   * `branding`: the branding the frontend created the shortcut under; the
-   * engine only keeps it on the job, like `download`.
+   * `branding`: the branding the frontend created the shortcut under; a
+   * card's marker records it (absent: the one the default client
+   * preselects).
    * `card`: set the Battle.net up on this card (ADR 0025), its WoW folder
    * as install.wowFolders offers it. The prefix goes at
    * `<card>/WoWDeck/prefix`, its `pfx/dosdevices/w:` a relative link to the
@@ -1824,7 +1803,6 @@ export interface MethodMap {
       appId: number;
       lang?: string;
       region?: BlizzardRegion;
-      download?: SetupDownload;
       branding?: ShortcutBranding;
       card?: string;
     };
