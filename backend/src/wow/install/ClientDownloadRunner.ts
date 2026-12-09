@@ -279,6 +279,11 @@ export class ClientDownloadRunner {
     this.#left = new LeftClients({ wait: deps.wait, store: deps.leftClients });
   }
 
+  /** The clients a cleanup removed from `appId`'s Battle.net that its Agent still lists until its next start (LeftClients.held). */
+  leftClients(appId: number): string[] {
+    return this.#left.held(appId);
+  }
+
   /**
    * The install run's Agent start (InstallWow): start the Agent helper in
    * `appId`'s prefix with `start`, then have the Agent forget the clients a

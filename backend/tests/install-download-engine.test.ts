@@ -20,6 +20,7 @@ import { InstallWow } from "../src/wow/install/InstallWow";
 import { readSavedDownload, type SavedDownload } from "../src/wow/install/ClientDownload";
 import type { LeftClient, LeftClientStore } from "../src/wow/install/LeftClients";
 import { FakeAgent, type FakeAgentOptions, gameRecording, progressRecording, resumeRecording, TOKEN } from "./helpers/fakeAgent";
+import { writeProductDb } from "./helpers/productDb";
 import { subset } from "./helpers/subset";
 
 const ROOT = "/tmp/opencode/wowdeck-tests/install-download";
@@ -2668,6 +2669,27 @@ describe("after a cancel or a handoff, nothing the Agent kept stops the next dow
 
     expect(logged.join("\n")).not.toContain('"reason":"client_existed"');
     expect(wowFolder()).toEqual([]);
+  });
+
+  test("after a cancel, install.battleNets no longer lists the client the Agent still holds, and a run for it through that Battle.net starts", async () => {
+    anotherClient();
+    const e = engine(keepsLeftovers);
+    await e.install("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 5);
+    const listed = () =>
+      e.call<Answer<{ battleNets: { clients: string[] }[] }>>("install.battleNets").then((answer) => answer.result!.battleNets[0]?.clients);
+    writeProductDb(join(PREFIX, "pfx"), [{ uid: "wow_classic_era", installPath: `Z:${FOLDER}`, subfolder: "_classic_era_" }]);
+    expect(await listed()).toEqual(["wow_classic_era"]);
+    await e.cancel();
+    // The Agent still lists the client (product.db) until its next start makes it forget.
+    expect(await listed()).toEqual([]);
+
+    const forgotten = e.agentStarted(() => asked(e.agent));
+    const again = await e.install("wow_classic_era");
+
+    expect(await forgotten).toEqual([{ uid: "wow_classic_era", run_compaction: true }]);
+    expect(again.error).toBeNull();
+    expect(await e.until(ended)).toMatchObject({ phase: "finished", versionUid: "wow_classic_era", error: null });
   });
 
   test("an engine restart between the cancel and the next start: the record is kept, and the next start has the Agent forget the client", async () => {

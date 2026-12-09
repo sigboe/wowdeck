@@ -242,7 +242,9 @@ export class InstallWow {
       const compatData = card?.battleNet.prefix ?? join(compatRoot, String(shortcut.appId));
       if (await stat(join(compatData, ...BATTLE_NET_DIR)).then((s) => s.isDirectory(), () => false)) {
         const products = await installedProducts(join(compatData, "pfx"));
-        const clients = products.filter((uid) => installableWowClient(uid) !== undefined);
+        // A cancelled client the Agent still lists is not the Battle.net's: Start's Agent step forgets it first (LeftClients).
+        const left = this.#downloads.leftClients(shortcut.appId);
+        const clients = products.filter((uid) => installableWowClient(uid) !== undefined && !left.includes(uid));
         found.set(shortcut.appId, { appId: shortcut.appId, name: shortcut.name ?? "", clients, onCard: onCard !== null });
       }
     }

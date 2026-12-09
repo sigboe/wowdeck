@@ -184,6 +184,11 @@ export class LeftClients {
     return this.#load().find((client) => client.appId === appId && client.versionUid === versionUid && client.wowFolder === wowFolder) ?? null;
   }
 
+  /** The clients of `appId`'s Battle.net a cleanup removed that its Agent may still list: not yet forgotten (its next start forgets them). */
+  held(appId: number): string[] {
+    return this.#load().filter((client) => client.appId === appId && client.agent !== "forgot").map((client) => client.versionUid);
+  }
+
   /** A download of `versionUid` started through `appId`'s Battle.net: it replaces the record of an earlier one. */
   drop(appId: number, versionUid: string): void {
     const found = this.#load().find((client) => client.appId === appId && client.versionUid === versionUid);
