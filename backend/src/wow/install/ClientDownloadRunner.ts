@@ -465,7 +465,8 @@ export class ClientDownloadRunner {
   async #stopLeftHelper(appId: number): Promise<void> {
     try {
       const compatData = await this.agents.compatData(appId);
-      if (await AgentHelper.stopLeft(this.deps.runner, compatData)) log({ restore: "stopped_left_helper" });
+      const left = await AgentHelper.stopLeft(this.deps.runner, compatData);
+      if (left) log({ restore: left === "helper" ? "stopped_left_helper" : "stopped_leftovers" });
     } catch (err) {
       log({ restore: "stop", code: errorCode(err) });
     }

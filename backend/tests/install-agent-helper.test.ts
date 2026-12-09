@@ -121,6 +121,36 @@ describe("the Agent helper", () => {
     expect(helper!.ended).toBe(true);
   });
 
+  test("wine's own processes left by an earlier start, none naming the script, are stopped and the start goes on (DEVICE kaptan 2026-12-09)", async () => {
+    const e = prefix({ onStop: () => void (e.agent.stuck = null) });
+    e.agent.stuck = "C:\\windows\\system32\\services.exe";
+
+    const started = await e.start();
+
+    expect(started.error).toBeNull();
+    expect(e.agent.stops).toBe(1);
+    expect(logs.join("\n")).toContain('"agent":"stopped_leftovers"');
+  });
+
+  test("a Battle.net the player runs in the prefix still makes the start refuse with prefix_busy, and stops nothing", async () => {
+    const e = prefix();
+    e.agent.stuck = "Z:\\home\\deck\\compatdata\\1\\pfx\\drive_c\\Program Files (x86)\\Battle.net\\Battle.net.exe";
+
+    const started = await e.start();
+
+    expect(started.error?.code).toBe("prefix_busy");
+    expect(e.agent.stops).toBe(0);
+    expect(e.agent.runs).toHaveLength(0);
+  });
+
+  test("a running WoW client makes the start refuse with prefix_busy", async () => {
+    const e = prefix();
+    e.agent.stuck = "C:\\Program Files (x86)\\World of Warcraft\\_classic_era_\\WowClassic.exe";
+
+    expect((await e.start()).error?.code).toBe("prefix_busy");
+    expect(e.agent.stops).toBe(0);
+  });
+
   test("a 401 from GET /agent (the host's answer) is an error, not retried", async () => {
     const e = prefix({ answers: "host" });
 

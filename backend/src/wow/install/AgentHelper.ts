@@ -76,6 +76,14 @@ const CALL_POLLS = 400;
 export const AGENT_CALL_MS = CALL_POLLS * POLL_MS;
 /** The helper's command line names its script: how one an earlier engine left running in a prefix is known. */
 const LEFT_HELPER = /\bagent-helper\.js\b/i;
+/**
+ * What is the player's own in a prefix: Battle.net's UI, or a WoW client.
+ * A prefix running only Wine's and Proton's own processes, the Agent and
+ * the like is what an earlier engine's start left (DEVICE kaptan
+ * 2026-12-09: a reload while the helper booted left wineserver and
+ * services.exe, none naming the script).
+ */
+const PLAYERS = /(?:^|[\\/ "])(?:Battle\.net(?: Launcher)?|Wow[\w-]*)\.exe\b/i;
 
 /** How long a stopped helper gets to end by itself before the runner ends the prefix. */
 const STOP_POLLS = 20;
@@ -145,7 +153,8 @@ export class AgentHelper {
    * "cancelled" (#434: a cancel or a pause doesn't wait out a card's start).
    */
   static async start(deps: AgentHelperDeps, compatData: string, onCard = false, cutShort: () => boolean = () => false): Promise<AgentHelper> {
-    if (await AgentHelper.stopLeft(deps.runner, compatData)) log({ agent: "stopped_left_helper" });
+    const left = await AgentHelper.stopLeft(deps.runner, compatData);
+    if (left) log({ agent: left === "helper" ? "stopped_left_helper" : "stopped_leftovers" });
     if ((await deps.runner.processes(compatData)).length > 0) {
       throw new EngineError("prefix_busy", "Something is already running in this Battle.net's prefix");
     }
@@ -177,14 +186,18 @@ export class AgentHelper {
    * Stop a helper left running in `compatData`'s prefix, and the Agent with
    * it: the helper outlives the engine that started it (#433: a plugin
    * reload between the Agent's start and the download), and a new engine
-   * holds nothing of it. Anything else running there (Battle.net the
-   * player opened) stays. True when one was stopped.
+   * holds nothing of it. A prefix running nothing of the player's (PLAYERS)
+   * is what an earlier start left, with or without the helper's own command
+   * line among it: stopped too. Anything of the player's (Battle.net they
+   * opened, a game) stays. Says what was stopped, or null.
    */
-  static async stopLeft(runner: PrefixRunner, compatData: string): Promise<boolean> {
+  static async stopLeft(runner: PrefixRunner, compatData: string): Promise<"helper" | "leftovers" | null> {
     const running = await runner.processes(compatData);
-    if (!running.some((command) => LEFT_HELPER.test(command))) return false;
+    const helper = running.some((command) => LEFT_HELPER.test(command));
+    const leftovers = running.length > 0 && !running.some((command) => PLAYERS.test(command));
+    if (!helper && !leftovers) return null;
     await runner.stop(compatData);
-    return true;
+    return helper ? "helper" : "leftovers";
   }
 
   async #state(): Promise<HelperState | null> {
