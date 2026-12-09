@@ -66,6 +66,7 @@ function cardsOver(setup: Setup = {}) {
   const announced: CardGettingReady[][] = [];
   const moves: FolderMove[][] = [];
   const cards = new Cards({
+    heldClients: () => [],
     store,
     mediaRoot: c.media,
     homeDir: join(root, "home/deck"),
@@ -135,6 +136,7 @@ test("a card whose read doesn't answer in time counts as out, as a dead mount do
   const store = new StateStore(join(root, "state.json"));
   store.addInstallWowCard(APP_ID, c.mount, CARD_ID, "WoWCard");
   const cards = new Cards({
+    heldClients: () => [],
     store,
     mediaRoot: c.media,
     homeDir: join(root, "home/deck"),
@@ -287,6 +289,7 @@ describe("getting ready across an engine restart", () => {
     const real = new StateStore(join(root, "state.json"));
     let end!: (outcome: RunOutcome) => void;
     const cards = new Cards({
+      heldClients: () => [],
       store: {
         installWowCards: () => real.installWowCards(),
         installWowCard: (appId) => real.installWowCard(appId),

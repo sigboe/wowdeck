@@ -4,6 +4,7 @@ import { LaunchService, type LaunchWorld } from "./wow/launch/LaunchService";
 import { localLaunchWorld } from "./wow/launch/LaunchProcesses";
 import { installCards } from "./wow/install/InstallCards";
 import { InstallWow } from "./wow/install/InstallWow";
+import { heldClients } from "./wow/install/LeftClients";
 import { WowFolders, type WowFoldersDeps } from "./wow/install/WowFolders";
 import { CARD_DEVICES, cardName } from "./wow/cards/CardName";
 import { Cards } from "./wow/cards/Cards";
@@ -426,6 +427,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     cardName: (mount) => cardName(mount, CARD_DEVICES),
     runner: prefixRunner,
     shortcuts: shortcutReadBack,
+    heldClients: (appId) => heldClients(store.installWowLeftClients(), appId),
     gettingReadyChanged: (list) => server.emit("install.cardsGettingReady", { cards: list }),
     clock: config.availability?.clock,
     timeoutMs: config.availability?.timeoutMs,

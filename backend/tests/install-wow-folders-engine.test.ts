@@ -91,6 +91,7 @@ function card(name: string, type: number, free: number, { device = "sda1", label
 /** WowFolders over the fixture's drives, which the card module lists and names from the fixture's mount table and labels. */
 function wowFoldersOver(playOwner: "wowdeck" | "droiddeck" = "wowdeck"): WowFolders {
   const cards = new Cards({
+    heldClients: () => [],
     store: new StateStore(join(root, "state.json")),
     mediaRoot: media,
     homeDir: home,

@@ -172,6 +172,7 @@ const noAdopt = {
 /** The card module over `store`, with the fixture's media folder; a mounted card shows as "WoWCard". */
 function cardsOver(store: StateStore, runner: Pick<PrefixRunner, "run">, shortcuts: { find(appId: number): Promise<SavedShortcut | null> } = { find: async () => null }) {
   return new Cards({
+    heldClients: () => [],
     store,
     mediaRoot: join(ROOT, "run/media"),
     homeDir: "/home/deck",

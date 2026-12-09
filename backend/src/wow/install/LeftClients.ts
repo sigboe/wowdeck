@@ -151,6 +151,11 @@ function onlyLeftovers(names: readonly string[]): boolean {
   return names.every((name) => LEFTOVERS.includes(name.toLowerCase()));
 }
 
+/** Of `clients`, those of `appId`'s Battle.net its Agent may still list: not yet forgotten (its next start forgets them). */
+export function heldClients(clients: readonly LeftClient[], appId: number): string[] {
+  return clients.filter((client) => client.appId === appId && client.agent !== "forgot").map((client) => client.versionUid);
+}
+
 export class LeftClients {
   #memory: LeftClient[] = [];
 
@@ -184,9 +189,9 @@ export class LeftClients {
     return this.#load().find((client) => client.appId === appId && client.versionUid === versionUid && client.wowFolder === wowFolder) ?? null;
   }
 
-  /** The clients of `appId`'s Battle.net a cleanup removed that its Agent may still list: not yet forgotten (its next start forgets them). */
+  /** The clients of `appId`'s Battle.net a cleanup removed that its Agent may still list (heldClients). */
   held(appId: number): string[] {
-    return this.#load().filter((client) => client.appId === appId && client.agent !== "forgot").map((client) => client.versionUid);
+    return heldClients(this.#load(), appId);
   }
 
   /** A download of `versionUid` started through `appId`'s Battle.net: it replaces the record of an earlier one. */

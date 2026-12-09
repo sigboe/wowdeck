@@ -112,6 +112,8 @@ export interface CardsDeps {
   runner: Pick<PrefixRunner, "run">;
   /** The shortcut read-back (ShortcutReadBack). */
   shortcuts: { find(appId: number): Promise<SavedShortcut | null> };
+  /** The clients a cleanup removed from the card shortcut `appId`'s Battle.net that its Agent may still list (LeftClients.held, #445). */
+  heldClients(appId: number): readonly string[];
   /** The cards getting ready changed (the `install.cardsGettingReady` event). */
   gettingReadyChanged(cards: CardGettingReady[]): void;
   /** How long a card's read gets, and the timers it waits with; AVAILABILITY_TIMEOUT_MS and real timers unless tests say otherwise. */
@@ -183,7 +185,12 @@ export class Cards {
       for (const record of this.deps.store.installWowCards()) {
         if (record.cardId !== onCard.marker.cardId || record.mount !== battleNet.mount) continue;
         const shortcut = await this.deps.shortcuts.find(record.appId);
-        if (shortcut) return { kind: "own", appId: record.appId, name: shortcut.name, clients: await clientsOf(battleNet), battleNet };
+        if (shortcut) {
+          // A cancelled client the Agent still lists is not the card's: Start's Agent step forgets it first (LeftClients).
+          const held = this.deps.heldClients(record.appId);
+          const clients = (await clientsOf(battleNet)).filter((uid) => !held.includes(uid));
+          return { kind: "own", appId: record.appId, name: shortcut.name, clients, battleNet };
+        }
       }
       const found = (await this.adoptable(true)).find((adoptable) => adoptable.battleNet.mount === battleNet.mount);
       if (found) {

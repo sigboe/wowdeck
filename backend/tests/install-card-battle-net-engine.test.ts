@@ -23,6 +23,7 @@ import { CardAdopt } from "../src/wow/install/CardAdopt";
 import { readSavedRun, type SavedRun } from "../src/wow/install/InstallRun";
 import { installCards } from "../src/wow/install/InstallCards";
 import { InstallWow } from "../src/wow/install/InstallWow";
+import { heldClients } from "../src/wow/install/LeftClients";
 import type { RunOutcome } from "../src/wow/install/PrefixRunner";
 import { FILESYSTEM, WowFolders } from "../src/wow/install/WowFolders";
 import { StateStore } from "../src/wow/storage/StateStore";
@@ -58,6 +59,8 @@ interface Options extends Partial<CardOptions> {
   known?: number;
   /** The clients the card's Agent has installed, as its product.db lists them. */
   installed?: string[];
+  /** The clients a cancel removed from the known card's Battle.net that its Agent still lists (LeftClients), by versionUid. */
+  left?: string[];
   /** The run under way an earlier engine saved, for an engine restart. */
   savedRun?: (c: TestCard) => SavedRun;
 }
@@ -72,6 +75,12 @@ function engine(options: Options = {}) {
   if (options.known !== undefined) {
     store.addInstallWowCard(options.known, c.mount, c.cardId, "WoWCard");
     steam.set(options.known, { appId: options.known, name: "World of Warcraft (WoWCard)", exe: `"${c.launcher}"`, startDir: '"y"', icon: "", launchOptions: c.launchOptions });
+  }
+  if (options.left) {
+    const appId = options.known!;
+    store.setInstallWowLeftClients(options.left.map((versionUid) => ({
+      appId, versionUid, wowFolder: c.wowFolder, clientFolder: join(c.wowFolder, `_${versionUid}_`), sharedExisted: [], agent: "left" as const,
+    })));
   }
   if (options.installed) {
     writeProductDb(join(c.prefix, "pfx"), options.installed.map((uid) => ({ uid, installPath: "W:/World of Warcraft", subfolder: `_${uid}_` })));
@@ -116,6 +125,8 @@ function engine(options: Options = {}) {
   };
   const shortcuts = { find: async (appId: number) => steam.get(appId) ?? null };
   const cards = new Cards({
+    // As engine.ts wires them: the left-client records InstallWow keeps.
+    heldClients: (appId) => heldClients(store.installWowLeftClients(), appId),
     store,
     mediaRoot: join(root, "run/media"),
     homeDir: home,
@@ -157,6 +168,7 @@ function engine(options: Options = {}) {
     homeDir: home,
     patchStatus: async () => "live",
     saved: { load: () => null, save: () => {} },
+    leftClients: { load: () => store.installWowLeftClients(), save: (clients) => store.setInstallWowLeftClients(clients) },
     savedRun: {
       load: () => readSavedRun(saved.run && structuredClone(saved.run)),
       save: (run) => void (saved.run = run && structuredClone(run)),
@@ -252,6 +264,16 @@ describe("a card with its own Battle.net this machine knows", () => {
     expect(e.runs).toEqual([]);
     expect(e.agent()!.runs).toEqual([]);
     expect(e.agent()!.requests).toEqual([]);
+  });
+
+  test("a client a cancel removed, which its Agent still lists, is not refused, and a run for it starts with the Agent forgetting it (#445)", async () => {
+    const e = engine({ known: OWN_APPID, installed: ["wow_classic_era"], left: ["wow_classic_era"] });
+
+    expect((await e.cardChoice("wow_classic_era"))?.battleNet).toMatchObject({ kind: "own", refused: null });
+    expect((await e.run({ battleNet: OWN_APPID })).error).toBeNull();
+
+    expect(await e.ended()).toMatchObject({ appId: OWN_APPID, ended: "started", onCard: true });
+    expect(e.agent()!.requests.some((request) => request.method === "POST" && request.path === "/uninstall")).toBe(true);
   });
 
   test("a run that would set up another Battle.net on it, or go through another one, is refused before anything runs", async () => {
