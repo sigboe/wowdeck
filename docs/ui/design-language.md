@@ -60,7 +60,8 @@ the edge of the lighter row (found on the Restore
 dialog, owner, 2026-10-15). Hand-rolled `<div>` headings with `em` sizes are the
 other symptom: use the components. The owner set one exception. The Copy
 settings modal colours its "Copying from <version>" section header
-`STEAM.primary` so that the source of a copy stands out.
+`STEAM.primary` so that the source of a copy stands out, and Install WoW's
+dialog is wider than Steam's 660 px (S40).
 
 **S9 [PROJECT] MUST** present an action in a modal or list as a whole-row
 `Field` (label, description, `onClick`, `focusable`), not as a free-standing
@@ -728,6 +729,15 @@ exception to S9 for wizards. Why: owner, 2026-12-08, on PR #383. Stacked
 `Field` rows read as one grey block, informational rows read as buttons
 that didn't work, a preselected choice had no way forward but A, and the
 grey paragraphs on the last page went unread.
+
+A wizard page must fit a Deck's 800 px high screen with its footer in
+view: there the dialog has 670 px. Install WoW's branding page, with a
+150 px banner over eight rows in one column, was 860 px high. So the
+wizard's dialog is `min(1000px, 88vw)` wide on every page (the width
+doesn't jump between pages), and the branding rows sit in two columns
+filled down each column, in a `flow-children="geometric"` `Focusable` so
+left and right switch columns. The page is then 620 px high (DEVICE Deck
+2026-12-09, 1280 x 800 viewport).
 
 **Preview without a Deck.** Chromium can render Steam's real stylesheets against
 a static copy of the DOM: copy `css/sp.css` and `library.css`, wrap the markup in

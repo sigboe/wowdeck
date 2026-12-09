@@ -596,7 +596,19 @@ function BrandingPage({ wizard }: { wizard: InstallWowStore }) {
       <SectionHeader>Library name and artwork</SectionHeader>
       {shown && <BrandingBanner wizard={wizard} choice={shown.branding} name={shown.name} />}
       <div style={{ display: "flex", gap: "16px", alignItems: "flex-start" }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
+        {/* In the catalogue's order down each column; the pad moves by position (S40). */}
+        <Focusable
+          flow-children="geometric"
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gridTemplateRows: `repeat(${Math.ceil(choices.length / 2)}, auto)`,
+            gridAutoFlow: "column",
+            columnGap: "8px",
+          }}
+        >
           {choices.map(({ branding, name, faction }) => {
             const key = brandingKey(branding);
             return (
@@ -625,7 +637,7 @@ function BrandingPage({ wizard }: { wizard: InstallWowStore }) {
               />
             );
           })}
-        </div>
+        </Focusable>
         {shown && <CapsulePreview wizard={wizard} choice={shown.branding} />}
       </div>
     </DialogControlsSection>
@@ -992,7 +1004,12 @@ export function InstallWowModal({
 
   const buttonStyle = { flex: 1, minWidth: 0 };
   return (
-    <ModalRoot onCancel={closeModal} closeModal={closeModal} bAllowFullSize>
+    <ModalRoot
+      onCancel={closeModal}
+      closeModal={closeModal}
+      bAllowFullSize
+      className={INSTALL_WOW_DIALOG}
+    >
       <DialogHeader>
         <div
           style={{
@@ -1012,7 +1029,7 @@ export function InstallWowModal({
       </DialogHeader>
       <DialogBody>
         {/* The shared CSS: the choice rows, the scroll buffer and FactLine's wrapping (S33). */}
-        <style>{wowdeckSharedStyleCss()}</style>
+        <style>{wowdeckSharedStyleCss() + INSTALL_WOW_DIALOG_CSS}</style>
         <ScrollBuffer>
           <Focusable {...backOnB}>{body}</Focusable>
         </ScrollBuffer>
@@ -1046,6 +1063,22 @@ export function InstallWowModal({
     </ModalRoot>
   );
 }
+
+/** The wizard's dialog class: its width (INSTALL_WOW_DIALOG_CSS). */
+const INSTALL_WOW_DIALOG = "wowdeck-install-wow";
+
+/**
+ * The wizard is wider than Steam's 660 px dialog so that the branding
+ * page's rows fit in two columns beside the capsule, and the page fits a
+ * Deck's 800 px high screen with its footer in view. In one column the
+ * page was 860 px high, where the modal has 670 (DEVICE 2026-12-09,
+ * 1280 x 800 viewport). Every page takes the width, so it doesn't jump
+ * between pages. Three classes outrank Steam's own width rule (two).
+ */
+const INSTALL_WOW_DIALOG_CSS = `.DialogContent._DialogLayout.${INSTALL_WOW_DIALOG} {
+  width: min(1000px, 88vw);
+}
+`;
 
 type Show = (element: ReactNode) => { Close: () => void };
 
