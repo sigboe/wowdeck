@@ -704,16 +704,19 @@ describe("which actions the engine accepts, as every view reads them (#437)", ()
   test("with the card out, no pause can resume, and the refusal names the card to insert", () => {
     const out = { there: false, card: "WoWCard" } as const;
 
-    for (const state of [pausedBy("player"), pausedBy("gameplay"), agentPaused()]) {
+    for (const state of [pausedBy("player"), agentPaused()]) {
       expect(publishedDownload(state, out).actions.resume).toEqual({
         accepted: false,
         reason: { code: "wow_folder_unavailable", message: "Insert WoWCard to resume" },
       });
     }
-    expect(publishedDownload(folderWait(), out).actions.resume).toEqual({
-      accepted: false,
-      reason: { code: "wow_folder_unavailable", message: "Insert WoWCard. The download goes on once it's in." },
-    });
+    // A folder wait, and a gameplay pause (E-61), carry on by themselves once the card is in (and no game holds them).
+    for (const state of [folderWait(), pausedBy("gameplay")]) {
+      expect(publishedDownload(state, out).actions.resume).toEqual({
+        accepted: false,
+        reason: { code: "wow_folder_unavailable", message: "Insert WoWCard. The download goes on once it's in." },
+      });
+    }
     // The player can still take a folder wait over, and cancel either.
     expect(accepted(publishedDownload(folderWait(), out).actions)).toEqual({ pause: "accepted", resume: "wow_folder_unavailable", cancel: "accepted" });
     expect(accepted(publishedDownload(pausedBy("player"), out).actions)).toEqual({ pause: "not_pausable", resume: "wow_folder_unavailable", cancel: "accepted" });

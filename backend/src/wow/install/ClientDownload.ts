@@ -375,9 +375,14 @@ export function wowFolderStillMissing(): EngineError {
  */
 export type WowFolderNow = { there: true } | { there: false; card: string | null };
 
-/** Why the player's resume is refused while the WoW folder is missing: the card to insert, when it is a card's. */
+/**
+ * Why the player's resume is refused while the WoW folder is missing: the
+ * card to insert, when it is a card's. A folder wait and a gameplay pause
+ * carry on by themselves once the card is in (and no game holds them), so
+ * they say so; a player's pause waits for Resume.
+ */
 function folderMissing(download: DownloadState, card: string | null): EngineError {
-  if (download.pausedBy === "wow_folder") {
+  if (download.pausedBy === "wow_folder" || download.pausedBy === "gameplay") {
     return card === null
       ? wowFolderUnavailable()
       : new EngineError("wow_folder_unavailable", `Insert ${card}. The download goes on once it's in.`);
