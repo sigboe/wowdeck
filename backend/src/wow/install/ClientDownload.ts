@@ -558,7 +558,7 @@ export function nextDownload(download: DownloadState, event: DownloadEvent): Dow
     return { ...download, bytesPerSecond: 0, secondsLeft: null, playable: event.progress.playable };
   }
   if (event.type === "progress" && (phase === "resuming" || phase === "downloading") && notTheRest(download, event.progress)) {
-    return { ...download, bytesPerSecond: 0, secondsLeft: null, playable: event.progress.playable };
+    return { ...download, bytesPerSecond: phase === "downloading" ? event.progress.downloadRate : 0, secondsLeft: null, playable: event.progress.playable };
   }
   if (event.type === "progress" && PROGRESSING.includes(phase)) return progressed(download, event.progress);
   // From resuming: the Agent helper didn't start, so nothing downloads; the download waits paused again.
@@ -601,20 +601,53 @@ function resumedDownloading(progress: AgentProgress): boolean {
 }
 
 /**
- * A stage the Agent reports complete that is much smaller (under half) than
- * what is left of the download (#432). kaptan, 2026-12-05: right after a
- * resume the Agent can report a small update stage that is already done.
- * Read as what was left (E-30), it put the download at 100 % while the
- * Agent was at 12.7 %. A stage that sizes what is left starts near 0 and
- * is never smaller than what is left, so it is no such stage. Skipping one
- * costs nothing: the Agent's done answer (state 1004) ends the download
+ * Progress is saved once it moved this many points from the saved record,
+ * up or down, as well as on every phase change (ClientDownloadRunner): a
+ * restored download shows about where it was, and keeps the size a resumed
+ * update may not give again (E-31 on kaptan: the update sized only what
+ * was left). A drop is saved too (#432): a read that rose wrongly is
+ * corrected by the next one.
+ */
+export const SAVE_EVERY_PERCENT = 5;
+
+/**
+ * How far the place a download shows can be behind the Agent: a restored
+ * one by up to SAVE_EVERY_PERCENT points, and one more for the reads in
+ * between.
+ */
+const placeLag = (total: number) => (total * (SAVE_EVERY_PERCENT + 1)) / 100;
+
+/**
+ * An answer that doesn't size what is left of the download, read once its
+ * size is known: the place it stopped at stays. Skipping one costs
+ * nothing: the Agent's done answer (state 1004) ends the download
  * whatever the stages said.
+ *
+ * - A download stage the Agent reports complete that is under half of
+ *   what is left (#432). kaptan, 2026-12-05: right after a resume the
+ *   Agent reported a small update stage that was already done. Read as
+ *   what was left (E-30), it put the download at 100 % while the Agent
+ *   was at 12.7 %.
+ * - A download stage still under way that is smaller than what is left by
+ *   more than the place can be behind (placeLag, #449). kaptan,
+ *   2026-12-10, on a USB stick: the same reading at 100 % two minutes
+ *   into a resume at 9.88 %, at about 5 KB/s. A stage that sizes what is
+ *   left is never smaller than what is left, less that lag.
+ * - A download stage with no size yet, and, until the bytes are nearly all
+ *   there, a stage that isn't the download (#449). Their progress is the
+ *   Agent's own operation's, which after a resume counts from where it
+ *   took up again (E-30 read 0.0023 at 10.8 %). Near the end, a stage
+ *   after the download is the client's last seconds (E-28).
  */
 function notTheRest(download: DownloadState, progress: AgentProgress): boolean {
   const { stage } = progress;
-  if (progress.state === DONE || !download.bytes || stage.state !== DOWNLOADING || stage.total === 0) return false;
+  if (progress.state === DONE || !download.bytes) return false;
   const left = download.bytes.total - download.bytes.done;
-  return stage.current >= stage.total && stage.total * 2 < left;
+  const lag = placeLag(download.bytes.total);
+  if (stage.state !== DOWNLOADING) return left > lag;
+  if (stage.total === 0) return true;
+  if (stage.current >= stage.total && stage.total * 2 < left) return true;
+  return stage.total < left - lag;
 }
 
 function progressed(download: DownloadState, progress: AgentProgress): DownloadState {

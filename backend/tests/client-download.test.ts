@@ -270,6 +270,32 @@ describe("the client download's transitions", () => {
       expect(smallAgain).toMatchObject({ phase: "downloading", percent: 13.12, bytes: { done: 577_441_800, total: 4_401_709_011 }, bytesPerSecond: 0, secondsLeft: null });
     });
 
+    test("on a slow card, a resumed Agent's small stage still under way (#449) is not the rest of the download either", () => {
+      // kaptan, 2026-12-10, a USB stick standing in for an SD card: two minutes after a resume at 9.88 %, the download read 100 % at about 5 KB/s.
+      // No answer was recorded; a stage of a few MB that is not yet complete is the read that gives it.
+      const resumed = nextDownload(nextDownload(paused(), { type: "resumed" }), { type: "progress", progress: working(0.3, 1_320_000_000) });
+      const small: AgentProgress = { ...working(0.97, 22_500_000, 23_068_672), downloadRate: 5_805 };
+
+      expect(nextDownload(resumed, { type: "progress", progress: small })).toMatchObject({ phase: "downloading", percent: 30, bytes: { done: 1_320_000_000, total: 4_401_709_011 } });
+    });
+
+    test("a restored place up to a save behind the Agent: an update stage that sizes what is really left still moves it on", () => {
+      // Saved at 90 % while the Agent got to 95 % (SAVE_EVERY_PERCENT); its update then sizes the last 5 %, 220,085,451 bytes.
+      const restored = nextDownload(run({ type: "accepted" }, { type: "progress", progress: working(0.9, 3_961_538_110) }), { type: "lost" });
+      const rest: AgentProgress = working(0.1, 22_008_545, 220_085_451);
+
+      expect(nextDownload(restored, { type: "progress", progress: rest })).toMatchObject({ phase: "downloading", percent: 95.5, bytes: { total: 4_401_709_011 } });
+    });
+
+    test.each([
+      ["a stage after the download", { ...working(1, 0, 0), stage: { state: 3, current: 0, total: 0 } }],
+      ["a download stage not yet sized", { ...working(1, 0, 0), downloadRate: 5_805 }],
+    ] as const)("once the size is known, %s moves neither the percent nor the bytes (#449)", (_, answer) => {
+      const resumed = nextDownload(nextDownload(paused(), { type: "resumed" }), { type: "progress", progress: working(0.1, 440_170_901) });
+
+      expect(nextDownload(resumed, { type: "progress", progress: answer })).toMatchObject({ phase: "downloading", percent: 10, bytes: { done: 440_170_901, total: 4_401_709_011 } });
+    });
+
     test("a resumed download the Agent reports done goes on to the playable check", () => {
       expect(nextDownload(nextDownload(paused(), { type: "resumed" }), { type: "progress", progress: done })).toMatchObject({ phase: "checking", percent: 100 });
     });

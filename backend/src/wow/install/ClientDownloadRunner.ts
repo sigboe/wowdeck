@@ -50,6 +50,7 @@ import {
   wowFolderStillMissing,
   wowFolderUnavailable,
   type WowFolderNow,
+  SAVE_EVERY_PERCENT,
 } from "./ClientDownload";
 import {
   agentFolder,
@@ -142,15 +143,6 @@ const PROGRESS_POLL_MS = 2000;
  * what the first held (T3c).
  */
 const FORGET_STARTS = 2;
-
-/**
- * Progress is saved once it moved this many points from the saved record,
- * up or down, as well as on every phase change: a restored download shows
- * about where it was, and keeps the size a resumed update may not give
- * again (E-31 on kaptan: the update sized only what was left). A drop is
- * saved too (#432): a read that rose wrongly is corrected by the next one.
- */
-const SAVE_EVERY_PERCENT = 5;
 
 /**
  * How many times the playable check re-reads `GET /game/<uid>` after
