@@ -35,6 +35,12 @@
  * starts no download while one is still held
  * (ClientDownloadRunner.startForgetting).
  *
+ * A cleanup that couldn't reach the WoW folder (its SD card out, #450)
+ * removed nothing: its record keeps `filesLeft` until `removeFiles` finds
+ * the folder back and removes the partial client as the cleanup would
+ * have. Until then its client folder holds WoWDeck's own files, so `check`
+ * doesn't read them as a client the player installed.
+ *
  * A record also says what the next download into that folder finds there
  * (`take`): whatever is in the client folder, or in the shared root
  * entries the earlier download made, the Agent put back (T4a, q4), so the
@@ -48,7 +54,7 @@ import { join } from "node:path";
 import { type FolderMove, movedPath } from "../cards/FolderMove";
 import { installableWowClient } from "../clients";
 import { errorCode, log } from "./InstallCommon";
-import { SHARED_ROOT_ENTRIES } from "./PartialClient";
+import { NotAFolder, removePartialClient, SHARED_ROOT_ENTRIES } from "./PartialClient";
 import { type AgentAnswer, isFolder, isRecord, isShortcutAppId } from "./Shapes";
 
 /**
@@ -64,6 +70,8 @@ export interface LeftClient {
   /** The shared root entries there before the download that left it (DownloadTarget `sharedExisted`). */
   sharedExisted: string[];
   agent: "left" | "asked" | "forgot";
+  /** The cleanup couldn't reach the WoW folder (its card out): the partial client is still in it, for removeFiles. Absent once it isn't. */
+  filesLeft?: true;
 }
 
 /** Where the records are kept across engine restarts (StateStore `installWowLeftClients`). */
@@ -101,12 +109,14 @@ export function readLeftClients(stored: unknown): LeftClient[] {
   if (!Array.isArray(stored)) return [];
   return stored.flatMap((entry): LeftClient[] => {
     if (!isRecord(entry)) return [];
-    const { appId, versionUid, wowFolder, clientFolder, sharedExisted, agent } = entry;
+    const { appId, versionUid, wowFolder, clientFolder, sharedExisted, agent, filesLeft } = entry;
     const client = installableWowClient(versionUid);
     if (!isShortcutAppId(appId) || !client || client.folder !== clientFolder || !isFolder(wowFolder)) return [];
     if (!Array.isArray(sharedExisted) || !sharedExisted.every((name) => SHARED_ROOT_ENTRIES.includes(name))) return [];
     if (!STATES.includes(agent as LeftClient["agent"])) return [];
-    return [{ appId, versionUid: client.versionUid, wowFolder, clientFolder: client.folder, sharedExisted: [...sharedExisted], agent: agent as LeftClient["agent"] }];
+    if (filesLeft !== undefined && filesLeft !== true) return [];
+    const read: LeftClient = { appId, versionUid: client.versionUid, wowFolder, clientFolder: client.folder, sharedExisted: [...sharedExisted], agent: agent as LeftClient["agent"] };
+    return [filesLeft ? { ...read, filesLeft } : read];
   });
 }
 
@@ -182,10 +192,54 @@ export class LeftClients {
     this.#save(change ? [...rest, { ...client, ...change }] : rest);
   }
 
-  /** A cleanup removed `client` from its WoW folder: the Agent still holds it. Replaces an earlier record of it in that Battle.net. */
-  left(client: Omit<LeftClient, "agent">): void {
-    this.#update({ ...client, sharedExisted: [...client.sharedExisted], agent: "left" }, {});
-    log({ left: "recorded", client: client.versionUid });
+  /**
+   * A cleanup removed `client` from its WoW folder, or, with `filesLeft`,
+   * couldn't reach the folder to: the Agent still holds it. Replaces an
+   * earlier record of it in that Battle.net.
+   */
+  left(client: Omit<LeftClient, "agent" | "filesLeft">, filesLeft = false): void {
+    const record: LeftClient = { ...client, sharedExisted: [...client.sharedExisted], agent: "left" };
+    this.#update(filesLeft ? { ...record, filesLeft: true } : record, {});
+    log({ left: "recorded", client: client.versionUid, filesLeft });
+  }
+
+  /**
+   * Remove the partial clients a cleanup couldn't reach (`filesLeft`) whose
+   * WoW folder is back, as the cleanup would have (PartialClient). `may`
+   * says what to do with each now: "remove"; "keep" its files for good, as
+   * the cleanup does with something running in the client's prefix (the
+   * player may have carried the client on in Battle.net); or "wait" for
+   * the next call. One whose folder is a link now keeps its files for good.
+   * Never throws: one that fails stays for the next call.
+   */
+  async removeFiles(may: (client: LeftClient) => Promise<"remove" | "keep" | "wait">): Promise<void> {
+    for (const client of this.#load()) {
+      if (!client.filesLeft || (await entries(client.wowFolder)) === null) continue;
+      const now = await may(client);
+      if (now === "wait") {
+        log({ cleanup: "waiting", client: client.versionUid });
+        continue;
+      }
+      if (now === "keep") {
+        log({ cleanup: "kept", reason: "agent_running", client: client.versionUid });
+      } else {
+        try {
+          const { removed } = await removePartialClient(client.wowFolder, client.clientFolder, client.sharedExisted);
+          log({ cleanup: "removed_later", client: client.versionUid, entries: removed });
+        } catch (err) {
+          if (!(err instanceof NotAFolder)) {
+            log({ cleanup: "failed_later", client: client.versionUid, code: (err as NodeJS.ErrnoException).code ?? "unknown" });
+            continue;
+          }
+          log({ cleanup: "kept", reason: err.code, client: client.versionUid });
+        }
+      }
+      // Read again, so what changed meanwhile (a move, the Agent's forget, a new download's record) stays.
+      const fresh = this.#load().find((other) => other.appId === client.appId && other.versionUid === client.versionUid);
+      if (!fresh?.filesLeft || fresh.wowFolder !== client.wowFolder) continue;
+      const { filesLeft: _, ...done } = fresh;
+      this.#update(done, {});
+    }
   }
 
   /** The record of an earlier download of `versionUid` into `wowFolder` through `appId`'s Battle.net, or null. */
@@ -198,10 +252,14 @@ export class LeftClients {
     return heldClients(this.#load(), appId);
   }
 
-  /** A download of `versionUid` started through `appId`'s Battle.net: it replaces the record of an earlier one. */
-  drop(appId: number, versionUid: string): void {
+  /**
+   * A download of `versionUid` into `wowFolder` started through `appId`'s
+   * Battle.net: it replaces the record of an earlier one, except one whose
+   * files in another WoW folder still wait for their card (`filesLeft`).
+   */
+  drop(appId: number, versionUid: string, wowFolder: string): void {
     const found = this.#load().find((client) => client.appId === appId && client.versionUid === versionUid);
-    if (found) this.#update(found, null);
+    if (found && !(found.filesLeft && found.wowFolder !== wowFolder)) this.#update(found, null);
   }
 
   /** A card at a new mount path (Cards.follow): records of its WoW folders follow it. */
@@ -227,7 +285,8 @@ export class LeftClients {
    */
   async check(appId: number): Promise<void> {
     for (const client of this.#load()) {
-      if (client.appId !== appId || client.agent !== "left") continue;
+      // Files a cleanup couldn't reach are WoWDeck's own, not a client the player installed.
+      if (client.appId !== appId || client.agent !== "left" || client.filesLeft) continue;
       const names = await entries(join(client.wowFolder, client.clientFolder));
       if (names === null || onlyLeftovers(names)) continue;
       this.#update(client, null);

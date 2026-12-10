@@ -2301,7 +2301,7 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
   });
 
   /** A download past 20 %, whose WoW folder then goes away, so the Agent's next read fails: it waits paused for the folder. */
-  async function cardPulled(options: FakeAgentOptions) {
+  async function cardPulled(options: EngineOptions) {
     const e = engine(options);
     await e.install("wow_classic_era");
     await e.until((event) => event.phase === "downloading" && event.percent > 20);
@@ -2415,6 +2415,77 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
     expect(await e.state()).toMatchObject({ phase: "cancelled", error: null });
     expect(readdirSync(AWAY)).toContain("_classic_era_");
     expect(existsSync(FOLDER)).toBe(false);
+  });
+
+  describe("the partial client a cancel with the card out couldn't reach goes once the card is back (#450)", () => {
+    /** Let what a fact started in the background settle, its file removals too: until `done`, 2 s at most. */
+    const settled = async (done: () => boolean) => {
+      for (let turn = 0; turn < 2000 && !done(); turn++) await Bun.sleep(1);
+    };
+    const partial = () => existsSync(join(FOLDER, "_classic_era_"));
+    const emptied = () => existsSync(FOLDER) && readdirSync(FOLDER).length === 0;
+
+    test("a drive mounted once the folder is back removes it, with the shared files the download made", async () => {
+      const { e } = await cardPulled(failsWithoutFolder());
+      await e.cancel();
+      e.mounted();
+
+      renameSync(AWAY, FOLDER);
+      e.mounted();
+      await settled(emptied);
+
+      expect(readdirSync(FOLDER)).toEqual([]);
+      expect(logged.join("\n")).toContain('"cleanup":"removed_later"');
+    });
+
+    test("an engine restart with the folder back removes it", async () => {
+      const store: LeftClient[][] = [[]];
+      const leftClients = { load: () => structuredClone(store[0]!), save: (clients: LeftClient[]) => void (store[0] = structuredClone(clients)) };
+      const options = { ...failsWithoutFolder(), leftClients };
+      const { e } = await cardPulled(options);
+      await e.cancel();
+      expect(store[0]).toMatchObject([{ versionUid: "wow_classic_era", filesLeft: true }]);
+      e.exit();
+
+      renameSync(AWAY, FOLDER);
+      const after = engine({ agent: e.agent, saved: e.saved, leftClients });
+      await after.restore();
+      await settled(emptied);
+
+      expect(readdirSync(FOLDER)).toEqual([]);
+      expect(store[0]).toEqual([{ appId: APPID, versionUid: "wow_classic_era", wowFolder: FOLDER, clientFolder: "_classic_era_", sharedExisted: [], agent: "left" }]);
+    });
+
+    test("something running in Battle.net's prefix as the folder comes back keeps the files for good, as the cleanup does: the next start reads them as the player's", async () => {
+      const { e } = await cardPulled({ ...failsWithoutFolder(), leftovers: {} });
+      await e.cancel();
+      // The player opened the card's Battle.net, which may carry the client on.
+      e.agent.stuck = "C:\\Program Files (x86)\\Battle.net\\Battle.net.exe";
+      renameSync(AWAY, FOLDER);
+
+      e.mounted();
+      await settled(() => logged.join("\n").includes('"reason":"agent_running"'));
+      e.agent.stuck = null;
+      const atStart = e.agentStarted(() => ({ kept: e.agent.records.has("wow_classic_era") }));
+      await e.install("wow_anniversary");
+
+      expect(await atStart).toEqual({ kept: true });
+      expect(partial()).toBe(true);
+      expect(logged.join("\n")).toContain('"reason":"client_there"');
+    });
+
+    test("the next Agent start with the folder back removes it first, and has the Agent forget the client rather than keep it as the player's", async () => {
+      const { e } = await cardPulled({ ...failsWithoutFolder(), leftovers: {} });
+      await e.cancel();
+      renameSync(AWAY, FOLDER);
+
+      const atStart = e.agentStarted(() => ({ kept: e.agent.records.has("wow_classic_era") }));
+      await e.install("wow_anniversary");
+
+      expect(await atStart).toEqual({ kept: false });
+      expect(partial()).toBe(false);
+      expect(logged.join("\n")).not.toContain('"reason":"client_there"');
+    });
   });
 
   test("with the folder there, the same failure still ends in the handoff", async () => {

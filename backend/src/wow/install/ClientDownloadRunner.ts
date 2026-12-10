@@ -63,7 +63,7 @@ import {
   refuseOnDroidDeck,
 } from "./InstallCommon";
 import { finalizeInstall } from "./InstallForm";
-import { type LeftClientStore, LeftClients } from "./LeftClients";
+import { type LeftClient, type LeftClientStore, LeftClients } from "./LeftClients";
 import { assertWowFolder, existingSharedEntries, NotAFolder, removePartialClient } from "./PartialClient";
 import type { PrefixRunner } from "./PrefixRunner";
 import { isFolder, LOCALE } from "./Shapes";
@@ -270,6 +270,8 @@ export class ClientDownloadRunner {
   #reportWaiters: (() => void)[] = [];
   /** The clients a cleanup removed that the Agent still holds, until it forgets them. */
   #left: LeftClients;
+  /** The last removal of partial clients a cleanup couldn't reach (#removeLeftFiles); the next waits for it. */
+  #removingLeft: Promise<void> = Promise.resolve();
 
   constructor(
     private deps: ClientDownloadDeps,
@@ -289,7 +291,8 @@ export class ClientDownloadRunner {
    * cleanup removed from its WoW folders (LeftClients), before the install
    * form.
    * What is on disk is looked at before the Agent starts, since it puts
-   * things back as it starts.
+   * things back as it starts: a partial client a cleanup couldn't reach
+   * goes first, its folder being back (#removeLeftFiles).
    *
    * An Agent that still holds a client (it took the uninstall but held it
    * behind its own update, T3b) answers a new install of any client with
@@ -301,6 +304,7 @@ export class ClientDownloadRunner {
    * again.
    */
   async startForgetting(appId: number, start: () => Promise<RunningAgent>, stop: () => Promise<void>): Promise<RunningAgent> {
+    await this.#removeLeftFiles();
     await this.#left.check(appId);
     for (let starts = 1; ; starts++) {
       const { agent, held } = await this.#startAndForget(appId, start);
@@ -354,6 +358,15 @@ export class ClientDownloadRunner {
    * nothing removed; a drive mounted resumes it once the folder is back.
    */
   async restore(): Promise<void> {
+    try {
+      await this.#restoreDownload();
+    } finally {
+      // A card put back while no engine ran (#450).
+      void this.#removeLeftFiles();
+    }
+  }
+
+  async #restoreDownload(): Promise<void> {
     const saved = this.deps.saved.load();
     if (!saved) return;
     const client = installableWowClient(saved.versionUid);
@@ -537,6 +550,7 @@ export class ClientDownloadRunner {
    */
   #move(moves: readonly FolderMove[]): void {
     this.#left.move(moves);
+    void this.#removeLeftFiles();
     const current = this.#current;
     if (!current || !downloadRunning(current.download)) return;
     const to = movedPath(current.target.wowFolder, moves);
@@ -578,7 +592,7 @@ export class ClientDownloadRunner {
       this.#claimed = false;
     }
     agent.forms.delete(versionUid);
-    this.#left.drop(agent.appId, versionUid);
+    this.#left.drop(agent.appId, versionUid, target.wowFolder);
     this.#recoveries = 0;
     this.#wowFolder = { there: true };
     this.#publish(startDownload({ appId: agent.appId, versionUid, folder }), target);
@@ -737,9 +751,11 @@ export class ClientDownloadRunner {
    * folder resumes once the folder is back (#resumeForWowFolder); under
    * any other pause, a card pulled or put back changes whether a resume
    * is accepted, so the folder is looked at again. A stat only: a drive
-   * that isn't the download's changes nothing.
+   * that isn't the download's changes nothing. A partial client a cleanup
+   * couldn't reach goes once its folder is back (#removeLeftFiles).
    */
   #mounts(): void {
+    void this.#removeLeftFiles();
     const download = this.#download;
     if (download?.phase !== "paused") return;
     if (download.pausedBy === "wow_folder") void this.#resumeForWowFolder();
@@ -1208,12 +1224,21 @@ export class ClientDownloadRunner {
       log({ cleanup: "kept", reason: "client_existed" });
       return;
     }
+    const { appId, versionUid } = this.#download!;
+    const record = { appId, versionUid, wowFolder: target.wowFolder, clientFolder: target.clientFolder, sharedExisted: [...target.sharedExisted] };
     try {
       const { removed } = await removePartialClient(target.wowFolder, target.clientFolder, target.sharedExisted);
+      if (removed.length === 0 && !(await isDirectory(target.wowFolder))) {
+        // Its card is out (#450), or was pulled as the cleanup ran: the files go once the folder is back.
+        log({ cleanup: "later", reason: "wow_folder_missing" });
+        this.#left.left(record, true);
+        // The card may be back already, its mount seen before this record.
+        void this.#removeLeftFiles();
+        return;
+      }
       log({ cleanup: "removed", entries: removed });
       // The Agent still holds the client: its next start in this Battle.net has it forget it (LeftClients).
-      const { appId, versionUid } = this.#download!;
-      this.#left.left({ appId, versionUid, wowFolder: target.wowFolder, clientFolder: target.clientFolder, sharedExisted: [...target.sharedExisted] });
+      this.#left.left(record);
     } catch (err) {
       if (err instanceof NotAFolder) {
         // Swapped for a link since the download's start checked it: everything under it is the link's target.
@@ -1222,6 +1247,28 @@ export class ClientDownloadRunner {
       }
       log({ cleanup: "failed", code: (err as NodeJS.ErrnoException).code ?? "unknown" });
     }
+  }
+
+  /**
+   * Remove the partial clients a cleanup couldn't reach (#450, LeftClients
+   * `filesLeft`) whose WoW folder is back: once a drive mounts, a card
+   * moves, the engine starts, and before an Agent start. As the cleanup,
+   * only when nothing runs in the client's prefix (with something running
+   * there, the files stay for good), and never while a download goes into
+   * the same WoW folder. One after another, so two
+   * never remove the same files at once. Never throws.
+   */
+  #removeLeftFiles(): Promise<void> {
+    const may = async (client: LeftClient): Promise<"remove" | "keep" | "wait"> => {
+      const current = this.#current;
+      if (current && downloadRunning(current.download) && current.target.wowFolder === client.wowFolder) return "wait";
+      const compatData = await this.agents.compatData(client.appId).catch(() => null);
+      const running = compatData === null ? null : await this.deps.runner.processes(compatData).catch(() => null);
+      if (running === null) return "wait";
+      return running.length === 0 ? "remove" : "keep";
+    };
+    this.#removingLeft = this.#removingLeft.then(() => this.#left.removeFiles(may)).catch(() => {});
+    return this.#removingLeft;
   }
 
   /** Throw the refusal the download publishes for `action` (ClientDownload downloadActions), unless it is accepted now. */

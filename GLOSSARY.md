@@ -571,8 +571,11 @@ Battle.net and its shortcut, so a new download can start right away. A
 client download can be cancelled while the Agent downloads, while it is
 paused and while it resumes. During a resume, WoWDeck stops the Agent's start
 at once instead of waiting for it. It removes the partial client only once
-nothing runs in the Battle.net's prefix, and keeps the files otherwise. The
-Agent still knows the client after that, so the next time WoWDeck starts the
+nothing runs in the Battle.net's prefix, and keeps the files otherwise. With
+the WoW folder's SD card out, WoWDeck removes the partial client once the card
+is back: when it is mounted, when the engine starts, or before the next Agent
+start in that Battle.net. When something runs in the Battle.net's prefix at
+that moment, the files stay for good. The Agent still knows the client after that, so the next time WoWDeck starts the
 Agent in that Battle.net, it has the Agent forget the client before the
 install form. When the Agent holds on to the client, it blocks every new
 download in that Battle.net, so WoWDeck starts the Agent once more and asks
