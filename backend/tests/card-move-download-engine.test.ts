@@ -176,6 +176,11 @@ async function cardFixture(setup: Setup = {}) {
       await watch.settle();
       return to;
     },
+    watch,
+    /** The card's file system lands on its mount point: no folder event, only the kernel's mount table changes. */
+    mountLate(label: string) {
+      watch.mountTable(c.mountAt(label, { tell: false }));
+    },
     /** Mount a drive that isn't the card at `<media>/deck/<label>`. */
     async mountOther(label: string) {
       mkdirSync(join(c.userMedia, label, "Music"), { recursive: true });
@@ -308,6 +313,27 @@ describe("a card pulled under a player's pause (#437)", () => {
     expect((await f.downloadState())!.actions.resume).toEqual({ accepted: true, reason: null });
     // Nothing resumed it: the pause is the player's.
     expect(f.agent.runs.length).toBe(runs);
+    await f.stop();
+  });
+
+  test("a mount that lands long after its mount point appeared still makes Resume accepted (#448)", async () => {
+    const f = await cardFixture();
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 20);
+    expect((await f.call("install.pause")).error).toBeNull();
+    await f.pull();
+    expect((await f.downloadState())!.actions.resume.reason?.code).toBe("wow_folder_unavailable");
+
+    // udisks makes the mount point first; on kaptan the mount itself landed 70 s later,
+    // behind the earlier unmount's writeback. Only the mount table tells of it.
+    const mountPoint = join(f.card, "..", "WoWCard");
+    mkdirSync(mountPoint);
+    f.watch.notify(mountPoint);
+    await f.watch.settle();
+    f.mountLate("WoWCard");
+    await f.watch.advance(120_000);
+
+    expect((await f.downloadState())!.actions.resume).toEqual({ accepted: true, reason: null });
     await f.stop();
   });
 });

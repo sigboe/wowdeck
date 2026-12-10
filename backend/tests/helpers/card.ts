@@ -206,6 +206,7 @@ export interface MediaWatch {
     root: string;
     clock: Clock;
     watchDirectory: (path: string, onChange: (name: string | null) => void) => { close(): void };
+    watchMountTable: (onChange: (target: string) => void) => { close(): void };
   };
   readonly clock: Clock;
   /** Whether a folder is watched now. */
@@ -214,6 +215,8 @@ export interface MediaWatch {
   pending(): number;
   /** Tell the watch on `path`'s folder that `path` changed, as inotify would. */
   notify(path: string): void;
+  /** Tell the mount table's followers that a file system was mounted or unmounted at `path`, as findmnt --poll would. */
+  mountTable(path: string): void;
   /** Run the timers due within `ms`, letting what each starts settle. */
   advance(ms: number): Promise<void>;
   /** Let the watch's checks after a mount or unmount run (MOUNT_SETTLE_MS, then MOUNT_FOLLOW_UP_MS). */
@@ -227,6 +230,7 @@ export function mediaWatch(root: string): MediaWatch {
   let now = 0;
   const tasks = new Map<Task, number>();
   const watched = new Map<string, (name: string | null) => void>();
+  const tableFollowers = new Set<(target: string) => void>();
   const clock: Clock = {
     setTimeout(task: Task, ms: number) {
       tasks.set(task, now + ms);
@@ -244,12 +248,19 @@ export function mediaWatch(root: string): MediaWatch {
         watched.set(path, onChange);
         return { close: () => watched.delete(path) };
       },
+      watchMountTable: (onChange) => {
+        tableFollowers.add(onChange);
+        return { close: () => tableFollowers.delete(onChange) };
+      },
     },
     clock,
     watches: (path) => watched.has(path),
     pending: () => tasks.size,
     notify(path) {
       watched.get(dirname(path))?.(basename(path));
+    },
+    mountTable(path) {
+      for (const follower of tableFollowers) follower(path);
     },
     async advance(ms) {
       const until = now + ms;
