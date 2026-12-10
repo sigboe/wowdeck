@@ -79,7 +79,8 @@ export const leftoversRecording = JSON.parse(
   | "uninstallAccepted"
   | "uninstallNotStarted"
   | "uninstallNotInstalled"
-  | "uninstallStateGone",
+  | "uninstallStateGone"
+  | "progressFromTheAgentRecordAfterCancel",
   RecordedAnswer
 >;
 
@@ -87,6 +88,25 @@ export const leftoversRecording = JSON.parse(
 function leftoverAnswer(name: keyof typeof leftoversRecording, uid: string): { status: number; text: string } {
   const recorded = leftoversRecording[name];
   return { status: recorded.status, text: recorded.body.replace(/\bwow_classic\b/g, uid) };
+}
+
+/**
+ * DEVICE (#447, kaptan's USB stick, 2026-12-10): while the Agent held an
+ * uninstall behind its own update, it answered a new install of any
+ * client with `installed` true, state 0 and the held client's old progress
+ * (1.66 %), and began no operation. The body wasn't recorded: this is the
+ * recorded progress answer from the Agent's record after a cancel
+ * (leftovers.json `progressFromTheAgentRecordAfterCancel`) with those
+ * values put in, as the engine log and the Agent's log described it.
+ */
+function heldUninstallAnswer(uid: string): { status: number; text: string } {
+  const recorded = leftoverAnswer("progressFromTheAgentRecordAfterCancel", uid);
+  const body = JSON.parse(recorded.text);
+  body.state = 0;
+  body.extended_status.state = 0;
+  body.progress = 0.0166;
+  body.playable_progress = 0.0166;
+  return { status: recorded.status, text: JSON.stringify(body) };
 }
 
 /** DEVICE (#435, kaptan): an operation the Agent resumed at its start ended by itself ten seconds later. */
@@ -179,11 +199,14 @@ export interface FakeAgentOptions {
    * folder, records and rows, leaving UNINSTALL_LEFTOVERS behind.
    * `uninstallDeferred`: it accepts the uninstall but holds it behind its
    * own update, which this run never finishes (T3b); its next start
-   * completes it ten seconds in (T3c). `refills`: the resumed operation
+   * completes it ten seconds in (T3c). While it holds one, a new install of
+   * any client answers state 0 and never begins (#447). "every start": the
+   * next start holds it again instead (not seen on a device; for the
+   * engine's bound). `refills`: the resumed operation
    * writes into the client folder and Battle.net's shared root files before
    * it ends (T4a, q4).
    */
-  leftovers?: { uninstallDeferred?: boolean; refills?: boolean };
+  leftovers?: { uninstallDeferred?: boolean | "every start"; refills?: boolean };
 }
 
 export class FakeAgent {
@@ -436,6 +459,7 @@ export class FakeAgent {
     const clearing = this.now < this.#resumedUntil || this.#heldUninstallAt !== null;
     const install = /^\/install\/(\w+)$/.exec(path)?.[1];
     if (method === "GET" && install && this.#downloads.has(install)) {
+      if ([...this.records.values()].some((record) => record.uninstallHeld)) return heldUninstallAnswer(install);
       if (this.now < this.#resumedUntil) return leftoverAnswer("resumedOperationCanceling", install);
       if (this.#blocked.has(install)) return leftoverAnswer("tactInstanceFailed", install);
       return undefined;
@@ -494,7 +518,7 @@ export class FakeAgent {
     this.#blocked.clear();
     for (const record of this.records.values()) {
       if (record.uninstallHeld) {
-        this.#heldUninstallAt = answering + RESUMED_OPERATION_MS;
+        if (this.options.leftovers!.uninstallDeferred !== "every start") this.#heldUninstallAt = answering + RESUMED_OPERATION_MS;
         continue;
       }
       const wow = this.#wowOf(record);

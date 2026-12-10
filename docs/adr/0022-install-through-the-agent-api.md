@@ -81,8 +81,14 @@ longer holds it, for at most 50 s. This is the one call of Battle.net's own
 uninstall that WoWDeck makes. The spike's rule still holds. The Agent
 refuses `/uninstall` while it has a job, so the cancel and the handoff never
 send it, and the start asks again while the Agent clears the operation it
-took up. A client the Agent hasn't forgotten in time is asked about again at the
-next start, when the Agent finishes an uninstall it held. WoWDeck then
+took up. A client the Agent hasn't forgotten in time is still held, and
+while the Agent holds an uninstall it answers a new install of any client
+with state 0 and never begins it (#447, 2026-12-10, on the USB stick). That
+download would hand off. The Agent finishes a held uninstall at its next
+start, so the install run stops the Agent, starts it once more and asks
+again. If the Agent still holds the client after that, the run starts no
+download and the wizard asks the player to press Start again. Once the
+Agent forgets the client, WoWDeck
 removes the two files the uninstall leaves in the client folder, and the
 folder. `Data` stays. A download reading 1202 before its first progress now
 waits, as it does for 1008. A handoff that kept the files sends nothing,

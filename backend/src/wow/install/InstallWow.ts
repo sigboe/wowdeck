@@ -406,14 +406,20 @@ export class InstallWow {
   /**
    * The install run's Agent step (RunSteps.agentStart): a fresh Agent
    * helper in the registered prefix of shortcut `appId`, which first has
-   * the Agent forget what a cancel or a handoff left (#436).
+   * the Agent forget what a cancel or a handoff left (#436). An Agent that
+   * holds on to one is started once more, and "forget_held" when it still
+   * does (ClientDownloadRunner.startForgetting, #447).
    */
   async #agentStart(appId: number): Promise<void> {
     // ADR 0020: Blizzard's programs run only in a prefix Install WoW made or the player chose.
     if (!this.deps.prefixes.has(appId)) throw new EngineError("unknown_prefix", "Install WoW didn't make this prefix");
     if (this.#busy) throw new EngineError("busy", "A Battle.net setup is running");
     if (this.#agent) throw new EngineError("busy", "The Agent helper already runs");
-    await this.#downloads.startForgetting(appId, () => this.#startAgent(appId));
+    await this.#downloads.startForgetting(
+      appId,
+      () => this.#startAgent(appId),
+      () => this.#agentStop(),
+    );
   }
 
   /** The install run's form step (RunSteps.form): one read through the running helper, never retried (ADR 0022). */

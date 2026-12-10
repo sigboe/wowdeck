@@ -29,7 +29,11 @@
  * behind its own update (T3b: not begun 39 s after it was taken), and its
  * next start then completes it within seconds (T3c). So the wait is
  * bounded (FORGET_POLLS): a client not forgotten by then stays recorded,
- * and the next Agent start asks again and finds it gone (2421).
+ * and `forget` answers it as held. While the Agent holds one, it answers a
+ * new install of any client with state 0 and never begins it (#447), so
+ * the install run starts the Agent once more and asks again, and the run
+ * starts no download while one is still held
+ * (ClientDownloadRunner.startForgetting).
  *
  * A record also says what the next download into that folder finds there
  * (`take`): whatever is in the client folder, or in the shared root
@@ -234,17 +238,21 @@ export class LeftClients {
   /**
    * A fresh Agent start in `appId`'s Battle.net, before the form: have the
    * Agent forget every client recorded for it but `running` (the client
-   * download's own), within FORGET_POLLS. Never throws: a client not
-   * forgotten stays recorded for the next start.
+   * download's own), within FORGET_POLLS. Answers the clients the Agent
+   * still holds: it took the uninstall but hasn't done it, or kept
+   * refusing it as busy. Never throws: a client not forgotten stays
+   * recorded for the next start. One whose answer was unexpected, or an
+   * Agent call that failed, isn't counted as held: nothing says the Agent
+   * holds it.
    */
-  async forget(appId: number, call: AgentCall, running: string | null): Promise<void> {
+  async forget(appId: number, call: AgentCall, running: string | null): Promise<string[]> {
     const pending = new Map<string, { client: LeftClient; step: "ask" | "follow" }>();
     for (const client of this.#load()) {
       if (client.appId === appId && client.agent !== "forgot" && client.versionUid !== running) {
         pending.set(client.versionUid, { client, step: "ask" });
       }
     }
-    if (pending.size === 0) return;
+    if (pending.size === 0) return [];
     try {
       for (let poll = 0; poll < FORGET_POLLS && pending.size > 0; poll++) {
         if (poll > 0) await this.deps.wait(FORGET_POLL_MS);
@@ -270,9 +278,9 @@ export class LeftClients {
       }
     } catch (err) {
       log({ forget: "failed", code: errorCode(err) });
-      return;
+      return [];
     }
-    for (const uid of pending.keys()) log({ forget: "deferred", client: uid });
+    return [...pending.keys()];
   }
 
   /** The Agent no longer holds `client`: take away what its uninstall left in the client folder, and the folder once empty. */

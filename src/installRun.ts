@@ -97,7 +97,10 @@ export type InstallRunView =
   | { phase: "handoff"; appId: number }
   /** Another WoWDeck download, of `versionUid`, already runs: Start started nothing. */
   | { phase: "refused"; versionUid: string }
-  /** The engine didn't take the run (`reason`, in the player's words): Start started nothing. */
+  /**
+   * The engine didn't take the run, or its run started nothing (InstallRunEnd
+   * "unstarted"): `reason`, in the player's words. Start can run again.
+   */
   | { phase: "unstarted"; reason: string };
 
 /**
@@ -200,6 +203,15 @@ function runRefusal(code: string, client: string): string | null {
   }
   if (!isCardRefusal(code)) return null;
   return `${refusalText(code, client)}. Go back and choose another location.`;
+}
+
+/** Why the engine's run started nothing (InstallRunEnd "unstarted"), in a player's words (C05, C06). */
+function unstartedReason(error: { code: string; message: string } | null): string {
+  if (error?.code === "forget_held") {
+    // #447: the Agent still held a cancelled client after two starts; its next start completes the removal.
+    return "Battle.net is still removing an earlier download. Press Start to try again.";
+  }
+  return backendErrorMessage(error?.message ?? "");
 }
 
 function setupReason(error: { code: string; message: string } | null): string {
@@ -308,7 +320,8 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
   /**
    * Draw the engine's run (InstallRunState): its step while it runs, the
    * started download (a new shortcut's branding settled), the setup's
-   * failure, the start page's refusal, or the client download's handoff.
+   * failure, the start page's refusal or why the run started nothing, or
+   * the client download's handoff.
    */
   async function show(run: InstallRunState): Promise<void> {
     const { versionUid } = run;
@@ -335,6 +348,8 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
       set({ phase: "handoff", appId: run.appId });
     } else if (run.ended === "setupFailed") {
       set({ phase: "setupFailed", reason: setupReason(run.error) });
+    } else if (run.ended === "unstarted") {
+      set({ phase: "unstarted", reason: unstartedReason(run.error) });
     } else {
       const other = await runningDownload();
       set({ phase: "refused", versionUid: other?.versionUid ?? versionUid });

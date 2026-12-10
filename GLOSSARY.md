@@ -457,8 +457,11 @@ Battle.net up in it. Then the engine registers the Battle.net, starts the
 Agent helper, reads the install form, picks the client's language and
 starts the client download. It keeps the run's state: the step it is on,
 and how it ended. The run ends when the download starts, when another
-download already runs, when a new Battle.net's setup fails, or in the
-handoff. Onto a card, the engine picks the Battle.net: the card's own, or a
+download already runs, when Battle.net is still removing an earlier
+download after two Agent starts, when a new Battle.net's setup fails, or in
+the handoff. A run that ended because Battle.net was still removing a
+download starts again when the player presses Start. Onto a card, the
+engine picks the Battle.net: the card's own, or a
 new one on the card. When this machine has no shortcut for the card's own,
 the wizard creates one and the run adopts the card into it instead of
 setting Battle.net up. Before anything starts, the run refuses a client that
@@ -571,7 +574,9 @@ at once instead of waiting for it. It removes the partial client only once
 nothing runs in the Battle.net's prefix, and keeps the files otherwise. The
 Agent still knows the client after that, so the next time WoWDeck starts the
 Agent in that Battle.net, it has the Agent forget the client before the
-install form. A new download of the same client then starts from zero, also
+install form. When the Agent holds on to the client, it blocks every new
+download in that Battle.net, so WoWDeck starts the Agent once more and asks
+again. A new download of the same client then starts from zero, also
 with another client in the WoW folder. The
 player can't cancel it while the install call is under way, during the
 playable check or the registration, or while it is already stopping.

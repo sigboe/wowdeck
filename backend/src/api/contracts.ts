@@ -1232,7 +1232,8 @@ export type NewBattleNet = {
  * (InstallStep: "shortcut", "prefix", "installer", "setup", "stop"). Then
  * "agent" while the engine registers the Battle.net and starts the Agent
  * helper in its prefix (the Agent forgets what a cancel or a handoff left
- * there first, #436), "form" while it reads the client's install form,
+ * there first, #436; an Agent that holds on to one is started once more,
+ * #447), "form" while it reads the client's install form,
  * "download" while it starts the client download.
  */
 export type InstallRunStep = InstallStep | "agent" | "form" | "download";
@@ -1241,13 +1242,16 @@ export type InstallRunStep = InstallStep | "agent" | "form" | "download";
  * How an install run ended: "started" once the client download started
  * (the client download is the state from then on, InstallDownload);
  * "refused" when another WoWDeck download already ran, so the run started
- * nothing; "handoff" when a step after Battle.net's setup failed: the
+ * nothing; "unstarted" when the Agent still held a client it was asked to
+ * forget after the run started it twice (InstallRunState `error`,
+ * "forget_held", #447): the run started no download, and the player's next
+ * Start asks again; "handoff" when a step after Battle.net's setup failed: the
  * client download is in the ADR 0022 handoff, through the run's Battle.net;
  * "setupFailed" when a new Battle.net's setup failed (InstallRunState
  * `error`): its prefix is gone, and the shortcut is the frontend's to
  * remove.
  */
-export type InstallRunEnd = "started" | "refused" | "handoff" | "setupFailed";
+export type InstallRunEnd = "started" | "refused" | "unstarted" | "handoff" | "setupFailed";
 
 /**
  * WoWDeck's install run (install.run, install.runState, the `install.run`
@@ -1266,7 +1270,8 @@ export type InstallRunEnd = "started" | "refused" | "handoff" | "setupFailed";
  * machine) only. `onCard`: the Battle.net is a card's own (ADR 0025), so the
  * wizard warns about lending the card. `step` is where it is, or where it
  * ended; `ended` is null while it runs. `error`: why the setup failed, set
- * only when it ended "setupFailed". `setupProgress`: Battle.net's own install
+ * when it ended "setupFailed", or why it started nothing, when it ended
+ * "unstarted". `setupProgress`: Battle.net's own install
  * progress while the step is "setup" (SetupProgress), null on any other
  * step and until the Agent reports one.
  */
@@ -2055,7 +2060,11 @@ export interface MethodMap {
    * 15 s; in a card's prefix up to about 7 minutes, spike #367,
    * AgentHelper CARD_START_MS). The fresh Agent first forgets the clients
    * a cancel or a handoff removed from this Battle.net's WoW folders (`POST
-   * /uninstall`, #436; LeftClients), for at most 50 s more. The engine
+   * /uninstall`, #436; LeftClients), for at most 50 s more. An Agent that
+   * still holds one is stopped and started once more, and asked again
+   * (#447): it would answer the download with state 0. One that still
+   * holds it after that ends the run "unstarted" with "forget_held", the
+   * helper stopped and no download started. The engine
    * reads the client's install form for `folder` from `region`'s patch
    * service (`http://<region>.patch.battle.net:1119`; the Agent downloads
    * in the region that URL names, E-39), picks the client's language

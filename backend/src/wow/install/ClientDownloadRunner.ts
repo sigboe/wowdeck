@@ -137,6 +137,13 @@ function isDirectory(path: string): Promise<boolean> {
 const PROGRESS_POLL_MS = 2000;
 
 /**
+ * Agent starts an install run makes for the Agent to forget the clients it
+ * holds (startForgetting, #447): the first, and the one that completes
+ * what the first held (T3c).
+ */
+const FORGET_STARTS = 2;
+
+/**
  * Progress is saved once it moved this many points from the saved record,
  * up or down, as well as on every phase change: a restored download shows
  * about where it was, and keeps the size a resumed update may not give
@@ -291,17 +298,38 @@ export class ClientDownloadRunner {
    * form.
    * What is on disk is looked at before the Agent starts, since it puts
    * things back as it starts.
+   *
+   * An Agent that still holds a client (it took the uninstall but held it
+   * behind its own update, T3b) answers a new install of any client with
+   * state 0 and never begins it (#447), so the download would end in the
+   * handoff. Its next start completes what it held (T3c): the helper is
+   * stopped with `stop` and started once more, and the Agent asked again.
+   * One that still holds a client then throws "forget_held" with the helper
+   * stopped: the run starts no download, and the player's next Start asks
+   * again.
    */
-  async startForgetting(appId: number, start: () => Promise<RunningAgent>): Promise<RunningAgent> {
+  async startForgetting(appId: number, start: () => Promise<RunningAgent>, stop: () => Promise<void>): Promise<RunningAgent> {
     await this.#left.check(appId);
+    for (let starts = 1; ; starts++) {
+      const { agent, held } = await this.#startAndForget(appId, start);
+      if (held.length === 0) return agent;
+      const last = starts === FORGET_STARTS;
+      for (const uid of held) log({ forget: last ? "held" : "restart", client: uid });
+      await stop();
+      if (last) throw new EngineError("forget_held", "Battle.net is still removing a client from an earlier download");
+    }
+  }
+
+  /** One Agent start and its forget: the agent, and the clients it still holds. */
+  async #startAndForget(appId: number, start: () => Promise<RunningAgent>): Promise<{ agent: RunningAgent; held: string[] }> {
     const agent = await start();
     const helper = agent.helper!;
     const download = this.#download;
     const running = downloadRunning(download) && download!.appId === appId ? download!.versionUid : null;
-    await this.#left.forget(appId, (...args) => this.agents.through(agent, () => helper.call(...args)), running);
+    const held = await this.#left.forget(appId, (...args) => this.agents.through(agent, () => helper.call(...args)), running);
     // The helper ended while the Agent forgot: the start has nothing running to answer with.
     if (this.agents.running() !== agent) throw new EngineError("helper_exited", "The Agent helper ended by itself");
-    return agent;
+    return { agent, held };
   }
 
   get #download(): DownloadState | null {

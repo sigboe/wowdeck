@@ -1555,6 +1555,10 @@ describe("reopening Install WoW mid-run: the engine's state decides the page", (
     ["that started its download", newBattleNet.ended("started")],
     ["that handed off", newBattleNet.ended("handoff", "form")],
     ["through an existing Battle.net that the engine refused", existing.ended("refused", "agent")],
+    [
+      "whose Battle.net was still removing a cancelled download",
+      newBattleNet.ended("unstarted", "agent", { code: "forget_held", message: "x" }),
+    ],
   ])("a run %s keeps its shortcut after a reload", async (_, run) => {
     const { log } = wizardOn({ ...running(), "install.runState": { run } });
 
@@ -1965,6 +1969,22 @@ describe("Start with an existing Battle.net", () => {
     );
     await pressB();
     expect(modal()!.textContent).toContain("3 of 4");
+  });
+
+  test("a run whose Battle.net is still removing a cancelled download ends unstarted: the start page says so, and Start can run again (#447)", async () => {
+    const { wizard, fake } = wizardOn(runningWith([OWN]));
+    await toBattleNetPage(wizard);
+    await press("Battle.net");
+
+    await press("Start");
+    await engineRun(fake).end("unstarted", "agent", { code: "forget_held", message: "x" });
+
+    expect(modal()!.textContent).toContain("4 of 4");
+    expect(description(startRow("Couldn't start the download")!)).toBe(
+      "Battle.net is still removing an earlier download. Press Start to try again.",
+    );
+    await press("Start");
+    expect(fake.paramsOf("install.run")).toHaveLength(2);
   });
 
   test("an engine that didn't take the run says why on the start page, and Start can run again", async () => {

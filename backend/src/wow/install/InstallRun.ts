@@ -16,7 +16,9 @@
  * in place of a setup (`adopts`).
  *
  * A failed setup ends the run "setupFailed": the setup removed its prefix,
- * and there is no Battle.net to hand off to. A step after it that fails
+ * and there is no Battle.net to hand off to. An Agent step whose Agent
+ * still holds a client it was asked to forget ends it "unstarted"
+ * ("forget_held", #447): the next Start asks again. A step after it that fails
  * ends the run in the client download's handoff (ADR 0022), the one every
  * view shows: the helper is stopped first when the failure left it
  * running, then the download is handed off, unless the download's own
@@ -208,6 +210,11 @@ export class InstallRun {
       if (helperStarted) await this.steps.agentStop().catch(() => {});
       if (error.code === "download_running") {
         this.#end("refused");
+        return;
+      }
+      // The Agent still holds a client it was asked to forget, and the start stopped it: no download, so nothing to hand off.
+      if (error.code === "forget_held") {
+        this.#end("unstarted", { code: error.code, message: error.message });
         return;
       }
       this.steps.handOffUnstarted({ appId, versionUid, folder }, error, (asked ?? { mark: this.steps.downloadMark() }).mark);
