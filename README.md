@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/wowdeck-logo.png" alt="WoWDeck" width="600"></p>
+
 # WoWDeck Addon Manager
 
 [![CI](https://github.com/sigboe/wowdeck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sigboe/wowdeck/actions/workflows/ci.yml) [![Beta](https://github.com/sigboe/wowdeck/actions/workflows/beta.yml/badge.svg?branch=next)](https://github.com/sigboe/wowdeck/actions/workflows/beta.yml) [![Latest release](https://img.shields.io/github/v/release/sigboe/wowdeck)](https://github.com/sigboe/wowdeck/releases/latest) [![License: GPL-3.0](https://img.shields.io/github/license/sigboe/wowdeck)](LICENSE)

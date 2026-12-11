@@ -101,6 +101,9 @@ backend/src/
     ├── models.ts, types.ts, errors.ts
     ├── fs/              safe filesystem primitives
     ├── installation/    the installation list: detection, manual adds, selection
+    ├── cards/           the card module (Cards): card records, WoWDeck's marker,
+    │                    whether a card is in, its Battle.net's paths, getting
+    │                    ready and following a card to a new mount path
     ├── addons/          AddonService, AddonUpdates, addon records, scanner,
     │                    installer, rollback cache, portability, wire mappers
     ├── catalogue/       Catalogue: search, Latest/Popular, details, finding sources
@@ -133,6 +136,18 @@ update check. A provider that needs more on the way on or off overrides
 `onEnable` and `onDisable`, which the registry runs on every path: the
 TradeSkillMaster source resumes or pauses its session there, whether the
 Sources toggle or a sign-in flipped it.
+
+Everything WoWDeck knows about a card lives in one module, `Cards`
+(`cards/`, ADR 0025). It keeps the card records and the cards getting
+ready. It answers whether a card is in, by one rule, and hands out a card
+Battle.net's paths (`CardBattleNet`: the prefix, the launcher and its
+launch option, the W: drive, `DefaultInstallPath`). Adopt, Install WoW,
+the client download, the WoW folders page and Play's "Insert card" ask it.
+None of them reads card records or works out a card path itself. When a
+card turns up at a new mount path, `Cards.follow` moves its records and
+tells every holder of a path on the card through `cards.moveListeners`.
+`engine.ts` subscribes the WoW folders, the installations and the client
+download there, so a new holder subscribes too rather than being missed.
 
 Addon updates live in one module, `AddonUpdates` (`addons/`): the update
 check, which addons have an update on offer, Update all, the update summary

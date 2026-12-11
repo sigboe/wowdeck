@@ -60,11 +60,12 @@ the edge of the lighter row (found on the Restore
 dialog, owner, 2026-10-15). Hand-rolled `<div>` headings with `em` sizes are the
 other symptom: use the components. The owner set one exception. The Copy
 settings modal colours its "Copying from <version>" section header
-`STEAM.primary` so that the source of a copy stands out.
+`STEAM.primary` so that the source of a copy stands out, and Install WoW's
+dialog is wider than Steam's 660 px (S40).
 
 **S9 [PROJECT] MUST** present an action in a modal or list as a whole-row
 `Field` (label, description, `onClick`, `focusable`), not as a free-standing
-button. Steam's settings are rows. Use focusable `DialogButton`s only in the
+button. Steam's settings are rows (a wizard's choices: S40). Use focusable `DialogButton`s only in the
 footer; buttons shown inside a row are for touch and are `focusable={false}`
 (S14). Two stacked `wowdeck-btn-row`s touched each other
 (0 px) on the backup modal; Steam's minimum between rows is 6.
@@ -586,7 +587,18 @@ puts its own Deck feedback box, in that box's measured look (device-notes
 §8.4h). It starts unfocused (Play keeps the page's first focus; Down
 reaches our buttons) and keeps one height in every state. The box, the tile badge and our Play button show only on linked
 games (GLOSSARY: Linked game) and only while Show in Steam is on. Until the
-settings and the linked games have both loaded, they show nothing.
+settings and the linked games have both loaded, they show nothing. One
+exception: the client download's box (#413) also shows on the page of the
+Battle.net shortcut the download runs in, which has nothing linked until
+the download finishes. The download's mark shows on that shortcut's tile
+(#415, `homeBadge.ts`), and, with Play starts WoW on, its Play reads
+"Installing…" and does nothing while the download runs (#414, ADR 0016). All three ask
+`steamPagesDownload` in `linkedGames.ts`. The box's buttons keep their places in every phase, faded when they do nothing, so
+focus never falls off a button that went. When the whole box goes on a
+linked page, focus in it moves to the addons box's first button
+(`WowGameSection`). DEVICE (kaptan, 2026-12-04): without that, focus fell
+to nothing and Down skipped the addons box; a DOM `.focus()` on the button
+gave it Steam's focus ring and Down went on from there.
 Why: it lives on Steam's React internals; a Steam update can move them
 (protondb-decky, which used the same patch, is archived). How:
 `steamGamePage.tsx` patches `/library/app/:appid` like protondb-decky and
@@ -620,6 +632,14 @@ toast gate had last run the day before); the game page within 15 min
 showed the counts without a new check; the toggle off removed the badge, on
 restored it. Verified on the device by the owner (2026-10-16: user testing,
 BEYOND-05 accepted).
+The client download's mark (#415) takes the badge's place on the tile of
+the Battle.net shortcut the download runs in, linked or not: a blue ring
+that fills with the percent around a dark disc with a download arrow, a
+grey ring with two bars while paused, amber with "!" in the handoff
+(`downloadTileMark` in `installDownloadView.ts`). Finished or cancelled,
+the tile goes back to the usual badge. "Tile badge" and Show in Steam turn
+it off too. A shortcut with no tile of its own art (Steam's default art
+shows) gets nothing, and `homeBadge.ts` logs that once.
 
 **S35 [PROJECT] SHOULD** put every way of choosing which release of an addon
 is installed in one place, the row's Options menu, next to each other:
@@ -692,6 +712,32 @@ text nodes (`updatesSectionNames.test.tsx`). Why: the
 icons mean the same thing everywhere, so players can tell what A does
 before they press it, and a screen reader or the focus hint can name the
 button (spec #183, stories 53 and 54).
+
+**S40 [PROJECT] MUST** build a wizard modal, one choice per page like
+Install WoW, with Back and Next in the footer and its choices as
+separate rows. Each choice is its own rounded row (`ChoiceRow`, class
+`.wowdeck-choice`, 8 px apart), and the chosen one carries Steam's green
+check. A on a choice takes it and moves on. Next (`DialogButtonPrimary`)
+takes the checked choice, so a preselected one needs only Next. The
+footer's left button is Cancel on the first page and Back after it.
+Lines that only inform (a summary, a run's steps, a hint) take no focus:
+A would do nothing on them. A page with nothing to choose focuses its
+primary button (Start, Try again, OK). A tip the player must act on later
+gets a coloured "Tip:" before one short sentence, shown while the player
+waits. Ask every choice before a long wait, never after it. This is the
+exception to S9 for wizards. Why: owner, 2026-12-08, on PR #383. Stacked
+`Field` rows read as one grey block, informational rows read as buttons
+that didn't work, a preselected choice had no way forward but A, and the
+grey paragraphs on the last page went unread.
+
+A wizard page must fit a Deck's 800 px high screen with its footer in
+view: there the dialog has 670 px. Install WoW's branding page, with a
+150 px banner over eight rows in one column, was 860 px high. So the
+wizard's dialog is `min(1000px, 88vw)` wide on every page (the width
+doesn't jump between pages), and the branding rows sit in two columns
+filled down each column, in a `flow-children="geometric"` `Focusable` so
+left and right switch columns. The page is then 620 px high (DEVICE Deck
+2026-12-09, 1280 x 800 viewport).
 
 **Preview without a Deck.** Chromium can render Steam's real stylesheets against
 a static copy of the DOM: copy `css/sp.css` and `library.css`, wrap the markup in
