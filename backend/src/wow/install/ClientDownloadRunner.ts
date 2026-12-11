@@ -43,6 +43,7 @@ import {
   startDownload,
   STARTING_READS,
   neverStarted,
+  tactInstanceFailed,
   unstartedHandoff,
   updateRequest,
   operationStarting,
@@ -62,7 +63,7 @@ import {
   log,
   refuseOnDroidDeck,
 } from "./InstallCommon";
-import { finalizeInstall } from "./InstallForm";
+import { finalizeInstall, readInstallForm } from "./InstallForm";
 import { type LeftClient, type LeftClientStore, LeftClients } from "./LeftClients";
 import { assertWowFolder, existingSharedEntries, NotAFolder, removePartialClient } from "./PartialClient";
 import type { PrefixRunner } from "./PrefixRunner";
@@ -166,6 +167,19 @@ const REPAIR_POLLS = 150;
 const RECOVERIES = 3;
 /** How long a recovery waits before it starts the Agent again, so a Steam restart or a wake from suspend settles first. */
 const RECOVERY_WAIT_MS = 5000;
+
+/**
+ * How long a new download waits after the Agent refused to begin it with
+ * 5016 (tactInstanceFailed) before it reads the form and finalizes once
+ * more, in the same Agent start. DEVICE (#451, kaptan's WoWCard stick,
+ * 2026-12-11): an Agent stopped after its own update while it held an
+ * uninstall validates its helper service at its next start (2110),
+ * completes the uninstall at once, and answers the first finalize in that
+ * start with 1200 and 5016. Read again and finalized 5 s and 20 s later in
+ * the same start, the download began every time (.scratch probe runs
+ * b1-c2same, b2-s5, b2-s20).
+ */
+const TACT_RETRY_MS = 20_000;
 
 /**
  * How long a download restored at engine start waits for the frontend's
@@ -596,16 +610,22 @@ export class ClientDownloadRunner {
     this.#recoveries = 0;
     this.#wowFolder = { there: true };
     this.#publish(startDownload({ appId: agent.appId, versionUid, folder }), target);
+    const call = (...args: Parameters<typeof helper.call>) => helper.call(...args);
+    const finalize = () =>
+      this.agents.through(agent, () => finalizeInstall(call, client, agentFolder(folder, agent.card), language, read.region, this.deps.wait));
     try {
-      await this.agents.through(agent, () =>
-        finalizeInstall((...args) => helper.call(...args), client, agentFolder(folder, agent.card), language, read.region, this.deps.wait),
-      );
+      await finalize();
     } catch (err) {
       await this.#handOff(agent, asEngineError(err));
       throw err;
     }
     this.#apply({ type: "accepted" });
-    void this.#follow(agent, versionUid, `/install/${versionUid}`);
+    // A 5016 before the install begins: the form read again and finalized once more, in this start (TACT_RETRY_MS).
+    const again = async () => {
+      await this.agents.through(agent, () => readInstallForm(call, client, folder, read.region));
+      await finalize();
+    };
+    void this.#follow(agent, versionUid, `/install/${versionUid}`, again);
     return { download: this.#shown() };
   }
 
@@ -1057,14 +1077,18 @@ export class ClientDownloadRunner {
    * (ADR 0022: never retried). Either waits for the WoW folder instead
    * when it is missing (#waitIfWowFolderMissing). A pause ends the reading: what was being
    * read when the Agent stopped is dropped, never handed off.
+   * `finalizeAgain` (a new download's install only): a 5016 before the
+   * install's first progress has it read the form and finalize once more
+   * after TACT_RETRY_MS, in the same Agent start; a second one hands off.
    */
-  async #follow(agent: RunningAgent, versionUid: string, operation: string): Promise<void> {
+  async #follow(agent: RunningAgent, versionUid: string, operation: string, finalizeAgain?: () => Promise<void>): Promise<void> {
     const helper = agent.helper!;
     const superseded = this.#superseded();
     /** Answers in a row that said the operation hasn't begun (operationStarting). */
     let starting = 0;
     /** The install operation answered progress once: a later 1008 there is unexpected. */
     let begun = false;
+    let tactRetry = finalizeAgain;
     try {
       while (downloadProgressing(this.#download)) {
         if (this.#gameplayPauses()) {
@@ -1079,6 +1103,18 @@ export class ClientDownloadRunner {
         if (superseded()) return;
         if ((operation.startsWith("/update/") || !begun) && operationStarting(answer)) {
           if (++starting > STARTING_READS) throw neverStarted();
+          continue;
+        }
+        if (!begun && tactRetry && tactInstanceFailed(answer)) {
+          const retry = tactRetry;
+          tactRetry = undefined;
+          log({ download: "finalize_again", client: versionUid, error: 5016 });
+          await this.deps.wait(TACT_RETRY_MS);
+          // A cancel or a pause meanwhile ends this reading, as at the loop's top.
+          if (superseded() || !downloadProgressing(this.#download)) return;
+          await retry();
+          if (superseded()) return;
+          starting = 0;
           continue;
         }
         starting = 0;

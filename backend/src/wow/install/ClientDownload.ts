@@ -733,6 +733,25 @@ export function operationStarting(answer: AgentAnswer): boolean {
 
 export const neverStarted = (): EngineError => unexpected("progress state: the operation never began");
 
+/** The Agent's "Failed to initialize the tact instance": state 1200 with error 5016 (#435, #451). */
+const TACT_FAILED_STATE = 1200;
+const TACT_FAILED_ERROR = 5016;
+
+/**
+ * Whether `GET /install/<uid>` answered that the Agent couldn't begin the
+ * install: state 1200, error 5016 (fixture leftovers.json
+ * `tactInstanceFailed`). Only the state and the error are read.
+ */
+export function tactInstanceFailed(answer: AgentAnswer): boolean {
+  if (answer.status !== 200) return false;
+  try {
+    const body: unknown = JSON.parse(answer.body);
+    return isRecord(body) && body.state === TACT_FAILED_STATE && body.error === TACT_FAILED_ERROR;
+  } catch {
+    return false;
+  }
+}
+
 /** The Agent's answer to `GET /install/<uid>` or `GET /update/<uid>`; throws "operation_lost", "agent_unexpected" or "unauthorized". */
 export function readAgentProgress(answer: AgentAnswer): AgentProgress {
   if (answer.status === 401) throw new EngineError("unauthorized", "The Agent refused the helper");

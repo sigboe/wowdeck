@@ -92,8 +92,8 @@ const STOP_POLLS = 20;
  * Agent's process lasts until its writes reach the card: on the WoWCard
  * stick `Agent.exe` sat in `fsync` for more than 122 s (#451, kaptan
  * 2026-12-10). Ending the prefix before that killed it mid-write and
- * damaged the game store, so a card's stop waits up to 4 minutes for the
- * run to end by itself (#452). The bridge's deadlines for the requests
+ * ended the stop in `stop_failed`, so a card's stop waits up to 4 minutes
+ * for the run to end by itself (#452). The bridge's deadlines for the requests
  * that wait on a stop allow for it (main.py AGENT_START_TIMEOUT).
  */
 export const CARD_STOP_MS = 240_000;

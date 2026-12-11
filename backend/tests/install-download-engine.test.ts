@@ -2729,6 +2729,31 @@ describe("after a cancel or a handoff, nothing the Agent kept stops the next dow
     await e.cancel();
   });
 
+  // DEVICE (#451, kaptan's WoWCard stick, 2026-12-11): the update ran 14–133 s into a start, and the held uninstall completed 17–61 s after it, past the forget step's wait.
+  test("an Agent stopped after its own update while it held the uninstall: the next start fails the first finalize with 5016, and the run reads the form and finalizes once more in that start, and the download goes on (#451)", async () => {
+    const e = engine({ writesClient: true, leftovers: { behindUpdate: { updateMs: 20_000, completesMs: 61_000 } } });
+    await e.install("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 5);
+    await e.cancel();
+    const starts = e.agent.started.length;
+    const events = e.events.length;
+
+    expect((await e.install("wow_classic_era")).error).toBeNull();
+
+    // until() also answers from events already seen: only this run's count.
+    const fresh = (event: InstallDownload) => e.events.indexOf(event) >= events;
+    const reached = await e.until((event) => fresh(event) && ((event.phase === "downloading" && event.percent > 5) || ended(event)));
+    expect(reached).toMatchObject({ phase: "downloading", error: null });
+    // The forget step's restart, and no other: the retry stays in that start.
+    expect(e.agent.started.length - starts).toBe(2);
+    const log = logged.join("\n");
+    expect(log).toContain('"forget":"restart","client":"wow_classic_era"');
+    expect(log).toContain('"download":"finalize_again","client":"wow_classic_era"');
+    const finalizes = e.agent.requests.filter((request) => request.method === "POST" && request.path === "/install/wow_classic_era");
+    expect(finalizes.length).toBe(3);
+    await e.cancel();
+  });
+
   test("an Agent that still holds the uninstall after its second start: the run starts no download and ends unstarted, and the record stays for the next run to ask again (#447)", async () => {
     const store: LeftClient[][] = [[]];
     const leftClients = { load: () => structuredClone(store[0]!), save: (clients: LeftClient[]) => void (store[0] = structuredClone(clients)) };
