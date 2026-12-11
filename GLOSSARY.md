@@ -627,12 +627,6 @@ The game files a WoW folder keeps in its `Data` folder, shared by every WoW
 client in that folder.
 _Avoid_: CASC, game data, Data folder (in UI text)
 
-**Damaged store**:
-An Agent store or game store that Blizzard's Agent left half-written, because
-it was killed or its drive went away while it wrote. The Agent then refuses
-every new download into it, for every WoW client.
-_Avoid_: corrupt index, broken install, corrupted files
-
 **Patch product**:
 The name Blizzard's patch servers give a WoW client's files, for example
 `wowf` for Forever or `wow_classic_era` for Classic Era. Install WoW downloads
