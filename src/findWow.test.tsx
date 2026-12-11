@@ -9,6 +9,7 @@ import type { Addon, FoundInstallation, Installation, SearchResult } from "./typ
 import type { AddonSessionState } from "./addonSession";
 import { connectEngine } from "./engineLink";
 import { createFakeEngine } from "./testSupport/fakeEngine";
+import { qamAction, qamActionNames } from "./testSupport/qamActions";
 
 type RowActions = {
   onSecondaryButton?: () => void;
@@ -57,11 +58,12 @@ mock.module("@decky/api", () => ({
 // disabled state while rendering outside Steam.
 mock.module("@decky/ui", () => ({
   ...deckyUiStub,
-  Field: (props: RowActions) => {
+  Field: (props: RowActions & { description?: ReactNode }) => {
     row = props;
     return (
-      <div>
-        {props.label}
+      <div data-action={props.onClick ? "" : undefined} onClick={props.onClick}>
+        <b>{props.label}</b>
+        {props.description}
         {props.children}
       </div>
     );
@@ -241,11 +243,17 @@ const props = {
   session: { addInstallation: async () => [] },
 };
 
-describe("My Addons Find WoW widget", () => {
-  test("offers detection and Add WoW folder only without an installation", () => {
+describe("My Addons Set up WoW widget", () => {
+  test("offers Options' Find WoW installations and Add WoW folder rows only without an installation", () => {
     const empty = renderToStaticMarkup(<FindWowWidget {...props} />);
-    expect(empty).toContain("Find WoW");
+    expect(empty).toContain("Set up WoW");
+    expect(empty).toContain("Find WoW installations");
+    // The paragraph above the old buttons is Find WoW installations' description.
+    expect(empty).toContain(
+      "Find your WoW installation to start managing addons. Looks in Steam, Lutris and other game folders.",
+    );
     expect(empty).toContain("Add WoW folder");
+    expect(empty).toContain("The World of Warcraft folder, or a version folder such as _retail_");
     // Getting started needs no Steam library setup, and no trip to Options.
     expect(empty).not.toContain("Steam library");
     expect(empty).not.toContain("Options");
@@ -260,7 +268,7 @@ describe("My Addons Find WoW widget", () => {
   test("Add WoW folder runs the shared flow: a two-version folder is added at once", async () => {
     const oldWindow = globalThis.window;
     const oldDocument = globalThis.document;
-    const dom = new JSDOM('<div id="widget-root"></div>');
+    const dom = new JSDOM('<div id="widget-root"></div>', { pretendToBeVisual: true });
     globalThis.window = dom.window as unknown as Window & typeof globalThis;
     globalThis.document = dom.window.document;
     Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
@@ -297,10 +305,7 @@ describe("My Addons Find WoW widget", () => {
           />,
         ),
       );
-      const add = [...document.querySelectorAll("button")].find(
-        (b) => b.textContent === "Add WoW folder",
-      )!;
-      await act(async () => add.click());
+      await act(async () => qamAction(document, "Add WoW folder").click());
       expect(widgetEngine.calls).toEqual([
         { method: "installations.inspect", params: { path: "/games/World of Warcraft" } },
       ]);
@@ -315,12 +320,51 @@ describe("My Addons Find WoW widget", () => {
     }
   });
 
-  test("shows progress with scanning disabled, and displays a failed scan", () => {
-    const pending = renderToStaticMarkup(<FindWowWidget {...props} detecting />);
-    expect(pending).toContain("Finding WoW");
-    expect(pending).toContain("progressbar");
-    expect(pending).toContain("disabled");
-    const failure = renderToStaticMarkup(<FindWowWidget {...props} result="Couldn’t find WoW" />);
-    expect(failure).toContain("Couldn’t find WoW");
+  test("Find WoW installations shows Steam's spinner while it scans, A then starts no second scan, and a failed scan shows", async () => {
+    const oldWindow = globalThis.window;
+    const oldDocument = globalThis.document;
+    const dom = new JSDOM('<div id="widget-root"></div>', { pretendToBeVisual: true });
+    globalThis.window = dom.window as unknown as Window & typeof globalThis;
+    globalThis.document = dom.window.document;
+    Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
+      configurable: true,
+      value: true,
+    });
+    const root = createRoot(document.getElementById("widget-root")!);
+    let scans = 0;
+    const render = (detecting: boolean, result: string | null = null) =>
+      act(async () =>
+        root.render(
+          <FindWowWidget
+            {...props}
+            detecting={detecting}
+            result={result}
+            onDetect={() => void scans++}
+          />,
+        ),
+      );
+    try {
+      await render(false);
+      expect(qamActionNames(document)).toEqual(["Find WoW installations", "Add WoW folder"]);
+      expect(document.querySelector("[role=progressbar]")).toBeNull();
+      await act(async () => qamAction(document, "Find WoW installations").click());
+      expect(scans).toBe(1);
+
+      await render(true);
+      expect(document.querySelector("[role=progressbar]")).not.toBeNull();
+      // The row stays where it is, so focus stays on it (S21).
+      expect(qamActionNames(document)).toEqual(["Find WoW installations", "Add WoW folder"]);
+      await act(async () => qamAction(document, "Find WoW installations").click());
+      expect(scans).toBe(1);
+
+      await render(false, "Couldn’t find WoW");
+      expect(document.body.textContent).toContain("Couldn’t find WoW");
+    } finally {
+      await act(async () => root.unmount());
+      dom.window.close();
+      globalThis.window = oldWindow;
+      globalThis.document = oldDocument;
+      Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+    }
   });
 });

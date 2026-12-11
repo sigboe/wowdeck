@@ -159,11 +159,15 @@ export function createKeyedResource<T>(options: KeyedResourceOptions<T>): KeyedR
     }
     entries.delete(key);
     if (entry.listeners.size > 0) {
-      // Still viewed: start again empty, keeping its viewers and poll loop.
+      // Still viewed: start again empty, keeping its viewers and poll loop,
+      // and read it again. Without a poll nothing else would (DEVICE kaptan
+      // 2026-12-05: a second Install WoW opened over the first stayed on
+      // "Checking for Battle.net…").
       const fresh = entryFor(key);
       fresh.listeners = entry.listeners;
       fresh.timer = entry.timer;
       entry.listeners.forEach((l) => l());
+      void read(key, true);
     }
   };
 

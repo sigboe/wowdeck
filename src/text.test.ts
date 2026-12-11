@@ -42,6 +42,13 @@ describe("copy helpers (C02, C10)", () => {
     expect(formatBytes(2_000_000_000)).toBe("2 GB");
     expect(formatBytes(-1)).toBe("—");
   });
+  test("formatBytes rounding up, for a figure that must never read lower than it is", () => {
+    expect(formatBytes(5_502_694_804, "up")).toBe("5.6 GB");
+    expect(formatBytes(144_363_088_115, "up")).toBe("145 GB");
+    expect(formatBytes(5_000_000_000, "up")).toBe("5 GB");
+    expect(formatBytes(9_960_000_000, "up")).toBe("10 GB");
+    expect(formatBytes(999, "up")).toBe("999 B");
+  });
   test("formatWhen", () => {
     const now = Date.UTC(2026, 9, 14, 12, 0, 0);
     expect(formatWhen(now - 10_000, now)).toBe("just now");

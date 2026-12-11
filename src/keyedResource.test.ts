@@ -121,6 +121,16 @@ describe("keyed resource: stale answers", () => {
     expect(heard).toBeGreaterThan(1);
   });
 
+  test("a viewer still there when its key is forgotten gets it read again, with no poll", async () => {
+    const { resource, reads } = harness();
+    resource.subscribe("a", () => {});
+    await reads[0]!.resolve("one");
+    resource.forget("a");
+    expect(resource.get("a")).toEqual({ data: null, error: null, loading: true });
+    await reads[1]!.resolve("two");
+    expect(resource.get("a")).toEqual({ data: "two", error: null, loading: false });
+  });
+
   test("retainOnly forgets every other key", async () => {
     const { resource, reads } = harness();
     resource.subscribe("a", () => {});

@@ -35,6 +35,15 @@ export function launchControl(
   return { label: state.target.shortName, reason };
 }
 
+/** Play's first line while a client download runs in the shortcut (#414). */
+export const INSTALLING = "Installing…";
+
+/** Play's first line while the shortcut's card is out (#420); the card's name goes on the second. */
+export const INSERT_CARD = "Insert card";
+
+/** Play's label while an adopted card's Battle.net is getting ready (#422), with the card's name (GLOSSARY: Card). */
+export const gettingReadyText = (card: string) => `Getting ${card} ready…`;
+
 /**
  * How Steam's Play button looks on a page with launch state. The Steam
  * entry is Battle.net, so it running isn't WoW running: Steam's labels
@@ -42,14 +51,19 @@ export function launchControl(
  * selected, or Battle.net is both the target and already open (Steam's
  * Resume brings it forward; the engine has nothing to start). A WoW client
  * chosen while Battle.net is open keeps our label, and "Play" replaces
- * Steam's "Resume", because Play starts that client.
+ * Steam's "Resume", because Play starts that client. While Install WoW's
+ * client download runs in the shortcut (`installing`), Play reads
+ * "Installing…" and does nothing, so a half-installed client never starts;
+ * WoW already running and a stream target keep Steam's labels, since
+ * neither starts this download's client.
  */
 export function playButtonView(
   state: LaunchState,
-  steam: { remote: boolean; steamEntryRunning: boolean },
-): { steamLabels: boolean; playText?: string } {
+  steam: { remote: boolean; steamEntryRunning: boolean; installing?: boolean },
+): { steamLabels: boolean; playText?: string; inert?: boolean } {
   const entryRunning = state.entryRunning || steam.steamEntryRunning;
   if (steam.remote || state.gameRunning === "running") return { steamLabels: true };
+  if (steam.installing) return { steamLabels: false, playText: INSTALLING, inert: true };
   if (!entryRunning) return { steamLabels: false };
   return state.target.kind === "battlenet"
     ? { steamLabels: true }
@@ -85,6 +99,8 @@ export function createLaunchActions(
     select: async (appId: number, targetId: string) =>
       (await rpc("launch.select", { appId, targetId })).target,
     state: async (appId: number) => (await rpc("launch.state", { appId })).state,
+    /** The launch state and, without one, the card to insert (launch.state). */
+    page: (appId: number) => rpc("launch.state", { appId }),
     icon: async (appId: number, targetId: string) =>
       (await rpc("launch.icon", { appId, targetId })).icon,
     canStartSteam: () => Boolean(steam.getRunGame?.()),

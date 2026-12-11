@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import type { LinkedGames, PluginSettings } from "../../backend/src/api/contracts";
+import type { InstallDownload, LinkedGames, PluginSettings } from "../../backend/src/api/contracts";
 import { defaultSettings } from "../../backend/src/wow/storage/settings";
 import { connectEngine } from "../engineLink";
+import { DOWNLOAD_APP_ID, downloadStates } from "../testSupport/downloadStates";
 import { createFakeEngine, type FakeEngine } from "../testSupport/fakeEngine";
 
 // Steam's window, holding the library with linked app 42's tile.
@@ -13,6 +14,8 @@ mock.module("@decky/api", () => ({ toaster: { toast: () => {} } }));
 const { startHomeBadge } = await import("./homeBadge");
 const { settingsStore } = await import("../settings");
 const { linkedGamesStore } = await import("../linkedGames");
+const { createEventRouter } = await import("../engineLink");
+const { createInstallDownload } = await import("../installDownload");
 
 const WOW = { appId: 42, name: "World of Warcraft", source: "found" } as const;
 let fake: FakeEngine;
@@ -140,4 +143,130 @@ test("turning Tile badge off removes the badge; the tile stays seen, so it start
   await settle();
   expect(badge()).toBeNull();
   expect(fake.paramsOf("addons.updateSummary")).toHaveLength(asked);
+});
+
+// The client download (#415) on its Battle.net shortcut's tile.
+
+/** The new Battle.net shortcut the download runs in (kaptan, #416). */
+const SHORTCUT = DOWNLOAD_APP_ID;
+/** Classic Era downloading on kaptan (spike #366), at 43 %. */
+const DOWNLOADING = downloadStates.downloading();
+/** The download in `state`, on another shortcut. */
+const on = (appId: number, state: InstallDownload): InstallDownload => ({ ...state, appId });
+
+/** Adds a library tile showing app `appId`'s custom art. */
+function addTile(appId: number) {
+  const doc = dom.window.document;
+  const tile = doc.createElement("div");
+  tile.className = "tile";
+  tile.innerHTML = `<img src="https://steamloopback.host/customimages/${appId}.png">`;
+  doc.body.appendChild(tile);
+}
+const badgeOn = (appId: number) =>
+  dom.window.document
+    .querySelector(`img[src*="/customimages/${appId}."]`)
+    ?.parentElement?.querySelector(".wowdeck-tile-badge") ?? null;
+
+/** The home badge reading its own download store, fed through the fake engine's events. */
+function startWithDownload() {
+  const router = createEventRouter();
+  fake.subscribe(router.dispatch);
+  const download = createInstallDownload({ rpc: fake.rpc, events: router });
+  stop = startHomeBadge({ download });
+  return async (next: InstallDownload) => {
+    fake.emit({ event: "install.download", params: next });
+    await settle();
+  };
+}
+
+describe("the client download on its shortcut's tile", () => {
+  test("a new shortcut, not linked yet, shows the download on its tile and starts no addon check", async () => {
+    addTile(SHORTCUT);
+    const emit = startWithDownload();
+    await load(
+      { enabled: true, games: [WOW], removed: [], playOwner: "wowdeck" },
+      { steamAutoCheck: true },
+    );
+    await settle();
+    const asked = checks().length;
+
+    await emit(DOWNLOADING);
+    expect(badgeOn(SHORTCUT)?.getAttribute("aria-label")).toBe("Classic Era · Downloading · 43%");
+    expect(badgeOn(42)?.getAttribute("aria-label")).toBe("WoW addon updates available");
+    expect(checks()).toHaveLength(asked);
+  });
+
+  test("on a linked shortcut the download takes the addons badge's place, through pause and resume, until it finishes", async () => {
+    const emit = startWithDownload();
+    await load({ enabled: true, games: [WOW], removed: [], playOwner: "wowdeck" });
+    await settle();
+    await emit(on(WOW.appId, downloadStates.downloading(3)));
+    expect(badgeOn(42)?.getAttribute("aria-label")).toBe("Classic Era · Downloading · 4%");
+    await emit(on(WOW.appId, downloadStates.pausedByPlayer()));
+    expect(badgeOn(42)?.getAttribute("aria-label")).toBe("Classic Era · Paused · 43%");
+    await emit(on(WOW.appId, downloadStates.resuming()));
+    expect(badgeOn(42)?.getAttribute("aria-label")).toBe("Classic Era · Resuming");
+    await emit(on(WOW.appId, downloadStates.downloading(28)));
+    expect(badgeOn(42)?.getAttribute("aria-label")).toBe("Classic Era · Downloading · 67%");
+    expect(dom.window.document.querySelectorAll(".wowdeck-tile-badge")).toHaveLength(1);
+
+    await emit(on(WOW.appId, downloadStates.finished()));
+    expect(badgeOn(42)?.getAttribute("aria-label")).toBe("WoW addon updates available");
+  });
+
+  test("a new shortcut's tile loses the mark once the download finishes, and keeps it in the handoff", async () => {
+    addTile(SHORTCUT);
+    const emit = startWithDownload();
+    await load({ enabled: true, games: [WOW], removed: [], playOwner: "wowdeck" });
+    await emit(DOWNLOADING);
+    await emit(downloadStates.handoff());
+    expect(badgeOn(SHORTCUT)?.getAttribute("aria-label")).toBe("Couldn't start the download");
+
+    await emit(downloadStates.cancelled());
+    expect(badgeOn(SHORTCUT)).toBeNull();
+    await emit(DOWNLOADING);
+    await emit(downloadStates.finished());
+    expect(badgeOn(SHORTCUT)).toBeNull();
+  });
+
+  test("Tile badge off or Show in Steam off draws no download", async () => {
+    addTile(SHORTCUT);
+    const emit = startWithDownload();
+    await load(
+      { enabled: true, games: [WOW], removed: [], playOwner: "wowdeck" },
+      { steamBadge: false },
+    );
+    await emit(DOWNLOADING);
+    expect(badgeOn(SHORTCUT)).toBeNull();
+
+    const reload = settingsStore.load();
+    fake.next("settings.get").resolve({ settings: { ...defaultSettings(), steamBadge: true } });
+    await reload;
+    await settle();
+    expect(badgeOn(SHORTCUT)).not.toBeNull();
+
+    fake.emit({
+      event: "linkedGames.changed",
+      params: { enabled: false, games: [WOW], removed: [], playOwner: "wowdeck" },
+    });
+    await settle();
+    expect(dom.window.document.querySelector(".wowdeck-tile-badge")).toBeNull();
+  });
+
+  test("with no tile for the shortcut (Steam's default art), nothing is drawn and it logs once", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const emit = startWithDownload();
+      await load({ enabled: true, games: [WOW], removed: [], playOwner: "wowdeck" });
+      await emit(DOWNLOADING);
+      await emit(downloadStates.downloading(22));
+      await emit(downloadStates.pausedByPlayer());
+      expect(dom.window.document.querySelectorAll(".wowdeck-tile-badge")).toHaveLength(1);
+      expect(badgeOn(42)?.getAttribute("aria-label")).toBe("WoW addon updates available");
+      const missing = warn.mock.calls.filter((call) => String(call[0]).includes(String(SHORTCUT)));
+      expect(missing).toHaveLength(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });

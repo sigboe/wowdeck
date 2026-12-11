@@ -19,6 +19,7 @@ import {
 } from "./addonActions";
 import { canQuickUpdate, type SessionActionId } from "./addonRow";
 import { resetBrowseSessionState } from "./browseSessionState";
+import { formatList } from "./search";
 import { plural } from "./text";
 import { isUnavailable } from "./installationAvailability";
 import { retryRecoveredToast, verifiedToast } from "./recovery";
@@ -35,6 +36,11 @@ import { retryRecoveredToast, verifiedToast } from "./recovery";
  */
 export interface AddonSessionState {
   installations: Installation[];
+  /**
+   * The engine has answered with the installation list at least once: until
+   * then an empty list means "not read yet", not "no WoW" (#426).
+   */
+  installationsRead: boolean;
   /** The engine's active installation; the addon list belongs to it. */
   selectedId: string | null;
   addons: Addon[];
@@ -119,7 +125,13 @@ export function recoveryNeededFor(state: AddonSessionState): Installation | null
 export type AddonSessionDeps = Pick<
   AddonActionDeps,
   "rpc" | "toast" | "toastError" | "autoUpdateOn" | "afterUpdateAll"
->;
+> & {
+  /**
+   * Find WoW installations: give each card its shortcut, also one the
+   * player removed (cardAdopt.findWow); answers the names added. Never throws.
+   */
+  findCards?: () => Promise<string[]>;
+};
 
 export interface AddonSession extends Pick<Store<AddonSessionState>, "get" | "subscribe"> {
   /**
@@ -225,6 +237,7 @@ export interface AddonSession extends Pick<Store<AddonSessionState>, "get" | "su
 export function createAddonSession(deps: AddonSessionDeps): AddonSession {
   const store = createStore<AddonSessionState>({
     installations: [],
+    installationsRead: false,
     selectedId: null,
     addons: [],
     loads: 0,
@@ -351,7 +364,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       // The engine is the single source of truth for the active
       // installation; never derived from list order.
       const selectedId = installations.find((i) => i.selected)?.id ?? null;
-      store.patch({ installations, selectedId });
+      store.patch({ installations, installationsRead: true, selectedId });
     } catch {
       // engine not ready
     }
@@ -585,7 +598,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
     installationsChanged(installations) {
       const before = store.get();
       const selectedId = installations.find((i) => i.selected)?.id ?? before.selectedId;
-      store.patch({ installations, selectedId });
+      store.patch({ installations, installationsRead: true, selectedId });
       const after = store.get();
       if (
         before.selectedId === selectedId &&
@@ -681,11 +694,14 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       }
       store.patch({ findingWow: true, findWowResult: null });
       try {
+        // A card's removed shortcut comes back first, so detection links its installations to the new one.
+        const added = (await deps.findCards?.()) ?? [];
         const { installations, restored } = await rpc("installations.detect");
         // Removed installations come back only from here: say so, so Remove doesn't look broken.
         const result = `Found ${plural(installations.length, "installation")}${restored > 0 ? `, including ${restored} you removed` : ""}`;
         store.patch({ findWowResult: result });
-        toast(result);
+        if (added.length) toast(result, `Added ${formatList(added)} to your library`);
+        else toast(result);
         await reloadInstallations();
         await reloadAddons();
       } catch (e) {

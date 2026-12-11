@@ -18,7 +18,8 @@ export const deckyUiStub = {
     </section>
   ),
   PanelSectionRow: box,
-  // Our own Focusable buttons (SteamPageBox): class, role and A as a click.
+  // Our own Focusable buttons (SteamPageBox): class, role and A as a click;
+  // one with an action is a focus stop.
   Focusable: ({
     children,
     className,
@@ -31,7 +32,13 @@ export const deckyUiStub = {
     "aria-disabled"?: boolean;
     onActivate?: () => void;
   }) => (
-    <div className={className} role={role} aria-disabled={ariaDisabled} onClick={onActivate}>
+    <div
+      className={className}
+      role={role}
+      aria-disabled={ariaDisabled}
+      tabIndex={onActivate ? -1 : undefined}
+      onClick={onActivate}
+    >
       {children}
     </div>
   ),
@@ -75,8 +82,15 @@ export const deckyUiStub = {
       {description && <small>{description}</small>}
     </button>
   ),
-  DialogButtonPrimary: ({ children, disabled }: Kids & { disabled?: boolean }) => (
-    <button disabled={disabled}>{children}</button>
+  DialogButtonPrimary: ({
+    children,
+    disabled,
+    onClick,
+    ref,
+  }: Kids & { disabled?: boolean; onClick?: () => void; ref?: Ref<HTMLButtonElement> }) => (
+    <button ref={ref} disabled={disabled} onClick={onClick}>
+      {children}
+    </button>
   ),
   Field: ({
     label,
@@ -99,7 +113,12 @@ export const deckyUiStub = {
     onCancelActionDescription?: string;
     onClick?: () => void;
   }) => (
-    <div data-disabled={disabled ? "true" : undefined} onClick={onClick}>
+    // A row with an action (A runs onClick) is marked, so a test can list a view's actions.
+    <div
+      data-disabled={disabled ? "true" : undefined}
+      data-action={onClick ? "" : undefined}
+      onClick={onClick}
+    >
       <b>{label}</b>
       <i>{description}</i>
       {children}
@@ -136,18 +155,25 @@ export const deckyUiStub = {
   // Steam's ProgressBarWithInfo is itself a Field row: its label and B action.
   ProgressBarWithInfo: ({
     label,
+    description,
     sOperationText,
+    nProgress,
     onCancelButton,
     onCancelActionDescription,
   }: {
     label?: ReactNode;
+    description?: ReactNode;
     sOperationText?: ReactNode;
+    nProgress?: number;
     onCancelButton?: () => void;
     onCancelActionDescription?: string;
   }) => (
     <div>
       <b>{label}</b>
-      <div role="progressbar">{sOperationText}</div>
+      <div role="progressbar" aria-valuenow={nProgress}>
+        {sOperationText}
+      </div>
+      {description && <i>{description}</i>}
       {onCancelButton && (
         <footer>
           <button onClick={onCancelButton}>B: {onCancelActionDescription}</button>

@@ -2,17 +2,22 @@
  * Depends on: Steam's library tiles showing `customimages/<appid>.png` (or
  * `p.png`) and the element that frames that image, in the window `findSP()`
  * returns.
- * Fails as: no tile found -> no badge; nothing else changes.
+ * Fails as: no tile found -> no badge; nothing else changes. A client
+ * download whose shortcut has no such tile (its art failed, so Steam's
+ * default art shows) logs that once.
  * Kill switch: Options -> Steam library -> "Tile badge"
- * (settings.steamBadge), or Show in Steam (settings.steamEnabled).
+ * (settings.steamBadge), or Show in Steam (settings.steamEnabled); both
+ * turn off the download's mark too.
  */
 
 import { findSP } from "@decky/ui";
 import { STEAM } from "../steamTheme";
 import { badgeState, type BadgeState } from "../steamLibrary";
-import { linkedGamesStore, shownLinkedGames } from "../linkedGames";
+import { linkedGamesStore, shownLinkedGames, steamPagesDownload } from "../linkedGames";
 import { settingsStore } from "../settings";
 import { steamUpdates } from "../steamUpdates";
+import { installDownload, type InstallDownloadStore } from "../installDownload";
+import { downloadTileMark, type DownloadTileMark } from "../installDownloadView";
 
 /**
  * A small badge on the linked game's tile in Steam's library (home screen
@@ -28,12 +33,21 @@ import { steamUpdates } from "../steamUpdates";
  * element that frames that image exactly, like ProtonDB Badges' home-tile
  * dots (PC-05). Everything is guarded: when Steam changes
  * its markup the badge just does not appear. Options can turn it off.
+ *
+ * While a client download runs, or once it ended in the handoff, its
+ * Battle.net shortcut's tile shows the download instead (#415): linked or
+ * not (a new shortcut is linked only once the download finishes), in the
+ * addons badge's place. It reads the one download store (installDownload)
+ * and goes back to the usual badge when the download finishes or is
+ * cancelled.
  */
 const BADGE_CLASS = "wowdeck-tile-badge";
 // ProtonDB Badges' proportions on the same tiles (DEVICE, 2026-10-20): a 24 px
 // dot 4 px in from the corner of a 113 x 170 tile.
 const SIZE = 24;
 const INSET = 4;
+/** The download ring's width around its disc. */
+const RING = 3;
 /** Layout rounding between an image and the elements that frame it. */
 const SAME_BOX_PX = 2;
 
@@ -43,11 +57,74 @@ const GLYPH: Record<BadgeState, string> = {
   current: '<path d="M3.5 8.5 6.5 11.5 12.5 4.5"/>',
   checking: '<path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"/>',
 };
+/** Steam's dark dialog background (#0e141b), at `alpha`: the badges' dark fill and glyph. */
+function dark(alpha = 1): string {
+  return `rgba(14, 20, 27, ${alpha})`;
+}
+
 const LOOK: Record<BadgeState, { bg: string; fg: string; label: string }> = {
   updates: { bg: STEAM.positive, fg: "#ffffff", label: "WoW addon updates available" },
-  current: { bg: "rgba(14, 20, 27, 0.85)", fg: STEAM.textMuted, label: "WoW addons up to date" },
+  current: { bg: dark(0.85), fg: STEAM.textMuted, label: "WoW addons up to date" },
   checking: { bg: STEAM.primary, fg: "#ffffff", label: "Checking WoW addons for updates" },
 };
+
+/** One badge as drawn: `key` changes whenever anything drawn changes. */
+interface Look {
+  key: string;
+  /** The badge's fill: a colour, or the download's ring as a conic gradient. */
+  bg: string;
+  /** The disc inside the ring; null without a ring. */
+  inner: string | null;
+  fg: string;
+  glyph: string;
+  label: string;
+}
+
+function addonsLook(state: BadgeState): Look {
+  const look = LOOK[state];
+  return {
+    key: state,
+    bg: look.bg,
+    inner: null,
+    fg: look.fg,
+    glyph: GLYPH[state],
+    label: look.label,
+  };
+}
+
+// The client download (#415): a ring that fills with the percent around a
+// dark disc, with a download arrow while it runs and two bars while it is
+// paused (shape as well as colour, S13); amber with "!" in the handoff.
+const DOWNLOAD_GLYPH = {
+  downloading: '<path d="M8 3v7M5 7.5 8 10.5l3-3"/>',
+  paused: '<path d="M6 4.5v7M10 4.5v7"/>',
+  handoff: '<path d="M8 3.5v5.5M8 12v.5"/>',
+} as const;
+const RING_TRACK = "rgba(255, 255, 255, 0.25)";
+const DISC = dark(0.9);
+
+function downloadLook(mark: DownloadTileMark): Look {
+  if (mark.state === "handoff") {
+    return {
+      key: "handoff",
+      bg: STEAM.warning,
+      inner: null,
+      fg: dark(),
+      glyph: DOWNLOAD_GLYPH.handoff,
+      label: mark.label,
+    };
+  }
+  const ring = mark.state === "paused" ? STEAM.textMuted : STEAM.primary;
+  const filled = mark.percent ?? 0;
+  return {
+    key: `${mark.state}:${mark.percent ?? "-"}`,
+    bg: `conic-gradient(${ring} ${filled}%, ${RING_TRACK} 0)`,
+    inner: DISC,
+    fg: "#ffffff",
+    glyph: DOWNLOAD_GLYPH[mark.state],
+    label: mark.label,
+  };
+}
 
 let warned = false;
 function warnOnce(what: string, err?: unknown): void {
@@ -104,7 +181,7 @@ function findTiles(doc: Document, appId: number): HTMLElement[] {
   return tiles;
 }
 
-function draw(doc: Document, tile: HTMLElement, state: BadgeState): void {
+function draw(doc: Document, tile: HTMLElement, look: Look): void {
   let badge = tile.querySelector<HTMLElement>(`:scope > .${BADGE_CLASS}`);
   if (!badge) {
     if (doc.defaultView?.getComputedStyle(tile).position === "static") {
@@ -129,21 +206,30 @@ function draw(doc: Document, tile: HTMLElement, state: BadgeState): void {
     });
     tile.appendChild(badge);
   }
-  if (badge.dataset.state === state) {
+  if (badge.dataset.state === look.key) {
     return;
   }
-  const look = LOOK[state];
-  badge.dataset.state = state;
+  badge.dataset.state = look.key;
   badge.style.background = look.bg;
   badge.setAttribute("aria-label", look.label);
-  badge.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="${look.fg}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${GLYPH[state]}</svg>`;
+  const svg = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="${look.fg}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${look.glyph}</svg>`;
+  badge.innerHTML = look.inner
+    ? `<div style="width:${SIZE - 2 * RING}px;height:${SIZE - 2 * RING}px;border-radius:50%;background:${look.inner};display:flex;align-items:center;justify-content:center">${svg}</div>`
+    : svg;
 }
 
-export function startHomeBadge(): () => void {
+export interface HomeBadgeDeps {
+  /** The client download's store (default: the plugin's one, `installDownload`). */
+  download?: Pick<InstallDownloadStore, "get" | "subscribe">;
+}
+
+export function startHomeBadge({ download = installDownload }: HomeBadgeDeps = {}): () => void {
   let doc: Document | null = null;
   let observer: MutationObserver | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let seen = new WeakSet<Element>();
+  /** Download shortcuts whose missing tile was logged (once each). */
+  const missingLogged = new Set<number>();
 
   const render = () => {
     timer = null;
@@ -154,15 +240,34 @@ export function startHomeBadge(): () => void {
       }
       // Tiles are looked for with the badge off too: one appearing still
       // starts the check "Check for updates" promises.
-      const games = shownLinkedGames();
+      const settings = settingsStore.get();
+      const games = shownLinkedGames(settings);
       const tiles = games.flatMap((game) => findTiles(doc!, game.appId));
+      const badgeOn = settings.settings.steamBadge;
       const { summary, checking } = steamUpdates.get();
-      const state =
-        tiles.length && settingsStore.get().settings.steamBadge
-          ? badgeState(summary, checking)
-          : null;
+      const state = tiles.length && badgeOn ? badgeState(summary, checking) : null;
+      const looks = new Map<Element, Look>();
+      if (state) {
+        for (const tile of tiles) looks.set(tile, addonsLook(state));
+      }
+      // The download's shortcut, linked or not, shows the download in place
+      // of the addons badge while it runs (S34's #413 exception).
+      const current = badgeOn
+        ? steamPagesDownload(settings, linkedGamesStore.get(), download.get().download)
+        : null;
+      const mark = downloadTileMark(current);
+      if (mark && current) {
+        const downloadTiles = findTiles(doc, current.appId);
+        for (const tile of downloadTiles) looks.set(tile, downloadLook(mark));
+        if (!downloadTiles.length && !missingLogged.has(current.appId)) {
+          // Steam's default art (the shortcut's art failed), or no library
+          // on screen: nothing to draw on.
+          missingLogged.add(current.appId);
+          console.warn(`wowdeck: no library tile for the download's shortcut ${current.appId}`);
+        }
+      }
       for (const old of Array.from(doc.querySelectorAll(`.${BADGE_CLASS}`))) {
-        if (!state || !tiles.includes(old.parentElement as HTMLElement)) {
+        if (!looks.has(old.parentElement as Element)) {
           old.remove();
         }
       }
@@ -172,9 +277,9 @@ export function startHomeBadge(): () => void {
           seen.add(tile);
           appeared = true;
         }
-        if (state) {
-          draw(doc, tile, state);
-        }
+      }
+      for (const [tile, look] of looks) {
+        draw(doc, tile as HTMLElement, look);
       }
       if (appeared) {
         steamUpdates.onSurfaceShown();
@@ -216,6 +321,7 @@ export function startHomeBadge(): () => void {
   const offSettings = settingsStore.subscribe(changed);
   const offLinkedGames = linkedGamesStore.subscribe(changed);
   const offUpdates = steamUpdates.subscribe(schedule);
+  const offDownload = download.subscribe(schedule);
   schedule();
 
   return () => {
@@ -223,6 +329,7 @@ export function startHomeBadge(): () => void {
     offSettings();
     offLinkedGames();
     offUpdates();
+    offDownload();
     if (timer) {
       clearTimeout(timer);
     }

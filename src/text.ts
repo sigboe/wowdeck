@@ -33,8 +33,11 @@ export function dayAndTime(epochMs: number, now: number): string {
   return `${dayMonth(date, today)} at ${time}`;
 }
 
-/** "412 MB", "38 KB", "1.4 MB" — decimal units, one decimal only below 10. */
-export function formatBytes(bytes: number): string {
+/**
+ * "412 MB", "38 KB", "1.4 MB" — decimal units, one decimal only below 10.
+ * `round` "up" never shows less than `bytes` (a space a client needs).
+ */
+export function formatBytes(bytes: number, round: "nearest" | "up" = "nearest"): string {
   if (!Number.isFinite(bytes) || bytes < 0) {
     return "—";
   }
@@ -48,6 +51,7 @@ export function formatBytes(bytes: number): string {
     value /= 1000;
     unit += 1;
   }
+  if (round === "up") value = value < 10 ? Math.ceil(value * 10) / 10 : Math.ceil(value);
   const text = value < 10 ? value.toFixed(1).replace(/\.0$/, "") : String(Math.round(value));
   return `${text} ${units[unit]}`;
 }
