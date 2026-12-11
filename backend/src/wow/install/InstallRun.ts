@@ -124,6 +124,8 @@ export interface InstallRunDeps {
 export class InstallRun {
   /** The run under way, or the last one to end; null before the first. */
   #run: InstallRunState | null = null;
+  /** A start's checks (RunSteps.decide) are under way: the slot is taken, so of two starts sent together the first one wins (#446). */
+  #deciding = false;
 
   constructor(
     private steps: RunSteps,
@@ -141,7 +143,13 @@ export class InstallRun {
     const checked = runRequest(request);
     installableClient(checked.versionUid);
     this.#refuseBusy();
-    const { adopts } = await this.steps.decide(checked);
+    this.#deciding = true;
+    let adopts: boolean;
+    try {
+      ({ adopts } = await this.steps.decide(checked));
+    } finally {
+      this.#deciding = false;
+    }
     this.#refuseBusy();
     this.#run = newRun(checked, this.deps.onCard(checked.battleNet), adopts);
     if (this.steps.runningDownload()) {
@@ -156,7 +164,7 @@ export class InstallRun {
   }
 
   #refuseBusy(): void {
-    if (this.#run && this.#run.ended === null) throw new EngineError("busy", "An install run is under way");
+    if (this.#deciding || (this.#run && this.#run.ended === null)) throw new EngineError("busy", "An install run is under way");
   }
 
   /**
