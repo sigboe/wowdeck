@@ -207,6 +207,13 @@ export interface FakeAgentOptions {
    * it ends (T4a, q4).
    */
   leftovers?: { uninstallDeferred?: boolean | "every start"; refills?: boolean };
+  /**
+   * How long the Agent goes on writing after the helper ended it, before
+   * its process and the helper's run end. DEVICE (#451, #452, kaptan
+   * 2026-12-10): on the WoWCard stick `Agent.exe` sat in `fsync` for more
+   * than 122 s. Default 0.
+   */
+  flushesForMs?: number;
 }
 
 export class FakeAgent {
@@ -220,6 +227,10 @@ export class FakeAgent {
    * blocked on a slow card's I/O would; null when there is none.
    */
   stuck: string | null = null;
+  /** The runner's stop ended the prefix while the Agent still wrote (FakeAgentOptions flushesForMs): what damages a game store (#451). */
+  killedWhileWriting = false;
+  /** Until when the ended Agent still writes; null when it doesn't. */
+  #writingUntil: number | null = null;
   #agentStartedAt: number | null = null;
   #lastRequest = 0;
   #helper: Helper | null = null;
@@ -299,12 +310,22 @@ export class FakeAgent {
   async advance(ms: number): Promise<void> {
     for (let passed = 0; passed < ms; passed += TICK_MS) {
       this.now += TICK_MS;
-      if (this.#helper && this.now >= this.#helperUpAt && this.#helper.tick()) this.#finish({ status: "exited", code: 0 });
+      if (this.#helper && this.now >= this.#helperUpAt && this.#helper.tick()) this.#helperDone();
+      if (this.#writingUntil !== null && this.now >= this.#writingUntil) this.#finish({ status: "exited", code: 0 });
     }
+  }
+
+  /** The helper's loop ended: its run ends, once the Agent it ended has finished writing. */
+  #helperDone(): void {
+    this.#helper = null;
+    const flushes = this.options.flushesForMs ?? 0;
+    if (flushes > 0) this.#writingUntil = this.now + flushes;
+    else this.#finish({ status: "exited", code: 0 });
   }
 
   #finish(outcome: RunOutcome): void {
     this.#helper = null;
+    this.#writingUntil = null;
     this.#end?.(outcome);
     this.#end = null;
   }
@@ -616,7 +637,7 @@ export class FakeAgent {
     processes: async () => {
       const running: string[] = [];
       if (this.#helper) running.push("C:\\windows\\system32\\cscript.exe //nologo agent-helper.js");
-      if (this.agentRunning) running.push(AGENT_PROCESS);
+      if (this.agentRunning || this.#writingUntil !== null) running.push(AGENT_PROCESS);
       if (this.stuck) running.push(this.stuck);
       return running;
     },
@@ -624,7 +645,8 @@ export class FakeAgent {
       this.options.onStop?.();
       this.stops++;
       this.#agentStartedAt = null;
-      if (this.#helper) this.#finish({ status: "exited", code: 143 });
+      if (this.#writingUntil !== null) this.killedWhileWriting = true;
+      if (this.#helper || this.#writingUntil !== null) this.#finish({ status: "exited", code: 143 });
     },
   };
 }

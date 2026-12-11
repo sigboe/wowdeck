@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { EngineError } from "../src/bridge/jsonl";
-import { AgentHelper } from "../src/wow/install/AgentHelper";
+import { AgentHelper, CARD_STOP_MS } from "../src/wow/install/AgentHelper";
 import { AGENT_PROCESS, FakeAgent, type FakeAgentOptions, TOKEN } from "./helpers/fakeAgent";
 
 const ROOT = "/tmp/opencode/wowdeck-tests/install-agent-helper";
@@ -24,12 +24,12 @@ const logs: string[] = [];
 const consoleError = console.error;
 
 /** The fake Agent in the prefix, and the helper's start there: the helper, or the error the start failed with. */
-function prefix(options: FakeAgentOptions = {}) {
+function prefix(options: FakeAgentOptions = {}, onCard = false) {
   const agent = new FakeAgent(PREFIX, options);
   return {
     agent,
     start: () =>
-      AgentHelper.start({ runner: agent.runner, wait: (ms) => agent.advance(ms) }, PREFIX).then(
+      AgentHelper.start({ runner: agent.runner, wait: (ms) => agent.advance(ms) }, PREFIX, onCard).then(
         (helper) => ({ helper, error: null }),
         (error: EngineError) => ({ helper: null, error }),
       ),
@@ -119,6 +119,43 @@ describe("the Agent helper", () => {
     expect(e.agent.stops).toBe(1);
     expect(existsSync(MAILBOX)).toBe(false);
     expect(helper!.ended).toBe(true);
+  });
+
+  test("on a card, stop waits for an Agent still writing to the slow card, and never ends the prefix under it (#452)", async () => {
+    // DEVICE (#451, kaptan 2026-12-10): Agent.exe sat in fsync on the WoWCard stick for more than 122 s.
+    const e = prefix({ flushesForMs: 150_000 }, true);
+    const { helper } = await e.start();
+
+    await helper!.stop();
+
+    expect(e.agent.killedWhileWriting).toBe(false);
+    expect(helper!.ended).toBe(true);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    // The log says how long the Agent took to end once asked: what a device run reads.
+    expect(logs.join("\n")).toMatch(/"agent":"stopped","askedMs":150\d{3}/);
+  });
+
+  test("on a card, an Agent that never ends is ended with the prefix once the card's stop bound runs out", async () => {
+    const e = prefix({ flushesForMs: 3_600_000 }, true);
+    const { helper } = await e.start();
+    const stopAt = e.agent.now;
+
+    await helper!.stop();
+
+    expect(e.agent.killedWhileWriting).toBe(true);
+    expect(e.agent.now - stopAt).toBeGreaterThanOrEqual(CARD_STOP_MS);
+    expect(e.agent.now - stopAt).toBeLessThanOrEqual(CARD_STOP_MS + 10_000);
+  });
+
+  test("on internal storage, an Agent still writing after 5 s is ended with the prefix, as before", async () => {
+    const e = prefix({ flushesForMs: 150_000 });
+    const { helper } = await e.start();
+    const stopAt = e.agent.now;
+
+    await helper!.stop();
+
+    expect(e.agent.killedWhileWriting).toBe(true);
+    expect(e.agent.now - stopAt).toBeLessThanOrEqual(10_000);
   });
 
   test("wine's own processes left by an earlier start, none naming the script, are stopped and the start goes on (DEVICE kaptan 2026-12-09)", async () => {

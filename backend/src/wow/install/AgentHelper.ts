@@ -87,6 +87,17 @@ const PLAYERS = /(?:^|[\\/ "])(?:Battle\.net(?: Launcher)?|Wow[\w-]*)\.exe\b/i;
 
 /** How long a stopped helper gets to end by itself before the runner ends the prefix. */
 const STOP_POLLS = 20;
+/**
+ * The same in a card's prefix. The helper ends the Agent at once, but the
+ * Agent's process lasts until its writes reach the card: on the WoWCard
+ * stick `Agent.exe` sat in `fsync` for more than 122 s (#451, kaptan
+ * 2026-12-10). Ending the prefix before that killed it mid-write and
+ * damaged the game store, so a card's stop waits up to 4 minutes for the
+ * run to end by itself (#452). The bridge's deadlines for the requests
+ * that wait on a stop allow for it (main.py AGENT_START_REQUESTS).
+ */
+export const CARD_STOP_MS = 240_000;
+const CARD_STOP_POLLS = CARD_STOP_MS / POLL_MS;
 
 const MESSAGES: Record<string, string> = {
   agent_missing: "Battle.net's Agent isn't in this prefix",
@@ -134,6 +145,8 @@ export class AgentHelper {
     readonly compatData: string,
     private mailbox: string,
     run: Promise<RunOutcome>,
+    /** The prefix is on a card (start's `onCard`): a stop waits CARD_STOP_MS for it. */
+    private onCard: boolean,
   ) {
     void run.then((outcome) => (this.#ended = outcome));
   }
@@ -170,7 +183,7 @@ export class AgentHelper {
         command: [...CSCRIPT, windowsPath(join(mailbox, SCRIPT)), windowsPath(mailbox), ...(onCard ? [String(CARD_ANSWER_MS)] : [])],
       })
       .catch((): RunOutcome => ({ status: "exited", code: -1 }));
-    const helper = new AgentHelper(deps, compatData, mailbox, run);
+    const helper = new AgentHelper(deps, compatData, mailbox, run, onCard);
     try {
       await helper.#ready(onCard ? CARD_READY_POLLS : READY_POLLS, cutShort);
     } catch (err) {
@@ -292,15 +305,27 @@ export class AgentHelper {
 
   /**
    * Stop the helper and the Agent: asked first, then everything in the
-   * prefix ended. A mailbox that can't take the request (a card pulled
-   * with it, #434) skips the asking, never the ending.
+   * prefix ended. The run ends by itself once the Agent's last writes are
+   * done; only a run still going after STOP_POLLS (CARD_STOP_POLLS on a
+   * card, #452) has its prefix ended under it. A mailbox that can't take
+   * the request (a card pulled with it, #434) skips the asking, never the
+   * ending.
    */
   async stop(): Promise<void> {
+    let waited = 0;
     if (!this.#ended && (await this.#askToStop())) {
-      for (let poll = 0; poll < STOP_POLLS && !this.#ended; poll++) await this.deps.wait(POLL_MS);
+      const polls = this.onCard ? CARD_STOP_POLLS : STOP_POLLS;
+      for (; waited < polls && !this.#ended; waited++) await this.deps.wait(POLL_MS);
     }
-    await this.shutDown();
-    log({ agent: "stopped" });
+    // How long the asked run took to end, or the bound when the prefix was ended under it.
+    const askedMs = waited * POLL_MS;
+    try {
+      await this.shutDown();
+    } catch (err) {
+      log({ agent: "stop_failed", askedMs });
+      throw err;
+    }
+    log({ agent: "stopped", askedMs });
   }
 
   /** Put the stop request in the mailbox; false when it couldn't be written. */

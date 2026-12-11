@@ -1899,7 +1899,10 @@ export interface MethodMap {
    * download: checking, repairing, registering or stopping). A download
    * paused for gameplay or waiting for its WoW folder takes the pause: it
    * stays paused, now the player's, and no longer resumes when the game
-   * stops or the folder is back.
+   * stops or the folder is back. In a card's prefix the stop waits up to
+   * 4 minutes for the Agent's last writes to reach the card before it
+   * ends the prefix (#452, AgentHelper CARD_STOP_MS), so the bridge gives
+   * it the Agent start's deadline (main.py AGENT_START_TIMEOUT).
    */
   "install.pause": {
     params: Record<string, never>;
@@ -1955,7 +1958,9 @@ export interface MethodMap {
   /**
    * Install WoW: cancel WoWDeck's client download while it is
    * "preparing", "downloading", "paused" or "resuming". The engine stops
-   * the Agent first (a paused download's Agent is already stopped), then
+   * the Agent first (a paused download's Agent is already stopped; in a
+   * card's prefix the stop waits for the Agent's last writes, as
+   * install.pause's does, #452), then
    * removes the partial client as the handoff does, and answers the
    * "cancelled" state, with no `error`. The cancel asks the Agent nothing
    * more: it refuses `/uninstall` while it has a job (spike #366, error

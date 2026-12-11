@@ -15,7 +15,7 @@ import type { InstallDownload, InstallRunState, SavedShortcut } from "../src/api
 import type { SavedDownload } from "../src/wow/install/ClientDownload";
 import { installHandlers } from "../src/api/handlers/install";
 import { EngineError, JsonlServer } from "../src/bridge/jsonl";
-import { AGENT_CALL_MS, CARD_START_MS } from "../src/wow/install/AgentHelper";
+import { AGENT_CALL_MS, CARD_START_MS, CARD_STOP_MS } from "../src/wow/install/AgentHelper";
 import { FORGET_WAIT_MS } from "../src/wow/install/LeftClients";
 import { Cards } from "../src/wow/cards/Cards";
 import { installCards } from "../src/wow/install/InstallCards";
@@ -513,7 +513,7 @@ describe("the Agent helper in a card's Battle.net", () => {
 });
 
 describe("how long a card's Agent start may take", () => {
-  /** main.py's deadline for install.resume and install.cancel, which start the Agent helper or wait on its start, in ms. */
+  /** main.py's deadline for install.pause, install.resume and install.cancel, which start the Agent helper or wait on its start or its stop, in ms. */
   const bridgeDeadlineMs = () => {
     const main = readFileSync(join(import.meta.dir, "../../main.py"), "utf8");
     return Number(/^AGENT_START_TIMEOUT = ([\d.]+)/m.exec(main)![1]) * 1000;
@@ -530,6 +530,11 @@ describe("how long a card's Agent start may take", () => {
 
   test("the bridge waits for the slowest card start plus a resume's update call, with a minute to spare", () => {
     expect(bridgeDeadlineMs()).toBeGreaterThanOrEqual(CARD_START_MS + AGENT_CALL_MS + 60_000);
+  });
+
+  test("the bridge waits for a resume behind a pause's slowest card stop (#452), the slowest card start and an update call, with a minute to spare", () => {
+    // A card's stop: CARD_STOP_MS for the run to end by itself, then up to 15 s more for the runner's ending of the prefix.
+    expect(bridgeDeadlineMs()).toBeGreaterThanOrEqual(CARD_STOP_MS + 15_000 + CARD_START_MS + AGENT_CALL_MS + 60_000);
   });
 
   test("the bridge waits for the slowest card start, the Agent forgetting a cancelled client (#436) and an Agent call that never answers, with 40 s to spare", () => {
@@ -560,6 +565,27 @@ describe("a client download in a card's Battle.net", () => {
     expect(existsSync(join(WOW_FOLDER, "_retail_"))).toBe(false);
     expect(existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"))).toBe(true);
     expect(e.agent.agentRunning).toBe(false);
+  });
+});
+
+describe("Cancel while the Agent still writes to the card (#452)", () => {
+  test("waits for the Agent to end by itself, never ends the prefix under it, and removes the partial client", async () => {
+    // DEVICE (#451, kaptan 2026-12-10): Agent.exe sat in fsync on the WoWCard stick for more than 122 s, and the cancel's kill damaged the game store.
+    file(join(BATTLE_NET, "Battle.net Launcher.exe"));
+    const e = agentEngine({ flushesForMs: 150_000 });
+    expect(await e.install("wow")).toMatchObject({ ended: "started" });
+    await e.until((event) => event.phase === "downloading");
+    const logged: string[] = [];
+    const consoleError = console.error;
+    console.error = (...args: unknown[]) => void logged.push(args.join(" "));
+
+    const cancelled = await e.call("install.cancel").finally(() => (console.error = consoleError));
+
+    expect(cancelled.result).toMatchObject({ download: { phase: "cancelled" } });
+    expect(e.agent.killedWhileWriting).toBe(false);
+    expect(logged.join("\n")).not.toContain("stop_failed");
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(existsSync(join(WOW_FOLDER, "_retail_"))).toBe(false);
   });
 });
 

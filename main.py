@@ -42,8 +42,8 @@ ENGINE_BINARIES = {
 UNSUPPORTED_ARCHITECTURE = "unsupported_architecture"
 START_TIMEOUT = 10.0
 REQUEST_TIMEOUT = 120.0
-# Requests that start Blizzard's Agent helper and answer once it runs. In a
-# card's prefix (ADR 0025) every Wine process takes 60-70 s to start and the
+# Requests that start Blizzard's Agent helper and answer once it runs, or
+# wait on its stop. In a card's prefix (ADR 0025) every Wine process takes 60-70 s to start and the
 # Agent answered about 105 s after its start (spike #367), so the engine
 # waits up to 400 s for it (AgentHelper.ts, CARD_START_MS), and
 # install.resume then makes one Agent call of up to 100 s (AGENT_CALL_MS).
@@ -55,10 +55,13 @@ REQUEST_TIMEOUT = 120.0
 # resume cuts the start short, but still waits for a resume's Agent call
 # under way and for the card's prefix to go quiet before it removes the
 # partial client, so it never times out at the bridge while the engine
-# carries on. install.run answers before its Agent step, so it keeps the
-# normal deadline.
-AGENT_START_TIMEOUT = 600.0
-AGENT_START_REQUESTS = frozenset({"install.resume", "install.cancel"})
+# carries on. A stop in a card's prefix waits up to 4 minutes for the Agent's
+# last writes to reach the card (#452, AgentHelper.ts CARD_STOP_MS):
+# install.pause waits on it, and a resume can wait on a pause's stop before
+# its start, so the deadline covers that too. install.run answers before
+# its Agent step, so it keeps the normal deadline.
+AGENT_START_TIMEOUT = 900.0
+AGENT_START_REQUESTS = frozenset({"install.pause", "install.resume", "install.cancel"})
 RESTART_MIN_DELAY = 1.0
 RESTART_MAX_DELAY = 30.0
 # Grace for the engine to exit after SIGTERM, then after SIGKILL. Together
