@@ -200,9 +200,7 @@ export interface FakeAgentOptions {
    * `uninstallDeferred`: it accepts the uninstall but holds it behind its
    * own update, which this run never finishes (T3b); its next start
    * completes it ten seconds in (T3c). While it holds one, a new install of
-   * any client answers state 0 and never begins (#447). DEVICE (#451,
-   * kaptan 2026-12-11): the start that completed it fails a new install of
-   * that same client with 5016; a later start installs it. "every start": the
+   * any client answers state 0 and never begins (#447). "every start": the
    * next start holds it again instead (not seen on a device; for the
    * engine's bound). `refills`: the resumed operation
    * writes into the client folder and Battle.net's shared root files before
@@ -229,7 +227,7 @@ export class FakeAgent {
    * blocked on a slow card's I/O would; null when there is none.
    */
   stuck: string | null = null;
-  /** The runner's stop ended the prefix while the Agent still wrote (FakeAgentOptions flushesForMs): a kill mid-write (#452). */
+  /** The runner's stop ended the prefix while the Agent still wrote (FakeAgentOptions flushesForMs): what damages a game store (#451). */
   killedWhileWriting = false;
   /** Until when the ended Agent still writes; null when it doesn't. */
   #writingUntil: number | null = null;
@@ -262,8 +260,6 @@ export class FakeAgent {
   readonly records = new Map<string, { gameDir: string; folder: string; uninstallHeld: boolean }>();
   /** Clients a new install of failed with 5016 in this run. */
   #blocked = new Set<string>();
-  /** Clients whose held uninstall this run completed: a new install of one fails with 5016 (#451). */
-  #completedHeld = new Set<string>();
   /** Until when this run clears the operation it took up again, and when it completes an uninstall held from before. */
   #resumedUntil = 0;
   #heldUninstallAt: number | null = null;
@@ -475,11 +471,7 @@ export class FakeAgent {
   #settle(): void {
     if (this.#heldUninstallAt === null || this.now < this.#heldUninstallAt) return;
     this.#heldUninstallAt = null;
-    for (const [uid, record] of this.records) {
-      if (!record.uninstallHeld) continue;
-      this.#uninstall(uid);
-      this.#completedHeld.add(uid);
-    }
+    for (const [uid, record] of this.records) if (record.uninstallHeld) this.#uninstall(uid);
   }
 
   /** The leftovers answers ahead of the rest (FakeAgentOptions leftovers); undefined falls through. */
@@ -490,7 +482,7 @@ export class FakeAgent {
     if (method === "GET" && install && this.#downloads.has(install)) {
       if ([...this.records.values()].some((record) => record.uninstallHeld)) return heldUninstallAnswer(install);
       if (this.now < this.#resumedUntil) return leftoverAnswer("resumedOperationCanceling", install);
-      if (this.#blocked.has(install) || this.#completedHeld.has(install)) return leftoverAnswer("tactInstanceFailed", install);
+      if (this.#blocked.has(install)) return leftoverAnswer("tactInstanceFailed", install);
       return undefined;
     }
     if (method === "POST" && path === "/uninstall") {
@@ -545,7 +537,6 @@ export class FakeAgent {
     this.#heldUninstallAt = null;
     this.#uninstalls.clear();
     this.#blocked.clear();
-    this.#completedHeld.clear();
     for (const record of this.records.values()) {
       if (record.uninstallHeld) {
         if (this.options.leftovers!.uninstallDeferred !== "every start") this.#heldUninstallAt = answering + RESUMED_OPERATION_MS;

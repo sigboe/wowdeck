@@ -763,8 +763,7 @@ export function readAgentProgress(answer: AgentAnswer): AgentProgress {
   }
   // DEVICE (spike #366): only these two were seen; anything else is the ADR 0022 handoff.
   if (body.state !== WORKING && !(body.state === DONE && body.download_complete === true)) {
-    // The Agent's own error code tells a refused start (#451: 1200 with 5016) from other states.
-    throw unexpected(`progress state ${body.state}${typeof body.error === "number" ? ` error ${body.error}` : ""}`);
+    throw unexpected(`progress state ${body.state}`);
   }
   return {
     state: body.state,

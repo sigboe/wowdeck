@@ -577,7 +577,7 @@ describe("a client download in a card's Battle.net", () => {
 });
 
 describe("Cancel while the Agent still writes to the card (#452)", () => {
-  // DEVICE (#451, kaptan 2026-12-10): Agent.exe sat in fsync on the WoWCard stick for more than 122 s, and the cancel's prefix kill landed mid-write.
+  // DEVICE (#451, kaptan 2026-12-10): Agent.exe sat in fsync on the WoWCard stick for more than 122 s, and the cancel's kill damaged the game store.
   async function downloadingWhileTheAgentFlushes() {
     file(join(BATTLE_NET, "Battle.net Launcher.exe"));
     const e = agentEngine({ flushesForMs: 150_000 });
