@@ -33,6 +33,10 @@ It tries `DECK`, then the comma-separated fallback addresses in `DECK_HOSTS`.
 Put the Wi-Fi and Ethernet addresses of the same Deck in `local.env`.
 If none answers, it sends configured Wake-on-LAN and retries before asking
 for manual wake. The USB Ethernet adapter must be connected before sleep.
+SSH runs in batch mode, so it can't unlock a key with a passphrase. Set
+`DECK_SSH_KEY` to a key without one that the Deck accepts. Every command then
+uses only that key. When an address answers but rejects the key, `up` stops
+at once: the Deck is awake, so waking it again won't help.
 SSH commands have a 30-second process limit and do not reuse or stop existing
 SSH control sessions. The selected address is used for deployment, controller
 input and new debugger tunnels. No live device access is needed for the tests.

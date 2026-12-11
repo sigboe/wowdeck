@@ -40,7 +40,8 @@ answers from probes instead of screenshots.
 details (Deck address, Wake-on-LAN) live in `tools/deck-ui/local.env`;
 missing → copy `local.env.example` and fill it from `local.md` beside this
 file. `DECK` is the primary SSH host; `DECK_HOSTS` adds comma-separated
-Wi-Fi/Ethernet candidates.
+Wi-Fi/Ethernet candidates; `DECK_SSH_KEY` names a passphrase-less key (SSH
+runs in batch mode, so a locked key or empty agent means "Permission denied").
 
 ```sh
 tools/deck-ui/deck up            # wake, tunnel, build, back up, guard autoUpdate, deploy, reload
@@ -94,7 +95,8 @@ tools/deck-ui/deck down          # restore autoUpdate, close owned tunnel
    wake it, try configured Wake-on-LAN and bounded connection attempts to
    `DECK` and every configured Wi-Fi/Ethernet candidate in `DECK_HOSTS`.
    It prints one line per thing it did; stop for the owner only after those
-   attempts fail, or when "Allow Remote CEF Debugging" is off (Decky →
+   attempts fail, when the Deck refuses the SSH key (`up` says so at once;
+   no wake retries), or when "Allow Remote CEF Debugging" is off (Decky →
    Developer). Done when it prints `up: deployed … reloaded <version>` or
    `already runs this build`.
 2. **Drive and observe.** One `deck run` per claim where you can. Done when
