@@ -1,0 +1,8 @@
+--- e25-final-poll-5pct.jsonl: 14 reads 04:54:07.766–04:54:31.796 UTC
+  04:54:07.766  preparing 0%
+  04:54:19.781  downloading 0.02% 664064/4401709011
+  04:54:31.796  <break>
+--- e25-final-poll.jsonl: 149 reads 04:54:39.502–04:59:45.191 UTC
+  04:54:39.502  resuming 6.78% 298377871/4401709011
+  04:59:45.191  handoff 6.78% 298377871/4401709011 code=agent_lost
+  04:59:45.191  <break>

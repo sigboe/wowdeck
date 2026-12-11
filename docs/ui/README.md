@@ -15,7 +15,7 @@ in one line each; open the linked section when a rule applies to you.
 | --- | --- | --- |
 | Anything in `src/` | [Quick-start checklist](#2-quick-start-checklist) | G1, G2, P1, S3, S20 |
 | Which surface to use (QAM, modal, full-screen page) | [general.md](general.md), [architecture.md](architecture.md) | G11, P9, S18 |
-| A modal or dialog | [design-language.md](design-language.md), [recipes.md](recipes.md), [focus.md](focus.md) | G4, G5, G12, P6, P7, S8, S12, S36, F2, F3, R5 |
+| A modal or dialog | [design-language.md](design-language.md), [recipes.md](recipes.md), [focus.md](focus.md) | G4, G5, G12, P6, P7, S8, S12, S36, S40, F2, F3, R5 |
 | A list or list row | [components.md](components.md), [design-language.md](design-language.md) | S1, S9, S14, S23, S30, S33, S37 |
 | A QAM row or QAM view | [design-language.md](design-language.md), [recipes.md](recipes.md) | S16, S21, S25, S32, R1, R3 |
 | Scrolling | [design-language.md](design-language.md), [recipes.md](recipes.md), [focus.md](focus.md) | S21, F4, R2 |
@@ -38,7 +38,7 @@ in one line each; open the linked section when a rule applies to you.
 | [general.md](general.md) | §3 | Platform model, G1–G14, compilable examples |
 | [architecture.md](architecture.md) | §4 | Frontend layout, P1–P9, session model, global input, async patterns |
 | [components.md](components.md) | §5–§5.2 | Component inventory, S1–S7 |
-| [design-language.md](design-language.md) | §5.3 | Steam's design language, S8–S39 |
+| [design-language.md](design-language.md) | §5.3 | Steam's design language, S8–S40 |
 | [recipes.md](recipes.md) | §5.4 | R1–R9 |
 | [focus.md](focus.md) | §6 | `Focusable` facts, F1–F10, details modal, nav contract, forms |
 | [feedback.md](feedback.md) | §7 | A1–A10, copy rules C01–C12 |
@@ -130,6 +130,7 @@ table.
 | [S37](design-language.md#53-the-steam-deck-design-language-device-derived) | SHOULD | show addons that are never updated the way Steam shows a row that is switched off: greyed out with a status tag (IGNORED, UNMANAGED), sorted to … |
 | [S38](design-language.md#53-the-steam-deck-design-language-device-derived) | MUST | write a warning so it works without colour, with the `Warning` component (R9). |
 | [S39](design-language.md#53-the-steam-deck-design-language-device-derived) | MUST | give `>` and ⋯ one meaning each on settings rows. |
+| [S40](design-language.md#53-the-steam-deck-design-language-device-derived) | MUST | build a wizard modal with Back and Next in the footer, each choice its own row, and no focus on lines that only inform. |
 
 ### Recipes
 

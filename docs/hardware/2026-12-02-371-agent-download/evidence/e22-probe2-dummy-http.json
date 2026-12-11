@@ -1,0 +1,522 @@
+[
+ {
+  "clock": "16:48:53.995",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; Win32; WinHttp.WinHttpRequest.5)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.019",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.025",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; Win32; WinHttp.WinHttpRequest.5)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.032",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.038",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.042",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; Win32; WinHttp.WinHttpRequest.5)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.047",
+  "method": "GET",
+  "path": "/unauthorized",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.052",
+  "method": "POST",
+  "path": "/echo",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": "FAKE-TOKEN-0123456789",
+  "body": "{\"a\":1}"
+ },
+ {
+  "clock": "16:48:54.056",
+  "method": "GET",
+  "path": "/echo",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": "FAKE-TOKEN-0123456789",
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.070",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": "FAKE-TOKEN-0123456789",
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.078",
+  "method": "GET",
+  "path": "/unauthorized",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.084",
+  "method": "POST",
+  "path": "/echo",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": "{\"a\":1}"
+ },
+ {
+  "clock": "16:48:54.090",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.096",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.104",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.112",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.120",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.127",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.134",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.142",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.151",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.163",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.174",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.182",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.191",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.202",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.214",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.224",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.235",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.244",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.255",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.266",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.277",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": "FAKE-TOKEN-0123456789",
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.288",
+  "method": "GET",
+  "path": "/unauthorized",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.295",
+  "method": "POST",
+  "path": "/echo",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": "{\"a\":1}"
+ },
+ {
+  "clock": "16:48:54.302",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.312",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.320",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.328",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.336",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.344",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.351",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.359",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.368",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.376",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.382",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.390",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.397",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.404",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.412",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.420",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.429",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.436",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.442",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.448",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; Win64; x64; Trident/7.0)",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.454",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.458",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.463",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.467",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.472",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.477",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.482",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.490",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.495",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ },
+ {
+  "clock": "16:48:54.499",
+  "method": "GET",
+  "path": "/agent",
+  "user_agent": "phoenix-agent/1.0",
+  "authorization": null,
+  "body": ""
+ }
+]

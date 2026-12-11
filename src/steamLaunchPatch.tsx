@@ -1,12 +1,14 @@
 import { afterPatch, appDetailsClasses, getReactInstance } from "@decky/ui";
 import { cloneElement, isValidElement, type ReactElement } from "react";
 import {
-  isLinkedApp,
+  isPlayPatched,
   steamPlayClasses,
   warnPlayButton,
   WowPlayButton,
   WowPlayMenu,
+  type PlayDownload,
 } from "./components/WowPlayButton";
+import { installDownload } from "./installDownload";
 import type { LaunchState } from "../backend/src/api/contracts";
 import { hookObserverRender, type ObserverRenderHook } from "./observerRender";
 import { steamEntryRunning } from "./steamLaunchActions";
@@ -114,7 +116,12 @@ type SteamLaunchPatch = ReturnType<typeof createSteamLaunchPatch>;
 /** The addon section hands its linked page to the switch on mount; returns its unmount. */
 export type AttachLaunch = (anchor: HTMLElement, appId: number) => () => void;
 
-export function createSteamLaunchPatch() {
+/** What the patch reads besides Steam: the client download, the plugin's own unless a test passes one. */
+export interface SteamLaunchDeps {
+  download?: PlayDownload;
+}
+
+export function createSteamLaunchPatch({ download = installDownload }: SteamLaunchDeps = {}) {
   let hook: ObserverRenderHook | undefined;
   let active = true;
   let unpatchWrapper: (() => void) | undefined;
@@ -193,7 +200,7 @@ export function createSteamLaunchPatch() {
       const self = instance as PlayButtonInstance;
       const overview = self.props?.overview;
       const appId = overview?.appid;
-      if (typeof appId !== "number" || !isLinkedApp(appId) || !steamPlayClasses()) {
+      if (typeof appId !== "number" || !isPlayPatched(appId, download) || !steamPlayClasses()) {
         return tree;
       }
       const remote =
@@ -204,6 +211,7 @@ export function createSteamLaunchPatch() {
           key="wowdeck-play"
           appId={appId}
           tree={tree as ReactElement}
+          download={download}
           remote={remote}
           steamEntryRunning={steamEntryRunning(overview)}
           openMenu={(event, state) => openMenu(self, appId, event, state)}
@@ -299,7 +307,7 @@ export function createSteamLaunchPatch() {
  * patch and remounts Steam's own. Each shortcut's saved launch target lives in
  * the engine, untouched either way.
  */
-export function createSteamLaunchSwitch() {
+export function createSteamLaunchSwitch(deps: SteamLaunchDeps = {}) {
   let patch: SteamLaunchPatch | undefined;
   /** The open linked game pages: the addon section's anchor and its app. */
   const pages = new Map<HTMLElement, number>();
@@ -308,7 +316,7 @@ export function createSteamLaunchSwitch() {
     const on = steamLaunchMenuOn(settingsStore.get());
     if (on === !!patch) return;
     if (on) {
-      patch = createSteamLaunchPatch();
+      patch = createSteamLaunchPatch(deps);
       patch.install();
       for (const [anchor, appId] of pages) patch.attach(anchor, appId);
       return;

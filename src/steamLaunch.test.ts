@@ -220,4 +220,22 @@ describe("Steam's Play button on a linked page", () => {
     ).toBe(true);
     expect(playButtonView({ ...bnet, entryRunning: false }, local)).toEqual({ steamLabels: false });
   });
+
+  test("a client download in the shortcut reads Installing… and makes Play inert, whatever runs", () => {
+    const installing = { ...local, installing: true };
+    const bnet = { ...ready, target: battlenet, clients: [battlenet] };
+    const view = { steamLabels: false, playText: "Installing…", inert: true };
+    expect(playButtonView({ ...ready, entryRunning: false }, installing)).toEqual(view);
+    expect(playButtonView({ ...ready, entryRunning: true }, installing)).toEqual(view);
+    expect(playButtonView({ ...bnet, entryRunning: true }, installing)).toEqual(view);
+    expect(playButtonView(bnet, { ...installing, steamEntryRunning: true })).toEqual(view);
+  });
+
+  test("during a download, WoW already running or a stream target still hands the button to Steam", () => {
+    const installing = { ...local, installing: true };
+    expect(playButtonView({ ...ready, gameRunning: "running" }, installing)).toEqual({
+      steamLabels: true,
+    });
+    expect(playButtonView(ready, { ...installing, remote: true })).toEqual({ steamLabels: true });
+  });
 });

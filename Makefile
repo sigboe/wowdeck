@@ -1,4 +1,4 @@
-.PHONY: setup wowup tidy build build-frontend build-backend test typecheck lint format clean package version-set version-check record-provider-fixtures
+.PHONY: setup wowup tidy build build-frontend build-backend test typecheck lint format clean package version-set version-check record-provider-fixtures check-artwork
 
 # GNU Make uses this shell for recipes. This is independent of the interactive shell.
 SHELL := /usr/bin/env bash
@@ -75,6 +75,15 @@ typecheck:
 PROVIDERS ?=
 record-provider-fixtures:
 	$(TOOL_RUN) 'set -euo pipefail; cd backend && bun tests/providers/record.ts $(PROVIDERS)'
+
+# Whether every image Install WoW's artwork catalogue pins is still on
+# SteamGridDB as pinned (tools/check-artwork.ts). Needs the network, no API
+# key; exits non-zero and lists each vanished or changed entry. Never part of
+# `test`. RECORD=FILE also saves every answer, for tools/check-artwork.test.ts:
+# make check-artwork RECORD=tools/fixtures/check-artwork.json
+RECORD ?=
+check-artwork:
+	$(TOOL_RUN) 'set -euo pipefail; bun tools/check-artwork.ts $(if $(RECORD),--record "$(RECORD)")'
 
 lint:
 	$(TOOL_RUN) 'set -euo pipefail; pnpm run lint && pnpm run format:check'

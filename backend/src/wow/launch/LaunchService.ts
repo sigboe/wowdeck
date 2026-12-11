@@ -1,5 +1,5 @@
 import { PlayLeftToDroidDeckError, ValidationError } from "../errors";
-import type { GameRunning, LaunchClient, LaunchCompletion, LaunchState, MethodMap, PlayOwner } from "../../api/contracts";
+import type { CardOut, GameRunning, LaunchClient, LaunchCompletion, LaunchState, MethodMap, PlayOwner } from "../../api/contracts";
 
 export interface LaunchEntry {
   appId: number;
@@ -73,6 +73,8 @@ export class LaunchService {
      * entry, so nothing is read, started or asked.
      */
     private readonly playOwner: PlayOwner,
+    /** The card the shortcut belongs to while it is out (Cards.out); none when absent. */
+    private readonly cardOutOf: (appId: number) => Promise<CardOut | null> = async () => null,
   ) {}
 
   private async entry(appId: number): Promise<LaunchEntry | null> {
@@ -106,6 +108,14 @@ export class LaunchService {
     // target chosen for the next launch.
     const entry = await this.entry(appId);
     return entry ? this.snapshot(entry, await this.world.observe(entry)) : null;
+  }
+
+  /**
+   * The card shortcut `appId` belongs to while it is out (#420): Play reads
+   * "Insert card". Null on DroidDeck, which owns Play there.
+   */
+  async cardOut(appId: number): Promise<CardOut | null> {
+    return this.playOwner === "wowdeck" && validAppId(appId) ? this.cardOutOf(appId) : null;
   }
 
   async start(

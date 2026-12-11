@@ -1,0 +1,43 @@
+--- /var/lib/decky-loader/logs/wowdeck/2026-12-02 17.30.54.log
+[2026-12-02 17:30:54,877][INFO]: Machine x86_64: engine binary wowdeck-x86_64
+[2026-12-02 17:30:54,878][INFO]: WoWDeck Addon Manager loaded (plugin dir: /var/lib/decky-loader/plugins/wowdeck)
+[2026-12-02 17:30:56,858][INFO]: Starting engine binary: /var/lib/decky-loader/plugins/wowdeck/bin/wowdeck-x86_64
+[2026-12-02 17:30:56,920][INFO]: [engine] [engine] wowdeck backend 1.4.0 starting (pid 50954)
+[2026-12-02 17:30:56,920][INFO]: [engine] [engine] data dir: /var/lib/decky-loader/data/wowdeck
+[2026-12-02 17:30:57,073][INFO]: [engine] {"component":"prefix-registry","reason":"missing-path"}
+[2026-12-02 17:30:57,078][INFO]: [engine] {"component":"detection","flavor":"_classic_era_","validity":"confirmed","sources":["prefix-registry"]}
+[2026-12-02 17:30:57,087][INFO]: [engine] [installations] can't watch /run/media/root for removable media: Error: EACCES: permission denied, watch '/run/media/root'
+[2026-12-02 17:34:51,277][INFO]: [engine] {"component":"install","agent":"ready"}
+[2026-12-02 17:34:53,609][INFO]: [engine] {"component":"install","form":"wow_classic_era","needsUpTo":11500000000}
+[2026-12-02 17:34:58,623][INFO]: [engine] {"component":"install","download":"preparing","client":"wow_classic_era"}
+[2026-12-02 17:35:21,654][INFO]: [engine] {"component":"install","download":"downloading","client":"wow_classic_era"}
+[2026-12-02 17:41:51,605][INFO]: [engine] {"component":"install","download":"finished","client":"wow_classic_era"}
+[2026-12-02 17:42:03,319][INFO]: [engine] {"component":"install","agent":"stopped"}
+--- /var/lib/decky-loader/logs/wowdeck/2026-12-02 17.09.26.log
+[2026-12-02 17:09:26,674][INFO]: Machine x86_64: engine binary wowdeck-x86_64
+[2026-12-02 17:09:26,674][INFO]: WoWDeck Addon Manager loaded (plugin dir: /var/lib/decky-loader/plugins/wowdeck)
+[2026-12-02 17:09:28,657][INFO]: Starting engine binary: /var/lib/decky-loader/plugins/wowdeck/bin/wowdeck-x86_64
+[2026-12-02 17:09:28,722][INFO]: [engine] [engine] wowdeck backend 1.4.0 starting (pid 34846)
+[2026-12-02 17:09:28,722][INFO]: [engine] [engine] data dir: /var/lib/decky-loader/data/wowdeck
+[2026-12-02 17:09:28,877][INFO]: [engine] {"component":"prefix-registry","reason":"missing-path"}
+[2026-12-02 17:09:28,881][INFO]: [engine] {"component":"detection","flavor":"_classic_era_","validity":"confirmed","sources":["prefix-registry"]}
+[2026-12-02 17:09:28,893][INFO]: [engine] [installations] can't watch /run/media/root for removable media: Error: EACCES: permission denied, watch '/run/media/root'
+[2026-12-02 17:11:46,286][INFO]: [engine] {"component":"install","agent":"ready"}
+[2026-12-02 17:12:19,200][INFO]: [engine] {"component":"install","agent":"stopped"}
+[2026-12-02 17:13:42,142][INFO]: [engine] {"component":"install","agent":"ready"}
+[2026-12-02 17:13:58,531][INFO]: [engine] {"component":"install","form":"wow_classic_era","needsUpTo":11500000000}
+[2026-12-02 17:14:01,007][INFO]: [engine] {"component":"install","form":"wow_classic_era","needsUpTo":11500000000}
+[2026-12-02 17:14:06,646][INFO]: [engine] {"component":"install","agent":"stopped"}
+[2026-12-02 17:14:17,787][INFO]: [engine] {"component":"install","agent":"ready"}
+[2026-12-02 17:14:18,804][INFO]: [engine] {"component":"install","form":"wow_classic_era","needsUpTo":11500000000}
+[2026-12-02 17:14:23,764][INFO]: [engine] {"component":"install","agent":"stopped"}
+[2026-12-02 17:16:56,089][INFO]: [engine] {"component":"install","agent":"ready"}
+[2026-12-02 17:17:08,051][INFO]: [engine] {"component":"install","form":"wow_classic_era","needsUpTo":11500000000}
+[2026-12-02 17:17:20,747][INFO]: [engine] {"component":"install","form":"wow_classic_era","needsUpTo":4800000000}
+[2026-12-02 17:17:33,817][INFO]: [engine] {"component":"install","agent":"stopped"}
+[2026-12-02 17:30:54,749][INFO]: Calling Loader unload function for WoWDeck (v1.2.1).
+[2026-12-02 17:30:54,749][INFO]: Attempting to unload with plugin WoWDeck (v1.2.1)'s "_unload" function.
+
+[2026-12-02 17:30:54,769][INFO]: WoWDeck Addon Manager unloaded
+[2026-12-02 17:30:54,769][INFO]: Unloaded WoWDeck (v1.2.1)
+

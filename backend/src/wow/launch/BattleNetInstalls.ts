@@ -7,8 +7,15 @@
  *
  *   Database        1: ProductInstall (repeated)
  *   ProductInstall  1: uid ("wow_classic_era")   3: UserSettings
+ *                   4: CachedProductState
  *   UserSettings    1: install path ("Z:/home/deck/Applications/World of Warcraft")
  *                  13: game subfolder ("_classic_era_")
+ *   CachedProductState 1: BaseProductState   BaseProductState 1: installed
+ *
+ * DEVICE (kaptan, 2026-12-03, #407): a client download cancelled before it
+ * finished stays listed with `installed` 0, and the Agent takes a new
+ * install of it; an installed client has 1, and the Agent refuses a second
+ * (error 2410, #406).
  *
  * Paths and file contents are personal data: never log them.
  */
@@ -25,6 +32,8 @@ export interface ProductDbInstall {
   uid: string;
   installPath: string;
   subfolder: string;
+  /** BaseProductState's `installed`: false while a download never finished. */
+  installed: boolean;
 }
 
 /** Far above a real product.db (a few KiB); guards against reading junk. */
@@ -55,6 +64,23 @@ export async function battleNetInstalls(prefix: string): Promise<BattleNetInstal
   return resolved.filter((install) => install !== undefined);
 }
 
+/**
+ * The uid of every product Battle.net counts installed in this prefix's
+ * product.db, also those whose folder is gone; an empty list when it can't
+ * be read.
+ */
+export async function installedProducts(prefix: string): Promise<string[]> {
+  try {
+    const file = join(prefix, PRODUCT_DB);
+    if ((await stat(file)).size > MAX_BYTES) return [];
+    return parseProductDb(await readFile(file))
+      .filter(({ installed }) => installed)
+      .map(({ uid }) => uid);
+  } catch {
+    return [];
+  }
+}
+
 /** A drive-letter path through the prefix's own dosdevices links. */
 function windowsPath(prefix: string, path: string): string | undefined {
   const match = /^([a-z]):(?:[\\/](.*))?$/i.exec(path);
@@ -71,17 +97,30 @@ export function parseProductDb(bytes: Uint8Array): ProductDbInstall[] {
     let uid = "";
     let installPath = "";
     let subfolder = "";
+    let installed = false;
     for (const install of fields(field.bytes)) {
       if (install.number === 1 && install.bytes) uid = text(install.bytes);
+      if (install.number === 4 && install.bytes) installed = isInstalled(install.bytes);
       if (install.number !== 3 || !install.bytes) continue;
       for (const setting of fields(install.bytes)) {
         if (setting.number === 1 && setting.bytes) installPath = text(setting.bytes);
         if (setting.number === 13 && setting.bytes) subfolder = text(setting.bytes);
       }
     }
-    if (uid) installs.push({ uid, installPath, subfolder });
+    if (uid) installs.push({ uid, installPath, subfolder, installed });
   }
   return installs;
+}
+
+/** CachedProductState's BaseProductState `installed` flag. */
+function isInstalled(cached: Uint8Array): boolean {
+  for (const state of fields(cached)) {
+    if (state.number !== 1 || !state.bytes) continue;
+    for (const flag of fields(state.bytes)) {
+      if (flag.number === 1 && flag.value !== undefined) return flag.value !== 0;
+    }
+  }
+  return false;
 }
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -91,6 +130,8 @@ interface Field {
   number: number;
   /** Set for length-delimited fields only. */
   bytes?: Uint8Array;
+  /** Set for varint fields only. */
+  value?: number;
 }
 
 function* fields(bytes: Uint8Array): Generator<Field> {
@@ -113,8 +154,7 @@ function* fields(bytes: Uint8Array): Generator<Field> {
     const number = Math.floor(key / 8);
     switch (key % 8) {
       case 0:
-        varint();
-        yield { number };
+        yield { number, value: varint() };
         break;
       case 1:
         skip(8);

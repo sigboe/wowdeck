@@ -1,0 +1,1360 @@
+/**
+ * WoWDeck's one client download, engine side (GLOSSARY: Client download):
+ * the runner that drives ClientDownload's state machine through Blizzard's
+ * Agent. It starts the download for the install run, answers
+ * install.pause, install.resume, install.cancel and
+ * install.downloadState for InstallWow, learns outside
+ * facts (Steam's gameplay rule, a mount, a card's move) through one entry
+ * point (learn), and carries a saved download on at engine start (restore).
+ * It follows the download, recovers a lost Agent, checks the client is
+ * playable, registers it, and hands off and cleans up (ADR 0022).
+ * InstallWow owns the Agent helper's lifecycle; the runner reaches it only
+ * through AgentAccess.
+ */
+
+import { mkdir, readdir, stat } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
+import type { BlizzardRegion, DownloadAction, GameplayReport, InstallDownload, PlayOwner } from "../../api/contracts";
+import { EngineError } from "../../bridge/jsonl";
+import { installableWowClient } from "../clients";
+import { AgentHelper } from "./AgentHelper";
+import type { CardBattleNet } from "../cards/CardBattleNet";
+import type { Cards } from "../cards/Cards";
+import { type FolderMove, movedPath } from "../cards/FolderMove";
+import {
+  agentDownloading,
+  downloadActions,
+  type DownloadEvent,
+  type DownloadMark,
+  type DownloadStart,
+  type DownloadState,
+  downloadProgressing,
+  downloadRecoverable,
+  downloadRunning,
+  gameplayHolds,
+  nextDownload,
+  publishedDownload,
+  readAgentProgress,
+  readGamePlayable,
+  readUpdateStarted,
+  restoreDownload,
+  type SavedDownload,
+  savedDownload,
+  startDownload,
+  STARTING_READS,
+  neverStarted,
+  tactInstanceFailed,
+  unstartedHandoff,
+  updateRequest,
+  operationStarting,
+  wowFolderLost,
+  wowFolderStillMissing,
+  wowFolderUnavailable,
+  type WowFolderNow,
+  SAVE_EVERY_PERCENT,
+} from "./ClientDownload";
+import {
+  agentFolder,
+  asEngineError,
+  BATTLE_NET_DIR,
+  errorCode,
+  installableClient,
+  isHandoffCode,
+  log,
+  refuseOnDroidDeck,
+} from "./InstallCommon";
+import { finalizeInstall, readInstallForm } from "./InstallForm";
+import { type LeftClient, type LeftClientStore, LeftClients } from "./LeftClients";
+import { assertWowFolder, existingSharedEntries, NotAFolder, removePartialClient } from "./PartialClient";
+import type { PrefixRunner } from "./PrefixRunner";
+import { isFolder, LOCALE } from "./Shapes";
+
+/** What the download needs of the engine (InstallWowDeps carries it). */
+export interface ClientDownloadDeps {
+  runner: PrefixRunner;
+  /** Steam's `steamapps/compatdata` folder, where Steam looks for a shortcut's prefix; null when no Steam is found. */
+  compatRoot: () => Promise<string | null>;
+  /** WoWDeck's client download changed (`install.download`). */
+  download: (event: InstallDownload) => void;
+  /**
+   * Find WoW's detection, run for a client downloaded into `folder`
+   * (its own folder `clientFolder` there) through shortcut `appId`
+   * (InstallationService.register, then `installations.changed`). Answers
+   * the installation's id, or null when detection found none.
+   */
+  register: (download: { appId: number; folder: string; clientFolder: string }) => Promise<string | null>;
+  wait: (ms: number) => Promise<void>;
+  playOwner: PlayOwner;
+  /**
+   * The player's home folder. A WoW folder that doesn't exist yet is
+   * created at the start, with its missing parents only inside this folder
+   * (`~/Games`); elsewhere its parent, a drive's mount point, must be there.
+   * Absent: only the WoW folder itself is created.
+   */
+  homeDir?: string;
+  /**
+   * The client download saved in the engine's state file (StateStore
+   * `installWowDownload`), so an engine restart carries it on: `save` on
+   * every phase change and every SAVE_EVERY_PERCENT points of progress
+   * (null once it ended), `load` once at start.
+   */
+  saved: { load(): SavedDownload | null; save(saved: SavedDownload | null): void };
+  /** The card a card Battle.net's shortcut belongs to, and whether it is in (the card module, ADR 0025). Absent: none is. */
+  cards?: Pick<Cards, "of" | "out">;
+  /** The clients a cleanup removed that the Agent still holds (LeftClients), kept across engine restarts. Absent: kept in memory. */
+  leftClients?: LeftClientStore;
+}
+
+/** The Agent helper as InstallWow lends it to the download. */
+export interface AgentAccess {
+  /** The one Agent helper: starting (helper null) or running; null when none runs. */
+  running(): RunningAgent | null;
+  /** `agent` is no longer the running one; nothing changes when another is, or for null. */
+  release(agent: RunningAgent | null): void;
+  /**
+   * The download's Agent helper: a fresh one, or the one running in its
+   * prefix. Another prefix's is "busy". A fresh start ends once `cutShort`
+   * turns true, with what it started stopped (AgentHelper.start).
+   */
+  startFor(appId: number, cutShort?: () => boolean): Promise<RunningAgent>;
+  /** One call through the running helper; a helper that ended is gone for good, so it is cleared and a new start can run. */
+  through<T>(agent: RunningAgent, work: () => Promise<T>): Promise<T>;
+  /** The shortcut's compat data folder; throws "steam_missing" when no Steam is found. */
+  compatData(appId: number): Promise<string>;
+}
+
+/** A folder there now (through a link too); false for anything else or nothing. */
+function isDirectory(path: string): Promise<boolean> {
+  return stat(path).then(
+    (s) => s.isDirectory(),
+    () => false,
+  );
+}
+
+/**
+ * How often a running download's progress is read. The spike polled every
+ * 10 s; 2 s keeps a progress bar moving. The helper keeps the Agent alive
+ * on its own, so this is only for the view.
+ */
+const PROGRESS_POLL_MS = 2000;
+
+/**
+ * Agent starts an install run makes for the Agent to forget the clients it
+ * holds (startForgetting, #447): the first, and the one that completes
+ * what the first held (T3c).
+ */
+const FORGET_STARTS = 2;
+
+/**
+ * How many times the playable check re-reads `GET /game/<uid>` after
+ * `POST /update`, PROGRESS_POLL_MS apart: 5 minutes. DEVICE (spike #366,
+ * kaptan): the one flipped client was playable again in under 40 s (a
+ * 23 MB update).
+ */
+const REPAIR_POLLS = 150;
+
+/**
+ * How many recoveries in a row (ClientDownload "lost") the engine tries
+ * before it ends the download in the handoff with "agent_lost". In a row:
+ * a progress answer read between two of them starts the count over. One
+ * kill, Steam restart or suspend needs one recovery. A second covers a
+ * recovery that the same event's aftermath ends (Steam still ending what
+ * runs in the prefix as it restarts). A third lost with no progress read
+ * between means this prefix can't keep an Agent running, so more would
+ * only loop. Each try is bounded by the helper's start (about 100 s) and
+ * one `POST /update`, so the handoff comes within about 5 minutes.
+ */
+const RECOVERIES = 3;
+/** How long a recovery waits before it starts the Agent again, so a Steam restart or a wake from suspend settles first. */
+const RECOVERY_WAIT_MS = 5000;
+
+/**
+ * How long a new download waits after the Agent refused to begin it with
+ * 5016 (tactInstanceFailed) before it reads the form and finalizes once
+ * more, in the same Agent start. DEVICE (#451, kaptan's WoWCard stick,
+ * 2026-12-11): an Agent stopped after its own update while it held an
+ * uninstall validates its helper service at its next start (2110),
+ * completes the uninstall at once, and answers the first finalize in that
+ * start with 1200 and 5016. Read again and finalized 5 s and 20 s later in
+ * the same start, the download began every time (.scratch probe runs
+ * b1-c2same, b2-s5, b2-s20).
+ */
+const TACT_RETRY_MS = 20_000;
+
+/**
+ * How long a download restored at engine start waits for the frontend's
+ * first gameplay report (install.gameplay) before it starts the Agent
+ * anyway. The frontend reports at plugin load and every 30 s after, so a
+ * running frontend is heard well within this; a missing one doesn't hold
+ * the download forever.
+ */
+const FIRST_REPORT_WAIT_MS = 60_000;
+
+/**
+ * The Agent helper and what this Agent run holds: the clients whose form it
+ * handed out, by version UID, with the folder and region each was read for.
+ * A form is finalized once, so a download takes its form out.
+ */
+export interface RunningAgent {
+  appId: number;
+  /** The card Battle.net this is (ADR 0025); null for one on internal storage. */
+  card: CardBattleNet | null;
+  helper: AgentHelper | null;
+  forms: Map<string, { folder: string; region: BlizzardRegion | null }>;
+}
+
+/** What #restartAgentAndFollow came to: following, superseded by a cancel, or failed in its start or its `POST /update`. */
+type Restart =
+  | { outcome: "following" }
+  | { outcome: "superseded" }
+  | { outcome: "start_failed"; error: unknown }
+  | { outcome: "update_failed"; agent: RunningAgent; error: unknown };
+
+/**
+ * Where the download puts its client, for the cleanup step: the WoW folder,
+ * the client's folder in it (`_classic_era_`), and whether that client
+ * folder was there before the download started, so it isn't WoWDeck's to
+ * remove, and which of Battle.net's shared root entries were (PartialClient
+ * keeps those). `folderLost`: the WoW folder went away while the Agent
+ * wrote (an SD card pulled), and no progress read has answered since. A
+ * handoff then keeps the files (E-33, kaptan: after a forced eject the
+ * Agent refused `POST /update` with error 2421 every time), so Battle.net
+ * can reuse what was downloaded.
+ */
+export interface DownloadTarget {
+  wowFolder: string;
+  clientFolder: string;
+  existed: boolean;
+  sharedExisted: readonly string[];
+  folderLost: boolean;
+}
+
+/**
+ * A fact from outside the download that it follows (ClientDownloadRunner.learn):
+ * - "gameplay": the frontend's report of Steam's "Allow downloads during
+ *   gameplay" and whether a game runs (install.gameplay). Only Steam's UI
+ *   can read it, so it is the one source of Steam's gameplay rule.
+ * - "mounts": the engine's mount watcher saw a drive mounted or unmounted
+ *   (MountWatch). Which drive isn't said: the download's WoW folder is
+ *   looked at again (#438).
+ * - "moved": a card is in at a new mount path (Cards.follow, #430).
+ */
+export type OutsideFact =
+  | { type: "gameplay"; report: GameplayReport }
+  | { type: "mounts" }
+  | { type: "moved"; moves: readonly FolderMove[] };
+
+/** WoWDeck's one client download (running, or the last one to end: ClientDownload) and where it puts its client. */
+interface CurrentDownload {
+  download: DownloadState;
+  target: DownloadTarget;
+}
+
+export class ClientDownloadRunner {
+  /** A download's start between its checks and its first state: no second start may pass meanwhile. */
+  #claimed = false;
+  /** WoWDeck's one client download (CurrentDownload); null before the first. */
+  #current: CurrentDownload | null = null;
+  /**
+   * Whether the download's WoW folder was there at the engine's last look
+   * (#wowFolderThere): a resume is refused while it isn't, naming the card
+   * (ClientDownload downloadActions).
+   */
+  #wowFolder: WowFolderNow = { there: true };
+  /**
+   * Bumped by a pause and by a cancel: Agent work started before (a
+   * #follow, a resume, a recovery) sees itself superseded (#superseded),
+   * reads no more and drops what it was doing.
+   */
+  #generation = 0;
+  /** A pause stopping the Agent; a resume and a cancel wait for it. */
+  #pausing: Promise<void> | null = null;
+  /** A resume or a recovery starting the Agent and asking it to carry on; a cancel waits for it, then stops what it started. */
+  #restarting: Promise<unknown> | null = null;
+  /** Recoveries in a row since the Agent last answered a progress read (RECOVERIES). */
+  #recoveries = 0;
+  /** The percent the saved record holds. */
+  #savedPercent = 0;
+  /** The frontend's last report of Steam's "Allow downloads during gameplay" (install.gameplay); nothing known before the first. */
+  #gameplay: GameplayReport = { gameRunning: null, downloadsAllowed: null };
+  /** The player resumed while gameplay held the download: it downloads through this game, until no game runs. */
+  #downloadsThroughGame = false;
+  /** Whether the frontend reported gameplay since the engine started, and who waits for its first report. */
+  #reported = false;
+  #reportWaiters: (() => void)[] = [];
+  /** The clients a cleanup removed that the Agent still holds, until it forgets them. */
+  #left: LeftClients;
+  /** The last removal of partial clients a cleanup couldn't reach (#removeLeftFiles); the next waits for it. */
+  #removingLeft: Promise<void> = Promise.resolve();
+
+  constructor(
+    private deps: ClientDownloadDeps,
+    private agents: AgentAccess,
+  ) {
+    this.#left = new LeftClients({ wait: deps.wait, store: deps.leftClients });
+  }
+
+  /** The clients a cleanup removed from `appId`'s Battle.net that its Agent still lists until its next start (LeftClients.held). */
+  leftClients(appId: number): string[] {
+    return this.#left.held(appId);
+  }
+
+  /**
+   * The install run's Agent start (InstallWow): start the Agent helper in
+   * `appId`'s prefix with `start`, then have the Agent forget the clients a
+   * cleanup removed from its WoW folders (LeftClients), before the install
+   * form.
+   * What is on disk is looked at before the Agent starts, since it puts
+   * things back as it starts: a partial client a cleanup couldn't reach
+   * goes first, its folder being back (#removeLeftFiles).
+   *
+   * An Agent that still holds a client (it took the uninstall but held it
+   * behind its own update, T3b) answers a new install of any client with
+   * state 0 and never begins it (#447), so the download would end in the
+   * handoff. Its next start completes what it held (T3c): the helper is
+   * stopped with `stop` and started once more, and the Agent asked again.
+   * One that still holds a client then throws "forget_held" with the helper
+   * stopped: the run starts no download, and the player's next Start asks
+   * again.
+   */
+  async startForgetting(appId: number, start: () => Promise<RunningAgent>, stop: () => Promise<void>): Promise<RunningAgent> {
+    await this.#removeLeftFiles();
+    await this.#left.check(appId);
+    for (let starts = 1; ; starts++) {
+      const { agent, held } = await this.#startAndForget(appId, start);
+      if (held.length === 0) return agent;
+      const last = starts === FORGET_STARTS;
+      for (const uid of held) log({ forget: last ? "held" : "restart", client: uid });
+      await stop();
+      if (last) throw new EngineError("forget_held", "Battle.net is still removing a client from an earlier download");
+    }
+  }
+
+  /** One Agent start and its forget: the agent, and the clients it still holds. */
+  async #startAndForget(appId: number, start: () => Promise<RunningAgent>): Promise<{ agent: RunningAgent; held: string[] }> {
+    const agent = await start();
+    const helper = agent.helper!;
+    const download = this.#download;
+    const running = downloadRunning(download) && download!.appId === appId ? download!.versionUid : null;
+    const held = await this.#left.forget(appId, (...args) => this.agents.through(agent, () => helper.call(...args)), running);
+    // The helper ended while the Agent forgot: the start has nothing running to answer with.
+    if (this.agents.running() !== agent) throw new EngineError("helper_exited", "The Agent helper ended by itself");
+    return { agent, held };
+  }
+
+  get #download(): DownloadState | null {
+    return this.#current?.download ?? null;
+  }
+
+  /**
+   * Whether the download runs through the Agent now (the install run's
+   * stop of the helper after a failure refuses then). A paused download
+   * holds no helper.
+   */
+  holdsAgent(): boolean {
+    return downloadRunning(this.#download) && this.#download!.phase !== "paused";
+  }
+
+  /**
+   * Engine start (#393): read back the download an earlier engine saved,
+   * and carry it on (ClientDownload restoreDownload). Answers once the
+   * download is in place, so install.downloadState already holds it; the
+   * Agent work goes on in the background. One the Agent worked on waits
+   * for the frontend's first gameplay report (FIRST_REPORT_WAIT_MS at
+   * most): a game running then pauses it for gameplay; otherwise it is
+   * recovered as a lost Agent is (#recover: the helper left from before
+   * stopped, a fresh one, `POST /update`, the same RECOVERIES bound). A
+   * paused one stays paused, with only a helper left from before stopped.
+   * A Battle.net gone by now ends it in the handoff through the one cleanup
+   * step (#stopAndRemove), so it removes no more than a handoff ever does.
+   * A WoW folder missing by now (an SD card out, or not mounted yet) makes
+   * one the Agent worked on wait paused for it, with no Agent started and
+   * nothing removed; a drive mounted resumes it once the folder is back.
+   */
+  async restore(): Promise<void> {
+    try {
+      await this.#restoreDownload();
+    } finally {
+      // A card put back while no engine ran (#450).
+      void this.#removeLeftFiles();
+    }
+  }
+
+  async #restoreDownload(): Promise<void> {
+    const saved = this.deps.saved.load();
+    if (!saved) return;
+    const client = installableWowClient(saved.versionUid);
+    const carriesOn = saved.phase !== "registering" && saved.phase !== "stopping";
+    const gone = carriesOn ? await this.#battleNetGone(saved) : null;
+    const wowFolderMissing = carriesOn && !gone && !(await isDirectory(saved.folder));
+    const download = client ? restoreDownload(saved, gone, wowFolderMissing) : null;
+    if (!download) {
+      this.deps.saved.save(null);
+      log({ restore: "cleared", phase: saved.phase });
+      return;
+    }
+    // A folder found missing under a download the Agent worked on went away while it wrote.
+    const folderLost = saved.folderLost || (saved.phase !== "paused" && download.pausedBy === "wow_folder");
+    const target = { wowFolder: saved.folder, clientFolder: client!.folder, existed: saved.existed, sharedExisted: saved.sharedExisted, folderLost };
+    this.#recoveries = 0;
+    this.#wowFolder = wowFolderMissing ? { there: false, card: this.#cardName(saved.appId) } : { there: true };
+    this.#publish(download, target);
+    log({ restore: download.phase, client: download.versionUid, code: download.error?.code });
+    void this.#carryOn(download);
+  }
+
+  /**
+   * Why a saved download can't go on: Battle.net, which it ran in, is gone;
+   * null when it is there, or out with its card (ADR 0025): the download
+   * then waits for the card's WoW folder, as for any card out.
+   */
+  async #battleNetGone(saved: SavedDownload): Promise<EngineError | null> {
+    const cards = this.deps.cards;
+    if (cards?.of(saved.appId) && (await cards.out(saved.appId))) return null;
+    const compatData = await this.agents.compatData(saved.appId).catch(() => null);
+    if (!compatData || !(await isDirectory(join(compatData, ...BATTLE_NET_DIR)))) {
+      return new EngineError("battle_net_gone", "Battle.net, which the download ran in, is gone");
+    }
+    return null;
+  }
+
+  /**
+   * The download's WoW folder is there now (a stat, no Agent call): false
+   * while its SD card is out or not mounted. What it finds is the fact a
+   * resume is accepted on (#wowFolder): a change of it that changes the
+   * accepted actions is announced, as any change of the download is.
+   */
+  async #wowFolderThere(): Promise<boolean> {
+    const { target } = this.#current!;
+    const folder = target.wowFolder;
+    const there = await isDirectory(folder);
+    // Another download, or a move, came meanwhile: what was found is no longer about the current folder.
+    if (this.#current?.target === target && target.wowFolder === folder) this.#learnWowFolder(there);
+    return there;
+  }
+
+  /** Take what a stat found of the WoW folder; announce the download when that changes what it accepts. */
+  #learnWowFolder(there: boolean): void {
+    const before = JSON.stringify(this.#shown().actions);
+    this.#wowFolder = this.#wowFolderNow(there);
+    if (JSON.stringify(this.#shown().actions) !== before) this.deps.download(this.#shown());
+  }
+
+  /** The name of the card the shortcut's Battle.net is on, as WoWDeck shows it (GLOSSARY: Card); null for none, or a record from before names. */
+  #cardName(appId: number): string | null {
+    return this.deps.cards?.of(appId)?.name ?? null;
+  }
+
+  #wowFolderNow(there: boolean): WowFolderNow {
+    return there ? { there } : { there, card: this.#cardName(this.#download!.appId) };
+  }
+
+  /**
+   * A failure while the Agent works on the download, before it is handed
+   * off or recovered: with the WoW folder missing at that moment (#393),
+   * the failure is the folder's, not the Agent's, so the Agent is stopped
+   * and the download waits paused for the folder, removing nothing.
+   * "there": the folder is there, and the caller goes on as before.
+   * "superseded": a pause or a cancel came meanwhile and owns the download.
+   */
+  async #waitIfWowFolderMissing(superseded: () => boolean): Promise<"there" | "waiting" | "superseded"> {
+    const there = await this.#wowFolderThere();
+    if (superseded()) return "superseded";
+    if (there) return "there";
+    log({ wowFolder: "waiting", client: this.#download!.versionUid });
+    // Before the pause, so the pause's save holds it.
+    this.#current!.target.folderLost = true;
+    await this.#pause({ type: "paused", by: "wow_folder", error: wowFolderUnavailable() });
+    return "waiting";
+  }
+
+  /** The restored download's own next step. Never throws. */
+  async #carryOn(download: DownloadState): Promise<void> {
+    const { appId, versionUid } = download;
+    switch (download.phase) {
+      case "resuming": {
+        // Steam's gameplay rule is known only once the frontend reports it: a game may run now.
+        const superseded = this.#superseded();
+        await this.#firstReport();
+        // A cancel meanwhile owns the download.
+        if (superseded()) return;
+        if (gameplayHolds(this.#gameplay) && !this.#downloadsThroughGame) {
+          this.#apply({ type: "paused", by: "gameplay" });
+          log({ gameplay: "paused", client: versionUid });
+          await this.#stopLeftHelper(appId);
+          return;
+        }
+        await this.#recover(null, versionUid, new EngineError("engine_restarted", "The engine started again"));
+        return;
+      }
+      case "stopping":
+        await this.#stopAndRemove(null);
+        this.#apply({ type: "cleaned" });
+        return;
+      case "paused":
+        await this.#stopLeftHelper(appId);
+        return;
+      case "registering":
+        await this.#stopLeftHelper(appId);
+        await this.#register();
+        return;
+    }
+  }
+
+  /** The frontend's first gameplay report since the engine started, or FIRST_REPORT_WAIT_MS, whichever comes first. */
+  async #firstReport(): Promise<void> {
+    if (this.#reported) return;
+    const reported = new Promise<void>((resolve) => this.#reportWaiters.push(resolve));
+    await Promise.race([reported, this.deps.wait(FIRST_REPORT_WAIT_MS)]);
+  }
+
+  /**
+   * Stop an Agent helper an earlier engine left running in the download's
+   * prefix (it outlives the engine, AgentHelper), and the Agent with it, so
+   * a later start doesn't find the prefix busy. Anything else running
+   * there (Battle.net the player opened) stays. Never throws.
+   */
+  async #stopLeftHelper(appId: number): Promise<void> {
+    try {
+      const compatData = await this.agents.compatData(appId);
+      const left = await AgentHelper.stopLeft(this.deps.runner, compatData);
+      if (left) log({ restore: left === "helper" ? "stopped_left_helper" : "stopped_leftovers" });
+    } catch (err) {
+      log({ restore: "stop", code: errorCode(err) });
+    }
+  }
+
+  /** install.downloadState (contracts.ts). */
+  downloadState(): { download: InstallDownload | null } {
+    return { download: this.#download && this.#shown() };
+  }
+
+  /** The current download as every view reads it (ClientDownload publishedDownload). */
+  #shown(): InstallDownload {
+    return publishedDownload(this.#download!, this.#wowFolder);
+  }
+
+  /**
+   * The one way outside facts reach the download (#438): Steam's gameplay
+   * rule, a drive mounted or unmounted, and a card at a new mount path.
+   * Answers at once with the download as it is; what a fact starts (a
+   * pause, a resume, a look at the WoW folder) goes on behind it.
+   */
+  learn(fact: OutsideFact): { download: InstallDownload | null } {
+    switch (fact.type) {
+      case "gameplay":
+        this.#gameplayReport(fact.report);
+        break;
+      case "mounts":
+        this.#mounts();
+        break;
+      case "moved":
+        this.#move(fact.moves);
+        break;
+    }
+    return this.downloadState();
+  }
+
+  /**
+   * A card at a new mount path (Cards.follow, #430): a download whose WoW
+   * folder is in one of `moves` follows it, saved and announced, whatever
+   * its phase while it runs, so a resume and the folder's own check look
+   * at the new path. The card's prefix follows through the card's record.
+   * Any other download, or none, is left as it is.
+   */
+  #move(moves: readonly FolderMove[]): void {
+    this.#left.move(moves);
+    void this.#removeLeftFiles();
+    const current = this.#current;
+    if (!current || !downloadRunning(current.download)) return;
+    const to = movedPath(current.target.wowFolder, moves);
+    if (to === null) return;
+    current.target.wowFolder = to;
+    this.#current = { download: { ...current.download, folder: to }, target: current.target };
+    this.#save();
+    this.deps.download(this.#shown());
+    log({ download: "moved", client: current.download.versionUid });
+    // At its new path, the folder may be there again: what a resume is accepted on follows.
+    void this.#wowFolderThere();
+  }
+
+  /**
+   * The install run's download step (InstallRun): finalize the client's
+   * form, then follow the download in the background until it ends.
+   */
+  async download(versionUid: string, folder: string, language = "enUS"): Promise<{ download: InstallDownload }> {
+    refuseOnDroidDeck(this.deps.playOwner, "DroidDeck sets up its WoW clients itself");
+    if (!isFolder(folder)) throw new EngineError("invalid_request", "Not an absolute folder");
+    if (typeof language !== "string" || !LOCALE.test(language)) throw new EngineError("invalid_request", "Not a Blizzard locale");
+    const client = installableClient(versionUid);
+    if (this.#claimed || downloadRunning(this.#download)) {
+      throw new EngineError("download_running", "WoWDeck is already downloading a WoW client");
+    }
+    const agent = this.agents.running();
+    if (!agent?.helper) throw new EngineError("agent_not_running", "The Agent helper isn't running");
+    const read = agent.forms.get(versionUid);
+    if (read?.folder !== folder) {
+      throw new EngineError("form_not_read", "Read this client's install form for this folder first");
+    }
+    const helper = agent.helper;
+    // Before the first await: the JSONL server runs requests at once, so a second start must find the slot taken.
+    this.#claimed = true;
+    let target: DownloadTarget;
+    try {
+      target = await this.#targetFor(agent.appId, versionUid, folder, client.folder);
+    } finally {
+      this.#claimed = false;
+    }
+    agent.forms.delete(versionUid);
+    this.#left.drop(agent.appId, versionUid, target.wowFolder);
+    this.#recoveries = 0;
+    this.#wowFolder = { there: true };
+    this.#publish(startDownload({ appId: agent.appId, versionUid, folder }), target);
+    const call = (...args: Parameters<typeof helper.call>) => helper.call(...args);
+    const finalize = () =>
+      this.agents.through(agent, () => finalizeInstall(call, client, agentFolder(folder, agent.card), language, read.region, this.deps.wait));
+    try {
+      await finalize();
+    } catch (err) {
+      await this.#handOff(agent, asEngineError(err));
+      throw err;
+    }
+    this.#apply({ type: "accepted" });
+    // A 5016 before the install begins: the form read again and finalized once more, in this start (TACT_RETRY_MS).
+    const again = async () => {
+      await this.agents.through(agent, () => readInstallForm(call, client, folder, read.region));
+      await finalize();
+    };
+    void this.#follow(agent, versionUid, `/install/${versionUid}`, again);
+    return { download: this.#shown() };
+  }
+
+  /** A mark of the download as it is now (InstallRun): every change replaces it. */
+  mark(): DownloadMark {
+    return this.#current;
+  }
+
+  /**
+   * The handoff of a download that never started (InstallRun, ADR 0022):
+   * the install run failed before its download step published one, so the
+   * download is in "handoff" through `start.appId`, with nothing removed
+   * and nothing for the Agent to forget. Nothing changes when the download
+   * changed since `mark` (the download's start handed off itself) or one
+   * runs.
+   */
+  handOffUnstarted(start: DownloadStart, error: EngineError, mark: DownloadMark): void {
+    if (this.#current !== mark || downloadRunning(this.#download)) return;
+    const client = installableClient(start.versionUid);
+    this.#wowFolder = { there: true };
+    log({ download: "handoff", client: start.versionUid, code: error.code, started: false });
+    const target = { wowFolder: start.folder, clientFolder: client.folder, existed: true, sharedExisted: [], folderLost: false };
+    this.#publish(unstartedHandoff(start, error), target);
+  }
+
+  /**
+   * Install WoW offers `~/Games/World of Warcraft` and a drive's `World of
+   * Warcraft` before they exist; the download starts in a folder that is
+   * there, so a missing one later means a drive gone (#393). Parents are
+   * made only inside the home folder: a drive's missing mount point means
+   * the drive is out, and making it would put the client on the root disk.
+   */
+  async #createWowFolder(wowFolder: string): Promise<void> {
+    if (await isDirectory(wowFolder)) return;
+    const home = this.deps.homeDir;
+    const inHome = home !== undefined && !relative(home, dirname(wowFolder)).startsWith("..");
+    try {
+      await mkdir(wowFolder, { recursive: inHome });
+    } catch {
+      log({ wowFolder: "not created" });
+      throw new EngineError("wow_folder_unavailable", "Couldn't create the WoW folder. Is the SD card inserted?");
+    }
+  }
+
+  /**
+   * Where a download of `versionUid` into `wowFolder` through `appId`'s
+   * Battle.net puts its client, and what was there before it. Throws
+   * "not_a_folder" for a link or a file. After a cleanup removed this
+   * client from this folder (LeftClients), what is in its client folder,
+   * and the shared root entries that earlier download made, are the
+   * Agent's, put back as it started (DEVICE, #435, T4a and q4 on kaptan):
+   * they count as this download's own, so its cleanup removes them too.
+   */
+  async #targetFor(appId: number, versionUid: string, wowFolder: string, clientFolder: string): Promise<DownloadTarget> {
+    // The cleanup refuses a WoW folder that is a link (PartialClient), so a download never starts in one.
+    await assertWowFolder(wowFolder).catch((err) => {
+      throw err instanceof NotAFolder ? new EngineError(err.code, err.message) : err;
+    });
+    await this.#createWowFolder(wowFolder);
+    const left = this.#left.find(appId, versionUid, wowFolder);
+    // DEVICE (kaptan, 2026-12-05, E-49): the Agent made an empty `_classic_era_` while it read the install form, so a client folder
+    // counts as the player's own only when it holds something; an empty one goes with a handoff's partial client.
+    const existed =
+      !left &&
+      (await readdir(join(wowFolder, clientFolder)).then(
+        (entries) => entries.length > 0,
+        () => false,
+      ));
+    const shared = await existingSharedEntries(wowFolder);
+    const sharedExisted = left ? shared.filter((name) => left.sharedExisted.includes(name)) : shared;
+    return { wowFolder, clientFolder, existed, sharedExisted, folderLost: false };
+  }
+
+  /**
+   * install.pause (contracts.ts). DEVICE (spike #366, kaptan): no pause
+   * call of the Agent's was recorded (every answer read `paused: false`),
+   * so WoWDeck doesn't guess one. What the spike proved instead: stopping
+   * the Agent stops the download at once and keeps what is on disk, and
+   * after a fresh Agent start `POST /update` carries it on (resume). So a
+   * pause stops the Agent helper, which ends the Agent. The device check
+   * (E-28, kaptan) must confirm the network goes idle once the pause
+   * answers, that nothing is left running in the prefix, and that the
+   * resumed download finishes playable.
+   */
+  async pause(): Promise<{ download: InstallDownload }> {
+    const download = this.#download;
+    this.#refuseUnless("pause");
+    if (download!.phase === "paused") {
+      // The Agent is stopped already (or being stopped): the pause only becomes the player's.
+      const was = download!.pausedBy;
+      this.#apply({ type: "paused", by: "player" });
+      await this.#pausing;
+      log({ pause: "paused", client: download!.versionUid, was });
+      return { download: this.#shown() };
+    }
+    await this.#pause({ type: "paused", by: "player" });
+    log({ pause: "paused", client: download!.versionUid });
+    return { download: this.#shown() };
+  }
+
+  /** Pause the download for the player, for gameplay or for its WoW folder: stop the Agent, keep the files. Never throws. */
+  async #pause(pause: DownloadEvent & { type: "paused"; by: "player" | "gameplay" | "wow_folder" }): Promise<void> {
+    const { appId } = this.#download!;
+    // First, so the progress read under way can't hand off when the Agent goes.
+    this.#generation++;
+    this.#apply(pause);
+    const pausing = this.#stopForPause(appId);
+    this.#pausing = pausing;
+    await pausing;
+    if (this.#pausing === pausing) this.#pausing = null;
+  }
+
+  /**
+   * install.gameplay (contracts.ts): the frontend's report of Steam's
+   * "Allow downloads during gameplay" and whether a game runs. Steam's
+   * rule (ClientDownload gameplayHolds) pauses a downloading download for
+   * gameplay; once it no longer holds, a gameplay pause resumes as
+   * install.resume would. A player's pause stays. The pause or the resume
+   * goes on behind it, and #follow pauses a download that only reaches
+   * "preparing" or "downloading" later. The report doesn't look at the
+   * WoW folder: a mount does (#mounts, #438).
+   */
+  #gameplayReport(report: GameplayReport): void {
+    const known = (value: unknown) => value === null || typeof value === "boolean";
+    if (!report || !known(report.gameRunning) || !known(report.downloadsAllowed)) {
+      throw new EngineError("invalid_request", "Not a gameplay report");
+    }
+    this.#gameplay = { gameRunning: report.gameRunning, downloadsAllowed: report.downloadsAllowed };
+    if (!gameplayHolds(this.#gameplay)) this.#downloadsThroughGame = false;
+    this.#reported = true;
+    for (const waiter of this.#reportWaiters.splice(0)) waiter();
+    const download = this.#download;
+    if (this.#gameplayPauses()) {
+      log({ gameplay: "paused", client: download!.versionUid });
+      void this.#pause({ type: "paused", by: "gameplay" });
+    } else if (!gameplayHolds(this.#gameplay) && download?.phase === "paused" && download.pausedBy === "gameplay") {
+      void this.#resumeForGameplay();
+    }
+  }
+
+  /**
+   * A drive mounted or unmounted (#438): a download waiting for its WoW
+   * folder resumes once the folder is back (#resumeForWowFolder); under
+   * any other pause, a card pulled or put back changes whether a resume
+   * is accepted, so the folder is looked at again. A stat only: a drive
+   * that isn't the download's changes nothing. A partial client a cleanup
+   * couldn't reach goes once its folder is back (#removeLeftFiles).
+   */
+  #mounts(): void {
+    void this.#removeLeftFiles();
+    const download = this.#download;
+    if (download?.phase !== "paused") return;
+    if (download.pausedBy === "wow_folder") void this.#resumeForWowFolder();
+    else void this.#wowFolderThere();
+  }
+
+  /** Steam's rule holds the download now, and the player didn't choose to download through this game. */
+  #gameplayPauses(): boolean {
+    return gameplayHolds(this.#gameplay) && !this.#downloadsThroughGame && agentDownloading(this.#download);
+  }
+
+  /**
+   * No game holds a download paused for gameplay any more: resume it as
+   * install.resume does, or, with its WoW folder missing now, let it wait
+   * for the folder instead. Never throws.
+   */
+  async #resumeForGameplay(): Promise<void> {
+    const download = this.#download!;
+    const { appId, versionUid } = download;
+    const there = await this.#wowFolderThere();
+    // Another report, the player or a cancel acted meanwhile.
+    if (this.#download !== download) return;
+    if (!there) {
+      this.#apply({ type: "paused", by: "wow_folder", error: wowFolderUnavailable() });
+      log({ wowFolder: "waiting", client: versionUid });
+      return;
+    }
+    try {
+      await this.#startResume(appId, versionUid, "gameplay");
+      log({ gameplay: "resumed", client: versionUid });
+    } catch (err) {
+      log({ gameplay: "resume_failed", client: versionUid, code: asEngineError(err).code });
+    }
+  }
+
+  /**
+   * A drive mounted while the download waits for its WoW folder (#393, #438):
+   * once the folder is back, resume it as install.resume does, unless a
+   * game holds downloads, which makes it a gameplay pause (it then resumes
+   * when the game stops). A stat only: no Agent call while the folder is
+   * missing. Never throws.
+   */
+  async #resumeForWowFolder(): Promise<void> {
+    const download = this.#download!;
+    const { appId, versionUid } = download;
+    const there = await this.#wowFolderThere();
+    if (this.#download !== download || !there) return;
+    if (gameplayHolds(this.#gameplay) && !this.#downloadsThroughGame) {
+      this.#apply({ type: "paused", by: "gameplay" });
+      log({ wowFolder: "back", client: versionUid, gameplay: "paused" });
+      return;
+    }
+    try {
+      await this.#startResume(appId, versionUid, "wow_folder");
+      log({ wowFolder: "resumed", client: versionUid });
+    } catch (err) {
+      log({ wowFolder: "resume_failed", client: versionUid, code: asEngineError(err).code });
+    }
+  }
+
+  /** Stop the Agent for a pause, keeping the files. Never throws: the download is paused either way. */
+  async #stopForPause(appId: number): Promise<void> {
+    const agent = this.agents.running();
+    this.agents.release(agent);
+    await this.#stopAgent(appId, agent, "pause");
+  }
+
+  /**
+   * Stop the download's Agent, keeping the files: `agent`'s helper, or with
+   * none everything running in appId's prefix; `agent` is no longer the
+   * running one after. Answers the prefix's compat data folder, null when
+   * it couldn't be found. Never throws: a failed stop is logged under `why`,
+   * and a later start finds the prefix busy if anything stayed (DEVICE),
+   * which leaves the download paused.
+   */
+  async #stopAgent(appId: number, agent: RunningAgent | null, why: "pause" | "recover" | "cleanup" | "finish"): Promise<string | null> {
+    let compatData = agent?.helper?.compatData ?? null;
+    try {
+      if (agent?.helper) await agent.helper.stop();
+      else {
+        compatData = await this.agents.compatData(appId);
+        await this.deps.runner.stop(compatData);
+      }
+    } catch (err) {
+      log({ [why]: "stop", code: errorCode(err) });
+    } finally {
+      this.agents.release(agent);
+    }
+    return compatData;
+  }
+
+  /**
+   * install.resume (contracts.ts): start the Agent helper again (or use
+   * the one the player started in the download's prefix), ask Blizzard's
+   * update to carry the client on (`POST /update`, spike #366), then follow
+   * `GET /update/<uid>` as the download was followed. A helper that can't
+   * start for a reason of WoWDeck's side leaves it paused; anything the
+   * Agent answers unexpectedly ends it in the handoff (ADR 0022). With the
+   * WoW folder missing it is refused, and stays paused.
+   */
+  async resume(): Promise<{ download: InstallDownload }> {
+    // A fresh look at the WoW folder first: the rule refuses a resume while it is missing.
+    if (this.#download?.phase === "paused") await this.#wowFolderThere();
+    this.#refuseUnless("resume");
+    const { appId, versionUid } = this.#download!;
+    // The player chose to download now: a game running now doesn't pause it again until no game runs.
+    if (gameplayHolds(this.#gameplay)) this.#downloadsThroughGame = true;
+    await this.#startResume(appId, versionUid, "player");
+    return { download: this.#shown() };
+  }
+
+  /**
+   * Resume the paused download for `by`; a helper start that fails for a
+   * reason of WoWDeck's side leaves it paused for `by` again (for the
+   * folder's own resume: paused by the agent, with why).
+   */
+  async #startResume(appId: number, versionUid: string, by: "player" | "gameplay" | "wow_folder"): Promise<void> {
+    const running = this.agents.running();
+    if (running && (running.appId !== appId || !running.helper)) throw new EngineError("busy", "The Agent helper runs for another Battle.net");
+    this.#apply({ type: "resumed" });
+    this.#recoveries = 0;
+    const resuming = this.#resume(appId, versionUid, by);
+    this.#restarting = resuming;
+    try {
+      await resuming;
+    } finally {
+      if (this.#restarting === resuming) this.#restarting = null;
+    }
+  }
+
+  /**
+   * The resume's Agent work: start the helper, `POST /update`, then follow.
+   * A cancel that comes meanwhile (superseded) owns the cleanup: the
+   * resume then neither hands off nor waits paused again, and answers
+   * "cancelled".
+   */
+  async #resume(appId: number, versionUid: string, by: "player" | "gameplay" | "wow_folder"): Promise<void> {
+    const superseded = this.#superseded();
+    await this.#pausing;
+    const restart = await this.#restartAgentAndFollow(appId, versionUid, superseded, () => {
+      log({ resume: "resumed", client: versionUid });
+    });
+    switch (restart.outcome) {
+      case "following":
+        return;
+      case "superseded":
+        throw new EngineError("cancelled", "The download was cancelled");
+      case "start_failed": {
+        const error = asEngineError(restart.error);
+        if (isHandoffCode(error)) {
+          await this.#failedResume(null, error, superseded);
+        } else {
+          this.#apply(by === "wow_folder" ? { type: "paused", by: "agent", error } : { type: "paused", by });
+          log({ resume: "failed", code: error.code });
+        }
+        throw restart.error;
+      }
+      case "update_failed":
+        await this.#failedResume(restart.agent, asEngineError(restart.error), superseded);
+        throw restart.error;
+    }
+  }
+
+  /** A resume's handoff, unless the WoW folder is missing: then it waits for it and answers so. */
+  async #failedResume(agent: RunningAgent | null, error: EngineError, superseded: () => boolean): Promise<void> {
+    const folder = await this.#waitIfWowFolderMissing(superseded);
+    if (folder === "superseded") throw new EngineError("cancelled", "The download was cancelled");
+    if (folder === "waiting") {
+      // The refusal the download now publishes: the card to insert.
+      this.#refuseUnless("resume");
+      throw wowFolderStillMissing();
+    }
+    await this.#handOff(agent, error);
+  }
+
+  /**
+   * What a resume and a recovery both do: start the download's Agent
+   * helper (or use the one running in its prefix), ask Blizzard's update
+   * to carry the client on, then `resumed()` and follow `/update/<uid>`.
+   * "superseded" once a cancel came meanwhile, which owns the cleanup; a
+   * failed start or `POST /update` is the caller's to handle. Never throws.
+   */
+  async #restartAgentAndFollow(appId: number, versionUid: string, superseded: () => boolean, resumed: () => void): Promise<Restart> {
+    let agent: RunningAgent;
+    try {
+      agent = await this.agents.startFor(appId, superseded);
+    } catch (error) {
+      return superseded() ? { outcome: "superseded" } : { outcome: "start_failed", error };
+    }
+    if (superseded()) return { outcome: "superseded" };
+    try {
+      await this.#askUpdate(agent, versionUid);
+    } catch (error) {
+      return superseded() ? { outcome: "superseded" } : { outcome: "update_failed", agent, error };
+    }
+    if (superseded()) return { outcome: "superseded" };
+    resumed();
+    void this.#follow(agent, versionUid, `/update/${versionUid}`);
+    return { outcome: "following" };
+  }
+
+  /** Ask Blizzard's update to carry the client on (`POST /update`, spike #366); never the install call again. */
+  async #askUpdate(agent: RunningAgent, versionUid: string): Promise<void> {
+    const helper = agent.helper!;
+    const update = await this.agents.through(agent, () => helper.call("POST", "/update", updateRequest(versionUid)));
+    readUpdateStarted(update, versionUid);
+  }
+
+  /**
+   * Recovery (ClientDownload "lost", #392): the Agent helper or the Agent
+   * was lost while it downloads. Stop what is left of it (the files stay),
+   * wait RECOVERY_WAIT_MS, start the helper again and send `POST /update`,
+   * as install.resume does, then follow `/update/<uid>`. Another loss on
+   * the way tries again, up to RECOVERIES in a row, then hands off with
+   * "agent_lost". Any other Agent answer hands off; a helper that can't
+   * start for a reason of WoWDeck's side leaves it paused. A cancel that
+   * comes meanwhile (superseded) owns the cleanup. Never throws.
+   */
+  async #recover(agent: RunningAgent | null, versionUid: string, lost: EngineError): Promise<void> {
+    const recovering = this.#recovering(agent, versionUid, lost).catch((err) => {
+      log({ recover: "failed", code: asEngineError(err).code });
+    });
+    this.#restarting = recovering;
+    await recovering;
+    if (this.#restarting === recovering) this.#restarting = null;
+  }
+
+  async #recovering(agent: RunningAgent | null, versionUid: string, lost: EngineError): Promise<void> {
+    const superseded = this.#superseded();
+    const { appId } = this.#download!;
+    this.#apply({ type: "lost" });
+    let error = lost;
+    let current: RunningAgent | null = agent;
+    for (;;) {
+      if (++this.#recoveries > RECOVERIES) {
+        log({ recover: "gave_up", client: versionUid, code: error.code });
+        if ((await this.#waitIfWowFolderMissing(superseded)) !== "there") return;
+        await this.#handOff(current, new EngineError("agent_lost", "The Agent kept stopping during the download"));
+        return;
+      }
+      log({ recover: "lost", client: versionUid, code: error.code, attempt: this.#recoveries });
+      await this.#stopAgent(appId, current, "recover");
+      if (superseded()) return;
+      await this.deps.wait(RECOVERY_WAIT_MS);
+      if (superseded()) return;
+      const restart = await this.#restartAgentAndFollow(appId, versionUid, superseded, () => {
+        log({ recover: "resumed", client: versionUid, attempt: this.#recoveries });
+      });
+      if (restart.outcome === "following" || restart.outcome === "superseded") return;
+      const failure = asEngineError(restart.error);
+      const failed = restart.outcome === "update_failed" ? restart.agent : null;
+      if (downloadRecoverable(this.#download, failure)) {
+        [error, current] = [failure, failed];
+        continue;
+      }
+      if (failed || isHandoffCode(failure)) {
+        if ((await this.#waitIfWowFolderMissing(superseded)) !== "there") return;
+        await this.#handOff(failed, failure);
+      } else {
+        this.#apply({ type: "paused", by: "agent", error: failure });
+        log({ recover: "paused", client: versionUid, code: failure.code });
+      }
+      return;
+    }
+  }
+
+  /**
+   * install.cancel (contracts.ts): stop the Agent, then remove the partial
+   * client, as the handoff does (#stopAndRemove), and end "cancelled".
+   * Which phases take a cancel, and why the others don't, is
+   * ClientDownload's rule. From paused the Agent is already stopped: only
+   * a helper the player started in the download's prefix since is stopped,
+   * since its Agent could take the job up again; one in another prefix
+   * stays. Battle.net and its shortcut stay.
+   */
+  async cancel(): Promise<{ download: InstallDownload }> {
+    const download = this.#download;
+    this.#refuseUnless("cancel");
+    const { appId, versionUid } = download!;
+    // First, so the progress read or the resume under way stops reading and never hands off when the Agent goes.
+    this.#generation++;
+    this.#apply({ type: "cancelled" });
+    await this.#pausing;
+    await this.#restarting?.catch(() => {});
+    const running = this.agents.running();
+    const agent = running?.appId === appId ? running : null;
+    if (download!.phase === "paused" && !agent?.helper) await this.#removeAfterPause();
+    else await this.#stopAndRemove(agent);
+    this.#apply({ type: "cleaned" });
+    log({ cancel: "cancelled", client: versionUid });
+    return { download: this.#shown() };
+  }
+
+  /**
+   * Read the Agent's progress from its operation (`/install/<uid>`, or
+   * `/update/<uid>` once resumed) until it reports the download done, then
+   * check the client is playable. A lost Agent while it downloads is
+   * recovered (#recover); any other failure ends it in the handoff
+   * (ADR 0022: never retried). Either waits for the WoW folder instead
+   * when it is missing (#waitIfWowFolderMissing). A pause ends the reading: what was being
+   * read when the Agent stopped is dropped, never handed off.
+   * `finalizeAgain` (a new download's install only): a 5016 before the
+   * install's first progress has it read the form and finalize once more
+   * after TACT_RETRY_MS, in the same Agent start; a second one hands off.
+   */
+  async #follow(agent: RunningAgent, versionUid: string, operation: string, finalizeAgain?: () => Promise<void>): Promise<void> {
+    const helper = agent.helper!;
+    const superseded = this.#superseded();
+    /** Answers in a row that said the operation hasn't begun (operationStarting). */
+    let starting = 0;
+    /** The install operation answered progress once: a later 1008 there is unexpected. */
+    let begun = false;
+    let tactRetry = finalizeAgain;
+    try {
+      while (downloadProgressing(this.#download)) {
+        if (this.#gameplayPauses()) {
+          // A game runs and Steam's setting holds downloads: pause for it; the pause ends this reading.
+          log({ gameplay: "paused", client: versionUid });
+          void this.#pause({ type: "paused", by: "gameplay" });
+          return;
+        }
+        await this.deps.wait(PROGRESS_POLL_MS);
+        if (superseded()) return;
+        const answer = await this.agents.through(agent, () => helper.call("GET", operation));
+        if (superseded()) return;
+        if ((operation.startsWith("/update/") || !begun) && operationStarting(answer)) {
+          if (++starting > STARTING_READS) throw neverStarted();
+          continue;
+        }
+        if (!begun && tactRetry && tactInstanceFailed(answer)) {
+          const retry = tactRetry;
+          tactRetry = undefined;
+          log({ download: "finalize_again", client: versionUid, error: 5016 });
+          await this.deps.wait(TACT_RETRY_MS);
+          // A cancel or a pause meanwhile ends this reading, as at the loop's top.
+          if (superseded() || !downloadProgressing(this.#download)) return;
+          await retry();
+          if (superseded()) return;
+          starting = 0;
+          continue;
+        }
+        starting = 0;
+        this.#apply({ type: "progress", progress: readAgentProgress(answer) });
+        begun = true;
+        this.#recoveries = 0;
+        if (this.#current!.target.folderLost) {
+          // The Agent carried on after the WoW folder came back: a later handoff removes the partial client again.
+          this.#current!.target.folderLost = false;
+          this.#save();
+        }
+      }
+      if (this.#download?.phase === "checking") await this.#checkPlayable(agent, versionUid);
+    } catch (err) {
+      if (superseded()) return;
+      const error = asEngineError(err);
+      // An SD card out fails the Agent too: that waits for the folder rather than a recovery or a handoff.
+      if ((await this.#waitIfWowFolderMissing(superseded)) !== "there") return;
+      if (downloadRecoverable(this.#download, error)) await this.#recover(agent, versionUid, error);
+      else await this.#handOff(agent, error);
+      return;
+    }
+    if (this.#download?.phase !== "registering") return;
+    // Downloaded and playable: the Agent has no more work, so it stops
+    // before "finished" says ready (a Play then starts Battle.net in a
+    // quiet prefix). Detection reads the WoW folder only.
+    await this.#stopAgent(this.#download.appId, agent, "finish");
+    await this.#register();
+  }
+
+  /**
+   * The registration (ClientDownload "registering"): Find WoW's detection
+   * on the WoW folder, linked to the download's shortcut, then "finished".
+   * Never throws and never hands off: the client is downloaded and
+   * playable, so a registration that fails only leaves it unregistered,
+   * for Find WoW installations to pick up.
+   */
+  async #register(): Promise<void> {
+    const { appId } = this.#download!;
+    const { wowFolder, clientFolder } = this.#current!.target;
+    let installationId: string | null = null;
+    try {
+      installationId = await this.deps.register({ appId, folder: wowFolder, clientFolder });
+      log({ register: installationId ? "registered" : "not_found", client: clientFolder });
+    } catch (err) {
+      log({ register: "failed", client: clientFolder, code: (err as { code?: unknown }).code ?? "unknown" });
+    }
+    this.#apply({ type: "registered", installationId });
+  }
+
+  /**
+   * The playable check (ClientDownload "checking", "repairing"): read
+   * `GET /game/<uid>`; when unplayable, ask Blizzard's update once
+   * (`POST /update`) and re-read up to REPAIR_POLLS times. Throws when the
+   * client stays unplayable ("not_playable") or the Agent answers anything
+   * unexpected.
+   */
+  async #checkPlayable(agent: RunningAgent, versionUid: string): Promise<void> {
+    const helper = agent.helper!;
+    const read = async (): Promise<DownloadEvent> => {
+      const answer = await this.agents.through(agent, () => helper.call("GET", `/game/${versionUid}`));
+      return { type: "checked", playable: readGamePlayable(answer, versionUid) };
+    };
+    this.#apply(await read());
+    if (this.#download?.phase !== "repairing") return;
+    const update = await this.agents.through(agent, () => helper.call("POST", "/update", updateRequest(versionUid)));
+    readUpdateStarted(update, versionUid);
+    for (let poll = 0; poll < REPAIR_POLLS; poll++) {
+      await this.deps.wait(PROGRESS_POLL_MS);
+      this.#apply(await read());
+      if (this.#download?.phase !== "repairing") return;
+    }
+    throw new EngineError("not_playable", "The downloaded client isn't playable. Open Battle.net and use Scan and Repair on it.");
+  }
+
+  /**
+   * ADR 0022: the Agent answered something unexpected. Stop, clean up and
+   * end in the handoff, which names Battle.net's shortcut (the download's
+   * appId) for the player to install from, or to repair the client in
+   * after "not_playable". Battle.net and its shortcut stay. After the WoW
+   * folder went away while the Agent wrote (DownloadTarget `folderLost`),
+   * it is "wow_folder_lost" whatever the Agent answered, which keeps the
+   * files; the Agent's own error goes to the log.
+   */
+  async #handOff(agent: RunningAgent | null, error: EngineError): Promise<void> {
+    if (this.#current!.target.folderLost) {
+      log({ handoff: "wow_folder_lost", lost: error.code });
+      error = wowFolderLost();
+    }
+    this.#apply({ type: "failed", error });
+    await this.#stopAndRemove(agent);
+    this.#apply({ type: "cleaned" });
+  }
+
+  /**
+   * The one cleanup step (ClientDownload "stopping"), shared by the handoff
+   * and #391's cancel: stop the Agent, then remove the partial client.
+   * In that order, because the Agent refuses `/uninstall` while it has a
+   * job (spike #366: error 2410) and would keep writing the files. The
+   * files stay when the Agent can't be shown stopped (nothing may be left
+   * in the prefix), or when the client folder was there before the download.
+   * A "not_playable" handoff keeps them too (#388): the client is fully
+   * downloaded, so Battle.net's Scan and Repair reuses the files rather
+   * than downloading it all again. So does a "wow_folder_lost" one (#393,
+   * E-33), so Battle.net can reuse what was downloaded. PartialClient holds the rule for
+   * Battle.net's shared root files. Once the files are removed, the Agent
+   * still holds the client, and its next start in this Battle.net has it
+   * forget it (LeftClients, #436); kept files keep the Agent's record too.
+   * Never throws: the download ends either
+   * way. With no helper (a resume whose helper didn't start), everything in
+   * the download's prefix is ended.
+   */
+  async #stopAndRemove(agent: RunningAgent | null): Promise<void> {
+    const compatData = await this.#stopAgent(this.#download!.appId, agent, "cleanup");
+    const code = this.#download!.error?.code;
+    if (code === "not_playable" || code === "wow_folder_lost") {
+      log({ cleanup: "kept", reason: code });
+      return;
+    }
+    await this.#removeIfStopped(compatData);
+  }
+
+  /** The cleanup step for a cancel while paused: the pause stopped the Agent already, so it only checks that nothing runs there. */
+  async #removeAfterPause(): Promise<void> {
+    let compatData: string | null = null;
+    try {
+      compatData = await this.agents.compatData(this.#download!.appId);
+    } catch (err) {
+      log({ cleanup: "stop", code: errorCode(err) });
+    }
+    await this.#removeIfStopped(compatData);
+  }
+
+  /** Remove the partial client once nothing runs in its prefix (`compatData`, null when unknown); never one that was there before. */
+  async #removeIfStopped(compatData: string | null): Promise<void> {
+    const { target } = this.#current!;
+    const left = compatData === null ? null : await this.deps.runner.processes(compatData).catch(() => null);
+    if (left === null || left.length > 0) {
+      log({ cleanup: "kept", reason: "agent_running" });
+      return;
+    }
+    if (target.existed) {
+      log({ cleanup: "kept", reason: "client_existed" });
+      return;
+    }
+    const { appId, versionUid } = this.#download!;
+    const record = { appId, versionUid, wowFolder: target.wowFolder, clientFolder: target.clientFolder, sharedExisted: [...target.sharedExisted] };
+    try {
+      const { removed } = await removePartialClient(target.wowFolder, target.clientFolder, target.sharedExisted);
+      if (removed.length === 0 && !(await isDirectory(target.wowFolder))) {
+        // Its card is out (#450), or was pulled as the cleanup ran: the files go once the folder is back.
+        log({ cleanup: "later", reason: "wow_folder_missing" });
+        this.#left.left(record, true);
+        // The card may be back already, its mount seen before this record.
+        void this.#removeLeftFiles();
+        return;
+      }
+      log({ cleanup: "removed", entries: removed });
+      // The Agent still holds the client: its next start in this Battle.net has it forget it (LeftClients).
+      this.#left.left(record);
+    } catch (err) {
+      if (err instanceof NotAFolder) {
+        // Swapped for a link since the download's start checked it: everything under it is the link's target.
+        log({ cleanup: "kept", reason: err.code });
+        return;
+      }
+      log({ cleanup: "failed", code: (err as NodeJS.ErrnoException).code ?? "unknown" });
+    }
+  }
+
+  /**
+   * Remove the partial clients a cleanup couldn't reach (#450, LeftClients
+   * `filesLeft`) whose WoW folder is back: once a drive mounts, a card
+   * moves, the engine starts, and before an Agent start. As the cleanup,
+   * only when nothing runs in the client's prefix (with something running
+   * there, the files stay for good), and never while a download goes into
+   * the same WoW folder. One after another, so two
+   * never remove the same files at once. Never throws.
+   */
+  #removeLeftFiles(): Promise<void> {
+    const may = async (client: LeftClient): Promise<"remove" | "keep" | "wait"> => {
+      const current = this.#current;
+      if (current && downloadRunning(current.download) && current.target.wowFolder === client.wowFolder) return "wait";
+      const compatData = await this.agents.compatData(client.appId).catch(() => null);
+      const running = compatData === null ? null : await this.deps.runner.processes(compatData).catch(() => null);
+      if (running === null) return "wait";
+      return running.length === 0 ? "remove" : "keep";
+    };
+    this.#removingLeft = this.#removingLeft.then(() => this.#left.removeFiles(may)).catch(() => {});
+    return this.#removingLeft;
+  }
+
+  /** Throw the refusal the download publishes for `action` (ClientDownload downloadActions), unless it is accepted now. */
+  #refuseUnless(action: DownloadAction): void {
+    const download = this.#download;
+    const state = download ? downloadActions(download, this.#wowFolder)[action] : null;
+    if (state?.accepted) return;
+    const reason = state?.reason ?? { code: "no_download", message: "No WoW client download is running" };
+    throw new EngineError(reason.code, reason.message);
+  }
+
+  /** A check that turns true once a pause or a cancel bumps the generation after this call. */
+  #superseded(): () => boolean {
+    const generation = this.#generation;
+    return () => generation !== this.#generation;
+  }
+
+  #apply(event: DownloadEvent): void {
+    const download = this.#download!;
+    const next = nextDownload(download, event);
+    if (next.phase !== download.phase) log({ download: next.phase, client: next.versionUid, code: next.error?.code });
+    this.#publish(next);
+  }
+
+  /**
+   * The one place the download state changes: every view hears of it, and
+   * a new phase, a pause that changed hands, a size the Agent now gives,
+   * or progress SAVE_EVERY_PERCENT points up or down from the saved record
+   * is saved for an engine restart. A
+   * new download comes with its `target`; a change to the current one
+   * keeps the current target.
+   */
+  #publish(download: DownloadState, target: DownloadTarget = this.#current!.target): void {
+    const before = this.#download;
+    this.#current = { download, target };
+    if (
+      before?.phase !== download.phase ||
+      before?.pausedBy !== download.pausedBy ||
+      before?.bytes?.total !== download.bytes?.total ||
+      Math.abs(download.percent - this.#savedPercent) >= SAVE_EVERY_PERCENT
+    ) {
+      this.#save();
+    }
+    this.deps.download(this.#shown());
+  }
+
+  /** Save the current download for an engine restart. */
+  #save(): void {
+    const { download, target } = this.#current!;
+    this.deps.saved.save(savedDownload(download, target.existed, target.sharedExisted, target.folderLost));
+    this.#savedPercent = download.percent;
+  }
+}

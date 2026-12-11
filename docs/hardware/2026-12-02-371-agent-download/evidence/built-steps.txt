@@ -1,0 +1,36 @@
+== e22-a.steps ==
+rpc system.getStatus --pick=backendVersion,pid
+rpc install.agentStatus --full
+rpc install.agentStart '{"appId":3988958903}' --full --t=120000
+rpc install.agentStatus --full
+== e22-b.steps ==
+rpc install.agentStatus --full
+rpc install.agentStop --full --t=30000
+rpc install.agentStatus --full
+== e23-a.steps ==
+rpc install.agentStatus --full
+rpc install.agentStart '{"appId":3988958903}' --full --t=120000
+rpc install.agentStatus --full
+== e23-b.steps ==
+rpc install.form '{"versionUid":"wow_classic_era","folder":"/home/sigurdb/Games/wowdeck-e23-form-test"}' --full --t=100000
+rpc install.form '{"versionUid":"wow_classic_era","folder":"/home/sigurdb/Games/wowdeck-e23-form-test"}' --full --t=100000
+== e23-c.steps ==
+rpc install.agentStop --full --t=30000
+rpc install.agentStatus --full
+== e23-d.steps ==
+rpc install.agentStatus --full
+rpc install.agentStart '{"appId":3988958903}' --full --t=120000
+rpc install.form '{"versionUid":"wow_classic_era","folder":"/home/sigurdb/Games/wowdeck-e23-form-test"}' --full --t=100000
+rpc install.agentStop --full --t=30000
+rpc install.agentStatus --full
+== e23-e.steps ==
+rpc install.agentStatus --full
+rpc install.agentStart '{"appId":3988958903}' --full --t=120000
+rpc install.agentStatus --full
+sleep 10000
+rpc install.form '{"versionUid":"wow_classic_era","folder":"/home/sigurdb/Games/wowdeck-e23-form-test"}' --full --t=100000
+sleep 10000
+rpc install.form '{"versionUid":"wow_classic_era","folder":"/home/sigurdb/Games/wowdeck-e23-form-test"}' --full --t=100000
+sleep 10000
+rpc install.agentStop --full --t=30000
+rpc install.agentStatus --full

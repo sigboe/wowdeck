@@ -2,17 +2,19 @@
  * A card comes back without a restart (#377): the engine watches the
  * removable media folder, and a mount or unmount there checks every
  * installation's availability again. installations.changed goes out only
- * when one flipped. The real engine, serving, with WoW on a fake card under
- * a temporary media folder; the watcher and its clock are fakes the test
- * drives, so nothing waits on the wall clock.
+ * when one flipped. The real engine, serving, with WoW on the shared card
+ * fixture under a temporary media folder: a card set up by hand, with no
+ * Battle.net or marker of WoWDeck's. The watcher and its clock are fakes
+ * the test drives, so nothing waits on the wall clock.
  */
 
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import type { RpcEvent } from "../src/api/contracts";
 import { assembleEngine, configFromEnv, type EngineConfig } from "../src/engine";
+import { card as cardOnDisk, mediaWatch } from "./helpers/card";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
 const roots: string[] = [];
@@ -22,53 +24,6 @@ afterEach(() => {
   }
 });
 
-type Task = () => void | Promise<void>;
-
-/** Timers that run only when the test advances them. */
-function manualTimers() {
-  let now = 0;
-  const tasks = new Map<Task, number>();
-  return {
-    clock: {
-      setTimeout(task: Task, ms: number) {
-        tasks.set(task, now + ms);
-        return task;
-      },
-      clearTimeout(task: unknown) {
-        tasks.delete(task as Task);
-      },
-    },
-    pending: () => tasks.size,
-    async advance(ms: number) {
-      const until = now + ms;
-      for (;;) {
-        const next = [...tasks].sort(([, a], [, b]) => a - b)[0];
-        if (!next || next[1] > until) break;
-        tasks.delete(next[0]);
-        now = next[1];
-        await next[0]();
-        // Let the probes and the announcement they start settle.
-        for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-      }
-      now = until;
-    },
-  };
-}
-
-const PRODUCT: Record<string, string> = { _retail_: "wow", _classic_era_: "wow_classic_era" };
-
-/** WoW at `<card>/World of Warcraft` with Retail and Classic Era, one addon folder each. */
-function writeWow(card: string): void {
-  const wowRoot = join(card, "World of Warcraft");
-  for (const [flavor, folder] of [["_retail_", "RetailOnly"], ["_classic_era_", "EraOnly"]] as const) {
-    const addon = join(wowRoot, flavor, "Interface", "AddOns", folder);
-    mkdirSync(addon, { recursive: true });
-    writeFileSync(join(addon, `${folder}.toc`), `## Title: ${folder}\n## Interface: 110002\n`);
-    writeFileSync(join(wowRoot, flavor, ".flavor.info"), `Product Flavor!STRING:0\n${PRODUCT[flavor]}\n`);
-  }
-  writeFileSync(join(wowRoot, ".build.info"), "Product!STRING:0|Version!STRING:0\nwow|11.0.2\nwow_classic_era|1.15.7\n");
-}
-
 /** What a fixture sets up before the engine it serves starts. */
 interface CardSetup {
   /** Start with the card out (a first engine found its installations); `out` is where the card's folder lies meanwhile. */
@@ -77,26 +32,27 @@ interface CardSetup {
   companion?: boolean;
 }
 
+/** A card set up by hand at `<media>/deck/<label>`, with Retail and Classic Era, one addon folder each. */
+const wowCard = (root: string, options: { label?: string; straightInMedia?: boolean; watch?: ReturnType<typeof mediaWatch> } = {}) =>
+  cardOnDisk({ root, label: "SD", marker: null, battleNet: false, clients: ["_retail_", "_classic_era_"], ...options });
+
 /**
  * The engine serving, with WoW on a card at `<media>/deck/SD`. `takeOut`
- * and `putBack` move the card's folder the way an unmount and a mount do,
- * and tell the watcher on the user's media folder, as inotify would.
+ * and `putBack` unmount and mount the card, and tell the watcher on the
+ * user's media folder, as inotify would.
  */
 async function cardFixture(setup: CardSetup = {}) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-card-back-"));
   roots.push(root);
   const homeDir = join(root, "deck");
-  const media = join(root, "media");
-  const userMedia = join(media, "deck");
-  const card = join(userMedia, "SD");
-  const out = join(root, "SD.out");
-  writeWow(card);
+  const watch = mediaWatch(root);
+  const c = wowCard(root, { watch });
+  const { media, userMedia, away: out } = c;
+  const card = c.mount;
   if (setup.companion) {
     mkdirSync(join(retailIn(card), "Interface", "AddOns", "WowUp"));
     writeFileSync(join(retailIn(card), "Interface", "AddOns", "WowUp", "WowUp.toc"), "## Title: WowUp\n## Interface: 110002\n");
   }
-  const timers = manualTimers();
-  const watched = new Map<string, (name: string | null) => void>();
   const events: RpcEvent[] = [];
   const base = configFromEnv({ HOME: homeDir, WOWDECK_DATA_DIR: join(root, "data") }, "9.9.9");
   // The fixture's folders aren't in the cassette: each check of an
@@ -110,18 +66,11 @@ async function cardFixture(setup: CardSetup = {}) {
       const message = JSON.parse(line) as RpcEvent;
       if ("event" in message) events.push(message);
     },
-    removableMedia: {
-      root: media,
-      clock: timers.clock,
-      watchDirectory: (path, onChange) => {
-        watched.set(path, onChange);
-        return { close: () => watched.delete(path) };
-      },
-    },
+    removableMedia: watch.removableMedia,
   };
   if (setup.startOut) {
     await assembleEngine(config).start();
-    renameSync(card, out);
+    c.unmount({ tell: false });
     setup.startOut(out);
   }
   const engine = assembleEngine(config);
@@ -130,14 +79,14 @@ async function cardFixture(setup: CardSetup = {}) {
   const ended = new Promise<void>((resolve) => (end = resolve));
   const serving = engine.serve((async function* () { await ended; })());
   // The watch looks at the media folder before it watches it.
-  for (let i = 0; i < 200 && !watched.has(userMedia); i++) await new Promise((r) => setImmediate(r));
-  const notify = (path: string) => watched.get(dirname(path))?.(basename(path));
+  await watch.ready(userMedia);
   const { installations } = await engine.call("installations.list", {});
   const changed = () => events.filter((e) => e.event === "installations.changed");
   return {
     engine,
-    timers,
-    watched,
+    root,
+    timers: watch,
+    watch,
     media,
     userMedia,
     card,
@@ -148,13 +97,11 @@ async function cardFixture(setup: CardSetup = {}) {
     changed,
     checks: () => network.misses.filter((miss) => miss.includes("/addons/fingerprint")).length,
     takeOut() {
-      renameSync(card, out);
-      notify(card);
+      c.unmount();
     },
     /** Put the card back at `at`; `tell: false` mounts it with no event, as if the watch missed it. */
     putBack(at = card, { tell = true } = {}) {
-      renameSync(out, at);
-      if (tell) notify(at);
+      c.mountAt(basename(at), { tell });
     },
     async close() {
       end();
@@ -169,7 +116,7 @@ const retailIn = (card: string) => join(card, "World of Warcraft", "_retail_");
 test("taking the card out and putting it back announces each flip with the new availability", async () => {
   const f = await cardFixture();
   try {
-    expect(f.watched.has(f.userMedia)).toBe(true);
+    expect(f.watch.watches(f.userMedia)).toBe(true);
 
     f.takeOut();
     await f.timers.advance(5_000);
@@ -201,7 +148,7 @@ test("a mount that flips nothing announces nothing, and no timer keeps polling",
   const f = await cardFixture();
   try {
     mkdirSync(join(f.userMedia, "USB"));
-    f.watched.get(f.userMedia)?.("USB");
+    f.watch.notify(join(f.userMedia, "USB"));
     await f.timers.advance(60_000);
     expect(f.changed()).toEqual([]);
     expect(f.timers.pending()).toBe(0);
@@ -251,7 +198,7 @@ test("a check skipped while the card was out runs once when it's back, and only 
     const resumed = f.checks() - skipped;
 
     mkdirSync(join(f.userMedia, "USB"));
-    f.watched.get(f.userMedia)?.("USB");
+    f.watch.notify(join(f.userMedia, "USB"));
     await f.timers.advance(5_000);
     expect(f.checks() - skipped).toBe(resumed);
 
@@ -283,7 +230,7 @@ test("a card out and back with no check missed runs no check", async () => {
 test("the watch closes with the engine", async () => {
   const f = await cardFixture();
   await f.close();
-  expect(f.watched.size).toBe(0);
+  expect(f.watch.watches(f.userMedia) || f.watch.watches(f.media)).toBe(false);
 });
 
 /** Settle the work an event or a call started without waiting for it. */
@@ -368,8 +315,7 @@ test("a card out and back with no Companion sync skipped writes none", async () 
 test("Find WoW finds a card mounted straight in the media folder, as older SteamOS mounts it", async () => {
   const f = await cardFixture();
   try {
-    const old = join(f.media, "mmcblk0p1");
-    writeWow(old);
+    const old = wowCard(f.root, { label: "mmcblk0p1", straightInMedia: true }).mount;
 
     const { installations } = await f.engine.call("installations.detect", {});
 

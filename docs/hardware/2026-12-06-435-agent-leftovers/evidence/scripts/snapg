@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# snapg <label> <WoW folder> <Agent dir>: copy kaptan's small Install WoW state files of any WoW folder and
+# Battle.net prefix into .scratch/435/<label>/ over one SSH connection. Read-only on the device.
+# Keeps the last 40 Agent log files. Prints the listing, like ../435/snap. Files land under their kaptan paths.
+set -euo pipefail
+label="${1:?label}"; WF="${2:?WoW folder}"; AG="${3:?Agent dir}"
+here="$(cd "$(dirname "$0")" && pwd)"
+out="$here/../435/$label"
+rm -rf "$out"; mkdir -p "$out"
+ssh -S none -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o ConnectTimeout=5 \
+  -o ServerAliveInterval=5 -o ServerAliveCountMax=2 sigurdb@kaptan.local 'bash -s' > "$out/raw.bin" <<REMOTE
+set -u
+WF='$WF'; AG='$AG'
+L="\$AG/Agent.9886/Logs"
+newest=\$(ls "\$L"/Agent-*.log 2>/dev/null | sort | tail -1 | sed 's/.*Agent-//; s/\.log\$//')
+echo "utc: \$(date -u +%FT%TZ)  agent_session: \$newest"
+echo "prefix processes:"
+for p in /proc/[0-9]*; do c=\$(cat "\$p/comm" 2>/dev/null) || continue
+  case "\$c" in Agent*|cscript*|wineserver*|*.exe) echo "  \$(basename "\$p") \$c";; esac; done
+echo "WoW folder root:"; ls -la --time-style=+%FT%T "\$WF" 2>&1 | tail -n +2 | awk '{print "  "\$1, \$5, \$6, \$7, \$8, \$9, \$10}'
+echo "client folders:"
+for d in "\$WF"/_*/; do [ -d "\$d" ] && echo "  \$(basename "\$d"): \$(ls -A "\$d" | wc -l) entries, \$(du -sh "\$d" | cut -f1)"; done
+echo "Data subfolders:"; for d in "\$WF"/Data/*/; do [ -d "\$d" ] && echo "  \$(basename "\$d"): \$(ls -A "\$d" | wc -l) entries, \$(du -sh "\$d" | cut -f1)"; done
+echo "Data size: \$(du -sh "\$WF/Data" 2>/dev/null | cut -f1)"
+echo "Agent root files:"; ls -la --time-style=+%FT%T "\$AG" 2>&1 | tail -n +4 | awk '{print "  "\$1, \$5, \$6, \$7}' | grep -v -E ' (Agent\.|Blizzard|data|LICENSES|Logs)'
+echo "Agent logs (session \$newest):"; ls -la --time-style=+%FT%T "\$L" 2>/dev/null | grep "\$newest" | awk '{print "  "\$5, \$6, \$7}'
+echo "----tar----"
+cd / && tar czf - --exclude='*.png' "\$(readlink -f "\$WF")/.build.info" "\$(readlink -f "\$WF")/.product.db" "\$(readlink -f "\$WF")/Launcher.db" "\$(readlink -f "\$WF")/.patch.result" "\$AG/product.db" \$(ls -t "\$AG/Agent.9886/Logs"/*-*.log 2>/dev/null | head -40) 2>/dev/null
+exit 0
+REMOTE
+python3 - "$out" <<'PY'
+import sys, pathlib
+out = pathlib.Path(sys.argv[1])
+head, sep, tar = (out / "raw.bin").read_bytes().partition(b"----tar----\n")
+(out / "meta.txt").write_bytes(head)
+(out / "files.tgz").write_bytes(tar[tar.find(b"\x1f\x8b"):] if b"\x1f\x8b" in tar else b"")
+(out / "raw.bin").unlink()
+PY
+if [ -s "$out/files.tgz" ]; then tar xzf "$out/files.tgz" -C "$out" 2>/dev/null || echo "tar: extract warning"; fi
+rm -f "$out/files.tgz"
+cat "$out/meta.txt"
+echo "files: $(cd "$out" && find . -type f ! -name meta.txt | wc -l)"

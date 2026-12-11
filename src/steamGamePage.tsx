@@ -1,30 +1,68 @@
 import { afterPatch, findInReactTree } from "@decky/ui";
 import { routerHook } from "@decky/api";
-import { WowGameSection } from "./components/WowGameSection";
-import { settingsStore } from "./settings";
 import { useSyncExternalStore } from "react";
-import { isShownLinkedGame, linkedGamesStore } from "./linkedGames";
+import type { InstallDownload } from "../backend/src/api/contracts";
+import { InstallProgressBox, type DownloadControlProps } from "./components/InstallProgress";
+import { WowGameSection } from "./components/WowGameSection";
+import { installDownload } from "./installDownload";
+import {
+  isShownLinkedGame,
+  linkedGamesStore,
+  steamPagesDownload,
+  type LinkedGamesState,
+} from "./linkedGames";
+import { settingsStore } from "./settings";
+import type { SettingsState } from "./settingsStore";
 import { createSteamLaunchSwitch, type AttachLaunch } from "./steamLaunchPatch";
 import { createWarnOnce } from "./warnOnce";
 
-/** The section, on a linked game's page only (`isShownLinkedGame`). */
-export function LinkedWowGameSection({
+/**
+ * What app `appId`'s page shows of WoWDeck's section: the addons boxes on a
+ * linked game (`isShownLinkedGame`), and the client download on the page of
+ * the shortcut it runs in while it runs or ended in the handoff (#413). A
+ * new Battle.net shortcut has nothing linked until its download finishes,
+ * so its page shows the download alone. Show in Steam off hides both.
+ */
+export function gamePageSection(
+  appId: number,
+  settings: SettingsState,
+  linked: LinkedGamesState,
+  download: InstallDownload | null,
+): { addons: boolean; download: boolean } {
+  return {
+    addons: isShownLinkedGame(appId, settings, linked),
+    download: steamPagesDownload(settings, linked, download)?.appId === appId,
+  };
+}
+
+/** The section on a game's page, when it has anything to show (`gamePageSection`). */
+export function WowGamePageSection({
   appId,
   attachLaunch,
+  download = installDownload,
+  ...controls
 }: {
   appId: number;
   attachLaunch: AttachLaunch;
-}) {
+  /** The download store; the plugin's own unless a test passes one. */
+  download?: DownloadControlProps["store"];
+} & Omit<DownloadControlProps, "store">) {
   const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.get);
   const linked = useSyncExternalStore(linkedGamesStore.subscribe, linkedGamesStore.get);
-  return isShownLinkedGame(appId, settings, linked) ? (
-    <WowGameSection appId={appId} attachLaunch={attachLaunch} />
-  ) : null;
+  const { download: current } = useSyncExternalStore(download.subscribe, download.get);
+  const shown = gamePageSection(appId, settings, linked, current);
+  if (!shown.addons && !shown.download) return null;
+  return (
+    <WowGameSection appId={appId} attachLaunch={attachLaunch} addons={shown.addons}>
+      {shown.download && <InstallProgressBox store={download} {...controls} />}
+    </WowGameSection>
+  );
 }
 
 /**
  * Puts the WoW addons section on the linked game's page in Steam's library
- * (BEYOND-05), inside Steam's Play section right under the Play bar: the
+ * (BEYOND-05), and on the page of the shortcut a client download runs in
+ * (#413, `gamePageSection`), inside Steam's Play section right under the Play bar: the
  * place Steam gives its own feedback box ("Valve's testing indicates…"),
  * which a non-Steam game never shows (#252).
  *
@@ -112,7 +150,7 @@ export function patchGamePage(): () => void {
   const launchSwitch = createSteamLaunchSwitch();
   const withSection = createPlaySectionWrapper((appId) =>
     active ? (
-      <LinkedWowGameSection key={SECTION_KEY} appId={appId} attachLaunch={launchSwitch.attach} />
+      <WowGamePageSection key={SECTION_KEY} appId={appId} attachLaunch={launchSwitch.attach} />
     ) : null,
   );
   const renderPatches = new Map<object, ReturnType<typeof afterPatch>>();

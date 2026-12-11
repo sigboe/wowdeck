@@ -1,0 +1,6 @@
+(()=>{const name="__NAME__";window.__acts=window.__acts||{};const out=window.__acts[name]=[];
+(async()=>{const WAIT=ms=>new Promise(r=>setTimeout(r,ms));const t0=Date.now();const DUR=__DUR__*1000,EVERY=__EVERY__,AFTER=__AFTER__*1000;
+const read=async()=>{try{const r=await DeckyBackend.call('loader/call_plugin_method','WoWDeck','rpc','install.downloadState',{});const x=r&&r.result&&r.result.download||r&&r.download;return x?{phase:x.phase,percent:x.percent,done:x.bytes&&x.bytes.done,playable:x.playable,code:x.error&&x.error.code,pausedBy:x.pausedBy}:r}catch(e){return {__error:String(e)}}};
+while(Date.now()-t0<DUR){const d=await read();out.push([new Date().toISOString(),d]);if(d&&d.phase&&(__PRED__)){const at=new Date().toISOString();let a;try{a=JSON.parse(JSON.stringify(await (async()=>{__CALL__})()))}catch(e){a={__error:String(e)}}out.push([at,{action:name,answer:a}]);break}await WAIT(EVERY)}
+const t1=Date.now();while(Date.now()-t1<AFTER){const d=await read();out.push([new Date().toISOString(),d]);if(d&&["finished","handoff","cancelled"].includes(d.phase)){out.push([new Date().toISOString(),{_broke:true}]);break}await WAIT(EVERY)}})();
+return 'action '+name+' armed: at most __DUR__ s, then __AFTER__ s of reads; rows kept in window.__acts[name]'})()

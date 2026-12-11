@@ -1,11 +1,14 @@
-# WoWDeck Addon Manager
+<h1 align="center"><img src="docs/wowdeck-logo.png" alt="WoWDeck Addon Manager" width="600"></h1>
 
 [![CI](https://github.com/sigboe/wowdeck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sigboe/wowdeck/actions/workflows/ci.yml) [![Beta](https://github.com/sigboe/wowdeck/actions/workflows/beta.yml/badge.svg?branch=next)](https://github.com/sigboe/wowdeck/actions/workflows/beta.yml) [![Latest release](https://img.shields.io/github/v/release/sigboe/wowdeck)](https://github.com/sigboe/wowdeck/releases/latest) [![License: GPL-3.0](https://img.shields.io/github/license/sigboe/wowdeck)](LICENSE)
 
 A [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin
-to discover, install and update World of Warcraft addons on a Steam
-Deck. You do it all from Game Mode, in the Quick Access Menu, without a
-desktop addon manager or copying folders around.
+for World of Warcraft on a Steam Deck. It finds, installs and updates your
+addons, and keeps TradeSkillMaster's auction prices up to date without
+TradeSkillMaster's desktop app. With no WoW on the Deck yet, it sets up
+Battle.net and downloads the game for you. You do it all from Game Mode,
+in the Quick Access Menu, without a desktop addon manager or copying
+folders around.
 
 ![WoWDeck's addon updates on the World of Warcraft game page in the Steam library](docs/screenshot.png)
 
@@ -14,9 +17,9 @@ desktop addon manager or copying folders around.
 ## Install
 
 You need a Steam Deck (SteamOS) with [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)
-installed, and World of Warcraft on the device. WoWDeck finds it under
-Steam/Proton, Lutris or `~/Applications`, on an SD card, or at a custom
-path.
+installed. WoWDeck finds World of Warcraft under Steam/Proton, Lutris or
+`~/Applications`, on an SD card, or at a custom path. Without WoW,
+WoWDeck can [install it for you](#install-world-of-warcraft).
 
 1. Open the Quick Access Menu (the <img src="docs/glyphs/button-qam.svg" alt="…" height="16"> button) → Decky →
    <img src="docs/glyphs/decky-settings.svg" alt="⚙" height="16"> Settings → **General** and turn on **Developer mode**.
@@ -62,9 +65,46 @@ path.
 
 3. First run: open Decky → <img src="docs/glyphs/wowdeck-box.svg" alt="📦" height="16"> **WoWDeck**.
    It finds your WoW installation and flavor (retail, classic, era and so
-   on) or asks you to point at it. Search and installs work without any
-   setup, and you can set your own CurseForge key in Options if you
-   prefer.
+   on) or asks you to point at it. With no WoW on the Deck, it opens on
+   **Set up**, where **Install WoW** downloads it. Search and installs
+   work without any setup, and you can set your own CurseForge key in
+   Options if you prefer.
+
+## Install World of Warcraft
+
+<img src="docs/screenshot-install-wow.png" alt="WoWDeck's Set up tab with the WoWDeck logo, Install WoW, Find WoW installations and Add WoW folder" width="352" align="right">
+
+With no WoW on the Deck, WoWDeck opens on **Set up**. **Install WoW**
+sets up Battle.net under Proton and downloads the WoW client you pick,
+in Steam's language. You don't sign in to Battle.net for the download.
+The wizard asks for:
+
+- **WoW client.** Pick Retail, Classic, Classic Era, Anniversary or
+  Forever.
+- **WoW folder.** Pick the Deck's storage, an SD card or a folder of your
+  own. Each row shows the space the client needs and what is free.
+- **Battle.net.** Use the one you already have, or set up a new one. A
+  Battle.net holds one copy of each client.
+- **Library name and artwork.** A new Battle.net gets the name and
+  artwork you pick here in your Steam library.
+
+<br clear="right">
+
+![The Install WoW wizard's library name and artwork page, with a hero banner and a cover preview of the chosen set](docs/screenshot-branding.png)
+
+Set up and Battle.net's game page show the download's progress, with
+Pause, Resume and Cancel. The Battle.net tile in your library shows it
+too, and its Play button reads Installing… until the client is ready.
+The new installation then appears in **My Addons**. To play, sign in to
+Battle.net in its own window; WoWDeck never sees your account.
+
+WoW installed on an SD card plays on any Deck that runs WoWDeck. Insert
+the card and WoWDeck adds its Battle.net to Steam with the artwork
+chosen on the first Deck.
+
+If Battle.net answers something WoWDeck doesn't expect, WoWDeck removes
+the partial download and offers to open Battle.net, so you can install
+WoW there.
 
 ## Discover and install addons
 
@@ -137,6 +177,8 @@ the top of Options with the **Update** button.
   <img src="docs/screenshot-panel.png" alt="WoWDeck's My Addons list in the Quick Access Menu" align="right">
 </picture>
 
+- Installs WoW: sets up Battle.net and downloads the client you pick. See
+  [Install World of Warcraft](#install-world-of-warcraft).
 - Finds WoW in Lutris, `~/Applications`, `~/Games`, Steam Proton
   prefixes, SD cards and custom paths, and lets you pick the flavor
   (retail, classic, era and so on).
@@ -200,17 +242,14 @@ the top of Options with the **Update** button.
 
 ## Privacy
 
-- The plugin contacts addon sources and nothing else: CurseForge
-  (`api.curseforge.com`), WowUp Hub (`hub.wowup.io`), TukUI
-  (`api.tukui.org`), GitHub (`api.github.com`), WowInterface/MMOUI
-  (`api.mmoui.com`), plus the providers' download servers when you
-  install. With the TradeSkillMaster source on, WoWDeck signs in to
-  TradeSkillMaster and downloads auction prices from its servers
-  (`tradeskillmaster.com`).
-- No telemetry, crash reporting or analytics. The only outbound traffic
-  is addon searches, installs and update checks. On top of that,
-  WoWDeck checks for its own new version once a day and, when you update
-  the plugin, downloads it from GitHub Releases.
+- No telemetry, crash reporting or analytics.
+- WoWDeck goes online only for what you use: addon searches, installs
+  and updates, TradeSkillMaster's auction prices, Install WoW's
+  downloads, and its own update check once a day.
+- WoWDeck never sees your Battle.net account. You sign in to Battle.net
+  in its own window.
+- The only account WoWDeck signs in to is TradeSkillMaster's, and only
+  when you turn on the TradeSkillMaster source.
 
 ## Credits & legal
 

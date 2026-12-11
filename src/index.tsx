@@ -12,7 +12,7 @@ import {
   PanelSectionRow,
 } from "@decky/ui";
 import { definePlugin } from "@decky/api";
-import { FaBoxOpen, FaDiceD6, FaSearch, FaCog } from "react-icons/fa";
+import { FaBoxOpen, FaDiceD6, FaSearch, FaCog, FaTools } from "react-icons/fa";
 import { deckyEngineLink } from "./services/backend";
 import { connectEngine, engine } from "./engineLink";
 import { FindWowWidget } from "./components/FindWowWidget";
@@ -23,13 +23,21 @@ import { TopNav, type NavTab } from "./components/TopNav";
 import { SelfUpdatePanel } from "./components/SelfUpdatePanel";
 import { wowdeckSharedStyleCss } from "./sharedStyles";
 import { leaveBrowseSession, subscribeWidening, widening } from "./browseSessionState";
+import {
+  selectQamTab,
+  shownTab,
+  shownTabs,
+  startQamTabSwitching,
+  steppedTab,
+  subscribeQamTab,
+} from "./qamTabs";
 import { pluginToast } from "./toast";
 import { selfUpdateStore } from "./selfUpdate";
 import { pluginUpdateDot } from "./pluginUpdate";
 import { addonSession } from "./session";
 import { InstallationSelect } from "./components/InstallationSelect";
 import { askUntilAnswered } from "./askUntilAnswered";
-import { QAM_TABS, QAM_VIEW, qamState, type QamTab } from "./qamState";
+import { MY_ADDONS_FIRST_ROW, QAM_VIEW, qamState, type QamTab } from "./qamState";
 import { CURSE_KEY_ROW, startSourceJump, startInstallationJump } from "./optionsJump";
 import { FocusRow } from "./components/FocusSlot";
 import { RecoveryNotice } from "./components/RecoveryNotice";
@@ -54,28 +62,40 @@ import { createPanelShoulderNavigation } from "./shoulderNav";
 import { name as PLUGIN_NAME } from "../plugin.json";
 import type { StatusInfo } from "./types";
 import { rememberEngineHome } from "./pickerStart";
+import { readGameplay, type SteamGameplayReach, startGameplayReport } from "./gameplayReport";
+import { systemClock } from "./clock";
+import { installDownload } from "./installDownload";
+import { cardAdopt } from "./cardAdopt";
 
 type Tab = QamTab;
 
 function Content() {
   // Module scope (qamState.ts): the panel unmounts for every modal, dropdown
-  // menu and file picker (G4), and must come back on the same tab.
-  const [tab, setTabRaw] = useState<Tab>(qamState.tab);
-  const setTab = (next: Tab) => {
-    // Leaving Get Addons (L1/R1 bumper or the tab bar, spec story 7) slides
-    // the QAM closed: the widened mode collapses on the way out so the next
-    // landing is collapsed on the nav bar (spec story 8). Modal round-trips
-    // leave qamState.tab alone, so they keep the widened mode (G4).
-    if (qamState.tab === "browse" && next !== "browse") {
-      leaveBrowseSession();
-    }
-    qamState.tab = next;
-    setTabRaw(next);
-  };
+  // menu and file picker (G4), and must come back on the same tab. The tab
+  // also moves by itself when the first installation comes or the last goes
+  // (qamTabs.ts).
+  const tab = useSyncExternalStore(subscribeQamTab, () => qamState.tab);
   // Like Steam's Tabs: switching with L1/R1 (or coming back after a modal)
   // returns focus to the row last used on that tab; picking a tab on the tab
-  // bar itself leaves focus on the tab bar.
+  // bar itself leaves focus on the tab bar. A move the panel didn't make
+  // (Set up giving way to My Addons) lands on the row qamTabs.ts asked for.
   const [restoreRows, setRestoreRows] = useState(true);
+  const ownMove = useRef(false);
+  useEffect(
+    () =>
+      subscribeQamTab(() => {
+        if (!ownMove.current) setRestoreRows(true);
+      }),
+    [],
+  );
+  const setTab = (next: Tab) => {
+    ownMove.current = true;
+    try {
+      selectQamTab(next);
+    } finally {
+      ownMove.current = false;
+    }
+  };
   // Get Addons entered by L1/R1 lands on its Installation row (PC-04); entered
   // from the tab bar, focus stays on the bar. A remount (modal round-trip)
   // starts false, so it never pulls focus away from where the user was.
@@ -94,6 +114,10 @@ function Content() {
   // Module scope (addonSession.ts): the panel unmounts for every menu (G4).
   const sessionState = useSyncExternalStore(addonSession.subscribe, addonSession.get);
   const { addons, loads, installations, selectedId, findingWow, findWowResult } = sessionState;
+  // Set up in place of My Addons and Get Addons while there is no WoW (#426);
+  // a remembered tab the bar doesn't show opens the one that replaces it.
+  const hasInstallation = installations.length > 0;
+  const visibleTab = shownTab(tab, hasInstallation);
   // The active installation when its folder is out of reach (GLOSSARY: Unavailable installation).
   const unavailable = unavailableActive(sessionState);
   // After a card swap the list doesn't pull focus back to its row: the hook moved it only if it was lost.
@@ -142,11 +166,9 @@ function Content() {
   // this panel. Plugin tab navigation clamps (UI-02 ticket 04, spec story
   // 8: "both clamp") like the friends nav does — no wrap past the edges.
   const stepTab = (direction: -1 | 1) => {
-    const i = QAM_TABS.indexOf(qamState.tab);
-    const next = Math.min(Math.max(i + direction, 0), QAM_TABS.length - 1);
     setRestoreRows(true);
     bumperEntry.current = true;
-    setTab(QAM_TABS[next]!);
+    setTab(steppedTab(qamState.tab, hasInstallation, direction));
   };
   const stepTabRef = useRef(stepTab);
   stepTabRef.current = stepTab;
@@ -163,16 +185,19 @@ function Content() {
   // Options carries the update dot while a WoWDeck release is available,
   // like the panel's Update button it leads to (same shared state).
   const selfUpdate = useSyncExternalStore(selfUpdateStore.subscribe, selfUpdateStore.get);
-  const tabs: NavTab[] = [
-    { id: "installed", label: "My Addons", icon: <FaDiceD6 /> },
-    { id: "browse", label: "Get Addons", icon: <FaSearch /> },
-    {
+  const allTabs: Record<QamTab, NavTab> = {
+    // FaTools reads as setting something up; the owner confirms the glyph on device (#426).
+    setup: { id: "setup", label: "Set up", icon: <FaTools /> },
+    installed: { id: "installed", label: "My Addons", icon: <FaDiceD6 /> },
+    browse: { id: "browse", label: "Get Addons", icon: <FaSearch /> },
+    settings: {
       id: "settings",
       label: "Options",
       icon: <FaCog />,
       dot: tsmActionRequired(tsm) ? "action" : pluginUpdateDot(selfUpdate.info),
     },
-  ];
+  };
+  const tabs = shownTabs(hasInstallation).map((id) => allTabs[id]);
 
   if (unsupported !== null) {
     // A device WoWDeck has no engine for: retrying cannot help, so there is
@@ -218,7 +243,7 @@ function Content() {
       <div className="wowdeck-float-pane">
         <TopNav
           tabs={tabs}
-          activeId={tab}
+          activeId={visibleTab}
           compact={wide}
           selectedRef={selectedTabRef}
           onSelect={(id) => {
@@ -227,13 +252,13 @@ function Content() {
             setTab(id as Tab);
           }}
         />
-        {tab === "installed" && installations.length > 1 && (
+        {visibleTab === "installed" && installations.length > 1 && (
           // A QAM row needs Steam's row context (PanelSectionRow via FocusRow):
           // it sets --field-negative-horizontal-margin, which keeps the label
           // and the dropdown 16 px inside the row's focus highlight. In a plain
           // div both touched the highlight's edges (guide S27; DEVICE audit).
           <div style={{ padding: "0 16px 8px" }}>
-            <FocusRow view={QAM_VIEW.installed} id="installation">
+            <FocusRow view={QAM_VIEW.installed} id={MY_ADDONS_FIRST_ROW.picker}>
               <InstallationSelect
                 session={addonSession}
                 // No label: the button is the whole row (owner, 2026-10-23).
@@ -245,22 +270,27 @@ function Content() {
             </FocusRow>
           </div>
         )}
-        {tab === "settings" && <SelfUpdatePanel />}
+        {visibleTab === "settings" && <SelfUpdatePanel />}
       </div>
 
-      {/* One recovery notice for all three tabs, from the module session (#107). */}
-      <RecoveryNotice view={QAM_VIEW[tab]} />
+      {/* One recovery notice for every tab, from the module session (#107). */}
+      <RecoveryNotice view={QAM_VIEW[visibleTab]} />
 
-      {tab === "installed" && (
+      {(visibleTab === "setup" || visibleTab === "installed") && (
+        // Set up WoW on Set up; above My Addons only the cards getting ready (#422).
+        <FindWowWidget
+          // A fresh mount per tab: Set up opens on its own rows (useOpeningFocus).
+          key={visibleTab}
+          installationCount={installations.length}
+          detecting={findingWow}
+          result={findWowResult}
+          onDetect={() => void addonSession.findWow()}
+          session={addonSession}
+          restoreRows={restoreRows}
+        />
+      )}
+      {visibleTab === "installed" && (
         <>
-          <FindWowWidget
-            installationCount={installations.length}
-            detecting={findingWow}
-            result={findWowResult}
-            onDetect={() => void addonSession.findWow()}
-            session={addonSession}
-            restoreRows={restoreRows}
-          />
           {/* An active installation that's out of reach explains itself in place of the list. */}
           {installations.length > 0 && unavailable && (
             <UnavailableNotice
@@ -279,7 +309,7 @@ function Content() {
           )}
         </>
       )}
-      {tab === "browse" && (
+      {visibleTab === "browse" && (
         <GetAddonsBrowseTab
           installations={installations}
           selectedId={selectedId}
@@ -311,7 +341,7 @@ function Content() {
           }}
         />
       )}
-      {tab === "settings" && (
+      {visibleTab === "settings" && (
         <SettingsView
           installations={installations}
           selectedId={selectedId}
@@ -385,8 +415,22 @@ export default definePlugin(() => {
   // too: that unmount looks like a modal round-trip unless Decky's active
   // plugin is checked.
   const stopPluginExitWatch = startPluginExitWatch(PLUGIN_NAME);
+  // Install WoW's client download follows Steam's "Allow downloads during
+  // gameplay" (#394); only Steam's UI holds the setting and its running apps.
+  const stopGameplayReport = startGameplayReport({
+    clock: systemClock,
+    read: () => readGameplay(window as unknown as SteamGameplayReach),
+    send: (report) => engine.rpc("install.gameplay", report),
+  });
   void settingsStore.load();
   void linkedGamesStore.load();
+  // Install WoW's client download, which every surface of it reads (#373).
+  void installDownload.load();
+  // Adopt (ADR 0021, 0025): a card set up on another machine gets its
+  // shortcut by itself, now and whenever such a card is inserted.
+  const stopCardAdopt = cardAdopt.start();
+  // Set up gives way to My Addons on the first installation, and comes back after the last (#426).
+  const stopQamTabSwitching = startQamTabSwitching(addonSession);
   void addonSession.reloadInstallations();
 
   // Both notifications also run on wake: an engine session can last weeks on
@@ -444,6 +488,9 @@ export default definePlugin(() => {
       stopHomeBadge();
       stopQamVisibilityWatch();
       stopPluginExitWatch();
+      stopGameplayReport();
+      stopCardAdopt();
+      stopQamTabSwitching();
       // The whole plugin is unloading (not a modal round-trip): the next
       // opening of Get Addons must land collapsed on the nav bar.
       leaveBrowseSession();

@@ -9,6 +9,19 @@ import { addInstallation, addWowFolder, type AddWowFolderDeps } from "../addWowF
 import { openAddInstallationModal } from "./AddInstallationModal";
 
 /**
+ * Steam's folder picker as Add WoW folder opens it, also behind Install
+ * WoW's Custom: the picked folder, or null when the player backed out.
+ */
+export async function openFolderPicker(): Promise<string | null> {
+  try {
+    const picked = await openFilePicker(FileSelectionType.FOLDER, pickerStartPath(), false, true);
+    return picked.path;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Run Add WoW folder from the button at `view`/`key` with its real
  * collaborators: the Steam folder picker, the Add installation modal and
  * plugin toasts. The add itself goes through the addon session, which owns
@@ -31,19 +44,9 @@ export function runAddWowFolder(
     installations,
     pickFolder: async () => {
       rememberFocus(view, key);
-      try {
-        const picked = await openFilePicker(
-          FileSelectionType.FOLDER,
-          pickerStartPath(),
-          false,
-          true,
-        );
-        return picked.path;
-      } catch {
-        // Backed out of the picker.
-        requestFocus(view, key);
-        return null;
-      }
+      const picked = await openFolderPicker();
+      if (picked === null) requestFocus(view, key);
+      return picked;
     },
     openModal: (request) =>
       openAddInstallationModal(request, (params) => addInstallation(deps, params)),

@@ -9,6 +9,8 @@ export interface SteamShortcut {
   exe: string;
   startDir: string;
   launchOptions: string;
+  /** The icon file SetShortcutIcon set; empty for Steam's default. Detection ignores it. */
+  icon?: string;
 }
 
 /** The product named by a Battle.net --exec launch command, if present. */
@@ -161,12 +163,14 @@ export function readSteamShortcuts(bytes: Uint8Array): SteamShortcut[] {
     const exe = entry.get("exe");
     const startDir = entry.get("startdir");
     const launchOptions = entry.get("launchoptions");
+    const icon = entry.get("icon");
     result.push({
       appId,
       name: typeof entry.get("appname") === "string" ? (entry.get("appname") as string).trim() : "",
       exe: typeof exe === "string" ? exe : "",
       startDir: typeof startDir === "string" ? startDir : "",
       launchOptions: typeof launchOptions === "string" ? launchOptions : "",
+      icon: typeof icon === "string" ? icon : "",
     });
   }
   return result;

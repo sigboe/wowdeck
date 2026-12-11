@@ -1,5 +1,25 @@
 import type { ReactNode } from "react";
 import { Focusable, Spinner } from "@decky/ui";
+import type { BoxText } from "../gamePageBox";
+
+/** A box's line 1 from its runs of text (BoxText): bold, Steam's green or red. */
+export function BoxLine({ parts }: { parts: BoxText[] }) {
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.tone === "strong" ? (
+          <b key={i}>{p.text}</b>
+        ) : p.tone ? (
+          <span key={i} className={`wowdeck-page-box-${p.tone}`}>
+            {p.text}
+          </span>
+        ) : (
+          p.text
+        ),
+      )}
+    </>
+  );
+}
 
 export interface SteamPageBoxButton {
   label: string;

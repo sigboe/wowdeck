@@ -38,6 +38,8 @@ export interface PlayButtonPatch {
   onChevron: (event: unknown) => void;
   /** Starts the selected client; absent keeps Steam's own Play. */
   onPlay?: (event: unknown) => void;
+  /** Play does nothing, Steam's own Play included: a client download runs (#414). */
+  inert?: boolean;
 }
 
 type Props = Record<string, unknown> & { className?: unknown; children?: unknown };
@@ -75,6 +77,13 @@ export function steamEvent(event: unknown): SteamEvent {
     : { stopPropagation() {}, preventDefault() {} };
 }
 
+/** Play's handler while a press must start nothing: the press stops here. */
+function swallow(event: unknown): void {
+  const e = steamEvent(event);
+  e.stopPropagation();
+  e.preventDefault();
+}
+
 const isLabel = (node: unknown): node is Element =>
   isValidElement<Props>(node) && "showThrobber" in node.props && "text" in node.props;
 
@@ -87,15 +96,8 @@ const isSelector = (node: unknown): node is Element =>
 
 const isExplainer = (node: unknown) => isValidElement<Props>(node) && "onDismiss" in node.props;
 
-/**
- * Steam's Play button with WoWDeck's client choice: the chevron always
- * shows and opens our menu, and, unless Steam's own labels apply, the
- * selected target's icon and short name sit in the button the way Steam
- * shows a stream target, and Play starts it. Returns undefined when the
- * tree isn't shaped like the Play button observed on the Deck.
- */
-export function patchPlayButton(tree: unknown, patch: PlayButtonPatch): Element | undefined {
-  const { classes } = patch;
+/** Play's parts in Steam's tree, copied to change; undefined when it isn't shaped like the Deck's. */
+function playParts(tree: unknown, classes: PlayButtonClasses) {
   if (!hasClass(tree, classes.container) || !Array.isArray(tree.props.children)) return undefined;
   const children = tree.props.children.slice() as unknown[];
   const playIndex = children.findIndex((child) => hasClass(child, classes.playButton));
@@ -104,6 +106,22 @@ export function patchPlayButton(tree: unknown, patch: PlayButtonPatch): Element 
   const parts = play.props.children.slice() as unknown[];
   const labelIndex = parts.findIndex(isLabel);
   if (labelIndex < 0) return undefined;
+  return { tree, children, playIndex, play, parts, labelIndex };
+}
+
+/**
+ * Steam's Play button with WoWDeck's client choice: the chevron always
+ * shows and opens our menu, and, unless Steam's own labels apply, the
+ * selected target's icon and short name sit in the button the way Steam
+ * shows a stream target, and Play starts it (or, `inert`, does nothing).
+ * Returns undefined when the tree isn't shaped like the Play button
+ * observed on the Deck.
+ */
+export function patchPlayButton(tree: unknown, patch: PlayButtonPatch): Element | undefined {
+  const { classes } = patch;
+  const found = playParts(tree, classes);
+  if (!found) return undefined;
+  const { children, playIndex, play, parts, labelIndex } = found;
 
   const selectorIndex = children.findIndex(isSelector);
   if (selectorIndex >= 0) {
@@ -129,21 +147,74 @@ export function patchPlayButton(tree: unknown, patch: PlayButtonPatch): Element 
       ),
     });
     if (isValidElement(parts[labelIndex - 1])) parts[labelIndex - 1] = patch.icon;
+    const onPlay = patch.inert ? swallow : patch.onPlay;
     children[playIndex] = cloneElement(
       play,
       {
         className: withClass(play.props.className, classes.hasRemoteText),
-        ...(patch.onPlay && handlerProps(play.props, patch.onPlay)),
+        ...(onPlay && handlerProps(play.props, onPlay)),
       },
       ...(parts as ReactNode[]),
     );
   }
 
   return cloneElement(
-    tree,
-    { className: withClass(tree.props.className, classes.showingStreaming) },
+    found.tree,
+    { className: withClass(found.tree.props.className, classes.showingStreaming) },
     ...(children as ReactNode[]),
   ) as Element;
+}
+
+/**
+ * Steam's own Play button with `text` in its label and Play starting
+ * nothing: a client download's new shortcut, which has no client choice to
+ * show yet (#414), or a card shortcut whose card is out (#420). Steam's
+ * glyph, chevron and menu stay Steam's. `secondLine` goes where Steam names
+ * the streaming PC; `onPress` hears the press after it is stopped. Returns
+ * undefined when the tree isn't shaped like the Deck's Play button.
+ */
+export function inertPlayButton(
+  tree: unknown,
+  classes: PlayButtonClasses,
+  text: string,
+  { secondLine, onPress }: { secondLine?: string; onPress?: () => void } = {},
+): Element | undefined {
+  const found = playParts(tree, classes);
+  if (!found) return undefined;
+  const { children, playIndex, play, parts, labelIndex } = found;
+  parts[labelIndex] = cloneElement(
+    parts[labelIndex] as Element,
+    secondLine === undefined
+      ? { text }
+      : {
+          text,
+          remoteText: createElement(
+            Fragment,
+            null,
+            text,
+            createElement(
+              "div",
+              { className: `${classes.buttonText} ${classes.buttonRemoteText}` },
+              secondLine,
+            ),
+          ),
+        },
+  );
+  const press = (event: unknown) => {
+    swallow(event);
+    onPress?.();
+  };
+  children[playIndex] = cloneElement(
+    play,
+    {
+      ...(secondLine !== undefined && {
+        className: withClass(play.props.className, classes.hasRemoteText),
+      }),
+      ...handlerProps(play.props, press),
+    },
+    ...(parts as ReactNode[]),
+  );
+  return cloneElement(found.tree, {}, ...(children as ReactNode[])) as Element;
 }
 
 const isLocalRow = (node: unknown): node is ReactElement<{ client: { clientid: unknown } }> =>

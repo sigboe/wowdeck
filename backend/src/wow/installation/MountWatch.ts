@@ -6,11 +6,16 @@
  * udisks2 creates a drive's mount point before mounting it and removes it
  * after unmounting, on /run's tmpfs, so a directory watch on the media
  * folder and on each user folder in it (/run/media/<user>) sees every
- * mount and unmount. Nothing is polled: the installations are checked only
- * after such an event, once the folder has been quiet a moment and once
- * more a little later, for a mount that finishes after its mount point
- * appears. A missing media folder (a desktop, DroidDeck's container) is
- * waited for through its parent.
+ * mount point come and go. The mount itself makes no directory event, and
+ * it can land long after its mount point: on kaptan a slow USB stick
+ * mounted 70 s later, while the kernel still wrote out the drive's
+ * previous mount (#448). So the kernel's mount table is followed too
+ * (`findmnt --poll`, which sleeps until the table changes), and a mount or
+ * unmount under the media folder counts as an event. Where findmnt is
+ * missing, the directory watch alone remains. Nothing is polled: the
+ * installations are checked only after an event, once the folder has been
+ * quiet a moment and once more a little later. A missing media folder (a
+ * desktop, DroidDeck's container) is waited for through its parent.
  */
 
 import { watch } from "node:fs";
@@ -36,12 +41,74 @@ const nativeWatch: WatchDirectory = (path, onChange, onError) => {
   return watcher;
 };
 
-/** The media folder, the directory watch and the timers; the real ones unless tests say otherwise. */
+/**
+ * Follow the kernel's mount table: `onChange` gets the mount point of each
+ * file system mounted or unmounted, until the returned close is called.
+ */
+export type WatchMountTable = (onChange: (target: string) => void) => { close(): void };
+
+/** findmnt's raw output writes a space, tab, newline and backslash as a hex escape (\x20). */
+function unescapeRaw(field: string): string {
+  return field.replace(/\\x([0-9a-fA-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+/** util-linux's tools on SteamOS, and on NixOS, where Decky's service PATH lacks them (kaptan). */
+function hostTool(name: string): string | null {
+  return [name, `/usr/bin/${name}`, `/bin/${name}`, `/run/current-system/sw/bin/${name}`]
+    .map((path) => Bun.which(path)).find((path) => path !== null) ?? null;
+}
+
+/**
+ * util-linux's `findmnt --poll`: one line per mount or unmount, nothing in
+ * between. Under `setpriv --pdeathsig`, so the kernel ends it with the
+ * engine however the engine ends (Decky kills it; tests never close it).
+ * Without findmnt, nothing.
+ */
+const findmntPoll: WatchMountTable = (onChange) => {
+  const findmnt = hostTool("findmnt");
+  if (!findmnt) {
+    console.error("[installations] findmnt is missing: a drive is noticed by its mount point alone");
+    return { close() {} };
+  }
+  const setpriv = hostTool("setpriv");
+  const poll = [findmnt, "--poll", "--noheadings", "--raw", "--output", "TARGET"];
+  let closed = false;
+  let proc: ReturnType<typeof Bun.spawn<"ignore", "pipe", "ignore">>;
+  try {
+    proc = Bun.spawn(setpriv ? [setpriv, "--pdeathsig", "KILL", ...poll] : poll, {
+      stdin: "ignore", stdout: "pipe", stderr: "ignore",
+    });
+  } catch (err) {
+    console.error(`[installations] can't follow the mount table: ${String(err)}`);
+    return { close() {} };
+  }
+  proc.unref();
+  void (async () => {
+    let rest = "";
+    const decoder = new TextDecoder();
+    for await (const chunk of proc.stdout) {
+      rest += decoder.decode(chunk, { stream: true });
+      const lines = rest.split("\n");
+      rest = lines.pop()!;
+      for (const line of lines) if (line) onChange(unescapeRaw(line));
+    }
+    if (!closed) console.error("[installations] findmnt stopped: a drive is noticed by its mount point alone");
+  })().catch(() => {});
+  return {
+    close() {
+      closed = true;
+      proc.kill();
+    },
+  };
+};
+
+/** The media folder, the directory watch, the mount table and the timers; the real ones unless tests say otherwise. */
 export interface MountWatchOptions {
   /** The removable media folder (default /run/media). */
   root?: string;
   clock?: Clock;
   watchDirectory?: WatchDirectory;
+  watchMountTable?: WatchMountTable;
 }
 
 /** Stops the watch; `ready` settles once the first folders are watched. */
@@ -54,7 +121,7 @@ export type CloseMountWatch = (() => void) & { ready: Promise<void> };
  */
 export function watchMounts(
   changed: () => void | Promise<void>,
-  { root = REMOVABLE_MEDIA_ROOT, clock = systemClock, watchDirectory = nativeWatch }: MountWatchOptions = {},
+  { root = REMOVABLE_MEDIA_ROOT, clock = systemClock, watchDirectory = nativeWatch, watchMountTable = findmntPoll }: MountWatchOptions = {},
 ): CloseMountWatch {
   const watchers = new Map<string, ReturnType<WatchDirectory>>();
   let closed = false;
@@ -134,9 +201,14 @@ export function watchMounts(
   }
 
   const ready = bind();
+  // A file system mounted or unmounted under the media folder, whenever it lands (#448).
+  const table = watchMountTable((target) => {
+    if (target.startsWith(`${root}/`)) moved(false);
+  });
   return Object.assign(() => {
     closed = true;
     closeWatchers();
+    table.close();
     if (settle !== undefined) clock.clearTimeout(settle);
     if (followUp !== undefined) clock.clearTimeout(followUp);
   }, { ready });

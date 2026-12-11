@@ -2,6 +2,13 @@ import { LaunchIcons, type LaunchIconRead } from "./wow/launch/LaunchIcons";
 import { InstallationDetector } from "./wow/installation/InstallationDetector";
 import { LaunchService, type LaunchWorld } from "./wow/launch/LaunchService";
 import { localLaunchWorld } from "./wow/launch/LaunchProcesses";
+import { installCards } from "./wow/install/InstallCards";
+import { InstallWow } from "./wow/install/InstallWow";
+import { heldClients } from "./wow/install/LeftClients";
+import { WowFolders, type WowFoldersDeps } from "./wow/install/WowFolders";
+import { CARD_DEVICES, cardName } from "./wow/cards/CardName";
+import { Cards } from "./wow/cards/Cards";
+import { localPrefixRunner, localRunnerHost, steamClientFolder, type PrefixRunner } from "./wow/install/PrefixRunner";
 import { resolveLaunchEntry } from "./wow/launch/LaunchEntries";
 import { LinkedGameList } from "./wow/installation/LinkedGames";
 import { detectPlayOwner } from "./wow/launch/PlayOwner";
@@ -14,6 +21,7 @@ import { detectPlayOwner } from "./wow/launch/PlayOwner";
  * network client and clock, and call methods through the contract.
  */
 
+import { statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MethodMap, MethodName, OperationResult } from "./api/contracts";
@@ -21,6 +29,9 @@ import { JsonlServer } from "./bridge/jsonl";
 import { createStateStore, type SettingsChange } from "./wow/storage/StateStore";
 import type { StageFs } from "./wow/fs/StageFs";
 import { NetworkClient } from "./wow/net/network";
+import { ArtworkDownloads } from "./wow/install/ArtworkDownloads";
+import { ClientSizes } from "./wow/install/ClientSize";
+import { patchStatus } from "./wow/install/PatchVersions";
 import { ProviderRegistry } from "./wow/providers/provider-registry";
 import { WowUpHubProvider } from "./wow/providers/wowup-hub/WowUpHubProvider";
 import { TukUiAddonProvider } from "./wow/providers/tukui/TukUiAddonProvider";
@@ -28,6 +39,8 @@ import { CurseForgeProvider } from "./wow/providers/curseforge/CurseForgeProvide
 import { GitHubProvider } from "./wow/providers/github/GitHubProvider";
 import { WowInterfaceProvider } from "./wow/providers/wowinterface/WowInterfaceProvider";
 import { ZipProvider } from "./wow/providers/zip/ZipProvider";
+import { ShortcutReadBack } from "./wow/install/ShortcutReadBack";
+import { fetchBattleNetSetup } from "./wow/install/BattleNetInstaller";
 import { FileProvider } from "./wow/providers/file/FileProvider";
 import { CurseForgeAuthService } from "./wow/providers/curseforge/CurseForgeKeyAuth";
 import { TradeSkillMasterData } from "./wow/tsm/TradeSkillMasterData";
@@ -38,9 +51,10 @@ import { TradeSkillMasterAuth, TradeSkillMasterProvider } from "./wow/tsm/TradeS
 import { DownloadService } from "./wow/downloads/DownloadService";
 import { AddonService, type ServiceEvents } from "./wow/addons/AddonService";
 import { InstallationService } from "./wow/installation/InstallationService";
-import { availabilityProbe, type AvailabilityProbeOptions } from "./wow/installation/availability";
+import { availabilityProbe, REMOVABLE_MEDIA_ROOT, type AvailabilityProbeOptions } from "./wow/installation/availability";
 import { AvailabilityFollowUp } from "./wow/installation/AvailabilityFollowUp";
 import { watchMounts, type MountWatchOptions } from "./wow/installation/MountWatch";
+import { CardAdopt } from "./wow/install/CardAdopt";
 import { Catalogue } from "./wow/catalogue/Catalogue";
 import { getGameTypeForClientType } from "./wow/utils/gametype";
 import { RecentErrorsBuffer } from "./diagnostics/RecentErrors";
@@ -104,6 +118,12 @@ export interface EngineConfig {
   out?: (line: string) => void;
   /** Process observation and launch asks; this machine's when unset (tests pass fake processes). */
   launchWorld?: LaunchWorld;
+  /** Every process Install WoW starts; this machine's Steam Linux Runtime and Proton when unset. */
+  prefixRunner?: PrefixRunner;
+  /** How Install WoW waits between its polls; real timers unless tests advance a fake clock. */
+  installWait?: (ms: number) => Promise<void>;
+  /** How Install WoW reads a drive's filesystem and free space; statfs unless tests stand in a card formatted for Linux. */
+  driveStats?: WowFoldersDeps["statfs"];
   /** Bounded launch artwork file reads; real filesystem unless overridden in tests. */
   launchIconRead?: LaunchIconRead;
   /** Atomic launch artwork publication; overridable for filesystem failure tests. */
@@ -220,13 +240,18 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       }
     },
   };
-  // Removing an installation is a guarded turn of the addon gate.
+  // The one place the removable media folder reaches: Find WoW reads it back from the probe.
+  const availability = availabilityProbe({ ...config.availability, removableMedia: config.removableMedia?.root });
+  // Removing an installation is a guarded turn of the addon gate. Its
+  // found Steam games go with it, so Steam's pages hear the linked games too.
   const installationService: InstallationService = new InstallationService(
     store,
     (installationId, removeEntry): Promise<void> => service.removeInstallation(installationId, removeEntry),
-    () => addonEvents.addonsChanged([]),
-    // The one place the removable media folder reaches: Find WoW reads it back from the probe.
-    availabilityProbe({ ...config.availability, removableMedia: config.removableMedia?.root }),
+    () => {
+      addonEvents.addonsChanged([]);
+      server.emit("linkedGames.changed", linkedGames.get());
+    },
+    availability,
   );
   const service: AddonService = new AddonService(
     store,
@@ -392,6 +417,21 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     () => steam.steamShortcutAppIds(),
     playOwner,
   );
+  const shortcutReadBack = new ShortcutReadBack(() => steam.steamHomes());
+  const prefixRunner = config.prefixRunner ?? localPrefixRunner(localRunnerHost(homeDir, steam));
+  // The card module (ADR 0025): every card question is asked here, and every card record kept here.
+  const cards = new Cards({
+    store,
+    mediaRoot: config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT,
+    homeDir,
+    cardName: (mount) => cardName(mount, CARD_DEVICES),
+    runner: prefixRunner,
+    shortcuts: shortcutReadBack,
+    heldClients: (appId) => heldClients(store.installWowLeftClients(), appId),
+    gettingReadyChanged: (list) => server.emit("install.cardsGettingReady", { cards: list }),
+    clock: config.availability?.clock,
+    timeoutMs: config.availability?.timeoutMs,
+  });
   const launchIcons = new LaunchIcons(dataDir, config.launchIconRead, config.launchIconRename, (change) => server.emit("launch.iconChanged", change));
   installationService.foundListeners.add(() => launchIcons.retryMissing());
   const launch = new LaunchService(
@@ -404,9 +444,64 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     config.launchWorld ?? localLaunchWorld(homeDir, () => steam.steamHomes()),
     (completion) => server.emit("launch.completed", completion),
     playOwner,
+    // Only a linked game's page says which card to insert, as only its page launches.
+    async (appId) => (linkedGames.isLinked(appId) ? cards.out(appId) : null),
   );
+  const wowFolders = new WowFolders({ homeDir, playOwner, statfs: config.driveStats ?? statfs, cards });
+  // Adopt (ADR 0021, 0025): a card set up on another machine gets its shortcut here.
+  const cardAdopt = new CardAdopt({
+    playOwner,
+    cards,
+    link: async (appId, wowFolder) => {
+      await installationService.link(homeDir, { appId, folder: wowFolder });
+      server.emit("installations.changed", { installations: await installationService.listed() });
+    },
+    prefixes: { add: (appId) => store.addInstallWowPrefix(appId) },
+  });
+  const installWow = new InstallWow({
+    runner: prefixRunner,
+    // Steam keeps a shortcut's prefix in its own folder's library.
+    compatRoot: async () => {
+      const client = await steamClientFolder(steam);
+      return client && join(client, "steamapps", "compatdata");
+    },
+    prefixes: { add: (appId) => store.addInstallWowPrefix(appId), has: (appId) => store.installWowPrefixes().includes(appId) },
+    // Every card question is the card module's (#442), an install run's adopt of a card's own Battle.net too.
+    cards: installCards(cards, wowFolders, cardAdopt),
+    download: (event) => server.emit("install.download", event),
+    run: (event) => server.emit("install.run", event),
+    // Find WoW's own detection (foundListeners: linked games, update checks), then the list for My Addons.
+    register: async (download) => {
+      const installation = await installationService.register(homeDir, download);
+      server.emit("installations.changed", { installations: await installationService.listed() });
+      return installation?.id ?? null;
+    },
+    shortcuts: shortcutReadBack,
+    steamShortcuts: () => steam.steamShortcuts(),
+    fetchInstaller: (destination) => fetchBattleNetSetup(destination),
+    wait: config.installWait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    playOwner,
+    homeDir,
+    patchStatus: (product) => patchStatus(network, product),
+    saved: { load: () => store.installWowDownload(), save: (saved) => store.setInstallWowDownload(saved) },
+    leftClients: { load: () => store.installWowLeftClients(), save: (clients) => store.setInstallWowLeftClients(clients) },
+    savedRun: { load: () => store.installWowRun(), save: (run) => store.setInstallWowRun(run) },
+  });
+  const clientSizes = new ClientSizes({ network, playOwner });
+  const artwork = new ArtworkDownloads({ network, playOwner, shortcuts: shortcutReadBack });
+  // Every record holder of a path on a card hears where a card moved (#430), the client download too.
+  cards.moveListeners.add((moves) => store.moveInstallWowFolders([...moves]));
+  cards.moveListeners.add((moves) => installationService.move([...moves]));
+  cards.moveListeners.add((moves) => installWow.learn({ type: "moved", moves }));
   const deps: HandlerDeps = {
+    installWow,
+    wowFolders,
+    cardAdopt,
+    cards,
+    clientSizes,
+    artwork,
     launch,
+    shortcutReadBack,
     linkedGames,
     tsmAuth,
     tsmData,
@@ -444,6 +539,14 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
    */
   async function start(): Promise<void> {
     void tsmAuth.restore();
+    // Install WoW's download an earlier engine saved: in place before the
+    // first request, its Agent work carried on in the background. Never throws.
+    await installWow.restore().catch(() => {
+      console.error(JSON.stringify({ component: "install", restore: "failed" }));
+    });
+    // A card relabelled while no engine ran follows it before anything reads its records; then an adopted
+    // card's setup an earlier engine left going runs again, in the background. Never throws.
+    await cards.start();
     // One health check at startup, not on every screen open; fire and
     // forget so a slow CurseForge never delays the first answer. The
     // bundled key reads "unvalidated" (a real, reportable state) until
@@ -506,9 +609,23 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     // again, and wait for what a flip starts: the announcement and the work
     // a returning folder makes up for.
     const closeMounts = watchMounts(async () => {
+      // A recorded card at a new mount path: its installations move before their availability is read.
+      await cards.follow().catch(() => {
+        console.error(JSON.stringify({ component: "install", cardMove: "failed" }));
+      });
+      // A client download waiting for its card resumes now, not at the next gameplay report (#438).
+      installWow.learn({ type: "mounts" });
       await installationService.recheck().catch(() => {});
       await availabilityFollowUp.settled();
+      // A card set up on another machine came in: the frontend adopts it (ADR 0021, 0025).
+      const adoptable = await cardAdopt.adoptable().catch(() => ({ cards: [] }));
+      if (adoptable.cards.length > 0) server.emit("install.adoptable", adoptable);
+      // Its shortcut still points at the old path: the frontend rewrites it.
+      const moved = await cards.moved().catch(() => ({ cards: [] }));
+      if (moved.cards.length > 0) server.emit("install.cardsMoved", moved);
     }, config.removableMedia);
+    // A card mounted while the engine started, before the watch began, made no event: the download looks once (#438).
+    void closeMounts.ready.then(() => installWow.learn({ type: "mounts" }));
     try {
       watchSelection();
       await server.run(input);

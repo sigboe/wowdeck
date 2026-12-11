@@ -16,7 +16,7 @@ export interface Interaction {
   url: string;
   body?: unknown;
   status: number;
-  /** Parsed JSON (getJson/postJson) or raw text (getText); absent for an error status. */
+  /** Parsed JSON (getJson/postJson), raw text (getText) or base64 (getBytes); absent for an error status. */
   response?: unknown;
 }
 
@@ -87,6 +87,10 @@ export class ReplayNetwork extends NetworkClient {
 
   override async getText(url: string, options: RequestOptions = {}): Promise<string> {
     return this.#replay("GET", requestUrl(url, options.query), undefined) as string;
+  }
+
+  override async getBytes(url: string, options: RequestOptions = {}): Promise<Uint8Array> {
+    return Buffer.from(this.#replay("GET", requestUrl(url, options.query), undefined) as string, "base64");
   }
 
   override async headOk(url: string): Promise<"ok" | "failed" | "inconclusive"> {

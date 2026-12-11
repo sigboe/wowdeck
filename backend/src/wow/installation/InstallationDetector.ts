@@ -31,6 +31,12 @@ export interface DetectionOptions {
   homeDir: string;
   /** User-configured paths: may be a WoW root, a flavor dir, or a prefix root. */
   customPaths?: string[];
+  /**
+   * WoW folders a Battle.net shortcut installs into (Install WoW's
+   * downloads): searched like that shortcut's own folders, and what they
+   * hold is linked to it by the same rule.
+   */
+  shortcutFolders?: { appId: number; folder: string }[];
   scanSteam?: boolean;
   scanRemovableMedia?: boolean;
   /** Where removable drives mount (default: /run/media). */
@@ -414,6 +420,10 @@ export class InstallationDetector {
 
     // Steam proton prefixes
     if (this.options.scanSteam !== false) {
+      for (const { appId, folder } of this.options.shortcutFolders ?? []) {
+        const shortcut = shortcuts.find((candidate) => candidate.appId === appId);
+        addRoot(folder, "steam-shortcut", shortcut && isWowShortcut(shortcut) && shortcut.name ? [{ appId, name: shortcut.name }] : []);
+      }
       for (const shortcut of shortcuts) {
         for (const prefix of shortcutPrefixes(shortcut)) prefixes.add(prefix);
         for (const rawPath of [shortcut.exe, shortcut.startDir]) {

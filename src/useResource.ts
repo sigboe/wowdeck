@@ -15,7 +15,9 @@ export function useResource<T>(
     (listener: () => void) => resource.subscribe(key, listener),
     [resource, key],
   );
-  const snapshot = useSyncExternalStore(subscribe, () => resource.get(key));
+  const read = () => resource.get(key);
+  // The same snapshot for a static render (renderToStaticMarkup in tests).
+  const snapshot = useSyncExternalStore(subscribe, read, read);
   const refresh = useCallback(
     () => (key ? resource.refresh(key) : Promise.resolve()),
     [resource, key],

@@ -1,0 +1,12 @@
+== events: a listener on Decky's socket in Steam's SharedJSContext, kept in memory until read ==
+[17:34:56] listener added to DeckyBackend.ws (readyState 1)
+[17:35:17] FAIL Error: no CEF at http://localhost:18081/json: start the tunnel (README "Connect")
+[17:35:17]     at targets (file:///home/sigurdb/project/wowdeck-370/tools/deck-ui/cdp.mjs:11:11)
+[17:35:17]     at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+[17:35:17]     at async connect (file:///home/sigurdb/project/wowdeck-370/tools/deck-ui/cdp.mjs:29:35)
+[17:35:17]     at async evalIn (file:///home/sigurdb/project/wowdeck-370/tools/deck-ui/cdp.mjs:88:27)
+[17:35:17]     at async look (file:///tmp/opencode/wowdeck-370-kaptan/deck.mjs:124:37)
+[17:35:17]     at async Runner.action (file:///tmp/opencode/wowdeck-370-kaptan/deck.mjs:373:20)
+[17:35:17]     at async file:///tmp/opencode/wowdeck-370-kaptan/deck.mjs:818:17
+== events: read, then remove the listener ==
+[17:42:07] listener removed; 183 frames had been kept 

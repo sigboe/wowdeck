@@ -57,4 +57,24 @@ describe("client table", () => {
     const rows = WOW_CLIENTS.filter((client) => client.launch).map((client) => client.folder);
     expect(rows).toEqual(["_retail_", "_classic_", "_classic_era_", "_anniversary_", "_forever_"]);
   });
+  test("Install WoW can download exactly the five live clients, by patch product and version UID", () => {
+    const installable = WOW_CLIENTS.filter((client) => client.installable).map(({ folder, patchProduct, versionUid }) => ({
+      folder,
+      patchProduct,
+      versionUid,
+    }));
+    // Spike #366 (kaptan): `POST /install` took each of these uids, with
+    // Forever's files under the patch product `wowf`.
+    expect(installable).toEqual([
+      { folder: "_retail_", patchProduct: "wow", versionUid: "wow" },
+      { folder: "_classic_", patchProduct: "wow_classic", versionUid: "wow_classic" },
+      { folder: "_classic_era_", patchProduct: "wow_classic_era", versionUid: "wow_classic_era" },
+      { folder: "_anniversary_", patchProduct: "wow_anniversary", versionUid: "wow_anniversary" },
+      { folder: "_forever_", patchProduct: "wowf", versionUid: "wow_forever" },
+    ]);
+    for (const client of WOW_CLIENTS.filter((c) => !c.installable)) {
+      expect(client.patchProduct, client.folder).toBeUndefined();
+      expect(client.versionUid, client.folder).toBeUndefined();
+    }
+  });
 });

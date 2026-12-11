@@ -1,0 +1,13 @@
+== e24-a.steps ==
+rpc install.agentStatus --full
+rpc install.agentStart '{"appId":3988958903}' --full --t=120000
+rpc install.agentStatus --full
+== e24-b.steps ==
+rpc install.form '{"versionUid":"wow_classic_era","folder":"/home/sigurdb/Games/World of Warcraft Classic Era"}' --full --t=100000
+== e24-c.steps ==
+rpc install.download '{"versionUid":"wow_classic_era","folder":"/home/sigurdb/Games/World of Warcraft Classic Era"}' --full --t=120000
+rpc install.download '{"versionUid":"wow_classic_era","folder":"/home/sigurdb/Games/World of Warcraft Classic Era"}' --full --t=60000
+== e24-e.steps ==
+rpc install.agentStop --full --t=60000
+rpc install.agentStatus --full
+rpc install.downloadState --full
