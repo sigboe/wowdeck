@@ -163,15 +163,26 @@ class DownloadRequestTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(method=method):
                 self.assertEqual(await self.request(method), {"staged": True})
 
+    async def test_agent_starts_and_stops_on_a_card_outlive_the_normal_request_deadline(self) -> None:
+        # ADR 0025: in a card's prefix the Agent helper takes minutes to start,
+        # and a cancel during a resume stops that start before it answers (#434).
+        # A pause's stop waits minutes for the Agent's last writes (#452).
+        for method in ("install.pause", "install.resume", "install.cancel"):
+            with self.subTest(method=method):
+                self.assertEqual(await self.request(method), {"staged": True})
+
     async def test_download_failure_still_reaches_the_caller(self) -> None:
         with self.assertRaises(main.BackendError) as raised:
             await self.request("system.updateStage", error=True)
         self.assertEqual(raised.exception.code, "download_failed")
 
     async def test_other_requests_keep_their_deadline(self) -> None:
-        with self.assertRaises(main.BackendError) as raised:
-            await self.request("system.getStatus")
-        self.assertEqual(raised.exception.code, "timeout")
+        # install.run answers before its Agent step, so it needs no Agent start's deadline.
+        for method in ("system.getStatus", "install.run"):
+            with self.subTest(method=method):
+                with self.assertRaises(main.BackendError) as raised:
+                    await self.request(method)
+                self.assertEqual(raised.exception.code, "timeout")
 
     async def test_engine_exit_ends_a_download_wait(self) -> None:
         with self.assertRaises(main.BackendError) as raised:

@@ -9,7 +9,9 @@
 import type { FoundInstallation, Installation, InstallationAvailability, InstallationPreferences } from "../../api/contracts";
 import type { RemovedInstallation, WowInstallation } from "../models";
 import type { StateStore } from "../storage/StateStore";
+import { type FolderMove, movedPath } from "../cards/FolderMove";
 import { InstallationUnavailableError, NotFoundError, ValidationError } from "../errors";
+import { join } from "node:path";
 import { isDirectory } from "../fs/safe-fs";
 import {
   getClientFullName,
@@ -183,7 +185,7 @@ export class InstallationService {
    * the list, leaving out removed ones; the whole list after.
    */
   async scan(homeDir: string): Promise<Installation[]> {
-    await this.#scan(homeDir, false);
+    await this.#scan(homeDir);
     return await this.listed();
   }
 
@@ -193,24 +195,87 @@ export class InstallationService {
    * deleted folder) stays removed. `restored` counts those brought back.
    */
   async find(homeDir: string): Promise<{ installations: Installation[]; restored: number }> {
-    const restored = await this.#scan(homeDir, true);
+    const restored = await this.#scan(homeDir, () => true);
     return { installations: await this.listed(), restored };
   }
 
-  async #scan(homeDir: string, restore: boolean): Promise<number> {
+  /**
+   * Install WoW downloaded a client into `folder` through Battle.net
+   * shortcut `appId`: remember the folder for that shortcut, so every scan
+   * from now on searches it and links what it holds to the shortcut, then
+   * run the automatic scan. A removed installation in `clientFolder` comes
+   * back: the player just installed it there, as adding its folder by hand
+   * would. Answers the installation in `clientFolder`, or null when
+   * detection doesn't recognise it. Detects into the same list as every
+   * scan, so a known installation is updated, never added twice.
+   */
+  async register(homeDir: string, download: { appId: number; folder: string; clientFolder: string }): Promise<Installation | null> {
+    const id = this.#idAt(normalizePath(join(download.folder, download.clientFolder)));
+    this.store.addInstallWowFolder({ appId: download.appId, folder: normalizePath(download.folder) });
+    await this.#scan(homeDir, (found) => found === id);
+    const installation = this.store.installations.find((i) => i.id === id);
+    return installation ? this.#wire(installation) : null;
+  }
+
+  /**
+   * Adopt (GLOSSARY) gave the card's WoW folder `folder` the Battle.net
+   * shortcut `appId`: remember the folder for that shortcut, as register
+   * does, so every scan links what it holds to the shortcut, then run the
+   * automatic scan. A removed installation there stays removed.
+   */
+  async link(homeDir: string, shortcut: { appId: number; folder: string }): Promise<void> {
+    this.store.addInstallWowFolder({ appId: shortcut.appId, folder: normalizePath(shortcut.folder) });
+    await this.#scan(homeDir);
+  }
+
+  /**
+   * A card at a new mount path (Cards.follow): every installation, kept or
+   * removed, in one of the `moves`' folders is at the new path from now on.
+   * It keeps its id, so its addon records, selection and links stay with
+   * it, and detection at the new path finds it, not a new one (#idAt).
+   */
+  move(moves: FolderMove[]): void {
+    const installations = this.store.installations.map((i) => ({ ...i, location: movedPath(i.location, moves) ?? i.location }));
+    const removed = this.store.removedInstallations.map((r) => ({ ...r, location: movedPath(r.location, moves) ?? r.location }));
+    this.store.setInstallations(installations, removed);
+  }
+
+  /**
+   * The id of the installation, kept or removed, at `location`. An
+   * installation's id comes from the path it was first found at; one that
+   * moved with its card keeps it at the new path.
+   */
+  #idAt(location: string): string {
+    const key = location.toLowerCase();
+    const known = [...this.store.installations, ...this.store.removedInstallations]
+      .find((i) => i.location.toLowerCase() === key);
+    return known?.id ?? installationIdFor(location);
+  }
+
+  /** Detect into the list; `restore` says which removed installations found come back. */
+  async #scan(homeDir: string, restore: (id: string) => boolean = () => false): Promise<number> {
     const detector = new InstallationDetector({
       homeDir,
       customPaths: this.store.settings.customWowPaths,
+      shortcutFolders: this.store.installWowFolders(),
       removableMediaRoot: this.probe.removableMedia,
     });
-    const found = await detector.detect();
+    const found = (await detector.detect()).map((f) => ({ ...f, id: this.#idAt(f.location) }));
     const removed = this.store.removedInstallations;
     const removedIds = new Set(removed.map((r) => r.id));
-    const restored = new Set(restore ? found.filter((f) => removedIds.has(f.id)).map((f) => f.id) : []);
+    const restored = new Set(found.filter((f) => removedIds.has(f.id) && restore(f.id)).map((f) => f.id));
     const kept = restorePreferences(found.filter((f) => !removedIds.has(f.id) || restored.has(f.id)), removed);
-    // Keep installations through an unmounted drive, but never keep stale shortcut links.
+    // Keep installations through an unmounted drive, but never keep stale
+    // shortcut links: one found takes the links found now, one reachable
+    // but not found loses its links, and an unavailable one keeps them, so
+    // its card's shortcut still reads "Insert card" (#431).
+    const foundIds = new Set(kept.map((f) => f.id));
+    const unavailable = new Set((await Promise.all(this.store.installations
+      .filter((i) => !foundIds.has(i.id))
+      .map(async (i) => (await this.availabilityOf(i)) === "available" ? null : i.id)))
+      .filter((id) => id !== null));
     this.store.setInstallations(
-      mergeInstallations(this.store.installations.map(i => ({ ...i, steamGames: [] })), kept,
+      mergeInstallations(this.store.installations.map((i) => unavailable.has(i.id) ? { ...i } : { ...i, steamGames: [] }), kept,
         (prior, current) => { prior.steamGames = current.steamGames ?? []; }),
       restored.size ? removed.filter((r) => !restored.has(r.id)) : undefined,
     );
@@ -280,6 +345,7 @@ export class InstallationService {
     for (const dir of await findFlavorDirs(normalized).catch(() => [] as string[])) {
       const installation = await createInstallationForFlavorDir(dir).catch(() => undefined);
       if (installation) {
+        installation.id = this.#idAt(installation.location);
         const saved = removed.find((entry) => entry.id === installation.id);
         found.push({
           gameType: getGameTypeForClientType(installation.clientType),
@@ -289,7 +355,7 @@ export class InstallationService {
     }
     // Custom layouts have no detectable flavor. Reuse the player's saved
     // game type only while the same folder still has WoW markers.
-    const custom = removed.find((entry) => entry.id === installationIdFor(normalized));
+    const custom = removed.find((entry) => entry.id === this.#idAt(normalized));
     if (!found.length && custom && await classifyFlavorDir(normalized).catch(() => "invalid") !== "invalid") {
       found.push({ gameType: getGameTypeForClientType(custom.clientType), displayName: custom.displayName });
     }
@@ -322,6 +388,7 @@ export class InstallationService {
         }
         const installation = await createInstallationForFlavorDir(dir);
         if (installation) {
+          installation.id = this.#idAt(installation.location);
           installation.source = "manual";
           created.push(installation);
         }
@@ -337,7 +404,7 @@ export class InstallationService {
       const label = normalized.replace(/\\/g, "/").split("/").pop() ?? normalized;
       created = [
         {
-          id: installationIdFor(normalized),
+          id: this.#idAt(normalized),
           clientType: opts.clientType,
           location: normalized,
           label,

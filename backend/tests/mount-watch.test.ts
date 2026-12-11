@@ -1,14 +1,14 @@
 /**
  * The mount watch (#377) on its own: which folders it watches, when it
- * calls back, and that it never polls. A fake directory watch and clock;
- * the folders are real temporary ones.
+ * calls back, and that it never polls. A fake directory watch, mount table
+ * and clock; the folders are real temporary ones.
  */
 
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { MOUNT_FOLLOW_UP_MS, MOUNT_SETTLE_MS, watchMounts, type WatchDirectory } from "../src/wow/installation/MountWatch";
+import { MOUNT_FOLLOW_UP_MS, MOUNT_SETTLE_MS, watchMounts, type WatchDirectory, type WatchMountTable } from "../src/wow/installation/MountWatch";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -29,11 +29,17 @@ function fixture() {
     watched.set(path, { change, fail });
     return { close: () => watched.delete(path) };
   };
+  const table = new Set<(target: string) => void>();
+  const watchMountTable: WatchMountTable = (change) => {
+    table.add(change);
+    return { close: () => table.delete(change) };
+  };
   let calls = 0;
   const media = join(root, "run", "media");
   const options = {
     root: media,
     watchDirectory,
+    watchMountTable,
     clock: {
       setTimeout: (task: Task, ms: number) => {
         tasks.set(task, now + ms);
@@ -45,6 +51,12 @@ function fixture() {
   return {
     media,
     watched,
+    /** Whether the mount table is followed now. */
+    followsTable: () => table.size > 0,
+    /** A file system mounted or unmounted at `target`, as findmnt --poll tells it. */
+    mountTable: (target: string) => {
+      for (const change of table) change(target);
+    },
     pending: () => tasks.size,
     calls: () => calls,
     start: (changed: () => void | Promise<void> = () => { calls++; }) => watchMounts(changed, options),
@@ -97,6 +109,36 @@ test("watches the media folder and each user folder in it, and calls back twice 
 
   close();
   expect(f.watched.size).toBe(0);
+});
+
+test("a mount that lands after its mount point is noticed through the mount table, whenever it lands (#448)", async () => {
+  const f = fixture();
+  mkdirSync(join(f.media, "deck"), { recursive: true });
+  const close = f.start();
+  await close.ready;
+  expect(f.followsTable()).toBe(true);
+
+  // The mount point appears; both checks find it empty, and the watch rests.
+  f.watched.get(join(f.media, "deck"))!.change("WoWCard");
+  await f.advance(MOUNT_SETTLE_MS + MOUNT_FOLLOW_UP_MS);
+  expect(f.calls()).toBe(2);
+  await f.advance(70_000);
+  expect(f.calls()).toBe(2);
+
+  // The drive lands 70 s later: the mount table tells, and the checks run again.
+  f.mountTable(join(f.media, "deck", "WoWCard"));
+  await f.advance(MOUNT_SETTLE_MS + MOUNT_FOLLOW_UP_MS);
+  expect(f.calls()).toBe(4);
+  expect(f.pending()).toBe(0);
+
+  // A mount outside the media folder, or of the media folder itself, is not a drive coming or going.
+  f.mountTable("/home");
+  f.mountTable(f.media);
+  await f.advance(600_000);
+  expect(f.calls()).toBe(4);
+
+  close();
+  expect(f.followsTable()).toBe(false);
 });
 
 test("with no media folder yet, waits for it through its parent and then watches it", async () => {
