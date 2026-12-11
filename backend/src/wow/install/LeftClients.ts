@@ -89,13 +89,18 @@ const LEFTOVERS: readonly string[] = ["libxell.dll", "WowClassic_loader.dll"].ma
  * How long an Agent start waits for the Agent to forget: asks or reads
  * FORGET_POLL_MS apart, FORGET_WAIT_MS in all. The operation it took up
  * again ended within ten seconds on kaptan, and a taken uninstall
- * completed within a second once it ran. An Agent call that never answers
- * (AgentHelper AGENT_CALL_MS) ends the wait. A card's start takes up to
- * AgentHelper CARD_START_MS: all three fit within the bridge's deadline
- * for a resume (main.py AGENT_START_TIMEOUT).
+ * completed within a second once it ran. DEVICE (#451, kaptan's WoWCard
+ * stick, 2026-12-11): an uninstall the Agent held behind its own update
+ * completed in the same start 17–61 s after that update, and the update
+ * ran 14–133 s into the start (at most 194 s in all). A stop between the
+ * update and the uninstall made the next start fail the client's new
+ * download with 5016, so the wait outlasts both. An Agent call that never
+ * answers (AgentHelper AGENT_CALL_MS) ends the wait. A card's start takes
+ * up to AgentHelper CARD_START_MS: all three fit within the bridge's
+ * deadline for a resume (main.py AGENT_START_TIMEOUT).
  */
 const FORGET_POLL_MS = 2000;
-export const FORGET_WAIT_MS = 50_000;
+export const FORGET_WAIT_MS = 240_000;
 const FORGET_POLLS = FORGET_WAIT_MS / FORGET_POLL_MS;
 
 /** The Agent's error codes for `/uninstall`: 2410 it has a job (spike #366), 2421 it holds no such client (spike #366, #435). */

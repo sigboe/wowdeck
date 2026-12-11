@@ -202,11 +202,19 @@ export interface FakeAgentOptions {
    * completes it ten seconds in (T3c). While it holds one, a new install of
    * any client answers state 0 and never begins (#447). "every start": the
    * next start holds it again instead (not seen on a device; for the
-   * engine's bound). `refills`: the resumed operation
+   * engine's bound). `behindUpdate` (DEVICE #451, kaptan's WoWCard stick,
+   * 2026-12-11): the Agent runs its own update `updateMs` after it answers
+   * (14–133 s seen) and completes an uninstall asked before it
+   * `completesMs` after the update (17–61 s). Stopped
+   * after its update with that uninstall still held, its next start
+   * validates its helper service (2110), completes the uninstall at once,
+   * and fails a new install of that client in that start with 5016.
+   * Stopped before its update, the next start completes it ten seconds in
+   * (T3c). `refills`: the resumed operation
    * writes into the client folder and Battle.net's shared root files before
    * it ends (T4a, q4).
    */
-  leftovers?: { uninstallDeferred?: boolean | "every start"; refills?: boolean };
+  leftovers?: { uninstallDeferred?: boolean | "every start"; behindUpdate?: { updateMs: number; completesMs: number }; refills?: boolean };
   /**
    * How long the Agent goes on writing after the helper ended it, before
    * its process and the helper's run end. DEVICE (#451, #452, kaptan
@@ -260,6 +268,12 @@ export class FakeAgent {
   readonly records = new Map<string, { gameDir: string; folder: string; uninstallHeld: boolean }>();
   /** Clients a new install of failed with 5016 in this run. */
   #blocked = new Set<string>();
+  /** When this run's own update runs (leftovers `behindUpdate`); null when it doesn't. */
+  #updateAt: number | null = null;
+  /** The run before was stopped after its update with an uninstall still held (leftovers `behindUpdate`). */
+  #validates = false;
+  /** Clients whose held uninstall this run completed at its start after such a stop: a new install of one fails with 5016 (#451). */
+  #completedHeld = new Set<string>();
   /** Until when this run clears the operation it took up again, and when it completes an uninstall held from before. */
   #resumedUntil = 0;
   #heldUninstallAt: number | null = null;
@@ -482,7 +496,7 @@ export class FakeAgent {
     if (method === "GET" && install && this.#downloads.has(install)) {
       if ([...this.records.values()].some((record) => record.uninstallHeld)) return heldUninstallAnswer(install);
       if (this.now < this.#resumedUntil) return leftoverAnswer("resumedOperationCanceling", install);
-      if (this.#blocked.has(install)) return leftoverAnswer("tactInstanceFailed", install);
+      if (this.#blocked.has(install) || this.#completedHeld.has(install)) return leftoverAnswer("tactInstanceFailed", install);
       return undefined;
     }
     if (method === "POST" && path === "/uninstall") {
@@ -492,7 +506,11 @@ export class FakeAgent {
       }
       const record = this.records.get(uid);
       if (!record) return leftoverAnswer("uninstallNotInstalled", uid);
-      if (this.options.leftovers!.uninstallDeferred) record.uninstallHeld = true;
+      const behind = this.options.leftovers!.behindUpdate;
+      if (behind && this.#updateAt !== null && this.now < this.#updateAt) {
+        record.uninstallHeld = true;
+        this.#heldUninstallAt = this.#updateAt + behind.completesMs;
+      } else if (this.options.leftovers!.uninstallDeferred) record.uninstallHeld = true;
       else this.#uninstalls.set(uid, 0);
       return leftoverAnswer("uninstallAccepted", uid);
     }
@@ -508,6 +526,14 @@ export class FakeAgent {
       return leftoverAnswer("uninstallStateGone", uninstall);
     }
     return undefined;
+  }
+
+  /** The Agent ends (leftovers `behindUpdate`): after its update, with an uninstall still held, its next start validates (#451). */
+  #ending(): void {
+    if (this.#updateAt === null || this.now < this.#updateAt) return;
+    this.#updateAt = null;
+    this.#settle();
+    if ([...this.records.values()].some((record) => record.uninstallHeld)) this.#validates = true;
   }
 
   /** What an uninstall did on kaptan (S6): the client's folder, records and rows go, two files of it stay. */
@@ -537,7 +563,17 @@ export class FakeAgent {
     this.#heldUninstallAt = null;
     this.#uninstalls.clear();
     this.#blocked.clear();
-    for (const record of this.records.values()) {
+    this.#completedHeld.clear();
+    const behind = this.options.leftovers!.behindUpdate;
+    this.#updateAt = behind ? answering + behind.updateMs : null;
+    const validates = this.#validates;
+    this.#validates = false;
+    for (const [uid, record] of this.records) {
+      if (record.uninstallHeld && validates) {
+        this.#uninstall(uid);
+        this.#completedHeld.add(uid);
+        continue;
+      }
       if (record.uninstallHeld) {
         if (this.options.leftovers!.uninstallDeferred !== "every start") this.#heldUninstallAt = answering + RESUMED_OPERATION_MS;
         continue;
@@ -616,6 +652,7 @@ export class FakeAgent {
         if (this.options.leftovers) this.#startWithLeftovers();
         return {
           terminate: () => {
+            this.#ending();
             this.#agentStartedAt = null;
           },
         };
@@ -644,6 +681,7 @@ export class FakeAgent {
     stop: async () => {
       this.options.onStop?.();
       this.stops++;
+      this.#ending();
       this.#agentStartedAt = null;
       if (this.#writingUntil !== null) this.killedWhileWriting = true;
       if (this.#helper || this.#writingUntil !== null) this.#finish({ status: "exited", code: 143 });
