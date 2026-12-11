@@ -104,6 +104,9 @@ the status tag and the glyph fallback; all fixed in the next build.
 
 ## 3. Install and engine (T6)
 
+The builds named in E-16 to E-73 are commits on PR #383's branch. Tag
+`pr383-history` keeps them.
+
 | ID | Pri | S | Steps | Expected |
 |---|---|---|---|---|
 | E-1 | P0 | S | Install the zip through Decky (or copy it and reload Decky). Open the QAM → WoWDeck | The plugin opens on My Addons; no "Engine is not running" |
