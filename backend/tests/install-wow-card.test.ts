@@ -232,15 +232,10 @@ describe("WoWDeck's marker on the card", () => {
   });
 
   test("the log never carries the marker, its card id or the card's paths (rule 8)", async () => {
-    const lines: string[] = [];
-    const original = console.error;
-    console.error = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
-    try {
+    const lines = await logged(async () => {
       const e = engine();
       await e.start();
-    } finally {
-      console.error = original;
-    }
+    });
 
     expect(lines.some((line) => line.includes("marker"))).toBe(true);
     for (const line of lines) {
@@ -433,6 +428,19 @@ describe("a card Battle.net's shortcut target (install.launcher with a card)", (
 });
 
 /** The engine with a card Battle.net already set up (APPID's prefix on CARD, its shortcut in Steam), and the fake Agent in it. */
+/** The engine's log lines (console.error) while `run` runs. */
+async function logged(run: () => Promise<void>): Promise<string[]> {
+  const lines: string[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
+  try {
+    await run();
+  } finally {
+    console.error = original;
+  }
+  return lines;
+}
+
 function agentEngine(options: FakeAgentOptions & { saved?: SavedDownload } = {}) {
   // The card as Install WoW left it: its Battle.net, W: drive and marker, and this machine's record of it.
   rmSync(CARD, { recursive: true, force: true });
@@ -569,22 +577,38 @@ describe("a client download in a card's Battle.net", () => {
 });
 
 describe("Cancel while the Agent still writes to the card (#452)", () => {
-  test("waits for the Agent to end by itself, never ends the prefix under it, and removes the partial client", async () => {
-    // DEVICE (#451, kaptan 2026-12-10): Agent.exe sat in fsync on the WoWCard stick for more than 122 s, and the cancel's kill damaged the game store.
+  // DEVICE (#451, kaptan 2026-12-10): Agent.exe sat in fsync on the WoWCard stick for more than 122 s, and the cancel's kill damaged the game store.
+  async function downloadingWhileTheAgentFlushes() {
     file(join(BATTLE_NET, "Battle.net Launcher.exe"));
     const e = agentEngine({ flushesForMs: 150_000 });
     expect(await e.install("wow")).toMatchObject({ ended: "started" });
     await e.until((event) => event.phase === "downloading");
-    const logged: string[] = [];
-    const consoleError = console.error;
-    console.error = (...args: unknown[]) => void logged.push(args.join(" "));
+    return e;
+  }
 
-    const cancelled = await e.call("install.cancel").finally(() => (console.error = consoleError));
+  test("waits for the Agent to end by itself, never ends the prefix under it, and removes the partial client", async () => {
+    const e = await downloadingWhileTheAgentFlushes();
+    let cancelled: Awaited<ReturnType<typeof e.call>> | undefined;
 
-    expect(cancelled.result).toMatchObject({ download: { phase: "cancelled" } });
+    const lines = await logged(async () => void (cancelled = await e.call("install.cancel")));
+
+    expect(cancelled!.result).toMatchObject({ download: { phase: "cancelled" } });
     expect(e.agent.killedWhileWriting).toBe(false);
-    expect(logged.join("\n")).not.toContain("stop_failed");
+    expect(lines.join("\n")).not.toContain("stop_failed");
     expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(existsSync(join(WOW_FOLDER, "_retail_"))).toBe(false);
+  });
+
+  test("after a pause and a resume, as in E-71, neither stop ends the prefix under the Agent", async () => {
+    const e = await downloadingWhileTheAgentFlushes();
+    const lines = await logged(async () => {
+      expect((await e.call("install.pause")).error).toBeNull();
+      expect((await e.call("install.resume")).error).toBeNull();
+      expect((await e.call("install.cancel")).result).toMatchObject({ download: { phase: "cancelled" } });
+    });
+
+    expect(e.agent.killedWhileWriting).toBe(false);
+    expect(lines.join("\n")).not.toContain("stop_failed");
     expect(existsSync(join(WOW_FOLDER, "_retail_"))).toBe(false);
   });
 });

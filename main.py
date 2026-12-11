@@ -43,8 +43,8 @@ UNSUPPORTED_ARCHITECTURE = "unsupported_architecture"
 START_TIMEOUT = 10.0
 REQUEST_TIMEOUT = 120.0
 # Requests that start Blizzard's Agent helper and answer once it runs, or
-# wait on its stop. In a card's prefix (ADR 0025) every Wine process takes 60-70 s to start and the
-# Agent answered about 105 s after its start (spike #367), so the engine
+# wait on its stop. In a card's prefix (ADR 0025) every Wine process takes
+# 60-70 s to start and the Agent answered about 105 s after its start (spike #367), so the engine
 # waits up to 400 s for it (AgentHelper.ts, CARD_START_MS), and
 # install.resume then makes one Agent call of up to 100 s (AGENT_CALL_MS).
 # The engine bounds both itself; this deadline leaves 100 s over for the

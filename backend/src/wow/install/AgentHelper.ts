@@ -94,7 +94,7 @@ const STOP_POLLS = 20;
  * 2026-12-10). Ending the prefix before that killed it mid-write and
  * damaged the game store, so a card's stop waits up to 4 minutes for the
  * run to end by itself (#452). The bridge's deadlines for the requests
- * that wait on a stop allow for it (main.py AGENT_START_REQUESTS).
+ * that wait on a stop allow for it (main.py AGENT_START_TIMEOUT).
  */
 export const CARD_STOP_MS = 240_000;
 const CARD_STOP_POLLS = CARD_STOP_MS / POLL_MS;
@@ -312,13 +312,8 @@ export class AgentHelper {
    * ending.
    */
   async stop(): Promise<void> {
-    let waited = 0;
-    if (!this.#ended && (await this.#askToStop())) {
-      const polls = this.onCard ? CARD_STOP_POLLS : STOP_POLLS;
-      for (; waited < polls && !this.#ended; waited++) await this.deps.wait(POLL_MS);
-    }
-    // How long the asked run took to end, or the bound when the prefix was ended under it.
-    const askedMs = waited * POLL_MS;
+    let askedMs = 0;
+    if (!this.#ended && (await this.#askToStop())) askedMs = await this.#waitForEnd(this.onCard ? CARD_STOP_POLLS : STOP_POLLS);
     try {
       await this.shutDown();
     } catch (err) {
@@ -326,6 +321,13 @@ export class AgentHelper {
       throw err;
     }
     log({ agent: "stopped", askedMs });
+  }
+
+  /** Wait up to `polls` polls for the helper's run to end; answers how long it waited. */
+  async #waitForEnd(polls: number): Promise<number> {
+    let poll = 0;
+    for (; poll < polls && !this.#ended; poll++) await this.deps.wait(POLL_MS);
+    return poll * POLL_MS;
   }
 
   /** Put the stop request in the mailbox; false when it couldn't be written. */
@@ -344,7 +346,7 @@ export class AgentHelper {
   /** End everything in the prefix without asking the helper, wait for the run, and take the mailbox away. */
   async shutDown(): Promise<void> {
     await this.deps.runner.stop(this.compatData);
-    for (let poll = 0; poll < STOP_POLLS && !this.#ended; poll++) await this.deps.wait(POLL_MS);
+    await this.#waitForEnd(STOP_POLLS);
     const left = await this.deps.runner.processes(this.compatData);
     // A card pulled with the mailbox on it: nothing to take away, and the stop's outcome is what counts.
     await rm(this.mailbox, { recursive: true, force: true }).catch(() => {});
