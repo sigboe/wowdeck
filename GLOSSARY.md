@@ -617,6 +617,22 @@ at its next start, as after a cancel, so a later download of it starts. When
 the handoff kept the files, the Agent keeps the client too.
 _Avoid_: fallback, failed download
 
+**Agent store**:
+The files Blizzard's Agent keeps for itself in a Battle.net's prefix. Each
+Battle.net has its own, and the Agent builds it again when it is gone.
+_Avoid_: Agent cache, Agent data
+
+**Game store**:
+The game files a WoW folder keeps in its `Data` folder, shared by every WoW
+client in that folder.
+_Avoid_: CASC, game data, Data folder (in UI text)
+
+**Damaged store**:
+An Agent store or game store that Blizzard's Agent left half-written, because
+it was killed or its drive went away while it wrote. The Agent then refuses
+every new download into it, for every WoW client.
+_Avoid_: corrupt index, broken install, corrupted files
+
 **Patch product**:
 The name Blizzard's patch servers give a WoW client's files, for example
 `wowf` for Forever or `wow_classic_era` for Classic Era. Install WoW downloads
