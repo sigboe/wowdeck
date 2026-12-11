@@ -1,0 +1,17 @@
+{
+  "recordedAt": "2026-12-01",
+  "note": "Spike #366 on kaptan: the installer URL and the redirect it answered with. The real body (4 700 880 bytes, sha256 f4643a20…385bec6) is replaced by a 64-byte PE stub; no Blizzard binary is kept in the repository.",
+  "interactions": [
+    {
+      "url": "https://downloader.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live",
+      "status": 302,
+      "location": "/download/installer/win/1.0.69/Battle.net-Setup.exe"
+    },
+    {
+      "url": "https://downloader.battle.net/download/installer/win/1.0.69/Battle.net-Setup.exe",
+      "status": 200,
+      "contentType": "application/octet-stream",
+      "bodyBase64": "TVqQAAMAAAAEAAAA//8AALgAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAA=="
+    }
+  ]
+}

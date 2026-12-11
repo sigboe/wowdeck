@@ -1,0 +1,9 @@
+{
+  "recordedAt": "2026-12-01",
+  "note": "Spike #366 on kaptan (spike-kaptan/suspend.log 15:35:06 and products.sh): the Agent's answers to POST /uninstall {uid, run_compaction: true}. `refusedMidJob` came while wow_anniversary downloaded (its install operation was by then reported as an update), as recorded; the fake Agent puts the uid it is asked for in place of wow_anniversary. `notInstalled` came for each client that was never finalized (2421, presumably not installed).",
+  "refusedMidJob": {
+    "status": 200,
+    "body": "{\n  \"conflict_uri\": \"/update/wow_anniversary\",\n  \"error\": 2410,\n  \"error_details\": {\n    \"conflict_op\": \"update\",\n    \"conflict_uid\": \"wow_anniversary\",\n    \"requested_op\": \"uninstall\",\n    \"requested_uid\": \"wow_anniversary\"\n  }\n}"
+  },
+  "notInstalled": { "status": 200, "body": "{\"error\": 2421}" }
+}
