@@ -1,0 +1,14 @@
+{"t":"10:26:38.066","start":"/home/sigurdb/project/wowdeck-435/.scratch/kt/a1c.mjs"}
+{"t":"10:26:38.477","agentGet":"/install/wow_classic","answer":"401"}
+{"t":"10:26:38.784","agentGet":"/update/wow_classic","answer":"401"}
+{"t":"10:26:39.071","agentGet":"/install/wow_classic_era","answer":"401"}
+{"t":"10:26:39.358","agentGet":"/update/wow_classic_era","answer":"401"}
+{"t":"10:26:39.651","agentGet":"/install/wow_anniversary","answer":"401"}
+{"t":"10:26:39.946","agentGet":"/game/agent","answer":"401"}
+{"t":"10:26:43.737","start":"/home/sigurdb/project/wowdeck-435/.scratch/kt/a1c.mjs"}
+{"t":"10:26:44.040","agentGet":"/install/wow_classic","answer":"404 {}"}
+{"t":"10:26:44.340","agentGet":"/update/wow_classic","answer":"404 {}"}
+{"t":"10:26:44.636","agentGet":"/install/wow_classic_era","answer":"404 {}"}
+{"t":"10:26:44.923","agentGet":"/update/wow_classic_era","answer":"404 {}"}
+{"t":"10:26:45.220","agentGet":"/install/wow_anniversary","answer":"404 {}"}
+{"t":"10:26:45.516","agentGet":"/game/agent","answer":"200 { \"account_country\": \"\", \"active_config_key\": \"ba20bb605b4dd3cd1abce6e108cba576\", \"additional_tags\": [], \"allow_arm_emulation\": true, \"background_download_available\": false, \"background_download_complete\": false, \"background_download_progress\": 0.0, \"binaries\": { \"game\": { \"launch_arguments\": [], \"regex\": \"Agent\\\\.(%d)*\\\\\\\\Agent\\\\.exe\", \"relative_path\": \"Agent.exe\", \"switcher\": true } }, \"binary_launch_path\": \"\", \"binary_launch_path64\": \"\", \"branch\": \"\", \"current_version\": 9886, \"download_complete\": true, \"geo_ip_country\": \"\", \"install_dir\": \"C:/ProgramData/Battle.net/Agent\", \"installed\": true, \"installed_locales\": [], \"launch_arguments\": [], \"local_version\": \"2.42.1.9886\", \"opaque_produ"}

@@ -1,0 +1,147 @@
+[
+ {
+  "command": "/run/current-system/sw/bin/gamescope --backend headless -w 640 -h 480 -- /run/current-system/sw/bin/steam-run /home/sigurdb/.local/share/Steam/steamapps/common/SteamLinux",
+  "first_s": 0.0,
+  "last_s": 38.8
+ },
+ {
+  "command": "Xwayland :2 -rootless -core -terminate -listenfd 36 -listenfd 37 -displayfd 42 -noTouchPointerEmulation -force-xrandr-emulation",
+  "first_s": 1.0,
+  "last_s": 38.8
+ },
+ {
+  "command": "dbus-launch --autolaunch d83bdec2f7514a359c7db250cb977b8e --binary-syntax --close-stderr",
+  "first_s": 1.0,
+  "last_s": 41.9
+ },
+ {
+  "command": "/run/current-system/sw/bin/dbus-daemon --syslog-only --fork --print-pid 5 --print-address 7 --session",
+  "first_s": 1.0,
+  "last_s": 38.8
+ },
+ {
+  "command": "/nix/store/8p5hc6ncbiwvh19dcqkrzc1i44lzw7x5-gamescope-3.17.0/bin/gamescopereaper -- /run/current-system/sw/bin/steam-run /home/sigurdb/.local/share/Steam/steamapps/common",
+  "first_s": 1.0,
+  "last_s": 38.8
+ },
+ {
+  "command": "/nix/store/mvj6y8k3xs35cj7kq937xi44q4hl3r93-bubblewrap-0.12.0/bin/bwrap --dev-bind /dev /dev --proc /proc --chdir /home/sigurdb --die-with-parent --bind /nix /nix --tmpfs",
+  "first_s": 1.0,
+  "last_s": 38.8
+ },
+ {
+  "command": "/home/sigurdb/.local/share/Steam/steamapps/common/SteamLinuxRuntime_4/pressure-vessel/bin/pressure-vessel-wrap --env-if-host=PRESSURE_VESSEL_APP_LD_LIBRARY_PATH= --env-if",
+  "first_s": 1.0,
+  "last_s": 2.1
+ },
+ {
+  "command": "/home/sigurdb/.local/share/Steam/steamapps/common/SteamLinuxRuntime_4/pressure-vessel/libexec/steam-runtime-tools-0/i386-linux-gnu-capsule-capture-libs --remap-link-prefi",
+  "first_s": 2.1,
+  "last_s": 2.1
+ },
+ {
+  "command": "/home/sigurdb/.local/share/Steam/steamapps/common/SteamLinuxRuntime_4/pressure-vessel/libexec/steam-runtime-tools-0/srt-bwrap --args 24 /usr/lib/pressure-vessel/from-host",
+  "first_s": 3.1,
+  "last_s": 38.8
+ },
+ {
+  "command": "/nix/store/f071zdsvhigzjm4c4xk4chvpfmkl0cvd-at-spi2-core-2.60.6/libexec/at-spi-bus-launcher",
+  "first_s": 3.1,
+  "last_s": 38.8
+ },
+ {
+  "command": "dbus-daemon --config-file=/nix/store/f071zdsvhigzjm4c4xk4chvpfmkl0cvd-at-spi2-core-2.60.6/share/defaults/at-spi2/accessibility.conf --nofork --print-address 11 --address=",
+  "first_s": 3.1,
+  "last_s": 38.8
+ },
+ {
+  "command": "/usr/lib/pressure-vessel/from-host/libexec/steam-runtime-tools-0/pv-adverb --prefix=/usr/lib/pressure-vessel/from-host --generate-locales --fd 12 --regenerate-ld.so-cache",
+  "first_s": 3.1,
+  "last_s": 38.8
+ },
+ {
+  "command": "/bin/sh /usr/lib/pressure-vessel/from-host/libexec/steam-runtime-tools-0/pv-locale-gen --output-dir /tmp/pressure-vessel-locales-jI2Jmx --verbose",
+  "first_s": 3.1,
+  "last_s": 3.1
+ },
+ {
+  "command": "localedef -A  --no-archive -c -f UTF-8 -i en_US /tmp/pressure-vessel-locales-jI2Jmx/en_US.UTF-8",
+  "first_s": 3.1,
+  "last_s": 3.1
+ },
+ {
+  "command": "python3 /home/sigurdb/.local/share/Steam/steamapps/common/Proton - Experimental/proton run C:\\windows\\system32\\cscript.exe //nologo Z:\\home\\sigurdb\\.local\\share\\Steam\\ste",
+  "first_s": 4.1,
+  "last_s": 38.8
+ },
+ {
+  "command": "/home/sigurdb/.local/share/Steam/steamapps/common/Proton - Experimental/files/lib//wine/x86_64-unix/wine c:\\windows\\system32\\steam.exe C:\\windows\\system32\\cscript.exe //n",
+  "first_s": 4.1,
+  "last_s": 5.1
+ },
+ {
+  "command": "/home/sigurdb/.local/share/Steam/steamapps/common/Proton - Experimental/files/lib/wine/../../bin/wineserver",
+  "first_s": 4.1,
+  "last_s": 38.8
+ },
+ {
+  "command": "C:\\windows\\system32\\wineboot.exe --init",
+  "first_s": 4.1,
+  "last_s": 5.1
+ },
+ {
+  "command": "C:\\windows\\system32\\services.exe",
+  "first_s": 4.1,
+  "last_s": 38.8
+ },
+ {
+  "command": "C:\\windows\\system32\\winedevice.exe",
+  "first_s": 4.1,
+  "last_s": 38.8
+ },
+ {
+  "command": "C:\\windows\\system32\\plugplay.exe",
+  "first_s": 4.1,
+  "last_s": 38.8
+ },
+ {
+  "command": "C:\\windows\\system32\\svchost.exe -k LocalServiceNetworkRestricted",
+  "first_s": 5.1,
+  "last_s": 38.8
+ },
+ {
+  "command": "c:\\windows\\system32\\steam.exe C:\\windows\\system32\\cscript.exe //nologo Z:\\home\\sigurdb\\.local\\share\\Steam\\steamapps\\compatdata\\3988958903\\wowdeck-agent-e22\\agent-helper.j",
+  "first_s": 6.2,
+  "last_s": 38.8
+ },
+ {
+  "command": "C:\\windows\\system32\\cscript.exe //nologo Z:\\home\\sigurdb\\.local\\share\\Steam\\steamapps\\compatdata\\3988958903\\wowdeck-agent-e22\\agent-helper.js Z:\\home\\sigurdb\\.local\\share",
+  "first_s": 6.2,
+  "last_s": 38.8
+ },
+ {
+  "command": "C:\\windows\\system32\\conhost.exe --server 0x3c",
+  "first_s": 6.2,
+  "last_s": 38.8
+ },
+ {
+  "command": "C:\\windows\\system32\\explorer.exe /desktop",
+  "first_s": 6.2,
+  "last_s": 38.8
+ },
+ {
+  "command": "C:\\windows\\system32\\rpcss.exe",
+  "first_s": 6.2,
+  "last_s": 38.8
+ },
+ {
+  "command": "C:\\windows\\system32\\tabtip.exe",
+  "first_s": 6.2,
+  "last_s": 38.8
+ },
+ {
+  "command": "C:\\ProgramData\\Battle.net\\Agent\\Agent.9886\\Agent.exe --internalclienttools",
+  "first_s": 6.2,
+  "last_s": 38.8
+ }
+]

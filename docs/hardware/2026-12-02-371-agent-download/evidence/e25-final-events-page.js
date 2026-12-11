@@ -1,0 +1,1 @@
+JSON.stringify(window.__ev?{n:window.__ev.length,frames:window.__evFrames,shapes:window.__evShapes||{},sample:window.__evSample||null,offset:__OFFSET__,page:window.__ev.slice(__OFFSET__,__OFFSET__+__SIZE__)}:null)

@@ -1,0 +1,40 @@
+--- a/backend/src/wow/install/agent-helper.jscript
++++ b/backend/src/wow/install/agent-helper.jscript
+@@ -2,7 +2,11 @@
+ // as data; AgentHelper.ts writes it into the prefix's mailbox folder and
+ // starts it through the prefix runner, in a headless gamescope:
+ //
+-//   cscript.exe //nologo //E:JScript <mailbox>\agent-helper.js <mailbox>
++//   cscript.exe //nologo <mailbox>\agent-helper.js <mailbox>
++//
++// The .js ending is what selects JScript: Proton's Wine cscript takes the
++// engine from the file extension and exits at once on //E:JScript (E-22 on
++// kaptan).
+ //
+ // It starts Blizzard's Agent, takes the Agent's token from GET /agent (only
+ // a caller inside the prefix gets one; the host gets 401) and stays
+--- a/backend/src/wow/install/AgentHelper.ts
++++ b/backend/src/wow/install/AgentHelper.ts
+@@ -34,8 +34,8 @@
+ /** Beside the prefix, as Battle.net's setup keeps its installer (InstallWow). */
+ const MAILBOX = "wowdeck-agent";
+ const SCRIPT = "agent-helper.js";
+-/** Wine's own cscript; `//E:JScript` so the engine never depends on the file's extension. */
+-const CSCRIPT = ["C:\\windows\\system32\\cscript.exe", "//nologo", "//E:JScript"];
++/** Wine's own cscript. No `//E:JScript`: Proton's cscript exits at once on it, and takes the engine from SCRIPT's `.js` ending. */
++const CSCRIPT = ["C:\\windows\\system32\\cscript.exe", "//nologo"];
+ 
+ const POLL_MS = 250;
+ /**
+--- a/backend/tests/install-agent-helper.test.ts
++++ b/backend/tests/install-agent-helper.test.ts
+@@ -91,7 +91,8 @@
+     expect(e.agent.runs).toHaveLength(1);
+     const run = e.agent.runs[0]!;
+     expect(run).toMatchObject({ compatData: PREFIX, verb: "run", headless: true });
+-    expect(run.command.slice(0, 3)).toEqual(["C:\\windows\\system32\\cscript.exe", "//nologo", "//E:JScript"]);
++    expect(run.command.slice(0, 2)).toEqual(["C:\\windows\\system32\\cscript.exe", "//nologo"]);
++    expect(run.command[2]).toBe(`Z:${MAILBOX.replaceAll("/", "\\")}\\agent-helper.js`);
+     expect(run.command.at(-1)).toBe(`Z:${MAILBOX.replaceAll("/", "\\")}`);
+     expect(e.agent.started).toEqual(['"C:\\ProgramData\\Battle.net\\Agent\\Agent.9886\\Agent.exe" --internalclienttools']);
+   });

@@ -1,0 +1,1 @@
+(()=>{if(!window.__evL)return 'no listener';DeckyBackend.ws.removeEventListener('message',window.__evL);const n=window.__ev.length;delete window.__evL;delete window.__ev;delete window.__evFrames;return 'listener removed; '+n+' records had been kept'})()

@@ -1,0 +1,1 @@
+(()=>{if(!window.__evL)return 'no listener';DeckyBackend.ws.removeEventListener('message',window.__evL);const n=window.__ev.length,f=window.__evFrames,s=JSON.stringify(window.__evShapes||{});delete window.__evL;delete window.__ev;delete window.__evFrames;delete window.__evShapes;return 'listener removed; '+n+' records had been kept of '+f+' frames; other shapes: '+s})()

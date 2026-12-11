@@ -1,0 +1,205 @@
+[
+  {
+    "at": 1796220171483,
+    "event": "progress",
+    "appId": 4100449441,
+    "step": "prefix",
+    "status": "running"
+  },
+  {
+    "at": 1796220177706,
+    "event": "progress",
+    "appId": 4100449441,
+    "step": "prefix",
+    "status": "done"
+  },
+  {
+    "at": 1796220198237,
+    "event": "progress",
+    "appId": 3988958903,
+    "step": "shortcut",
+    "status": "running"
+  },
+  {
+    "at": 1796220198240,
+    "event": "progress",
+    "appId": 3988958903,
+    "step": "shortcut",
+    "status": "done"
+  },
+  {
+    "at": 1796220198241,
+    "event": "progress",
+    "appId": 3988958903,
+    "step": "prefix",
+    "status": "running"
+  },
+  {
+    "at": 1796220204687,
+    "event": "progress",
+    "appId": 3988958903,
+    "step": "prefix",
+    "status": "done"
+  },
+  {
+    "at": 1796220204688,
+    "event": "progress",
+    "appId": 3988958903,
+    "step": "installer",
+    "status": "running"
+  },
+  {
+    "at": 1796220205264,
+    "event": "progress",
+    "appId": 3988958903,
+    "step": "installer",
+    "status": "done"
+  },
+  {
+    "at": 1796220205265,
+    "event": "progress",
+    "appId": 3988958903,
+    "step": "setup",
+    "status": "running"
+  },
+  {
+    "at": 1796220286196,
+    "event": "progress",
+    "appId": 3988958903,
+    "step": "setup",
+    "status": "done"
+  },
+  {
+    "at": 1796220286198,
+    "event": "progress",
+    "appId": 3988958903,
+    "step": "stop",
+    "status": "running"
+  },
+  {
+    "at": 1796220289893,
+    "event": "progress",
+    "appId": 3988958903,
+    "step": "stop",
+    "status": "done"
+  },
+  {
+    "at": 1796220289899,
+    "event": "completed",
+    "appId": 3988958903,
+    "error": null
+  },
+  {
+    "at": 1796220306558,
+    "event": "progress",
+    "appId": 3252165759,
+    "step": "shortcut",
+    "status": "running"
+  },
+  {
+    "at": 1796220306561,
+    "event": "progress",
+    "appId": 3252165759,
+    "step": "shortcut",
+    "status": "done"
+  },
+  {
+    "at": 1796220306563,
+    "event": "progress",
+    "appId": 3252165759,
+    "step": "prefix",
+    "status": "running"
+  },
+  {
+    "at": 1796220306575,
+    "event": "progress",
+    "appId": 3252165759,
+    "step": "prefix",
+    "status": "failed"
+  },
+  {
+    "at": 1796220306593,
+    "event": "completed",
+    "appId": 3252165759,
+    "error": {
+      "code": "proton_missing",
+      "message": "Proton Experimental is not installed"
+    }
+  },
+  {
+    "at": 1796220340895,
+    "event": "progress",
+    "appId": 3220687197,
+    "step": "shortcut",
+    "status": "running"
+  },
+  {
+    "at": 1796220340897,
+    "event": "progress",
+    "appId": 3220687197,
+    "step": "shortcut",
+    "status": "done"
+  },
+  {
+    "at": 1796220340898,
+    "event": "progress",
+    "appId": 3220687197,
+    "step": "prefix",
+    "status": "running"
+  },
+  {
+    "at": 1796220347361,
+    "event": "progress",
+    "appId": 3220687197,
+    "step": "prefix",
+    "status": "done"
+  },
+  {
+    "at": 1796220347362,
+    "event": "progress",
+    "appId": 3220687197,
+    "step": "installer",
+    "status": "running"
+  },
+  {
+    "at": 1796220347819,
+    "event": "progress",
+    "appId": 3220687197,
+    "step": "installer",
+    "status": "done"
+  },
+  {
+    "at": 1796220347820,
+    "event": "progress",
+    "appId": 3220687197,
+    "step": "setup",
+    "status": "running"
+  },
+  {
+    "at": 1796220426600,
+    "event": "progress",
+    "appId": 3220687197,
+    "step": "setup",
+    "status": "done"
+  },
+  {
+    "at": 1796220426601,
+    "event": "progress",
+    "appId": 3220687197,
+    "step": "stop",
+    "status": "running"
+  },
+  {
+    "at": 1796220430293,
+    "event": "progress",
+    "appId": 3220687197,
+    "step": "stop",
+    "status": "done"
+  },
+  {
+    "at": 1796220430299,
+    "event": "completed",
+    "appId": 3220687197,
+    "error": null
+  }
+]

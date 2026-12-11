@@ -1,0 +1,45 @@
+== run C: install.download, then install.download again at once (the second should be refused) ==
+T0 17:34:57.827818379 just before run C
+[17:35:08] FAIL Error: no CEF at http://localhost:18081/json: start the tunnel (README "Connect")
+[17:35:08]     at targets (file:///home/sigurdb/project/wowdeck-370/tools/deck-ui/cdp.mjs:11:11)
+[17:35:08]     at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+[17:35:08]     at async connect (file:///home/sigurdb/project/wowdeck-370/tools/deck-ui/cdp.mjs:29:35)
+[17:35:08]     at async evalIn (file:///home/sigurdb/project/wowdeck-370/tools/deck-ui/cdp.mjs:88:27)
+[17:35:08]     at async look (file:///tmp/opencode/wowdeck-370-kaptan/deck.mjs:124:37)
+[17:35:08]     at async settled (file:///tmp/opencode/wowdeck-370-kaptan/deck.mjs:134:11)
+[17:35:08]     at async Runner.action (file:///tmp/opencode/wowdeck-370-kaptan/deck.mjs:375:35)
+[17:35:08]     at async file:///tmp/opencode/wowdeck-370-kaptan/deck.mjs:818:17
+run C exit 1 (1 is the expected outcome: the refused second call fails its step)
+the first install.download did not answer preparing
+2026-12-02 17:35:14.612994935 CET folder /home/sigurdb/Games/World of Warcraft Classic Era: exists; size: 322882526 bytes; files: 1512; top-level entries: 4
+  inode 11963174  mtime 2026-12-02 17:34:58.595235305 +0100
+drwxrwxr-x 1 sigurdb users  78 des.   2 17:34 .
+drwxr-xr-x 1 sigurdb users  92 des.   2 17:34 ..
+drwxrwxr-x 1 sigurdb users   0 des.   2 17:34 _classic_era_
+drwxrwxr-x 1 sigurdb users  34 des.   2 17:34 Data
+-rwxrwxr-x 1 sigurdb users   4 des.   2 17:34 Launcher.db
+-rwxrwxr-x 1 sigurdb users 229 des.   2 17:34 .product.db
+2026-12-02 17:35:15.895254856 CET pid=54054 ppid=50954 /run/current-system/sw/bin/gamescope --backend headless -w 640 -h 480 -- /run/current-system/sw/bin/steam-run /home/sigurdb/.local/share/Steam/steamapps/common/SteamLinuxRuntime_4/_v2-entry-point --verb=run -- /home/sigurdb/.local
+2026-12-02 17:35:15.913571064 CET pid=54061 ppid=1 Xwayland :2 -rootless -core -terminate -listenfd 36 -listenfd 38 -displayfd 42 -noTouchPointerEmulation -force-xrandr-emulation 
+2026-12-02 17:35:15.932188361 CET pid=54074 ppid=1 dbus-launch --autolaunch d83bdec2f7514a359c7db250cb977b8e --binary-syntax --close-stderr 
+2026-12-02 17:35:15.950331543 CET pid=54075 ppid=1 /run/current-system/sw/bin/dbus-daemon --syslog-only --fork --print-pid 5 --print-address 7 --session 
+2026-12-02 17:35:15.969647948 CET pid=54078 ppid=54054 /nix/store/8p5hc6ncbiwvh19dcqkrzc1i44lzw7x5-gamescope-3.17.0/bin/gamescopereaper -- /run/current-system/sw/bin/steam-run /home/sigurdb/.local/share/Steam/steamapps/common/SteamLinuxRuntime_4/_v2-entry-point --verb=run -- /home/sig
+2026-12-02 17:35:15.992590047 CET pid=54082 ppid=54078 /nix/store/mvj6y8k3xs35cj7kq937xi44q4hl3r93-bubblewrap-0.12.0/bin/bwrap --dev-bind /dev /dev --proc /proc --chdir /home/sigurdb --die-with-parent --bind /nix /nix --tmpfs /tmp --tmpfs /nix/store/pqyiidz5mi73wv5f91d48s9plcqyj5bz-gl
+2026-12-02 17:35:16.011048003 CET pid=54090 ppid=54082 /home/sigurdb/.local/share/Steam/steamapps/common/SteamLinuxRuntime_4/pressure-vessel/libexec/steam-runtime-tools-0/srt-bwrap --args 24 /usr/lib/pressure-vessel/from-host/libexec/steam-runtime-tools-0/pv-adverb --prefix=/usr/lib/p
+2026-12-02 17:35:16.028612394 CET pid=54232 ppid=1 /nix/store/f071zdsvhigzjm4c4xk4chvpfmkl0cvd-at-spi2-core-2.60.6/libexec/at-spi-bus-launcher 
+2026-12-02 17:35:16.047969025 CET pid=54238 ppid=54232 dbus-daemon --config-file=/nix/store/f071zdsvhigzjm4c4xk4chvpfmkl0cvd-at-spi2-core-2.60.6/share/defaults/at-spi2/accessibility.conf --nofork --print-address 11 --address=unix:path=/tmp/wowdeck-headless-GdQRdt/at-spi/bus_2 
+2026-12-02 17:35:16.066019292 CET pid=54239 ppid=54090 /usr/lib/pressure-vessel/from-host/libexec/steam-runtime-tools-0/pv-adverb --prefix=/usr/lib/pressure-vessel/from-host --generate-locales --fd 12 --regenerate-ld.so-cache /var/pressure-vessel/ldso --add-ld.so-path /usr/lib/pressur
+2026-12-02 17:35:16.084181440 CET pid=54282 ppid=54239 python3 /home/sigurdb/.local/share/Steam/steamapps/common/Proton - Experimental/proton run C:\windows\system32\cscript.exe //nologo Z:\home\sigurdb\.local\share\Steam\steamapps\compatdata\3988958903\wowdeck-agent\agent-helper.js Z
+2026-12-02 17:35:16.102057770 CET pid=54283 ppid=54282 c:\windows\system32\steam.exe C:\windows\system32\cscript.exe //nologo Z:\home\sigurdb\.local\share\Steam\steamapps\compatdata\3988958903\wowdeck-agent\agent-helper.js Z:\home\sigurdb\.local\share\Steam\steamapps\compatdata\398895
+2026-12-02 17:35:16.120226941 CET pid=54285 ppid=54239 /home/sigurdb/.local/share/Steam/steamapps/common/Proton - Experimental/files/lib/wine/../../bin/wineserver 
+2026-12-02 17:35:16.138151632 CET pid=54289 ppid=54239 C:\windows\system32\services.exe                                                                                                                                                                                                      
+2026-12-02 17:35:16.156569102 CET pid=54292 ppid=54239 C:\windows\system32\winedevice.exe                                                                                                                                                                                                    
+2026-12-02 17:35:16.174584293 CET pid=54302 ppid=54239 C:\windows\system32\plugplay.exe                                                                                                                                                                                                      
+2026-12-02 17:35:16.192644720 CET pid=54308 ppid=54239 C:\windows\system32\svchost.exe -k LocalServiceNetworkRestricted                                                                                                                                                                      
+2026-12-02 17:35:16.210989572 CET pid=54315 ppid=54239 C:\windows\system32\winedevice.exe                                                                                                                                                                                                    
+2026-12-02 17:35:16.230331244 CET pid=54332 ppid=54239 C:\windows\system32\cscript.exe //nologo Z:\home\sigurdb\.local\share\Steam\steamapps\compatdata\3988958903\wowdeck-agent\agent-helper.js Z:\home\sigurdb\.local\share\Steam\steamapps\compatdata\3988958903\wowdeck-agent            
+2026-12-02 17:35:16.249411413 CET pid=54334 ppid=54239 C:\windows\system32\conhost.exe --server 0x3c                                                                                                                                                                                         
+2026-12-02 17:35:16.266640803 CET pid=54336 ppid=54239 C:\windows\system32\explorer.exe /desktop                                                                                                                                                                                             
+2026-12-02 17:35:16.285399256 CET pid=54366 ppid=54239 C:\windows\system32\rpcss.exe                                                                                                                                                                                                         
+2026-12-02 17:35:16.303765499 CET pid=54380 ppid=54239 C:\windows\system32\tabtip.exe                                                                                                                                                                                                        
+2026-12-02 17:35:16.328321922 CET pid=54386 ppid=54239 C:\ProgramData\Battle.net\Agent\Agent.9886\Agent.exe --internalclienttools                                                                                                                                                            

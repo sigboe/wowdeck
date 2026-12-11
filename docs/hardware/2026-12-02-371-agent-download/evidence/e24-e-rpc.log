@@ -1,0 +1,18 @@
+== run E: agentStop (allowed now), status, downloadState ==
+[17:42:09] rpc install.agentStop --full --t=60000 → {"result":{"appId":null},"error":null} rpc install.agentStatus --full → {"result":{"agent":null},"error":null} rpc install.downloadState --full → {"download":{"appId":3988958903,"versionUid":"wow_classic_era","folder":"/home/sigurdb/Games/World of Warcraft Classic Era","phase":"finished","percent":100,"bytes":{"done":4401709011,"total":4401709011},"bytesPerSecond":0,"secondsLeft":null,"playable":true,"error":null}} 
+== after the stop ==
+2026-12-02 17:42:11.583419504 CET prefix processes: []
+2026-12-02 17:42:11.587191816 CET mailbox wowdeck-agent: gone
+WoW, Battle.net, Agent, cscript, wineserver, headless gamescope processes: []
+2026-12-02 17:42:11.609967513 CET folder /home/sigurdb/Games/World of Warcraft Classic Era: exists; size: 4809400247 bytes; files: 1899; top-level entries: 8
+  inode 11963174  mtime 2026-12-02 17:41:50.610571280 +0100
+drwxrwxr-x 1 sigurdb users     208 des.   2 17:41 .
+drwxr-xr-x 1 sigurdb users      92 des.   2 17:34 ..
+drwxr-xr-x 1 sigurdb users      68 des.   2 17:35 .battle.net
+-rw-r--r-- 1 sigurdb users     708 des.   2 17:35 .build.info
+drwxrwxr-x 1 sigurdb users     214 des.   2 17:35 _classic_era_
+drwxrwxr-x 1 sigurdb users      76 des.   2 17:35 Data
+-rw-r--r-- 1 sigurdb users       4 des.   2 17:41 Launcher.db
+-rw-r--r-- 1 sigurdb users       1 des.   2 17:41 .patch.result
+-rw-r--r-- 1 sigurdb users     475 des.   2 17:41 .product.db
+-rwxrwxr-x 1 sigurdb users 4865656 des.   2 17:35 World of Warcraft Launcher.exe

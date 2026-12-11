@@ -1,0 +1,544 @@
+== 435/0-baseline
+  utc: 2026-12-06T02:41:39Z  agent_session: 20261206T022750
+  prefix processes:
+  client folders:
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (1083 B) products: wow_classic_era, wow_classic, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable True complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /update/wow_classic by C:/windows/system32/cscript.exe pid 216
+== 435/1-started
+  utc: 2026-12-06T02:49:48Z  agent_session: 20261206T024935
+  prefix processes:
+    571169 steam.exe
+    571171 wineserver
+    571175 services.exe
+    571178 winedevice.exe
+    571188 plugplay.exe
+    571194 svchost.exe
+    571201 winedevice.exe
+    571218 cscript.exe
+    571220 conhost.exe
+    571224 explorer.exe
+    571252 rpcss.exe
+    571266 tabtip.exe
+    571273 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (1083 B) products: wow_classic_era, wow_classic, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: none
+== 435/1b-idle
+  utc: 2026-12-06T02:50:52Z  agent_session: 20261206T024935
+  prefix processes:
+    571169 steam.exe
+    571171 wineserver
+    571175 services.exe
+    571178 winedevice.exe
+    571188 plugplay.exe
+    571194 svchost.exe
+    571201 winedevice.exe
+    571218 cscript.exe
+    571220 conhost.exe
+    571224 explorer.exe
+    571252 rpcss.exe
+    571266 tabtip.exe
+    571273 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (1083 B) products: wow_classic_era, wow_classic, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: none
+== 435/2-download
+  utc: 2026-12-06T02:52:05Z  agent_session: 20261206T024935
+  prefix processes:
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (1266 B) products: wow_classic_era, wow_classic, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /install/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/c0-baseline
+  utc: 2026-12-06T09:17:12Z  agent_session: 20261206T024935
+  prefix processes:
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (1266 B) products: wow_classic_era, wow_classic, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /install/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/a1-started
+  utc: 2026-12-06T09:24:01Z  agent_session: 20261206T092326
+  prefix processes:
+    576263 steam.exe
+    576265 wineserver
+    576269 services.exe
+    576272 winedevice.exe
+    576282 plugplay.exe
+    576288 svchost.exe
+    576295 winedevice.exe
+    576312 cscript.exe
+    576314 conhost.exe
+    576316 explorer.exe
+    576346 rpcss.exe
+    576361 tabtip.exe
+    576368 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (1266 B) products: wow_classic_era, wow_classic, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: none
+== 435/v0-control-end
+  utc: 2026-12-06T09:27:11Z  agent_session: 20261206T092326
+  prefix processes:
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (1266 B) products: wow_classic_era, wow_classic, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /install/wow_classic, /update/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/v1-no-build-row-end
+  utc: 2026-12-06T09:29:12Z  agent_session: 20261206T092838
+  prefix processes:
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (1266 B) products: wow_classic_era, wow_classic, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /install/wow_classic by C:/windows/system32/cscript.exe pid 216
+== 435/v2-no-root-db-record-end
+  utc: 2026-12-06T09:32:21Z  agent_session: 20261206T093119
+  prefix processes:
+    581744 steam.exe
+    581746 wineserver
+    581750 services.exe
+    581753 winedevice.exe
+    581763 plugplay.exe
+    581769 svchost.exe
+    581776 winedevice.exe
+    581793 cscript.exe
+    581795 conhost.exe
+    581799 explorer.exe
+    581827 rpcss.exe
+    581840 tabtip.exe
+    581846 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 0 entries, 8,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /install/wow_classic, /update/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/v2-no-root-db-record-cancelled
+  utc: 2026-12-06T09:32:33Z  agent_session: 20261206T093119
+  prefix processes:
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /install/wow_classic, /update/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/v3-row-only-end
+  utc: 2026-12-06T09:35:11Z  agent_session: 20261206T093448
+  prefix processes:
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (1266 B) products: wow_classic_era, wow_classic, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: none
+== 435/t2-start
+  utc: 2026-12-06T09:37:09Z  agent_session: 20261206T093448
+  prefix processes:
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: none
+== 435/t2-row-only-end
+  utc: 2026-12-06T09:38:56Z  agent_session: 20261206T093835
+  prefix processes:
+    586720 steam.exe
+    586722 wineserver
+    586726 services.exe
+    586729 winedevice.exe
+    586739 plugplay.exe
+    586745 svchost.exe
+    586752 winedevice.exe
+    586769 cscript.exe
+    586771 conhost.exe
+    586775 explorer.exe
+    586803 rpcss.exe
+    586817 tabtip.exe
+    586824 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 0 entries, 8,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /install/wow_classic, /update/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/t2-row-only-cancelled
+  utc: 2026-12-06T09:39:12Z  agent_session: 20261206T093835
+  prefix processes:
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /install/wow_classic, /update/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/t3a-install-resumed
+  utc: 2026-12-06T09:41:43Z  agent_session: 20261206T094138
+  prefix processes:
+    589659 steam.exe
+    589661 wineserver
+    589665 services.exe
+    589668 winedevice.exe
+    589678 plugplay.exe
+    589684 svchost.exe
+    589691 winedevice.exe
+    589708 cscript.exe
+    589710 conhost.exe
+    589714 explorer.exe
+    589744 rpcss.exe
+    589755 tabtip.exe
+    589760 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 0 entries, 8,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /install/wow_classic, /update/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/t3a-install-after
+  utc: 2026-12-06T09:44:47Z  agent_session: 20261206T094138
+  prefix processes:
+    589659 steam.exe
+    589661 wineserver
+    589665 services.exe
+    589668 winedevice.exe
+    589678 plugplay.exe
+    589684 svchost.exe
+    589691 winedevice.exe
+    589708 cscript.exe
+    589710 conhost.exe
+    589714 explorer.exe
+    589744 rpcss.exe
+    589755 tabtip.exe
+    589760 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 0 entries, 8,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (1266 B) products: wow_classic_era, wow_classic, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /update/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/t3b-uninstall-resumed
+  utc: 2026-12-06T09:47:10Z  agent_session: 20261206T094705
+  prefix processes:
+    595082 steam.exe
+    595084 wineserver
+    595088 services.exe
+    595091 winedevice.exe
+    595101 plugplay.exe
+    595107 svchost.exe
+    595114 winedevice.exe
+    595131 cscript.exe
+    595133 conhost.exe
+    595135 explorer.exe
+    595166 rpcss.exe
+    595179 tabtip.exe
+    595186 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 0 entries, 8,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (1266 B) products: wow_classic_era, wow_classic, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /update/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/t3b-uninstall-after
+  utc: 2026-12-06T09:48:14Z  agent_session: 20261206T094705
+  prefix processes:
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 0 entries, 8,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313), wow_classic (eu 5.5.4.71317)
+  WoW .product.db (1266 B) products: wow_classic_era, wow_classic, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists True playable False complete False | version 5.5.4.71317 | progress 0.016983619519188413 bytes 0
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: /uninstall/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/t3c-uninstall-late-resumed
+  utc: 2026-12-06T09:50:29Z  agent_session: 20261206T095017
+  prefix processes:
+    598248 steam.exe
+    598250 wineserver
+    598254 services.exe
+    598257 winedevice.exe
+    598267 plugplay.exe
+    598273 svchost.exe
+    598280 winedevice.exe
+    598297 cscript.exe
+    598299 conhost.exe
+    598301 explorer.exe
+    598334 rpcss.exe
+    598345 tabtip.exe
+    598351 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: none
+== 435/t3c-uninstall-late-after
+  utc: 2026-12-06T09:52:30Z  agent_session: 20261206T095017
+  prefix processes:
+    598248 steam.exe
+    598250 wineserver
+    598254 services.exe
+    598257 winedevice.exe
+    598267 plugplay.exe
+    598273 svchost.exe
+    598280 winedevice.exe
+    598297 cscript.exe
+    598299 conhost.exe
+    598301 explorer.exe
+    598334 rpcss.exe
+    598345 tabtip.exe
+    598351 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: none
+== 435/t5-after-uninstall-end
+  utc: 2026-12-06T09:57:21Z  agent_session: 20261206T095422
+  prefix processes:
+    601660 steam.exe
+    601662 wineserver
+    601666 services.exe
+    601669 winedevice.exe
+    601679 plugplay.exe
+    601685 svchost.exe
+    601692 winedevice.exe
+    601709 cscript.exe
+    601711 conhost.exe
+    601713 explorer.exe
+    601745 rpcss.exe
+    601757 tabtip.exe
+    601762 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 6 entries, 233M
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (1051 B) products: wow_classic_era, wow_anniversary, wow_classic
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists False playable False complete False | version  | progress 0.0 bytes 0
+    stored operation: /install/wow_classic, /update/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/t5-after-uninstall-cancelled
+  utc: 2026-12-06T09:57:34Z  agent_session: 20261206T095422
+  prefix processes:
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (1051 B) products: wow_classic_era, wow_anniversary, wow_classic
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists False playable False complete False | version  | progress 0.0 bytes 0
+    stored operation: /install/wow_classic, /update/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/t4a-wait25-end
+  utc: 2026-12-06T10:00:21Z  agent_session: 20261206T095944
+  prefix processes:
+    604626 steam.exe
+    604628 wineserver
+    604632 services.exe
+    604635 winedevice.exe
+    604645 plugplay.exe
+    604651 svchost.exe
+    604658 winedevice.exe
+    604675 cscript.exe
+    604677 conhost.exe
+    604679 explorer.exe
+    604709 rpcss.exe
+    604723 tabtip.exe
+    604728 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 6 entries, 230M
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists False playable False complete False | version  | progress 0.010624899692456013 bytes 19833910086
+    stored operation: /install/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/t4a-wait25-cancelled
+  utc: 2026-12-06T10:00:45Z  agent_session: 20261206T095944
+  prefix processes:
+    604728 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 6 entries, 230M
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists False playable False complete False | version  | progress 0.010624899692456013 bytes 19833910086
+    stored operation: /install/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/s5-uninstall-during-resume-after
+  utc: 2026-12-06T10:31:51Z  agent_session: 20261206T103057
+  prefix processes:
+    627610 steam.exe
+    627612 wineserver
+    627616 services.exe
+    627619 winedevice.exe
+    627629 plugplay.exe
+    627635 svchost.exe
+    627642 winedevice.exe
+    627659 cscript.exe
+    627661 conhost.exe
+    627663 explorer.exe
+    627693 rpcss.exe
+    627706 tabtip.exe
+    627712 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 6 entries, 230M
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    wow_classic: path W:/World of Warcraft/_classic_ region eu | exists False playable False complete False | version  | progress 0.010624899692456013 bytes 19833910086
+    stored operation: /uninstall/wow_classic by C:/windows/system32/cscript.exe pid 212
+== 435/s6-resumed
+  utc: 2026-12-06T10:33:58Z  agent_session: 20261206T103354
+  prefix processes:
+    630829 steam.exe
+    630831 wineserver
+    630835 services.exe
+    630838 winedevice.exe
+    630848 plugplay.exe
+    630854 svchost.exe
+    630861 winedevice.exe
+    630878 cscript.exe
+    630880 conhost.exe
+    630882 explorer.exe
+    630912 rpcss.exe
+    630926 tabtip.exe
+    630932 Agent.exe
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 2 entries, 38M
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: none
+== 435/s6-after
+  utc: 2026-12-06T10:34:20Z  agent_session: 20261206T103354
+  prefix processes:
+  client folders:
+    _anniversary_: 0 entries, 4,0K
+    _classic_: 2 entries, 38M
+    _classic_era_: 7 entries, 276M
+  .build.info rows: wow_classic_era (eu 1.15.9.71313)
+  WoW .product.db (862 B) products: wow_classic_era, wow_anniversary
+  Agent product.db:
+    wow_classic_era: path W:/World of Warcraft/_classic_era_ region eu | exists True playable True complete True | version 1.15.9.71313 | progress 1.0 bytes 4280384581
+    wow_anniversary: path W:/World of Warcraft/_anniversary_ region us | exists True playable False complete False | version 2.5.6.71321 | progress 0.10273096209950838 bytes 0
+    stored operation: none

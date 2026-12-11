@@ -1,0 +1,4 @@
+== run A: status, start, status ==
+[17:34:44] rpc install.agentStatus --full → {"result":{"agent":null},"error":null}
+[17:34:51] rpc install.agentStart {"appId":3988958903} --full… → {"result":{"appId":3988958903},"error":null}
+[17:34:52] rpc install.agentStatus --full → {"result":{"agent":{"appId":3988958903,"version":"2.42.1.9886","region":"us","state":1004,"polls":0}},"error":null}

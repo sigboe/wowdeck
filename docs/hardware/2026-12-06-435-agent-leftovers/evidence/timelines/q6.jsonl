@@ -1,0 +1,24 @@
+{"t":"11:28:08.013","start":"/home/sigurdb/project/wowdeck-435/.scratch/kt/tryg.mjs"}
+{"t":"11:28:08.311","useBattleNet":{"appId":2559571446}}
+{"t":"11:28:15.614","agentStart":{"appId":2559571446},"ms":7426}
+{"t":"11:28:35.639","form":{"__error":{"code":"invalid_request","message":"Not an absolute folder"}},"ms":8}
+{"t":"11:28:35.646","download":{"__error":{"code":"invalid_request","message":"Not an absolute folder"}},"ms":7}
+{"t":"11:28:35.653","ms":7,"d":{"phase":"cancelled","pct":3.46,"pausedBy":null,"actions":{"pause":{"accepted":false,"reason":{"code":"no_download","message":"No WoW client download is running"}},"resume":{"accepted":false,"reason":{"code":"no_download","message":"No WoW client download is running"}},"cancel":{"accepted":false,"reason":{"code":"no_download","message":"No WoW client download is running"}}},"folder":"/home/sigurdb/Games/WoW-435"}}
+{"t":"11:28:35.663","snap":"q6-end","rc":1}
+{"t":"11:28:36.485","procs":[" 624596 wineserver      /home/sigurdb/.local/share/Steam/steamapps/common/Proton - Experimental/files/lib/wine/../../bin/wineserver"," 624695 Agent.exe       C:\\ProgramData\\Battle.net\\Agent\\Agent.9886\\Agent.exe --internalclienttools","wine-procs-done"]}
+{"t":"11:28:36.678","engineLog":["[2026-12-06 11:28:15,609][INFO]: [engine] {\"component\":\"install\",\"agent\":\"ready\"}"]}
+{"t":"11:28:52.212","start":"/home/sigurdb/project/wowdeck-435/.scratch/kt/tryg.mjs"}
+{"t":"11:28:52.516","useBattleNet":{"appId":2559571446}}
+{"t":"11:28:52.523","agentStart":{"appId":2559571446},"ms":127}
+{"t":"11:29:12.793","form":{"needsUpTo":11500000000,"estimating":true},"ms":260}
+{"t":"11:29:13.057","download":{"phase":"preparing","client":"wow_classic"},"ms":263}
+{"t":"11:29:13.064","ms":7,"d":{"phase":"preparing","pct":0,"pausedBy":null,"actions":{"pause":{"accepted":true,"reason":null},"resume":{"accepted":false,"reason":{"code":"not_paused","message":"It isn't paused"}},"cancel":{"accepted":true,"reason":null}},"folder":"/home/sigurdb/Games/WoW-435"}}
+{"t":"11:29:16.089","ms":3032,"d":{"phase":"downloading","pct":3.46,"pausedBy":null,"actions":{"pause":{"accepted":true,"reason":null},"resume":{"accepted":false,"reason":{"code":"not_paused","message":"It isn't paused"}},"cancel":{"accepted":true,"reason":null}},"folder":"/home/sigurdb/Games/WoW-435"}}
+{"t":"11:29:18.056","snap":"q6-end","rc":0}
+{"t":"11:29:18.822","procs":[" 624596 wineserver      /home/sigurdb/.local/share/Steam/steamapps/common/Proton - Experimental/files/lib/wine/../../bin/wineserver"," 624695 Agent.exe       C:\\ProgramData\\Battle.net\\Agent\\Agent.9886\\Agent.exe --internalclienttools","wine-procs-done"]}
+{"t":"11:29:19.007","engineLog":["[2026-12-06 11:29:12,788][INFO]: [engine] {\"component\":\"install\",\"form\":\"wow_classic\",\"needsUpTo\":11500000000,\"estimating\":true}","[2026-12-06 11:29:13,050][INFO]: [engine] {\"component\":\"install\",\"download\":\"preparing\",\"client\":\"wow_classic\"}","[2026-12-06 11:29:15,303][INFO]: [engine] {\"component\":\"install\",\"download\":\"downloading\",\"client\":\"wow_classic\"}"]}
+{"t":"11:29:21.364","cancel":{"phase":"cancelled"},"ms":2356}
+{"t":"11:29:21.371","ms":7,"d":{"phase":"cancelled","pct":3.46,"pausedBy":null,"actions":{"pause":{"accepted":false,"reason":{"code":"no_download","message":"No WoW client download is running"}},"resume":{"accepted":false,"reason":{"code":"no_download","message":"No WoW client download is running"}},"cancel":{"accepted":false,"reason":{"code":"no_download","message":"No WoW client download is running"}}},"folder":"/home/sigurdb/Games/WoW-435"}}
+{"t":"11:29:26.105","snap":"q6-cancelled","rc":0}
+{"t":"11:29:26.314","folder":"Data Launcher.db .patch.result .product.db"}
+{"t":"11:29:26.506","engineLog":["[2026-12-06 11:29:12,788][INFO]: [engine] {\"component\":\"install\",\"form\":\"wow_classic\",\"needsUpTo\":11500000000,\"estimating\":true}","[2026-12-06 11:29:13,050][INFO]: [engine] {\"component\":\"install\",\"download\":\"preparing\",\"client\":\"wow_classic\"}","[2026-12-06 11:29:15,303][INFO]: [engine] {\"component\":\"install\",\"download\":\"downloading\",\"client\":\"wow_classic\"}","[2026-12-06 11:29:19,010][INFO]: [engine] {\"component\":\"install\",\"download\":\"stopping\",\"client\":\"wow_classic\"}","[2026-12-06 11:29:21,311][INFO]: [engine] {\"component\":\"install\",\"agent\":\"stopped\"}","[2026-12-06 11:29:21,357][INFO]: [engine] {\"component\":\"install\",\"cleanup\":\"removed\",\"entries\":[\"_classic_\",\".battle.net\",\"World of Warcraft Launcher.exe\"]}","[2026-12-06 11:29:21,357][INFO]: [engine] {\"component\":\"install\",\"download\":\"cancelled\",\"client\":\"wow_classic\"}","[2026-12-06 11:29:21,358][INFO]: [engine] {\"component\":\"install\",\"cancel\":\"cancelled\",\"client\":\"wow_classic\"}"]}

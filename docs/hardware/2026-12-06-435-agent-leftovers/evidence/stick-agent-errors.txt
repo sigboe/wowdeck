@@ -1,0 +1,44 @@
+--- AgentErrors-20261205T201349.log
+[E 2026-12-05 20:13:53.0291] Failed to write aggregate title data to 'C:/ProgramData/Battle.net/Agent/aggregate.json'
+[E 2026-12-05 20:13:53.0388] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261205T202500.log
+--- AgentErrors-20261205T203458.log
+--- AgentErrors-20261205T211635.log
+[E 2026-12-05 21:16:39.0769] Failed to write aggregate title data to 'C:/ProgramData/Battle.net/Agent/aggregate.json'
+[E 2026-12-05 21:16:40.0555] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261205T223854.log
+[E 2026-12-05 22:38:58.0133] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261205T224056.log
+[E 2026-12-05 22:41:05.0477] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261205T225632.log
+--- AgentErrors-20261205T230108.log
+--- AgentErrors-20261205T230839.log
+--- AgentErrors-20261206T004937.log
+[E 2026-12-06 00:49:51.0896] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261206T022324.log
+--- AgentErrors-20261206T022750.log
+--- AgentErrors-20261206T024935.log
+[E 2026-12-06 02:51:51.0553] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261206T092326.log
+[E 2026-12-06 09:27:04.0911] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261206T092838.log
+[E 2026-12-06 09:28:57.0316] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261206T093119.log
+[E 2026-12-06 09:31:26.0892] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261206T093448.log
+[E 2026-12-06 09:34:56.0011] SizeEstimate: Failed to initialize the tact instance. Error(16) : container locked
+--- AgentErrors-20261206T093835.log
+[E 2026-12-06 09:38:42.0065] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261206T094138.log
+[E 2026-12-06 09:41:57.0470] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261206T094705.log
+--- AgentErrors-20261206T095017.log
+[E 2026-12-06 09:50:29.0396] Failed to write aggregate title data to 'C:/ProgramData/Battle.net/Agent/aggregate.json'
+--- AgentErrors-20261206T095422.log
+[E 2026-12-06 09:54:31.0187] Failed to write aggregate title data to 'C:/ProgramData/Battle.net/Agent/aggregate.json'
+[E 2026-12-06 09:54:34.0708] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261206T095944.log
+[E 2026-12-06 10:00:16.0661] SizeEstimate: Failed to initialize the tact instance. Error(2) : operation cancelled
+--- AgentErrors-20261206T103057.log
+--- AgentErrors-20261206T103354.log
+[E 2026-12-06 10:33:56.0189] Failed to write aggregate title data to 'C:/ProgramData/Battle.net/Agent/aggregate.json'
