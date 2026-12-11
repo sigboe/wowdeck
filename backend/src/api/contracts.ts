@@ -2065,7 +2065,7 @@ export interface MethodMap {
    * 15 s; in a card's prefix up to about 7 minutes, spike #367,
    * AgentHelper CARD_START_MS). The fresh Agent first forgets the clients
    * a cancel or a handoff removed from this Battle.net's WoW folders (`POST
-   * /uninstall`, #436; LeftClients), for at most 240 s more. An Agent that
+   * /uninstall`, #436; LeftClients), for at most 50 s more. An Agent that
    * still holds one is stopped and started once more, and asked again
    * (#447): it would answer the download with state 0. One that still
    * holds it after that ends the run "unstarted" with "forget_held", the
