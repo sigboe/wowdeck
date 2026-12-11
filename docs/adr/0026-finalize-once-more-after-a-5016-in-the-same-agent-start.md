@@ -1,75 +1,74 @@
-# Clear a damaged store only when nothing uses it
+# Finalize once more after a 5016, in the same Agent start
 
-Accepted 2026-12-11, for #451. Amended the same day: kaptan showed that a
-leftover temp file doesn't mark a damaged store, and that emptying `Data`
-clears the damage (last section).
+Accepted 2026-12-11, for #451. This replaces the first version of this ADR,
+"Clear a damaged store only when nothing uses it". Kaptan showed the store
+was never damaged.
 
-When Blizzard's Agent is killed, or its drive goes away, while it writes,
-it can leave its Agent store (`ProgramData/Battle.net/Agent/data/agent` in
-the prefix) or the WoW folder's game store (`Data`) damaged. From then on
-the Agent refuses every new download into that WoW folder, for every
-client. `GET /install/<uid>` answers state 1200 and error 5016, "Failed to
-initialize the tact instance". Starting again doesn't help, and neither does
-having the Agent forget the client. Kaptan hit this during E-71
-(2026-12-10), after a cancel during a resume ended in `stop_failed` and
-after the USB stick was forced out. Moving the Agent store aside and
-emptying the WoW folder by hand made installs work again. A card pulled
-mid-download can cause it.
+On the WoWCard stick, a new download sometimes failed a few seconds after
+its finalize. `GET /install/<uid>` answered state 1200 and error 5016,
+"Failed to initialize the tact instance", and the run ended in the handoff.
+It started after a pause, a resume and a cancel, and kept coming back on
+later tries.
 
-The handoff sends the player to Battle.net, which uses the same Agent and
-fails the same way. So WoWDeck repairs it itself.
+## What causes it
 
-WoWDeck recognises a damaged store by the Agent's answer, not by its files.
-The Agent keeps a `*tempfile.idx` in a store the whole time it writes, and
-a clean stop leaves one behind (kaptan, 2026-12-11), so that file marks
-nothing. Error 5016 has a second cause: leftover `.product.db` rows from a
-cancelled client (ADR 0022, #435). The forget step before the install form
-removes those. So only a 5016 on a new download, after a forget that
-completed or with no client to forget, counts as a damaged store.
+When a cancel leaves a client the Agent still holds, the next install run
+asks the Agent to forget it (`POST /uninstall`, ADR 0022). The Agent may hold
+that uninstall behind its own self-update, which runs 14–133 s into a start
+on the stick. It then completes the uninstall 17–61 s after the update. The
+forget step waits 50 s, then restarts the Agent (#447).
 
-Then WoWDeck stops the Agent and repairs:
+When that restart comes after the update has finished but before the
+uninstall has, the Agent's next start validates its helper service. Its
+log shows `validate_helper_service` and "Failed Install Handler - 2110".
+That start completes the held uninstall at once, and then answers the
+first finalize with 1200 and 5016.
 
-- It always removes the Agent store, which the Agent builds again (about
-  6 MB). The Agent records installed clients in `product.db`, outside it.
-- When no other client is in the WoW folder, it also empties `Data`.
-  Nothing in it is anyone's to keep, since a cancel or a handoff removed the
-  partial client it belonged to.
-- When another client is installed there, it never empties `Data`, because
-  that client plays from it.
+On 2026-12-11 a probe that drives the Agent directly reproduced this on
+kaptan, about 6 minutes a run. The Agent refused the finalize with 5016 in
+5 of 7 runs. In the other two, it validated and completed the uninstall the
+same way and still took the finalize. The same files in `Data` installed
+normally after four other sequences of Agent starts, so nothing in the store
+was damaged. Emptying `Data` only seemed to fix it because it reset the
+Agent's records.
 
-It then starts the Agent and the new download once more. A second 5016 ends
-in the handoff. With another client in the WoW folder, the handoff's message
-tells the player to run Scan and Repair on that client in Battle.net, then
-try again.
+## Decision
 
-A resume or an Agent recovery never gets this repair. It carries on the
-partial client stored in `Data`, and if the Agent refuses it, the download
-ends in the handoff that keeps the files.
+When the Agent answers a new download's install with 1200 and 5016 before
+its first progress, the engine waits 20 s, reads the client's install form
+again and finalizes once more, in the same Agent start. A second 5016 ends
+in the handoff, as before. A resume (`/update/<uid>`) never gets the retry.
 
-The player sees no prompt or new screen. The repair happens inside the
-download's start, and the engine logs it. When the Agent answers a
-progress state WoWDeck doesn't expect, the log line carries the Agent's
-`error` code.
+On the probe, after a 5016, a new form and finalize in the same start began
+the download in all 3 runs that tried it, once after 5 s and twice after
+20 s.
 
-We considered asking the player before emptying `Data`. With no other
-client there is nothing to choose, and a prompt would only stand between
-the player and a download that works. With another client, the choice
-would be to lose a playable game, and WoWDeck shouldn't offer that.
+## Considered
 
-Checked on kaptan on 2026-12-11, on the USB stick:
+- **Clear the store.** This ADR's first version removed the Agent store and
+  emptied `Data`. It treated the files as damaged when they weren't, and it
+  can't work with another client in the folder.
+- **Wait longer in the forget step.** A 240 s wait was tried and reverted.
+  In a start that validates its helper service, the Agent never completes a
+  held uninstall, so a device run waited 14 minutes and restarted anyway.
+- **Start the Agent once more after it completes a held uninstall.** Tried
+  and reverted. It worked on the probe, but it costs another Agent start on
+  the card (60–110 s). Two device runs tied it to slow finalizes and
+  `agent_unreachable`, though that verdict rested on three runs.
+- **Restart after the 5016, forget again and retry.** It also worked on the
+  probe, but it costs an extra start too.
 
-1. E-71's sequence reproduced the 5016: a pause, a resume, then a cancel
-   whose stop failed. The kernel showed the Agent blocked for over 2
-   minutes in `fsync`, so the stop gave up and the prefix kill landed
-   while the Agent still wrote (#452).
-2. Removing the Agent store didn't clear it, and neither did removing
-   `Data/wow_classic` as well. With `Data` emptied, the next download
-   started with no 5016. In this case the damage was in the game store.
-   WoWDeck still removes the Agent store as well, because the stick's
-   forced unmounts damaged one on 2026-12-10, and rebuilding it costs
-   nothing.
-3. After the Agent store was removed, the Agent built it again, and
-   `product.db` still listed the installed clients.
+The retry in the same start costs 20 s, and only when the Agent refuses.
 
-Not checked: whether Scan and Repair of an installed client clears a
-damaged game store it shares.
+## Consequences
+
+The forget step keeps its 50 s wait and its one restart, so the 5016 still
+happens on the card. The player sees the download stay in "Preparing" about
+20 s longer. The engine logs `"download":"finalize_again"` with the error
+code.
+
+E-73 checked the engine on kaptan on 2026-12-11, and 3 of 3 runs
+downloaded. Two met the 5016 and began after the retry, and one met no 5016.
+
+Not checked: why the Agent refuses the first finalize in that start. The
+retry relies on the refusal not happening again within the same start.
