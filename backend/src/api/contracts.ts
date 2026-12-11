@@ -2067,7 +2067,10 @@ export interface MethodMap {
    * a cancel or a handoff removed from this Battle.net's WoW folders (`POST
    * /uninstall`, #436; LeftClients), for at most 50 s more. An Agent that
    * still holds one is stopped and started once more, and asked again
-   * (#447): it would answer the download with state 0. One that still
+   * (#447): it would answer the download with state 0. When that start
+   * completes it, the Agent is stopped and started once more before the
+   * form: that start would answer the client's new download with 1200 and
+   * 5016 (#451). One that still
    * holds it after that ends the run "unstarted" with "forget_held", the
    * helper stopped and no download started. The engine
    * reads the client's install form for `folder` from `region`'s patch

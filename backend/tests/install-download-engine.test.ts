@@ -2450,7 +2450,8 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
       renameSync(AWAY, FOLDER);
       const after = engine({ agent: e.agent, saved: e.saved, leftClients });
       await after.restore();
-      await settled(emptied);
+      // The record is saved after the files go: wait for both.
+      await settled(() => emptied() && store[0]?.[0]?.filesLeft === undefined);
 
       expect(readdirSync(FOLDER)).toEqual([]);
       expect(store[0]).toEqual([{ appId: APPID, versionUid: "wow_classic_era", wowFolder: FOLDER, clientFolder: "_classic_era_", sharedExisted: [], agent: "left" }]);
@@ -2701,7 +2702,7 @@ describe("after a cancel or a handoff, nothing the Agent kept stops the next dow
     expect(e.events.slice(0, 3).map((event) => event.percent)).toEqual([0, 0, 0]);
   });
 
-  test("an Agent that holds the uninstall behind its own update: the run starts it once more, which completes it, and a download of another client goes on (#447)", async () => {
+  test("an Agent that holds the uninstall behind its own update: the run starts it once more, which completes it, then once more for the download (#451), and a download of another client goes on (#447)", async () => {
     const store: LeftClient[][] = [[]];
     const leftClients = { load: () => structuredClone(store[0]!), save: (clients: LeftClient[]) => void (store[0] = structuredClone(clients)) };
     const e = engine({ writesClient: true, leftovers: { uninstallDeferred: true }, leftClients });
@@ -2719,13 +2720,39 @@ describe("after a cancel or a handoff, nothing the Agent kept stops the next dow
     }));
     expect((await e.install("wow")).error).toBeNull();
 
-    expect(await forgot).toEqual({ starts: 2, kept: false, folder: false, record: ["forgot"] });
+    expect(await forgot).toEqual({ starts: 3, kept: false, folder: false, record: ["forgot"] });
     const log = logged.join("\n");
     expect(log).toContain('"forget":"restart","client":"wow_classic_era"');
     expect(log).toContain('"forget":"forgot","client":"wow_classic_era"');
     // Retail's recording never ends: downloading, not the handoff, is what the state 0 answers stopped.
     await e.until((event) => event.versionUid === "wow" && event.phase === "downloading");
     expect(e.events.filter((event) => event.versionUid === "wow" && event.phase === "handoff")).toEqual([]);
+    await e.cancel();
+  });
+
+  test("an Agent that completes a held uninstall at its second start fails a new download of that client in the same run (5016): the run starts it a third time, and the download goes on (#451)", async () => {
+    const store: LeftClient[][] = [[]];
+    const leftClients = { load: () => structuredClone(store[0]!), save: (clients: LeftClient[]) => void (store[0] = structuredClone(clients)) };
+    const e = engine({ writesClient: true, leftovers: { uninstallDeferred: true }, leftClients });
+    await e.install("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 5);
+    await e.cancel();
+    const starts = e.agent.started.length;
+    const events = e.events.length;
+
+    expect((await e.install("wow_classic_era")).error).toBeNull();
+
+    // until() also answers from events already seen: only this run's count.
+    const fresh = (event: InstallDownload) => e.events.indexOf(event) >= events;
+    const reached = await e.until((event) => fresh(event) && ((event.phase === "downloading" && event.percent > 5) || ended(event)));
+    expect(reached).toMatchObject({ phase: "downloading", error: null });
+    expect(e.events.slice(events).filter((event) => event.phase === "handoff")).toEqual([]);
+    expect(e.agent.started.length - starts).toBe(3);
+    const log = logged.join("\n");
+    expect(log).toContain('"forget":"restart","client":"wow_classic_era"');
+    expect(log).toContain('"forget":"forgot","client":"wow_classic_era"');
+    expect(log).toContain('"forget":"fresh"');
+    expect(log).not.toContain("progress state 1200");
     await e.cancel();
   });
 

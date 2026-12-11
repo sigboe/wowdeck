@@ -302,13 +302,26 @@ export class ClientDownloadRunner {
    * One that still holds a client then throws "forget_held" with the helper
    * stopped: the run starts no download, and the player's next Start asks
    * again.
+   *
+   * An Agent start that completed what the one before held is stopped and
+   * started once more before the form. DEVICE (#451, kaptan 2026-12-11):
+   * on the WoWCard stick, that start answered a new install of the client
+   * it had just forgotten with state 1200 and error 5016 (six times of six
+   * when it took the install at once), so the download ended in the
+   * handoff, and every later run went the same way. The start after it
+   * installed the client.
    */
   async startForgetting(appId: number, start: () => Promise<RunningAgent>, stop: () => Promise<void>): Promise<RunningAgent> {
     await this.#removeLeftFiles();
     await this.#left.check(appId);
     for (let starts = 1; ; starts++) {
       const { agent, held } = await this.#startAndForget(appId, start);
-      if (held.length === 0) return agent;
+      if (held.length === 0 && starts === 1) return agent;
+      if (held.length === 0) {
+        log({ forget: "fresh", appId });
+        await stop();
+        return (await this.#startAndForget(appId, start)).agent;
+      }
       const last = starts === FORGET_STARTS;
       for (const uid of held) log({ forget: last ? "held" : "restart", client: uid });
       await stop();
