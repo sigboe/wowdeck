@@ -48,6 +48,7 @@ import { STEAM_NO_TRANSFORM_SCROLL, useScrollBuffer } from "./components/ScrollB
 // Stores that hear engine events register with the router on import.
 import "./wtfSession";
 import "./steamUpdates";
+import "./checkProgress";
 import "./engineChanges";
 import { patchGamePage } from "./steamGamePage";
 import { steamLaunch } from "./steamLaunchActions";

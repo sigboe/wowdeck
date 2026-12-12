@@ -15,13 +15,14 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ### Changed
 
+- When a check for updates can't reach an addon source, the notification names the source and says why.
 - With no WoW yet, a Set up tab replaces My Addons and Get Addons, with Find WoW installations and Add WoW folder as rows like in Options.
 
 ### Fixed
 
 - A WoW installation on an SD card that's out shows Not inserted, keeps its addons and Steam games, and comes back with the card.
 - Removing a WoW installation takes WoWDeck off its games' Steam pages, tiles and Play without restarting Steam.
-- Check for updates in My Addons now checks every WoW installation, and WoW's Steam page, its tile and My Addons all show any check running.
+- Check for updates in My Addons now checks every WoW installation. My Addons, WoW's Steam page and its tile show any check running, and what a slow one is waiting on.
 
 ## [1.4.0] - 2026-11-29
 

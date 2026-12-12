@@ -66,6 +66,6 @@ export class UpdateToastGate {
       return none;
     }
 
-    return { toast: updateToastText(await this.updates.updateSummary()) };
+    return { toast: updateToastText((await this.updates.updateSummary()).installations) };
   }
 }

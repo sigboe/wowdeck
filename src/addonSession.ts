@@ -20,7 +20,7 @@ import {
 import { canQuickUpdate, type SessionActionId } from "./addonRow";
 import { resetBrowseSessionState } from "./browseSessionState";
 import { formatList } from "./search";
-import { plural } from "./text";
+import { checkFailureToast, plural } from "./text";
 import { isUnavailable } from "./installationAvailability";
 import { retryRecoveredToast, verifiedToast } from "./recovery";
 
@@ -559,14 +559,15 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       return "recovery";
     }
     try {
-      const { addons, failed } = await trackLoad(() =>
+      const { addons, failures } = await trackLoad(() =>
         rpc("addons.refresh", { installationId, ...(everyInstallation && { everyInstallation }) }),
       );
       if (installationId === store.get().selectedId) {
         store.patch({ addons });
       }
-      if (failed > 0) {
-        toast(`Couldn't check ${plural(failed, "addon")} for updates`, "Try again later");
+      if (failures.length > 0) {
+        // Which source, and why, in every installation the check covered (#398).
+        toast(...checkFailureToast(failures));
       }
     } catch (e) {
       if ((e as { code?: unknown } | null)?.code === "recovery_required") {

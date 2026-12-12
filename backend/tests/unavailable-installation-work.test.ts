@@ -328,7 +328,8 @@ describe("background work skips an unavailable installation", () => {
     expect(lines.filter((l) => l.includes("inst-A"))).toEqual([
       "[installations] A (inst-A) is unavailable (unavailable): its addon work is paused",
     ]);
-    expect(lines.filter((l) => l.includes("[check]"))).toEqual([]);
+    // Skipped, not failed: no check line for A (B's are its own, #398).
+    expect(lines.filter((l) => l.startsWith("[check] A:") || l.includes("update check failed"))).toEqual([]);
 
     f.putBack();
     const back = await logged(() => f.updates.checkAll({ autoUpdate: false }));
@@ -379,7 +380,7 @@ describe("background work skips an unavailable installation", () => {
   test("the update summary leaves it out", async () => {
     const f = await fixture("summary");
     f.takeOut();
-    expect(await f.updates.updateSummary()).toEqual([{ installationId: f.b.id, displayName: "B", updates: 1 }]);
+    expect((await f.updates.updateSummary()).installations).toEqual([{ installationId: f.b.id, displayName: "B", updates: 1 }]);
   });
 
   test("clearing the Roll back cache keeps its Roll back labels", async () => {

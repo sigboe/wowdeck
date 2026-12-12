@@ -6,6 +6,7 @@ import { steamUpdates } from "../steamUpdates";
 import { steamLaunchState } from "../steamLaunchActions";
 import { useResource } from "../useResource";
 import { gamePageBoxView } from "../gamePageBox";
+import { checkProgress } from "../checkProgress";
 import { STEAM_PAGE_BOX_CSS } from "../sharedStyles";
 import { BoxLine, SteamPageBox } from "./SteamPageBox";
 import type { AttachLaunch } from "../steamLaunchPatch";
@@ -94,12 +95,14 @@ function AddonBoxes({ appId }: { appId: number }) {
     steamUpdates.get,
   );
   const run = useSyncExternalStore(addonSession.subscribe, () => addonSession.get().updatingAll);
+  // Where a running check is, whichever surface started it (#398).
+  const progress = useSyncExternalStore(checkProgress.subscribe, () => checkProgress.get().line);
 
   useEffect(() => {
     steamUpdates.onSurfaceShown();
   }, []);
 
-  const view = gamePageBoxView({ summary, checking, checkedAt, now: Date.now(), run });
+  const view = gamePageBoxView({ summary, checking, checkedAt, now: Date.now(), run, progress });
   const act =
     view.action.label === "Update all"
       ? () => void addonSession.actions.updateAll("all")

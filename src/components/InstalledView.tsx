@@ -27,7 +27,7 @@ import {
   sortAddons,
   type AddonActionId,
 } from "../addonRow";
-import { updateAllRow } from "../text";
+import { checkProgressFacts, updateAllRow } from "../text";
 import { UpdateAllRow } from "./UpdateAllRow";
 import { STEAM, descriptionStyle } from "../steamTheme";
 import { MY_ADDONS_FIRST_ROW, QAM_VIEW } from "../qamState";
@@ -44,6 +44,8 @@ import { showChoiceMenu } from "./choiceMenu";
 import { openFindSourceModal } from "./FindSourceModal";
 import { openFilterAddonsModal } from "./FilterAddonsModal";
 import { channelTag } from "../releaseChannel";
+import { checkProgress } from "../checkProgress";
+import { FactLine } from "./FactLine";
 
 interface Props {
   addons: Addon[];
@@ -73,6 +75,8 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
   // Recovery required (#107): the engine refuses addon changes here, so they're off.
   const locked = recoveryNeededFor(state) !== null;
   const { settings } = useSyncExternalStore(settingsStore.subscribe, settingsStore.get);
+  // Where a running check is, whichever surface started it (#398): shown after 2 s.
+  const progress = useSyncExternalStore(checkProgress.subscribe, () => checkProgress.get().line);
   const showLibraries = !settings.hideLibraries;
   const showUnmanaged = !settings.hideUnmanaged;
 
@@ -222,6 +226,17 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
             </Focusable>
           )}
         </PanelSectionRow>
+        {progress && !updateRow && (
+          // Information only, so no focus stop (S40); wraps between facts (S33).
+          <PanelSectionRow>
+            <FactLine
+              facts={checkProgressFacts(progress).map((fact, i) =>
+                i === 0 ? `Checking ${fact}` : fact,
+              )}
+              style={{ ...descriptionStyle, margin: "0 0 4px" }}
+            />
+          </PanelSectionRow>
+        )}
         <div style={{ ...SEPARATOR, margin: "4px 0 0" }} />
 
         {visible.length === 0 && !loading && (

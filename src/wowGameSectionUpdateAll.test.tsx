@@ -30,6 +30,7 @@ afterEach(async () => {
 
 const summary = (updates: number) => ({
   installations: [{ installationId: "i1", displayName: "Retail", updates }],
+  failures: [],
 });
 const step = (done: number, total: number, addonName: string | null, failed = 0) =>
   ({ done, total, failed, addonName }) satisfies UpdateAllProgress;

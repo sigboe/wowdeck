@@ -2618,7 +2618,12 @@ export interface MethodMap {
    */
   "addons.refresh": {
     params: { installationId: string; everyInstallation?: boolean };
-    result: { addons: Addon[]; updated: number; failed: number };
+    /**
+     * `updated` and `failed` count this installation's addons; `failures`
+     * names each source that failed, and why, in every installation the
+     * check covered (#398).
+     */
+    result: { addons: Addon[]; updated: number; failed: number; failures: SourceCheckFailure[] };
   };
   "addons.search": {
     /** providerId: one source with `ProviderInfo.catalogSearch`; any other answers no results. */
@@ -2896,10 +2901,12 @@ export interface MethodMap {
    * Addon updates per installation, for the Steam game-page section
    * (BEYOND-05). `refresh` first asks the providers for every installation
    * (like updateAll {allInstallations}); without it, the last known state.
+   * `failures`: the sources that check couldn't ask, and why (#398); empty
+   * without `refresh`.
    */
   "addons.updateSummary": {
     params: { refresh?: boolean; manual?: boolean };
-    result: { installations: UpdateSummaryEntry[] };
+    result: { installations: UpdateSummaryEntry[]; failures: SourceCheckFailure[] };
   };
   /**
    * Fails when the state file can't be written: the engine then keeps the
@@ -3448,6 +3455,20 @@ export interface UpdateSummaryEntry {
   updates: number;
 }
 
+/**
+ * Why a source's update check failed (#398): no answer in time, HTTP 429,
+ * a 5xx answer, no connection (DNS, refused), or anything else.
+ */
+export type SourceCheckFailureReason = "timeout" | "rate_limited" | "server" | "offline" | "error";
+
+/** A source an update check couldn't ask in one installation: how many addons it left unchecked, and why. */
+export interface SourceCheckFailure {
+  installationId: string;
+  providerId: string;
+  addons: number;
+  reason: SourceCheckFailureReason;
+}
+
 export interface EventMap {
   /**
    * Cards with WoWDeck's marker this machine hasn't adopted are in, after a
@@ -3481,6 +3502,14 @@ export interface EventMap {
    * addons.updateSummary answer with what it found.
    */
   "addons.checking": { running: boolean; installationIds: string[] };
+  /**
+   * Where a running check pass is (#398), for the progress line: sent when
+   * it starts an installation, and when each source's call starts
+   * (`providerId`) and ends (null). One per call, never per addon.
+   * `elapsedMs` is the pass's running time when sent, so a surface that
+   * joins a pass late shows the right time.
+   */
+  "addons.checkProgress": { installationId: string; displayName: string; providerId: string | null; elapsedMs: number };
   /**
    * TradeSkillMaster state moved. `account` is the account's follows and
    * allowance when they changed, so viewers take it without reading the

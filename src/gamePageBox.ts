@@ -1,5 +1,6 @@
 import type { UpdateAllProgress } from "../backend/src/api/contracts";
-import { dayAndTime, plural, updateAllRow } from "./text";
+import type { CheckProgressLine } from "./checkProgress";
+import { checkProgressFacts, dayAndTime, plural, updateAllRow } from "./text";
 
 /**
  * What the WoW addons box on Steam's game page shows (#252), as data: the
@@ -43,6 +44,8 @@ export interface GamePageBoxInput {
   now: number;
   /** The addon session's Update all run, from either view. */
   run: { scope: "installation" | "all"; progress: UpdateAllProgress | null } | null;
+  /** Where a running check is, once it has run 2 seconds (checkProgress, #398); null or absent otherwise. */
+  progress?: CheckProgressLine | null;
 }
 
 const strong = (text: string): BoxText => ({ text, tone: "strong" });
@@ -72,7 +75,7 @@ function detail(
 }
 
 export function gamePageBoxView(input: GamePageBoxInput): GamePageBoxView {
-  const { summary, checking, checkedAt, now, run } = input;
+  const { summary, checking, checkedAt, now, run, progress } = input;
   const total = summary?.reduce((n, i) => n + i.updates, 0) ?? 0;
   const action: GamePageBoxAction =
     run || total > 0
@@ -93,7 +96,15 @@ export function gamePageBoxView(input: GamePageBoxInput): GamePageBoxView {
   }
   const line2 = summary ? detail(summary, checkedAt, now) : "Loading…";
   if (checking) {
-    return { spinner: true, line1: [plain("Checking for updates…")], line2, percent: null, action };
+    // A check that takes a while says where it is and for how long (#398).
+    const where = progress ? checkProgressFacts(progress).join(" · ") : null;
+    return {
+      spinner: true,
+      line1: [plain("Checking for updates…")],
+      line2: where ?? line2,
+      percent: null,
+      action,
+    };
   }
   const line1 =
     total > 0

@@ -84,7 +84,7 @@ test("picking a row selects it and switches Steam back to this Deck, leaving My 
     Apps: { SetStreamingClientForApp: (appId: number, id: unknown) => streaming.push([appId, id]) },
   };
   const fake = createFakeEngine({
-    "addons.updateSummary": { installations: [] },
+    "addons.updateSummary": { installations: [], failures: [] },
     "settings.get": {
       settings: {
         ...defaultSettings(),
@@ -158,7 +158,7 @@ test("while open, our rows follow the launch state but Steam's menu never update
   env.IS_REACT_ACT_ENVIRONMENT = true;
   let current = state;
   const fake = createFakeEngine({
-    "addons.updateSummary": { installations: [] },
+    "addons.updateSummary": { installations: [], failures: [] },
     "settings.get": {
       settings: {
         ...defaultSettings(),

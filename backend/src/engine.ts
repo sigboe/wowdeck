@@ -270,6 +270,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     autoUpdated: (result) => server.emit("addons.autoUpdated", { result }),
     updateAllProgress: (progress) => server.emit("addons.updateAllProgress", progress),
     checking: (state) => server.emit("addons.checking", state),
+    checkProgress: (progress) => server.emit("addons.checkProgress", progress),
   });
   const companionCoordinator = addonUpdates.companion;
   const updateToastGate = new UpdateToastGate(store, addonUpdates);

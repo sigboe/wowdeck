@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { FaCheck } from "react-icons/fa";
 import type { InstallStep, SetupProgress } from "../../backend/src/api/contracts";
 import { timeLeft } from "../installDownloadView";
+import { elapsedText } from "../text";
 import { STEAM, descriptionStyle } from "../steamTheme";
 import { RowGlyph } from "./RowGlyph";
 
@@ -17,12 +18,6 @@ export const SETUP_STEPS: [InstallStep, string][] = [
 
 const spinnerStyle = { width: "1em", display: "inline-block" };
 const checkStyle = { width: "16px", color: STEAM.positive };
-
-/** `seconds` as m:ss. */
-export function elapsedText(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
 
 /**
  * The current step's line: its own progress where the engine reads one

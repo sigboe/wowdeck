@@ -8,7 +8,7 @@
  * See docs/wowup-provenance.md.
  */
 
-import type { Addon, AddonOperation, InstallationRecoveryStatus, OperationResult } from "../../api/contracts";
+import type { Addon, AddonOperation, InstallationRecoveryStatus, OperationResult, SourceCheckFailure } from "../../api/contracts";
 import type { ArchiveMatch, ArchivePreview, RecoveryRetryResult, RecoveryVerifyResult } from "../../api/contracts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,6 +53,7 @@ import {
   takesOverRecord,
 } from "../tsm/TradeSkillMasterFolders";
 import { needsUpdate, updateStatus } from "./addonStatus";
+import { traceSourceCall } from "./sourceCall";
 import {
   WARNING_FOLDERS_MISSING,
   WARNING_NOT_ON_PROVIDER,
@@ -710,12 +711,18 @@ export class AddonService {
   /**
    * Ask the providers for the latest release of every managed addon in an
    * installation and record what they say. Run by the update check
-   * (AddonUpdates), after a scan.
+   * (AddonUpdates), after a scan. `onSource` hears each source's call start
+   * (its id) and end (null), for the check's progress (#398); each call is
+   * logged (traceSourceCall), and `failures` names every source that
+   * failed and why.
    */
-  async refreshMetadata(installation: WowInstallation): Promise<{ updated: number; failed: number }> {
+  async refreshMetadata(
+    installation: WowInstallation,
+    onSource?: (providerId: string | null) => void,
+  ): Promise<{ updated: number; failed: number; failures: SourceCheckFailure[] }> {
     return this.#gate.change(installation.id, async (records, installation) => {
       const managed = records.forInstallation(installation.id).filter((a) => !!a.providerName && !a.isIgnored);
-      let failed = 0;
+      const failures: SourceCheckFailure[] = [];
 
       const byProvider = new Map<string, AddonRecord[]>();
       for (const addon of managed) {
@@ -729,45 +736,55 @@ export class AddonService {
         if (!provider?.getAll) {
           continue;
         }
-        try {
-          const { searchResults, errors } = await provider.getAll(installation, addons.map((a) => a.externalId!));
-          const patches: { id: string; patch: AddonPatch }[] = [];
-          // Only a clean answer can say an addon is gone; a partial
-          // failure leaves every warning as it was.
-          if (errors.length === 0) {
-            const returned = new Set(searchResults.map((r) => r.externalId));
-            for (const addon of addons) {
-              if (!returned.has(addon.externalId!) && addon.warningType !== WARNING_FOLDERS_MISSING) {
-                patches.push({ id: addon.id, patch: { warningType: WARNING_NOT_ON_PROVIDER } });
-              }
-            }
-          }
-          for (const result of searchResults) {
-            const addon = addons.find((a) => a.externalId === result.externalId);
-            if (!addon) {
-              continue;
-            }
-            const file = updateCandidate(result.files, addon);
-            patches.push({
-              id: addon.id,
-              patch: {
-                ...releaseMetadata(addon, result.files, file),
-                downloadUrl: file?.downloadUrl ?? addon.downloadUrl,
-                releasedAt: file?.releaseDate ? new Date(file.releaseDate).getTime() : addon.releasedAt,
-                summary: result.summary ?? addon.summary,
-                thumbnailUrl: result.thumbnailUrl ?? addon.thumbnailUrl,
-                ...(addon.warningType === WARNING_NOT_ON_PROVIDER ? { warningType: undefined } : {}),
-              },
-            });
-          }
-          records.patchMany(patches);
-        } catch (err) {
-          failed += addons.length;
-          console.error(`[service] refresh failed for ${providerName}: ${String(err)}`);
+        onSource?.(providerName);
+        const answer = await traceSourceCall(installation.displayName, providerName, addons.length, () =>
+          provider.getAll!(installation, addons.map((a) => a.externalId!)),
+        );
+        onSource?.(null);
+        if (!answer.ok) {
+          failures.push({ installationId: installation.id, providerId: providerName, addons: addons.length, reason: answer.reason });
+          continue;
         }
+        const { searchResults, errors } = answer.value;
+        if (answer.partial) {
+          // Requests it couldn't answer: the addons it left out failed, at least one.
+          const unanswered = Math.max(1, addons.length - searchResults.length);
+          failures.push({ installationId: installation.id, providerId: providerName, addons: unanswered, reason: answer.partial });
+        }
+        const patches: { id: string; patch: AddonPatch }[] = [];
+        // Only a clean answer can say an addon is gone; a partial
+        // failure leaves every warning as it was.
+        if (errors.length === 0) {
+          const returned = new Set(searchResults.map((r) => r.externalId));
+          for (const addon of addons) {
+            if (!returned.has(addon.externalId!) && addon.warningType !== WARNING_FOLDERS_MISSING) {
+              patches.push({ id: addon.id, patch: { warningType: WARNING_NOT_ON_PROVIDER } });
+            }
+          }
+        }
+        for (const result of searchResults) {
+          const addon = addons.find((a) => a.externalId === result.externalId);
+          if (!addon) {
+            continue;
+          }
+          const file = updateCandidate(result.files, addon);
+          patches.push({
+            id: addon.id,
+            patch: {
+              ...releaseMetadata(addon, result.files, file),
+              downloadUrl: file?.downloadUrl ?? addon.downloadUrl,
+              releasedAt: file?.releaseDate ? new Date(file.releaseDate).getTime() : addon.releasedAt,
+              summary: result.summary ?? addon.summary,
+              thumbnailUrl: result.thumbnailUrl ?? addon.thumbnailUrl,
+              ...(addon.warningType === WARNING_NOT_ON_PROVIDER ? { warningType: undefined } : {}),
+            },
+          });
+        }
+        records.patchMany(patches);
       }
 
-      return { updated: managed.length - failed, failed };
+      const failed = failures.reduce((n, f) => n + f.addons, 0);
+      return { updated: managed.length - failed, failed, failures };
     });
   }
 

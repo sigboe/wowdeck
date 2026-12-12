@@ -33,6 +33,7 @@ beforeEach(() => {
     ({ left: 0, top: 0, width: 113, height: 170 }) as DOMRect;
   fake = createFakeEngine({
     "addons.updateSummary": {
+      failures: [],
       installations: [{ installationId: "r", displayName: "Retail", updates: 2 }],
     },
   });
