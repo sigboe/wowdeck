@@ -1,6 +1,6 @@
 /**
  * The update check's requests to the sources (#397): each attempt gets the
- * lookup deadline, however long the source asked to wait, and opens its own
+ * check's deadline, however long the source asked to wait, and opens its own
  * connection, so a check right after a wake that changed the network never
  * waits on a socket from before. Outside a check, requests keep their own
  * timeout and reuse connections. A real AddonService and AddonUpdates; a
@@ -13,6 +13,7 @@ import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addonService } from "./helpers/addon-service";
+import { AddonService } from "../src/wow/addons/AddonService";
 import { AddonUpdates } from "../src/wow/addons/AddonUpdates";
 import type { AddonRecord } from "../src/wow/addons/AddonRecords";
 import { AddonProvider } from "../src/wow/providers/addon-provider";
@@ -23,8 +24,8 @@ import { NetworkClient } from "../src/wow/net/network";
 import type { WowAddon, WowInstallation } from "../src/wow/models";
 import { WowClientType } from "../src/wow/types";
 
-/** The deadline the tests give a lookup, instead of the engine's 12 s. */
-const LOOKUP_MS = 200;
+/** The deadline the tests give a check request, instead of the engine's 12 s. */
+const DEADLINE_MS = 200;
 
 const roots: string[] = [];
 let server: Server;
@@ -85,9 +86,9 @@ class NetSource extends AddonProvider {
   }
 }
 
-/** "Classic Era" with one addon from `source`, the lookup deadline shortened to LOOKUP_MS. */
+/** "Classic Era" with one addon from `source`, the check requests' deadline shortened to DEADLINE_MS. */
 function stack(source = new NetSource()) {
-  const root = mkdtempSync(join(tmpdir(), "wowdeck-check-lookups-"));
+  const root = mkdtempSync(join(tmpdir(), "wowdeck-check-requests-"));
   roots.push(root);
   const location = join(root, "era", "_classic_era_");
   mkdirSync(join(location, "Interface", "AddOns"), { recursive: true });
@@ -110,11 +111,11 @@ function stack(source = new NetSource()) {
     addonsChanged: () => {},
     operationResult: () => {},
   });
-  service.lookupTimeoutMs = LOOKUP_MS;
+  service.checkRequestTimeoutMs = DEADLINE_MS;
   service.scanInstallation = async () => [];
   const updates = new AddonUpdates(service, registry, store, {});
   updates.companion.regenerate = async () => {};
-  return { updates, era };
+  return { updates, era, service };
 }
 
 let logs: string[];
@@ -127,14 +128,14 @@ afterEach(() => spy.mockRestore());
 
 const checkLines = () => logs.filter((l) => l.startsWith("[check]")).map((l) => l.replace(/\d+\.\d s/g, "_ s"));
 
-describe("the check's lookups (#397)", () => {
-  test("a connection that never answers is given up at the lookup deadline, and the retry's answer counts", async () => {
+describe("the check's requests (#397)", () => {
+  test("a connection that never answers is given up at the deadline, and the retry's answer counts", async () => {
     answers = ["hang", "ok"];
     const { updates, era } = stack();
     const started = performance.now();
     const answer = await updates.refresh(era);
     // One deadline and the 0.5 s backoff, not the client's 30 s default.
-    expect(performance.now() - started).toBeLessThan(LOOKUP_MS + 500 + 1000);
+    expect(performance.now() - started).toBeLessThan(DEADLINE_MS + 500 + 1000);
     expect(checkLines()).toEqual([
       "[check] Classic Era: WowUp Hub request, attempt 1 of 3, _ s, timeout, retrying",
       "[check] Classic Era: WowUp Hub request, attempt 2 of 3, _ s, ok",
@@ -155,12 +156,30 @@ describe("the check's lookups (#397)", () => {
     expect(connections).toBe(3);
   });
 
+  test("the folder scan's source requests get the same deadline and their own connections", async () => {
+    await new NetworkClient().getJson(url);
+    // The scan's first attempt never gets an answer; its retry and the source's call do.
+    answers = ["hang", "ok"];
+    const source = new NetSource();
+    source.scan = async () => {
+      await source.network.getJson(url);
+      return new Map();
+    };
+    const { updates, era, service } = stack(source);
+    service.scanInstallation = AddonService.prototype.scanInstallation.bind(service);
+    const started = performance.now();
+    await updates.refresh(era);
+    expect(performance.now() - started).toBeLessThan(DEADLINE_MS + 500 + 1000);
+    expect(requests).toBe(4);
+    expect(connections).toBe(4);
+  });
+
   test("a source that never answers costs three deadlines and the backoff, even when it asks to wait longer", async () => {
     answers = ["hang"];
     const { updates, era } = stack(new NetSource(30_000));
     const started = performance.now();
     const answer = await updates.refresh(era);
-    expect(performance.now() - started).toBeLessThan(3 * LOOKUP_MS + 500 + 1000 + 1000);
+    expect(performance.now() - started).toBeLessThan(3 * DEADLINE_MS + 500 + 1000 + 1000);
     expect(requests).toBe(3);
     expect(answer.failures).toEqual([{ installationId: "era", providerId: "WowUpHub", addons: 1, reason: "timeout" }]);
   });
@@ -174,7 +193,7 @@ describe("requests outside a check (#397)", () => {
     expect(connections).toBe(1);
     answers = ["hang"];
     const started = performance.now();
-    await expect(client.getJson(url, { timeoutMs: LOOKUP_MS * 3, retries: 0 })).rejects.toThrow("timed out after 600 ms");
-    expect(performance.now() - started).toBeGreaterThanOrEqual(LOOKUP_MS * 3 - 50);
+    await expect(client.getJson(url, { timeoutMs: DEADLINE_MS * 3, retries: 0 })).rejects.toThrow("timed out after 600 ms");
+    expect(performance.now() - started).toBeGreaterThanOrEqual(DEADLINE_MS * 3 - 50);
   });
 });

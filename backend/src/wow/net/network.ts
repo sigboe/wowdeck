@@ -3,7 +3,7 @@
 import { open, rename, rm } from "node:fs/promises";
 import { ProviderError } from "../errors";
 import { reportAttempt, type AttemptOutcome } from "./attempts";
-import { lookupDeadline } from "./lookups";
+import { checkRequestTimeoutMs } from "./checkRequests";
 
 export interface RequestOptions {
   headers?: Record<string, string>;
@@ -357,12 +357,13 @@ export class NetworkClient {
     body?: string,
   ): Promise<Response> {
     const controller = new AbortController();
-    // A lookup (lookups.ts) caps the deadline and never reuses a connection.
-    const deadline = lookupDeadline();
-    const timeoutMs = Math.min(options.timeoutMs ?? 30_000, deadline ?? Infinity);
+    // A check request (checkRequests.ts) gets the check's timeout at most
+    // and never reuses a connection.
+    const checkTimeoutMs = checkRequestTimeoutMs();
+    const timeoutMs = Math.min(options.timeoutMs ?? 30_000, checkTimeoutMs ?? Infinity);
     // Bun reads `keepalive` as connection reuse (default true): false opens
     // a connection for this request alone and closes it after the answer.
-    const reuse = deadline === undefined;
+    const reuse = checkTimeoutMs === undefined;
     let timedOut = false;
     const timeout = setTimeout(() => {
       timedOut = true;
