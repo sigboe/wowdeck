@@ -54,6 +54,7 @@ import {
 } from "../tsm/TradeSkillMasterFolders";
 import { needsUpdate, updateStatus } from "./addonStatus";
 import { traceSourceCall } from "./sourceCall";
+import { asCheckRequests, CHECK_REQUEST_TIMEOUT_MS } from "../net/checkRequests";
 import {
   WARNING_FOLDERS_MISSING,
   WARNING_NOT_ON_PROVIDER,
@@ -258,6 +259,8 @@ export class AddonService {
   readonly installations: InstallationService;
   /** Addon list export and import, WowUp-compatible (AddonListPortability). */
   readonly portability: AddonListPortability;
+  /** The attempt timeout of a check's requests to the sources (checkRequests.ts); tests shorten it. */
+  checkRequestTimeoutMs = CHECK_REQUEST_TIMEOUT_MS;
 
   constructor(
     store: StateStore,
@@ -285,7 +288,11 @@ export class AddonService {
 
   // ---- scanning ----
 
-  /** Full scan: folders, fingerprints, provider matching; reconciles records. */
+  /**
+   * Full scan: folders, fingerprints, provider matching; reconciles records.
+   * Run by the update check, so the sources' requests are check requests
+   * (checkRequests.ts).
+   */
   async scanInstallation(installation: WowInstallation): Promise<AddonRecord[]> {
     return this.#gate.change(installation.id, async (records, installation) => {
       await repairSharedFolders(records, installation);
@@ -302,7 +309,8 @@ export class AddonService {
           !isReservedFolder(f.name, provider.name, tradeSkillMasterUsable) &&
           !records.forInstallation(installation.id).some((r) => r.isIgnored && recordFolders(r).includes(f.name)));
         try {
-          for (const [folderName, match] of await provider.scan(installation, unmatched)) {
+          const found = await asCheckRequests(this.checkRequestTimeoutMs, () => provider.scan(installation, unmatched));
+          for (const [folderName, match] of found) {
             if (!matches.has(folderName)) {
               matches.set(folderName, match);
             }
@@ -714,7 +722,7 @@ export class AddonService {
    * (AddonUpdates), after a scan. `onSource` hears each source's call start
    * (its id) and end (null), for the check's progress (#398); each call is
    * logged (traceSourceCall), and `failures` names every source that
-   * failed and why.
+   * failed and why. The calls are check requests (checkRequests.ts).
    */
   async refreshMetadata(
     installation: WowInstallation,
@@ -738,7 +746,7 @@ export class AddonService {
         }
         onSource?.(providerName);
         const answer = await traceSourceCall(installation.displayName, providerName, addons.length, () =>
-          provider.getAll!(installation, addons.map((a) => a.externalId!)),
+          asCheckRequests(this.checkRequestTimeoutMs, () => provider.getAll!(installation, addons.map((a) => a.externalId!))),
         );
         onSource?.(null);
         if (!answer.ok) {
