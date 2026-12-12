@@ -108,6 +108,13 @@ describe("checking every installation (RF-11)", () => {
     expect(result).toEqual({ addons: [], updated: 3, failed: 1 });
   });
 
+  test("My Addons' Check for updates checks every installation, its own first, then auto-updates and lists it (#399)", async () => {
+    const { service, updates, calls } = recordingStack();
+    const result = await updates.refresh(service.installations.require("B"), true);
+    expect(calls).toEqual([...CHECK_B, ...CHECK_A, "autoUpdate", "list B"]);
+    expect(result).toEqual({ addons: [], updated: 0, failed: 0 });
+  });
+
   test("My Addons' refresh reports a failed check, after rewriting the companion data", async () => {
     const { service, updates, calls } = recordingStack();
     service.refreshMetadata = async () => {

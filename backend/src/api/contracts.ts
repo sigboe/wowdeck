@@ -2610,8 +2610,14 @@ export interface MethodMap {
     params: { installationId: string };
     result: { addons: Addon[]; unverified?: true };
   };
+  /**
+   * Check the installation, then list it. `everyInstallation`: My Addons'
+   * Check for updates (#399, owner 2026-12-07) checks every installation
+   * first, this one first, then runs automatic updates, as the Steam page's
+   * check does. The answer is still this installation's.
+   */
   "addons.refresh": {
-    params: { installationId: string };
+    params: { installationId: string; everyInstallation?: boolean };
     result: { addons: Addon[]; updated: number; failed: number };
   };
   "addons.search": {

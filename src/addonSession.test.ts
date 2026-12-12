@@ -199,7 +199,8 @@ describe("addon session: installations", () => {
     await session.reloadAll();
     await session.refreshFromProviders();
     expect(log).toContain('addons.list {"installationId":"i2"}');
-    expect(log).toContain('addons.refresh {"installationId":"i2"}');
+    // My Addons' Check for updates checks every installation, as the Steam page's does (#399).
+    expect(log).toContain('addons.refresh {"installationId":"i2","everyInstallation":true}');
   });
 
   test("with no installation the list is empty and the engine isn't asked for it", async () => {

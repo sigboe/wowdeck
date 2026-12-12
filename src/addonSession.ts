@@ -190,7 +190,11 @@ export interface AddonSession extends Pick<Store<AddonSessionState>, "get" | "su
   reloadInstallations(): Promise<void>;
   /** Re-read the active installation's addons (no provider calls). */
   reloadAddons(): Promise<void>;
-  /** Re-scan folders and ask the providers for new releases (the selected installation; see rescanInstallation). */
+  /**
+   * My Addons' Check for updates: re-scan folders and ask the providers for
+   * new releases in every installation, the selected one first, as the
+   * Steam page's check does (#399, owner 2026-12-07); see rescanInstallation.
+   */
   /** "unavailable": the folder is still out of reach, so only the installation list was read again. */
   refreshFromProviders(): Promise<"refreshed" | "recovery" | "unavailable">;
   reloadAll(): Promise<void>;
@@ -526,8 +530,9 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
   // folders; only addons.refresh asks the providers, so only it can find a
   // new update. A recovery-required installation is not asked: the engine
   // refuses refreshes there, and the stored list is what there is.
-  const rescanInstallation = async (
+  const rescan = async (
     installationId: string,
+    everyInstallation: boolean,
   ): Promise<"refreshed" | "recovery" | "unavailable"> => {
     if (!installationId) {
       return "refreshed";
@@ -554,7 +559,9 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       return "recovery";
     }
     try {
-      const { addons, failed } = await trackLoad(() => rpc("addons.refresh", { installationId }));
+      const { addons, failed } = await trackLoad(() =>
+        rpc("addons.refresh", { installationId, ...(everyInstallation && { everyInstallation }) }),
+      );
       if (installationId === store.get().selectedId) {
         store.patch({ addons });
       }
@@ -571,6 +578,8 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
     }
     return "refreshed";
   };
+
+  const rescanInstallation = (installationId: string) => rescan(installationId, false);
 
   const reloadAll = async () => {
     await reloadInstallations();
@@ -671,7 +680,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
         listChanged();
       }
     },
-    refreshFromProviders: () => rescanInstallation(store.get().selectedId ?? ""),
+    refreshFromProviders: () => rescan(store.get().selectedId ?? "", true),
     async updateInstallation(installationId, changes) {
       const { installation } = await rpc("installations.update", {
         installationId,

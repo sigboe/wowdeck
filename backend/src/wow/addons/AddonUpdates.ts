@@ -35,7 +35,7 @@ export interface AddonUpdatesEvents {
   autoUpdated?: (result: AutoUpdateResult) => void;
   /** How far an Update all run has got (addons.updateAllProgress). */
   updateAllProgress?: (progress: UpdateAllProgress) => void;
-  /** A check pass started or ended, with the counts after it (addons.checking, #399). */
+  /** A check pass started or ended (addons.checking, #399). */
   checking?: (state: EventMap["addons.checking"]) => void;
 }
 
@@ -80,9 +80,18 @@ export class AddonUpdates {
     return this.service.addonsFor(installation.id).filter((addon) => updateStatus(addon, this.registry).canUpdate);
   }
 
-  /** My Addons' refresh: check the installation, then list it (addons.refresh). */
-  async refresh(installation: WowInstallation): Promise<{ addons: Addon[]; updated: number; failed: number }> {
-    const outcome = (await this.#check([installation])).get(installation.id)!;
+  /**
+   * Check the installation, then list it (addons.refresh). With
+   * `everyInstallation` (My Addons' Check for updates, #399): every
+   * installation, this one first, then automatic updates, as the Steam
+   * page's check runs them. Without it (Options' Rescan): this one only.
+   */
+  async refresh(installation: WowInstallation, everyInstallation = false): Promise<{ addons: Addon[]; updated: number; failed: number }> {
+    const others = everyInstallation ? this.service.installations.list().filter((i) => i.id !== installation.id) : [];
+    const outcome = (await this.#check([installation, ...others])).get(installation.id)!;
+    if (everyInstallation) {
+      await this.autoUpdate();
+    }
     if ("error" in outcome) {
       throw outcome.error;
     }

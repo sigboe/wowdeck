@@ -42,9 +42,10 @@ export interface SteamUpdates {
   /**
    * The engine's addons.checking: a check pass started or ended, whichever
    * surface asked for it (the QAM's My Addons refresh, the daily check).
-   * Its end reads the new counts and counts as a check.
+   * Its end reads the new counts. It counts as a check only when it covered
+   * every installation the box lists: a card back checks only its own.
    */
-  checkingChanged(state: { running: boolean }): void;
+  checkingChanged(state: { running: boolean; installationIds: readonly string[] }): void;
   /**
    * What the band and the badge call when they appear: show the last known
    * counts at once, and check in the background when the option is on and the
@@ -107,15 +108,21 @@ export function createSteamUpdates(deps: SteamUpdatesDeps): SteamUpdates {
     subscribe: store.subscribe,
     loadSummary,
     checkNow,
-    checkingChanged({ running }) {
+    checkingChanged({ running, installationIds }) {
       engineChecking = running;
       if (running) {
         patch({ checking: true });
         return;
       }
-      lastCheckAt = deps.now();
-      patch({ checking: inFlight !== null, checkedAt: lastCheckAt });
-      void loadSummary();
+      const endedAt = deps.now();
+      patch({ checking: inFlight !== null });
+      void loadSummary().then(() => {
+        const { summary } = store.get();
+        if (summary?.every((entry) => installationIds.includes(entry.installationId))) {
+          lastCheckAt = Math.max(lastCheckAt, endedAt);
+          patch({ checkedAt: endedAt });
+        }
+      });
     },
     onSurfaceShown() {
       void loadSummary();
