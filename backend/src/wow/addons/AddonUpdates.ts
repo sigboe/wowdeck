@@ -16,7 +16,9 @@
  * provider metadata sync and updating one addon.
  */
 
-import type { Addon, AutoUpdateResult, OperationResult, UpdateAllProgress } from "../../api/contracts";
+import type { Addon, AutoUpdateResult, EventMap, OperationResult, UpdateAllProgress, UpdateSummaryEntry } from "../../api/contracts";
+
+export type { UpdateSummaryEntry };
 import { InstallationUnavailableError } from "../errors";
 import type { WowInstallation } from "../models";
 import { CompanionSyncCoordinator } from "../notifications/CompanionSync";
@@ -33,6 +35,8 @@ export interface AddonUpdatesEvents {
   autoUpdated?: (result: AutoUpdateResult) => void;
   /** How far an Update all run has got (addons.updateAllProgress). */
   updateAllProgress?: (progress: UpdateAllProgress) => void;
+  /** A check pass started or ended, with the counts after it (addons.checking, #399). */
+  checking?: (state: EventMap["addons.checking"]) => void;
 }
 
 export interface CheckOptions {
@@ -48,13 +52,6 @@ type CheckOutcome = { updated: number; failed: number } | { error: unknown };
 /** A check that skipped its installation because the folder couldn't be reached. */
 function skippedUnavailable(outcome: CheckOutcome): boolean {
   return "error" in outcome && outcome.error instanceof InstallationUnavailableError;
-}
-
-/** Updates waiting in one installation (Steam game-page section). */
-export interface UpdateSummaryEntry {
-  installationId: string;
-  displayName: string;
-  updates: number;
 }
 
 export class AddonUpdates {
@@ -170,6 +167,18 @@ export class AddonUpdates {
    * go on.
    */
   async #pass(installations: WowInstallation[]): Promise<Map<string, CheckOutcome>> {
+    // Every surface follows the pass, whichever one started it (#399).
+    const installationIds = installations.map((i) => i.id);
+    this.events.checking?.({ running: true, installationIds });
+    try {
+      return await this.#checkEach(installations);
+    } finally {
+      this.events.checking?.({ running: false, installationIds });
+    }
+  }
+
+  /** The pass's checks, one installation after another. */
+  async #checkEach(installations: WowInstallation[]): Promise<Map<string, CheckOutcome>> {
     const outcomes = new Map<string, CheckOutcome>();
     for (const installation of installations) {
       try {

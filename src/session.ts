@@ -29,6 +29,9 @@ engine.events.on("installations.changed", ({ installations }) =>
 engine.events.on("addons.updateAllProgress", (progress) =>
   addonSession.updateAllProgress(progress),
 );
+// A check pass any surface started (the Steam page, the daily check): the
+// refresh button spins and the list follows what it found (#399).
+engine.events.on("addons.checking", (state) => addonSession.checkingChanged(state));
 
 /**
  * The active installation's id, for a call made on its behalf (Get Addons,

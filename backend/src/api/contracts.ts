@@ -2893,7 +2893,7 @@ export interface MethodMap {
    */
   "addons.updateSummary": {
     params: { refresh?: boolean; manual?: boolean };
-    result: { installations: Array<{ installationId: string; displayName: string; updates: number }> };
+    result: { installations: UpdateSummaryEntry[] };
   };
   /**
    * Fails when the state file can't be written: the engine then keeps the
@@ -3435,6 +3435,13 @@ export type UpdateAllProgress = {
   addonName: string | null;
 };
 
+/** Updates waiting in one installation (addons.updateSummary). */
+export interface UpdateSummaryEntry {
+  installationId: string;
+  displayName: string;
+  updates: number;
+}
+
 export interface EventMap {
   /**
    * Cards with WoWDeck's marker this machine hasn't adopted are in, after a
@@ -3460,6 +3467,14 @@ export interface EventMap {
   "linkedGames.changed": LinkedGames;
   /** An automatic update ran and updated or failed something (WF-02). */
   "addons.autoUpdated": { result: AutoUpdateResult };
+  /**
+   * An update check pass (AddonUpdates) started or ended, whoever asked for
+   * it: My Addons' refresh, the Steam page's check, the daily check,
+   * installation discovery or a card coming back (#399). `installationIds`
+   * are the installations this pass checks. Once it ends, addons.list and
+   * addons.updateSummary answer with what it found.
+   */
+  "addons.checking": { running: boolean; installationIds: string[] };
   /**
    * TradeSkillMaster state moved. `account` is the account's follows and
    * allowance when they changed, so viewers take it without reading the

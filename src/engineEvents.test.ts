@@ -102,6 +102,23 @@ describe("engine events with the panel closed", () => {
     expect(fake.paramsOf("addons.list").length).toBe(before);
   });
 
+  test("a check pass reaches the Steam pages and My Addons (#399)", async () => {
+    await addonSession.reloadAll();
+    const summary = [{ installationId: "i1", displayName: "Retail", updates: 2 }];
+    fake.answers["addons.updateSummary"] = { installations: summary };
+    fake.emit({ event: "addons.checking", params: { running: true, installationIds: ["i1"] } });
+    expect(steamUpdates.get().checking).toBe(true);
+    expect(addonSession.get().checkingIds).toEqual(["i1"]);
+
+    const lists = fake.paramsOf("addons.list").length;
+    fake.emit({ event: "addons.checking", params: { running: false, installationIds: ["i1"] } });
+    await settle();
+    expect(steamUpdates.get()).toMatchObject({ checking: false, summary });
+    expect(steamUpdates.get().checkedAt).not.toBeNull();
+    expect(addonSession.get().checkingIds).toEqual([]);
+    expect(fake.paramsOf("addons.list").length).toBe(lists + 1);
+  });
+
   test("an automatic update says what it did and refreshes the Steam summary", async () => {
     const summary = [{ installationId: "i1", displayName: "Retail", updates: 0 }];
     fake.answers["addons.updateSummary"] = { installations: summary };

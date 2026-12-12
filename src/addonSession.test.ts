@@ -14,6 +14,7 @@ import {
   stateFileRecoveryFor,
   installedAddonFor,
   installationSwitchBlocked,
+  listRefreshing,
   isInstallPending,
   resultInstallLabel,
   resultTags,
@@ -768,6 +769,33 @@ describe("addon session: list reads", () => {
     session.setShowIgnored(true);
     expect(session.get().filter).toBe("dbm");
     expect(session.get().showIgnored).toBe(true);
+  });
+});
+
+// #399: a check the Steam page or the daily check started shows in My Addons too.
+describe("addon session: a check pass another surface started", () => {
+  test("covering the active installation spins the refresh, then reads the list it found", async () => {
+    const { session, log } = await harness({
+      "addons.list": { addons: [addon({ updateAvailable: true })] },
+    });
+    session.checkingChanged({ running: true, installationIds: ["i1", "i2"] });
+    expect(listRefreshing(session.get())).toBe(true);
+    expect(log).toEqual([]);
+
+    session.checkingChanged({ running: false, installationIds: ["i1", "i2"] });
+    await settle();
+    expect(listRefreshing(session.get())).toBe(false);
+    expect(log).toEqual(['addons.list {"installationId":"i1"}']);
+    expect(session.get().addons[0]?.updateAvailable).toBe(true);
+  });
+
+  test("covering only other installations leaves My Addons alone", async () => {
+    const { session, log } = await harness({ "addons.list": { addons: [addon()] } });
+    session.checkingChanged({ running: true, installationIds: ["i2"] });
+    expect(listRefreshing(session.get())).toBe(false);
+    session.checkingChanged({ running: false, installationIds: ["i2"] });
+    await settle();
+    expect(log).toEqual([]);
   });
 });
 

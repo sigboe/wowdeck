@@ -46,6 +46,11 @@ export interface AddonSessionState {
   addons: Addon[];
   /** Requests reading the list right now (list or provider refresh). */
   loads: number;
+  /**
+   * The installations the engine's running check pass covers, whichever
+   * surface started it (addons.checking, #399); empty with none running.
+   */
+  checkingIds: readonly string[];
   /** Find WoW survives tab changes and picker round-trips. */
   findingWow: boolean;
   findWowResult: string | null;
@@ -116,6 +121,17 @@ export function unavailableActive(state: AddonSessionState): Installation | null
   return active && isUnavailable(active) ? active : null;
 }
 
+/**
+ * My Addons' refresh shows busy: a list read is running, or a check pass
+ * that covers the active installation, also one the Steam page or the
+ * daily check started (#399).
+ */
+export function listRefreshing(state: AddonSessionState): boolean {
+  return (
+    state.loads > 0 || (state.selectedId !== null && state.checkingIds.includes(state.selectedId))
+  );
+}
+
 /** The active installation when it is recovery required, else null. */
 export function recoveryNeededFor(state: AddonSessionState): Installation | null {
   const id = state.selectedId;
@@ -162,6 +178,12 @@ export interface AddonSession extends Pick<Store<AddonSessionState>, "get" | "su
   installationsChanged(installations: Installation[]): void;
   /** The engine's addons.updateAllProgress; ignored with no Update all running. */
   updateAllProgress(progress: UpdateAllProgress): void;
+  /**
+   * The engine's addons.checking: a check pass started or ended, whichever
+   * surface asked for it. One that covered the active installation reads
+   * its list again when it ends, so updates it found show here too.
+   */
+  checkingChanged(state: { running: boolean; installationIds: readonly string[] }): void;
   setFilter(filter: string): void;
   setShowIgnored(showIgnored: boolean): void;
   /** Re-read the installations; the engine says which one is active. */
@@ -241,6 +263,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
     selectedId: null,
     addons: [],
     loads: 0,
+    checkingIds: [],
     findingWow: false,
     findWowResult: null,
     busy: {},
@@ -562,6 +585,19 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
   let removing = 0;
   let heldBack = false;
 
+  /** The engine changed the shown list: read it again, after the running actions and removals. */
+  const listChanged = () => {
+    if (removing > 0) {
+      heldBack = true;
+      return;
+    }
+    if (running > 0) {
+      reloadWanted = true;
+    } else {
+      void reloadAddons();
+    }
+  };
+
   return {
     get: store.get,
     subscribe: store.subscribe,
@@ -626,14 +662,13 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       if (addonIds.length > 0 && addonIds.every((id) => busy[id])) {
         return;
       }
-      if (removing > 0) {
-        heldBack = true;
-        return;
-      }
-      if (running > 0) {
-        reloadWanted = true;
-      } else {
-        void reloadAddons();
+      listChanged();
+    },
+    checkingChanged({ running: passRunning, installationIds }) {
+      store.patch({ checkingIds: passRunning ? installationIds : [] });
+      const { selectedId } = store.get();
+      if (!passRunning && selectedId !== null && installationIds.includes(selectedId)) {
+        listChanged();
       }
     },
     refreshFromProviders: () => rescanInstallation(store.get().selectedId ?? ""),

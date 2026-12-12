@@ -21,6 +21,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 - A WoW installation on an SD card that's out shows Not inserted, keeps its addons and Steam games, and comes back with the card.
 - Removing a WoW installation takes WoWDeck off its games' Steam pages, tiles and Play without restarting Steam.
+- WoW's Steam page and tile now show a check for updates started in My Addons, and My Addons shows one started on the page.
 
 ## [1.4.0] - 2026-11-29
 
