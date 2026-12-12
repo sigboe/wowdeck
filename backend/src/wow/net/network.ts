@@ -2,6 +2,7 @@
 
 import { open, rename, rm } from "node:fs/promises";
 import { ProviderError } from "../errors";
+import { reportAttempt, type AttemptOutcome } from "./attempts";
 
 export interface RequestOptions {
   headers?: Record<string, string>;
@@ -101,6 +102,27 @@ export class ResponseTooLargeError extends NetworkError {
     super(`response from ${redactUrl(url)} is larger than ${maxBytes} bytes`, undefined, url);
     this.name = "ResponseTooLargeError";
   }
+}
+
+/** No answer within RequestOptions.timeoutMs, headers or body. */
+export class RequestTimeoutError extends NetworkError {
+  constructor(timeoutMs: number, url: string) {
+    super(`request to ${redactUrl(url)} failed: timed out after ${timeoutMs} ms`, undefined, url);
+    this.name = "RequestTimeoutError";
+  }
+}
+
+/** How a failed attempt ended, for the trace (attempts.ts). */
+function failedOutcome(err: unknown): AttemptOutcome {
+  if (err instanceof RequestTimeoutError) {
+    return { kind: "timeout" };
+  }
+  if (err instanceof NetworkError && err.status !== undefined) {
+    return { kind: "http", status: err.status };
+  }
+  // The code only (ENOTFOUND, ConnectionRefused): a message may carry the URL.
+  const code = (err as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return typeof code === "string" && /^[A-Za-z_]+$/.test(code) ? { kind: "network", code } : { kind: "network" };
 }
 
 function buildUrl(url: string, query?: Record<string, string>): string {
@@ -281,10 +303,14 @@ export class NetworkClient {
       if (options.signal?.aborted) {
         throw new NetworkError(`${method} ${redactUrl(url)} aborted`, undefined, url);
       }
+      const started = performance.now();
+      const report = (outcome: AttemptOutcome, willRetry: boolean) =>
+        reportAttempt({ attempt: attempt + 1, of: retries + 1, durationMs: performance.now() - started, outcome, willRetry });
       try {
         const res = await this.fetchWithTimeout(target, options, method, options.body);
         const retryable = res.status >= 500 || res.status === 429;
         if (!retryable || attempt === retries) {
+          report(res.ok ? { kind: "ok" } : { kind: "http", status: res.status }, false);
           if (!res.ok && !options.returnErrors) {
             throw new NetworkError(
               `${method} ${redactUrl(url)} failed: HTTP ${res.status}`,
@@ -295,6 +321,7 @@ export class NetworkClient {
           }
           return res;
         }
+        report({ kind: "http", status: res.status }, true);
         lastError = new NetworkError(`${method} ${redactUrl(url)} transient HTTP ${res.status}`, res.status, url);
       } catch (err) {
         if (
@@ -303,10 +330,19 @@ export class NetworkClient {
         ) {
           throw err;
         }
+        if (err instanceof NetworkError && err.status !== undefined) {
+          // The final retryable answer, already reported above.
+          throw err;
+        }
+        const willRetry = attempt < retries && !options.signal?.aborted;
+        report(failedOutcome(err), willRetry);
         lastError = err;
       }
       if (options.signal?.aborted) {
         throw new NetworkError(`${method} ${redactUrl(url)} aborted`, undefined, url);
+      }
+      if (attempt === retries) {
+        break;
       }
       await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
     }
@@ -320,7 +356,12 @@ export class NetworkClient {
     body?: string,
   ): Promise<Response> {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 30_000);
+    const timeoutMs = options.timeoutMs ?? 30_000;
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
     // The caller's abort reaches the body too; the timeout stops at the headers.
     const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
     try {
@@ -346,7 +387,10 @@ export class NetworkClient {
       return new Response(buffer, { status: res.status, statusText: res.statusText, headers: res.headers });
     } catch (err) {
       if (err instanceof ResponseTooLargeError) throw err;
-      throw new NetworkError(`request to ${redactUrl(url)} failed: ${String(err)}`, undefined, url);
+      if (timedOut) throw new RequestTimeoutError(timeoutMs, url);
+      const wrapped = new NetworkError(`request to ${redactUrl(url)} failed: ${String(err)}`, undefined, url);
+      wrapped.cause = err;
+      throw wrapped;
     } finally {
       clearTimeout(timeout);
     }

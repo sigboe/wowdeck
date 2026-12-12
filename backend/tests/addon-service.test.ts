@@ -1350,14 +1350,14 @@ describe("update summary (BEYOND-05 Steam game page)", () => {
   test("counts updates per installation, refreshing first when asked", async () => {
     const f = localFixture("summary", [{ id: "780", name: "Sum", version: "1.0.0", releaseId: "s1", folders: ["Sum"] }]);
     await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "780", installation: f.installation });
-    expect(await f.updates.updateSummary()).toEqual([
+    expect((await f.updates.updateSummary()).installations).toEqual([
       { installationId: f.installation.id, displayName: "Retail", updates: 0 },
     ]);
     f.provider.catalog[0]!.version = "1.1.0";
     f.provider.catalog[0]!.releaseId = "s2";
-    expect((await f.updates.updateSummary())[0]!.updates).toBe(0); // not checked yet
+    expect((await f.updates.updateSummary()).installations[0]!.updates).toBe(0); // not checked yet
     await f.updates.checkAll();
-    expect((await f.updates.updateSummary())[0]!.updates).toBe(1);
+    expect((await f.updates.updateSummary()).installations[0]!.updates).toBe(1);
   });
 });
 

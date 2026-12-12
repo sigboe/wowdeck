@@ -45,7 +45,7 @@ function recordingStack(events: AddonUpdatesEvents = {}) {
   });
   const calls: string[] = [];
   service.scanInstallation = async (i) => (calls.push(`scan ${i.id}`), []);
-  service.refreshMetadata = async (i) => (calls.push(`refresh ${i.id}`), { updated: 0, failed: 0 });
+  service.refreshMetadata = async (i) => (calls.push(`refresh ${i.id}`), { updated: 0, failed: 0, failures: [] });
   service.listAddons = async (i) => (calls.push(`list ${i.id}`), []);
   const updates = new AddonUpdates(service, registry, store, events);
   updates.autoUpdate = async () => (calls.push("autoUpdate"), null);
@@ -80,10 +80,13 @@ describe("checking every installation (RF-11)", () => {
     const { updates, calls } = recordingStack();
     const summary = await updates.updateSummary(true);
     expect(calls).toEqual(FULL_CHECK);
-    expect(summary).toEqual([
-      { installationId: "A", displayName: "A", updates: 0 },
-      { installationId: "B", displayName: "B", updates: 0 },
-    ]);
+    expect(summary).toEqual({
+      installations: [
+        { installationId: "A", displayName: "A", updates: 0 },
+        { installationId: "B", displayName: "B", updates: 0 },
+      ],
+      failures: [],
+    });
   });
 
   test("the Steam page count without a refresh checks nothing", async () => {
@@ -102,17 +105,26 @@ describe("checking every installation (RF-11)", () => {
 
   test("My Addons' refresh checks only that installation, then lists it", async () => {
     const { service, updates, calls } = recordingStack();
-    service.refreshMetadata = async (i) => (calls.push(`refresh ${i.id}`), { updated: 3, failed: 1 });
+    service.refreshMetadata = async (i) => (calls.push(`refresh ${i.id}`), { updated: 3, failed: 1, failures: [] });
     const result = await updates.refresh(service.installations.require("B"));
     expect(calls).toEqual([...CHECK_B, "list B"]);
-    expect(result).toEqual({ addons: [], updated: 3, failed: 1 });
+    expect(result).toEqual({ addons: [], updated: 3, failed: 1, failures: [] });
   });
 
   test("My Addons' Check for updates checks every installation, its own first, then auto-updates and lists it (#399)", async () => {
     const { service, updates, calls } = recordingStack();
     const result = await updates.refresh(service.installations.require("B"), true);
     expect(calls).toEqual([...CHECK_B, ...CHECK_A, "autoUpdate", "list B"]);
-    expect(result).toEqual({ addons: [], updated: 0, failed: 0 });
+    expect(result).toEqual({ addons: [], updated: 0, failed: 0, failures: [] });
+  });
+
+  test("My Addons' Check for updates names the sources that failed in every installation it checked (#398)", async () => {
+    const { service, updates } = recordingStack();
+    const timedOut = { installationId: "A", providerId: "Curse", addons: 2, reason: "timeout" as const };
+    service.refreshMetadata = async (i) =>
+      i.id === "A" ? { updated: 0, failed: 2, failures: [timedOut] } : { updated: 1, failed: 0, failures: [] };
+    const result = await updates.refresh(service.installations.require("B"), true);
+    expect(result).toMatchObject({ updated: 1, failed: 0, failures: [timedOut] });
   });
 
   test("My Addons' refresh reports a failed check, after rewriting the companion data", async () => {
@@ -260,7 +272,7 @@ test("automatic checks skip quiet installations but manual refresh and Update al
   store.setInstallations([installation("A"), { ...installation("B"), autoUpdateEnabled: false }, { ...installation("C"), hidden: true }]);
   await updates.checkAll();
   expect(calls).toEqual([...CHECK_A, "autoUpdate"]);
-  expect(await updates.updateSummary(false)).toEqual([{ installationId: "A", displayName: "A", updates: 0 }]);
+  expect((await updates.updateSummary(false)).installations).toEqual([{ installationId: "A", displayName: "A", updates: 0 }]);
   calls.length = 0;
   await updates.refresh(service.installations.require("B"));
   expect(calls).toEqual([...CHECK_B, "list B"]);

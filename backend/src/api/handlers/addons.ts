@@ -114,7 +114,7 @@ export function addonsHandlers({ service, catalogue, installationService, addonU
       return { changelog };
     },
 
-    "addons.updateSummary": async (params) => ({ installations: await addonUpdates.updateSummary(params.refresh === true, params.manual === true) }),
+    "addons.updateSummary": async (params) => addonUpdates.updateSummary(params.refresh === true, params.manual === true),
 
     "addons.rollback": async (params) => service.rollback(params.addonId),
 

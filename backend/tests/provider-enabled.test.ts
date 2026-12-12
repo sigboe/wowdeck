@@ -274,6 +274,6 @@ describe("allowEdit enforcement", () => {
 
     expect(operations.map((o) => o.addonId)).toEqual(["on"]);
     expect(updates.eligibleFor(installation).map((a) => a.id)).toEqual(["on"]);
-    expect((await updates.updateSummary())[0]?.updates).toBe(1);
+    expect((await updates.updateSummary()).installations[0]?.updates).toBe(1);
   });
 });
