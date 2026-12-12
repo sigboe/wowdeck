@@ -81,7 +81,7 @@ async function pageOf(
   { download, linked }: { download: InstallDownload | null; linked: LinkedGames },
 ) {
   fake = createFakeEngine({
-    "addons.updateSummary": { installations: [] },
+    "addons.updateSummary": { installations: [], failures: [] },
     "launch.state": { state: null },
     "settings.get": { settings: { ...defaultSettings(), steamAutoCheck: false } },
     "linkedGames.get": linked,

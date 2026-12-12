@@ -194,7 +194,7 @@ describe("addon session: installations", () => {
     const { session, log } = await harness({
       "installations.list": { installations: [installation("i1"), installation("i2", true)] },
       "addons.list": { addons: [addon()] },
-      "addons.refresh": { addons: [addon()], updated: 0, failed: 0 },
+      "addons.refresh": { addons: [addon()], updated: 0, failed: 0, failures: [] },
     });
     await session.reloadAll();
     await session.refreshFromProviders();
@@ -343,13 +343,21 @@ describe("addon session: installation writes", () => {
 
   test("rescanInstallation refreshes that installation and toasts what it couldn't check", async () => {
     const { session, log } = await harness({
-      "addons.refresh": { addons: [addon({ version: "2" })], updated: 1, failed: 2 },
+      "addons.refresh": {
+        addons: [addon({ version: "2" })],
+        updated: 1,
+        failed: 2,
+        failures: [{ installationId: "i1", providerId: "Curse", addons: 2, reason: "timeout" }],
+      },
     });
     const outcome = await session.rescanInstallation("i1");
     expect(outcome).toBe("refreshed");
     expect(log).toContain('addons.refresh {"installationId":"i1"}');
     expect(session.get().addons[0]!.version).toBe("2");
-    expect(log).toContain("toast Couldn't check 2 addons for updates | Try again later");
+    // #398: which source, and why.
+    expect(log).toContain(
+      "toast Couldn't check 2 addons for updates | CurseForge timed out · Try again later",
+    );
   });
 
   test("rescanning a recovery-required installation shows the recovery state, not an error", async () => {
@@ -377,7 +385,7 @@ describe("addon session: installation writes", () => {
     const { session, log } = await harness({
       "installations.list": { installations: [installation("i1", true), installation("i2")] },
       "addons.list": { addons: [addon()] },
-      "addons.refresh": { addons: [addon({ id: "b1" })], updated: 0, failed: 0 },
+      "addons.refresh": { addons: [addon({ id: "b1" })], updated: 0, failed: 0, failures: [] },
     });
     await session.reloadAll();
     log.length = 0;
@@ -483,11 +491,22 @@ describe("addon session: list reads", () => {
 
   test("a provider refresh replaces the list and counts addons it couldn't check", async () => {
     const { session, log } = await harness({
-      "addons.refresh": { addons: [addon()], updated: 0, failed: 2 },
+      "addons.refresh": {
+        addons: [addon()],
+        updated: 0,
+        failed: 3,
+        failures: [
+          { installationId: "i1", providerId: "GitHub", addons: 2, reason: "offline" },
+          { installationId: "i1", providerId: "WowInterface", addons: 1, reason: "offline" },
+        ],
+      },
     });
     await session.refreshFromProviders();
     expect(session.get().addons).toHaveLength(1);
-    expect(log).toContain("toast Couldn't check 2 addons for updates | Try again later");
+    // No connection at all says what to do about it (#398).
+    expect(log).toContain(
+      "toast Couldn't check 3 addons for updates | Couldn't reach GitHub · Couldn't reach WoWInterface · Check your internet connection",
+    );
   });
 
   test("an update shows busy while it runs, then the list's Updated row", async () => {

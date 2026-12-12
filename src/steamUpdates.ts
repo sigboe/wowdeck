@@ -4,6 +4,7 @@ import { pluginToast, toastError } from "./toast";
 import { autoUpdateText, shouldAutoCheck, updateSummaryText } from "./steamLibrary";
 import { settingsStore } from "./settings";
 import { createStore } from "./store";
+import { checkFailureToast } from "./text";
 
 /**
  * The addon-update summary shown on Steam's own pages (BEYOND-05): the
@@ -83,13 +84,21 @@ export function createSteamUpdates(deps: SteamUpdatesDeps): SteamUpdates {
     patch({ checking: true });
     inFlight = (async () => {
       try {
-        const { installations } = await rpc("addons.updateSummary", {
+        const { installations, failures } = await rpc("addons.updateSummary", {
           refresh: true,
           manual: opts.toast,
         });
         patch({ summary: installations, checkedAt: deps.now() });
         if (opts.toast) {
-          toast("Checked for addon updates", updateSummaryText(installations));
+          // A source that failed is what needs saying (#398); the box shows the counts.
+          if (failures.length > 0) {
+            const found = installations.some((i) => i.updates > 0)
+              ? updateSummaryText(installations)
+              : undefined;
+            toast(...checkFailureToast(failures, found));
+          } else {
+            toast("Checked for addon updates", updateSummaryText(installations));
+          }
         }
       } catch (e) {
         if (opts.toast) {

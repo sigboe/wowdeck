@@ -98,3 +98,28 @@ test("an Update all run: My Addons' wording, the addon on line 2, the bar from t
   // My Addons' run over one installation, not yet started.
   expect(view({ summary, run: { scope: "installation", progress: null } }).line2).toBe("");
 });
+
+// #398 option B: where the check is and how long it has run, once it takes a while.
+test("a check that takes a while says where it is in line 2", () => {
+  const v = view({
+    summary: [retail(0), classic(0)],
+    checking: true,
+    checkedAt: AT_1432,
+    progress: { installation: "Classic Era", source: "CurseForge", elapsed: "0:12" },
+  });
+  expect(line1(v)).toBe("Checking for updates…");
+  expect(v.line2).toBe("Classic Era · CurseForge · 0:12");
+
+  // Between two sources' calls, only the installation and the time.
+  const between = view({
+    summary: [retail(0)],
+    checking: true,
+    progress: { installation: "Retail", source: null, elapsed: "0:03" },
+  });
+  expect(between.line2).toBe("Retail · 0:03");
+
+  // A check's first seconds keep the usual line 2.
+  expect(view({ summary: [retail(0)], checking: true, checkedAt: AT_1432 }).line2).toBe(
+    "Checked today at 14:32 · Retail",
+  );
+});

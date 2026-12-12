@@ -43,7 +43,7 @@ beforeEach(() => {
   env.window = dom.window;
   env.IS_REACT_ACT_ENVIRONMENT = true;
   fake = createFakeEngine({
-    "addons.updateSummary": { installations: [] },
+    "addons.updateSummary": { installations: [], failures: [] },
     "launch.state": { state: null },
   });
   disconnect = connectEngine(fake);

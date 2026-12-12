@@ -3,11 +3,20 @@
  * English only, fixed formats, so tests are deterministic.
  */
 
+import type { SourceCheckFailure, SourceCheckFailureReason } from "../backend/src/api/contracts";
+import { providerDisplayName } from "../backend/src/api/providers";
+import type { CheckProgressLine } from "./checkProgress";
 import type { OperationResult, UpdateAllProgress } from "./types";
 
 /** "1 addon", "3 addons" (C02: never "addon(s)"). */
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
+}
+
+/** A running time, `seconds` as m:ss ("0:12", "1:03"): the Install WoW wizard's step and the check's progress line. */
+export function elapsedText(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -126,6 +135,46 @@ function shortList(list: string[]): string {
 
 /** Said when a result says an installation's addons are paused for recovery (ADR 0006). */
 export const RECOVERY_NOTE = "This installation needs recovery before its addons can change.";
+
+/** A running check's progress line (#398) as facts in order, the source only while its call runs. */
+export function checkProgressFacts(line: CheckProgressLine): string[] {
+  return line.source
+    ? [line.installation, line.source, line.elapsed]
+    : [line.installation, line.elapsed];
+}
+
+/** Why a source couldn't be asked, in the player's words (C05: no HTTP codes). */
+const FAILURE_TEXT: Record<SourceCheckFailureReason, (source: string) => string> = {
+  timeout: (source) => `${source} timed out`,
+  rate_limited: (source) => `${source} is busy`,
+  server: (source) => `${source} had a problem`,
+  offline: (source) => `Couldn't reach ${source}`,
+  error: (source) => `Something went wrong with ${source}`,
+};
+
+/**
+ * The toast for a check some sources failed (#398 option C): how many
+ * addons went unchecked, each source with its reason once, and what to do.
+ * Without a connection at all, that's checking it; otherwise trying later.
+ * `found`: what the check did find (the Steam page's own check), kept
+ * ahead of what to do.
+ */
+export function checkFailureToast(
+  failures: SourceCheckFailure[],
+  found?: string,
+): [string, string] {
+  const addons = failures.reduce((n, f) => n + f.addons, 0);
+  const reasons = [
+    ...new Set(failures.map((f) => FAILURE_TEXT[f.reason](providerDisplayName(f.providerId)))),
+  ];
+  const next = failures.every((f) => f.reason === "offline")
+    ? "Check your internet connection"
+    : "Try again later";
+  return [
+    `Couldn't check ${plural(addons, "addon")} for updates`,
+    [...reasons, ...(found ? [found] : []), next].join(" · "),
+  ];
+}
 
 /**
  * Toast after Update all (C11): how many were updated, which weren't (by

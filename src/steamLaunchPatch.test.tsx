@@ -232,7 +232,7 @@ beforeEach(async () => {
   menuFails = false;
   toasts.length = 0;
   fake = createFakeEngine({
-    "addons.updateSummary": { installations: [] },
+    "addons.updateSummary": { installations: [], failures: [] },
     "settings.get": {
       settings: {
         ...defaultSettings(),

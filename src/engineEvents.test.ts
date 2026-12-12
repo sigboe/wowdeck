@@ -30,6 +30,7 @@ beforeEach(() => {
 const { addonSession } = await import("./session");
 const { engineChanges } = await import("./engineChanges");
 const { steamUpdates } = await import("./steamUpdates");
+const { checkProgress } = await import("./checkProgress");
 
 describe("engine events with the panel closed", () => {
   test("a change event reaches the addon list", async () => {
@@ -105,7 +106,7 @@ describe("engine events with the panel closed", () => {
   test("a check pass reaches the Steam pages and My Addons (#399)", async () => {
     await addonSession.reloadAll();
     const summary = [{ installationId: "i1", displayName: "Retail", updates: 2 }];
-    fake.answers["addons.updateSummary"] = { installations: summary };
+    fake.answers["addons.updateSummary"] = { installations: summary, failures: [] };
     fake.emit({ event: "addons.checking", params: { running: true, installationIds: ["i1"] } });
     expect(steamUpdates.get().checking).toBe(true);
     expect(addonSession.get().checkingIds).toEqual(["i1"]);
@@ -119,9 +120,24 @@ describe("engine events with the panel closed", () => {
     expect(fake.paramsOf("addons.list").length).toBe(lists + 1);
   });
 
+  test("the check's progress line follows the engine's events (#398)", () => {
+    fake.emit({
+      event: "addons.checkProgress",
+      params: {
+        installationId: "i1",
+        displayName: "Retail",
+        providerId: "GitHub",
+        elapsedMs: 12_000,
+      },
+    });
+    expect(checkProgress.get().line).toMatchObject({ installation: "Retail", source: "GitHub" });
+    fake.emit({ event: "addons.checking", params: { running: false, installationIds: ["i1"] } });
+    expect(checkProgress.get().line).toBeNull();
+  });
+
   test("an automatic update says what it did and refreshes the Steam summary", async () => {
     const summary = [{ installationId: "i1", displayName: "Retail", updates: 0 }];
-    fake.answers["addons.updateSummary"] = { installations: summary };
+    fake.answers["addons.updateSummary"] = { installations: summary, failures: [] };
     fake.emit({
       event: "addons.autoUpdated",
       params: { result: { at: 0, updated: ["Details"], failed: [], skipped: null } },

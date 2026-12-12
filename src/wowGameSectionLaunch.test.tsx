@@ -30,7 +30,7 @@ async function showSection(settings: Partial<PluginSettings> = {}) {
   env.window = dom.window;
   env.IS_REACT_ACT_ENVIRONMENT = true;
   const fake = createFakeEngine({
-    "addons.updateSummary": { installations: [] },
+    "addons.updateSummary": { installations: [], failures: [] },
     "settings.get": {
       settings: {
         ...defaultSettings(),
