@@ -3,6 +3,7 @@
 import { open, rename, rm } from "node:fs/promises";
 import { ProviderError } from "../errors";
 import { reportAttempt, type AttemptOutcome } from "./attempts";
+import { lookupDeadline } from "./lookups";
 
 export interface RequestOptions {
   headers?: Record<string, string>;
@@ -356,7 +357,12 @@ export class NetworkClient {
     body?: string,
   ): Promise<Response> {
     const controller = new AbortController();
-    const timeoutMs = options.timeoutMs ?? 30_000;
+    // A lookup (lookups.ts) caps the deadline and never reuses a connection.
+    const deadline = lookupDeadline();
+    const timeoutMs = Math.min(options.timeoutMs ?? 30_000, deadline ?? Infinity);
+    // Bun reads `keepalive` as connection reuse (default true): false opens
+    // a connection for this request alone and closes it after the answer.
+    const reuse = deadline === undefined;
     let timedOut = false;
     const timeout = setTimeout(() => {
       timedOut = true;
@@ -366,11 +372,12 @@ export class NetworkClient {
     const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
     try {
       const res = options.trustedHostsForHeaders
-        ? await this.fetchFollowingTrustedRedirects(url, options, method, body, signal)
+        ? await this.fetchFollowingTrustedRedirects(url, options, method, body, signal, reuse)
         : await fetch(url, {
             method,
             body,
             signal,
+            keepalive: reuse,
             headers: { "User-Agent": "wowdeck/0.1 (addon manager)", ...options.headers },
             redirect: options.redirect ?? "follow",
           });
@@ -411,6 +418,7 @@ export class NetworkClient {
     method: string,
     body: string | undefined,
     signal: AbortSignal,
+    reuse: boolean,
   ): Promise<Response> {
     const trustedHosts = options.trustedHostsForHeaders!;
     let currentUrl = initialUrl;
@@ -420,7 +428,7 @@ export class NetworkClient {
     };
     const MAX_REDIRECTS = 8;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const res = await fetch(currentUrl, { method, body, signal, headers: currentHeaders, redirect: "manual" });
+      const res = await fetch(currentUrl, { method, body, signal, headers: currentHeaders, redirect: "manual", keepalive: reuse });
       const isRedirect = res.status >= 300 && res.status < 400;
       const location = isRedirect ? res.headers.get("location") : null;
       if (!isRedirect || !location) {

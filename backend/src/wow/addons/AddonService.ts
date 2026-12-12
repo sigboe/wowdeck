@@ -54,6 +54,7 @@ import {
 } from "../tsm/TradeSkillMasterFolders";
 import { needsUpdate, updateStatus } from "./addonStatus";
 import { traceSourceCall } from "./sourceCall";
+import { asLookup, LOOKUP_TIMEOUT_MS } from "../net/lookups";
 import {
   WARNING_FOLDERS_MISSING,
   WARNING_NOT_ON_PROVIDER,
@@ -258,6 +259,8 @@ export class AddonService {
   readonly installations: InstallationService;
   /** Addon list export and import, WowUp-compatible (AddonListPortability). */
   readonly portability: AddonListPortability;
+  /** Each attempt's deadline when refreshMetadata asks a source (lookups.ts); tests shorten it. */
+  lookupTimeoutMs = LOOKUP_TIMEOUT_MS;
 
   constructor(
     store: StateStore,
@@ -714,7 +717,8 @@ export class AddonService {
    * (AddonUpdates), after a scan. `onSource` hears each source's call start
    * (its id) and end (null), for the check's progress (#398); each call is
    * logged (traceSourceCall), and `failures` names every source that
-   * failed and why.
+   * failed and why. Each call is a lookup (lookups.ts): fresh connections
+   * and `lookupTimeoutMs` per attempt.
    */
   async refreshMetadata(
     installation: WowInstallation,
@@ -738,7 +742,7 @@ export class AddonService {
         }
         onSource?.(providerName);
         const answer = await traceSourceCall(installation.displayName, providerName, addons.length, () =>
-          provider.getAll!(installation, addons.map((a) => a.externalId!)),
+          asLookup(() => provider.getAll!(installation, addons.map((a) => a.externalId!)), this.lookupTimeoutMs),
         );
         onSource?.(null);
         if (!answer.ok) {
