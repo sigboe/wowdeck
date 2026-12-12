@@ -46,6 +46,11 @@ export interface AddonSessionState {
   addons: Addon[];
   /** Requests reading the list right now (list or provider refresh). */
   loads: number;
+  /**
+   * The installations the engine's running check pass covers, whichever
+   * surface started it (addons.checking, #399); empty with none running.
+   */
+  checkingIds: readonly string[];
   /** Find WoW survives tab changes and picker round-trips. */
   findingWow: boolean;
   findWowResult: string | null;
@@ -116,6 +121,17 @@ export function unavailableActive(state: AddonSessionState): Installation | null
   return active && isUnavailable(active) ? active : null;
 }
 
+/**
+ * My Addons' refresh shows busy: a list read is running, or a check pass
+ * that covers the active installation, also one the Steam page or the
+ * daily check started (#399).
+ */
+export function listRefreshing(state: AddonSessionState): boolean {
+  return (
+    state.loads > 0 || (state.selectedId !== null && state.checkingIds.includes(state.selectedId))
+  );
+}
+
 /** The active installation when it is recovery required, else null. */
 export function recoveryNeededFor(state: AddonSessionState): Installation | null {
   const id = state.selectedId;
@@ -162,13 +178,23 @@ export interface AddonSession extends Pick<Store<AddonSessionState>, "get" | "su
   installationsChanged(installations: Installation[]): void;
   /** The engine's addons.updateAllProgress; ignored with no Update all running. */
   updateAllProgress(progress: UpdateAllProgress): void;
+  /**
+   * The engine's addons.checking: a check pass started or ended, whichever
+   * surface asked for it. One that covered the active installation reads
+   * its list again when it ends, so updates it found show here too.
+   */
+  checkingChanged(state: { running: boolean; installationIds: readonly string[] }): void;
   setFilter(filter: string): void;
   setShowIgnored(showIgnored: boolean): void;
   /** Re-read the installations; the engine says which one is active. */
   reloadInstallations(): Promise<void>;
   /** Re-read the active installation's addons (no provider calls). */
   reloadAddons(): Promise<void>;
-  /** Re-scan folders and ask the providers for new releases (the selected installation; see rescanInstallation). */
+  /**
+   * My Addons' Check for updates: re-scan folders and ask the providers for
+   * new releases in every installation, the selected one first, as the
+   * Steam page's check does (#399, owner 2026-12-07); see rescanInstallation.
+   */
   /** "unavailable": the folder is still out of reach, so only the installation list was read again. */
   refreshFromProviders(): Promise<"refreshed" | "recovery" | "unavailable">;
   reloadAll(): Promise<void>;
@@ -241,6 +267,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
     selectedId: null,
     addons: [],
     loads: 0,
+    checkingIds: [],
     findingWow: false,
     findWowResult: null,
     busy: {},
@@ -503,8 +530,9 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
   // folders; only addons.refresh asks the providers, so only it can find a
   // new update. A recovery-required installation is not asked: the engine
   // refuses refreshes there, and the stored list is what there is.
-  const rescanInstallation = async (
+  const rescan = async (
     installationId: string,
+    everyInstallation: boolean,
   ): Promise<"refreshed" | "recovery" | "unavailable"> => {
     if (!installationId) {
       return "refreshed";
@@ -531,7 +559,9 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       return "recovery";
     }
     try {
-      const { addons, failed } = await trackLoad(() => rpc("addons.refresh", { installationId }));
+      const { addons, failed } = await trackLoad(() =>
+        rpc("addons.refresh", { installationId, ...(everyInstallation && { everyInstallation }) }),
+      );
       if (installationId === store.get().selectedId) {
         store.patch({ addons });
       }
@@ -549,6 +579,8 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
     return "refreshed";
   };
 
+  const rescanInstallation = (installationId: string) => rescan(installationId, false);
+
   const reloadAll = async () => {
     await reloadInstallations();
     await reloadAddons();
@@ -561,6 +593,19 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
   // refused removal reads the list itself for a change it held back.
   let removing = 0;
   let heldBack = false;
+
+  /** The engine changed the shown list: read it again, after the running actions and removals. */
+  const listChanged = () => {
+    if (removing > 0) {
+      heldBack = true;
+      return;
+    }
+    if (running > 0) {
+      reloadWanted = true;
+    } else {
+      void reloadAddons();
+    }
+  };
 
   return {
     get: store.get,
@@ -626,17 +671,16 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       if (addonIds.length > 0 && addonIds.every((id) => busy[id])) {
         return;
       }
-      if (removing > 0) {
-        heldBack = true;
-        return;
-      }
-      if (running > 0) {
-        reloadWanted = true;
-      } else {
-        void reloadAddons();
+      listChanged();
+    },
+    checkingChanged({ running: passRunning, installationIds }) {
+      store.patch({ checkingIds: passRunning ? installationIds : [] });
+      const { selectedId } = store.get();
+      if (!passRunning && selectedId !== null && installationIds.includes(selectedId)) {
+        listChanged();
       }
     },
-    refreshFromProviders: () => rescanInstallation(store.get().selectedId ?? ""),
+    refreshFromProviders: () => rescan(store.get().selectedId ?? "", true),
     async updateInstallation(installationId, changes) {
       const { installation } = await rpc("installations.update", {
         installationId,

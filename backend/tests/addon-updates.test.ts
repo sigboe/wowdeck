@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addonService } from "./helpers/addon-service";
-import { AddonUpdates } from "../src/wow/addons/AddonUpdates";
+import { AddonUpdates, type AddonUpdatesEvents } from "../src/wow/addons/AddonUpdates";
 import { AddonProvider, type ScanMatch } from "../src/wow/providers/addon-provider";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore } from "../src/wow/storage/StateStore";
@@ -33,7 +33,7 @@ function installation(id: string, location = join(PRESENT, id)): WowInstallation
 }
 
 /** A real service over two installations whose steps only record themselves. */
-function recordingStack() {
+function recordingStack(events: AddonUpdatesEvents = {}) {
   const dir = mkdtempSync(join(tmpdir(), "addon-updates-"));
   const store = createStateStore(dir);
   store.setInstallations([installation("A"), installation("B")]);
@@ -47,7 +47,7 @@ function recordingStack() {
   service.scanInstallation = async (i) => (calls.push(`scan ${i.id}`), []);
   service.refreshMetadata = async (i) => (calls.push(`refresh ${i.id}`), { updated: 0, failed: 0 });
   service.listAddons = async (i) => (calls.push(`list ${i.id}`), []);
-  const updates = new AddonUpdates(service, registry, store);
+  const updates = new AddonUpdates(service, registry, store, events);
   updates.autoUpdate = async () => (calls.push("autoUpdate"), null);
   updates.companion.regenerate = async (ids) => {
     calls.push(`regenerate ${ids?.join(",") ?? "all"}`);
@@ -106,6 +106,13 @@ describe("checking every installation (RF-11)", () => {
     const result = await updates.refresh(service.installations.require("B"));
     expect(calls).toEqual([...CHECK_B, "list B"]);
     expect(result).toEqual({ addons: [], updated: 3, failed: 1 });
+  });
+
+  test("My Addons' Check for updates checks every installation, its own first, then auto-updates and lists it (#399)", async () => {
+    const { service, updates, calls } = recordingStack();
+    const result = await updates.refresh(service.installations.require("B"), true);
+    expect(calls).toEqual([...CHECK_B, ...CHECK_A, "autoUpdate", "list B"]);
+    expect(result).toEqual({ addons: [], updated: 0, failed: 0 });
   });
 
   test("My Addons' refresh reports a failed check, after rewriting the companion data", async () => {
@@ -170,7 +177,7 @@ class ScanCountingProvider extends AddonProvider {
 }
 
 /** A real stack: two installations on disk, B left out of automatic checks. */
-function scanningStack() {
+function scanningStack(events: AddonUpdatesEvents = {}) {
   const dir = mkdtempSync(join(tmpdir(), "addon-updates-pass-"));
   const at = (id: string) => {
     const location = join(dir, id);
@@ -187,10 +194,43 @@ function scanningStack() {
     addonsChanged: () => {},
     operationResult: () => {},
   });
-  return { provider, service, updates: new AddonUpdates(service, registry, store) };
+  return { provider, service, updates: new AddonUpdates(service, registry, store, events) };
 }
 
 describe("one shared check pass", () => {
+  // #399: every surface follows a pass, whichever one started it.
+  test("a pass says when it starts and ends, around its checks", async () => {
+    const stack = recordingStack({
+      checking: ({ running, installationIds }) => stack.calls.push(`${running ? "checking" : "checked"} ${installationIds.join(",")}`),
+    });
+    await stack.updates.checkAll();
+    expect(stack.calls).toEqual(["checking A,B", ...CHECK_A, ...CHECK_B, "checked A,B", "autoUpdate"]);
+  });
+
+  test("a pass whose installation fails still says it ended", async () => {
+    const log: string[] = [];
+    const { service, updates } = recordingStack({ checking: ({ running }) => log.push(running ? "start" : "end") });
+    service.scanInstallation = async () => {
+      throw new Error("SD card removed");
+    };
+    await expect(updates.refresh(service.installations.require("A"))).rejects.toThrow("SD card removed");
+    expect(log).toEqual(["start", "end"]);
+  });
+
+  test("My Addons' refresh joining a check of every installation adds no pass of its own", async () => {
+    const log: string[] = [];
+    const { provider, service, updates } = scanningStack({
+      checking: ({ running, installationIds }) => log.push(`${running ? "start" : "end"} ${installationIds.join(",")}`),
+    });
+    provider.hold();
+    const all = updates.checkAll({ manual: true });
+    await provider.scanning;
+    const one = updates.refresh(service.installations.require("A"));
+    provider.release();
+    await Promise.all([all, one]);
+    expect(log).toEqual(["start A,B", "end A,B"]);
+  });
+
   test("a manual check started during an automatic one shares its scan and refresh pass", async () => {
     const { provider, updates } = scanningStack();
     provider.hold();

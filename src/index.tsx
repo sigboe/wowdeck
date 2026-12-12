@@ -42,7 +42,7 @@ import { CURSE_KEY_ROW, startSourceJump, startInstallationJump } from "./options
 import { FocusRow } from "./components/FocusSlot";
 import { RecoveryNotice } from "./components/RecoveryNotice";
 import { UnavailableNotice, useUnavailableSwapFocus } from "./components/UnavailableNotice";
-import { unavailableActive } from "./addonSession";
+import { listRefreshing, unavailableActive } from "./addonSession";
 import { QAM_DROPDOWN_BELOW_VALUE } from "./components/dropdownValue";
 import { STEAM_NO_TRANSFORM_SCROLL, useScrollBuffer } from "./components/ScrollBuffer";
 // Stores that hear engine events register with the router on import.
@@ -113,7 +113,7 @@ function Content() {
   const remeasureScroll = useScrollBuffer(rootRef, { attach: true });
   // Module scope (addonSession.ts): the panel unmounts for every menu (G4).
   const sessionState = useSyncExternalStore(addonSession.subscribe, addonSession.get);
-  const { addons, loads, installations, selectedId, findingWow, findWowResult } = sessionState;
+  const { addons, installations, selectedId, findingWow, findWowResult } = sessionState;
   // Set up in place of My Addons and Get Addons while there is no WoW (#426);
   // a remembered tab the bar doesn't show opens the one that replaces it.
   const hasInstallation = installations.length > 0;
@@ -302,7 +302,7 @@ function Content() {
           {installations.length > 0 && !unavailable && (
             <InstalledView
               addons={addons}
-              loading={loads > 0}
+              loading={listRefreshing(sessionState)}
               restoreRows={restoreRows && listRestores}
               multipleInstallations={installations.length > 1}
             />

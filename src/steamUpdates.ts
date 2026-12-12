@@ -14,8 +14,12 @@ export type Summary = { installationId: string; displayName: string; updates: nu
 
 export interface SteamUpdatesState {
   summary: Summary | null;
+  /** A check is running: one of ours, or an engine pass any surface started (#399). */
   checking: boolean;
-  /** When the last check this session finished; null before one (the game-page box's "Checked …"). */
+  /**
+   * When the last check this session finished, whichever surface started
+   * it; null before one (the game-page box's "Checked …").
+   */
   checkedAt: number | null;
 }
 
@@ -36,6 +40,13 @@ export interface SteamUpdates {
   /** Ask the providers for every installation; one check at a time. */
   checkNow(opts: { toast: boolean }): Promise<void>;
   /**
+   * The engine's addons.checking: a check pass started or ended, whichever
+   * surface asked for it (the QAM's My Addons refresh, the daily check).
+   * Its end reads the new counts. It counts as a check only when it covered
+   * every installation the box lists: a card back checks only its own.
+   */
+  checkingChanged(state: { running: boolean; installationIds: readonly string[] }): void;
+  /**
    * What the band and the badge call when they appear: show the last known
    * counts at once, and check in the background when the option is on and the
    * last check is older than 15 minutes (shouldAutoCheck; owner, 2026-10-16). Silent:
@@ -53,6 +64,7 @@ export function createSteamUpdates(deps: SteamUpdatesDeps): SteamUpdates {
   });
   let lastCheckAt = 0;
   let inFlight: Promise<void> | null = null;
+  let engineChecking = false;
   const patch = store.patch;
 
   async function loadSummary(): Promise<void> {
@@ -84,8 +96,8 @@ export function createSteamUpdates(deps: SteamUpdatesDeps): SteamUpdates {
           toastError("Couldn't check for updates", e);
         }
       } finally {
-        patch({ checking: false });
         inFlight = null;
+        patch({ checking: engineChecking });
       }
     })();
     return inFlight;
@@ -96,6 +108,22 @@ export function createSteamUpdates(deps: SteamUpdatesDeps): SteamUpdates {
     subscribe: store.subscribe,
     loadSummary,
     checkNow,
+    checkingChanged({ running, installationIds }) {
+      engineChecking = running;
+      if (running) {
+        patch({ checking: true });
+        return;
+      }
+      const endedAt = deps.now();
+      patch({ checking: inFlight !== null });
+      void loadSummary().then(() => {
+        const { summary } = store.get();
+        if (summary?.every((entry) => installationIds.includes(entry.installationId))) {
+          lastCheckAt = Math.max(lastCheckAt, endedAt);
+          patch({ checkedAt: endedAt });
+        }
+      });
+    },
     onSurfaceShown() {
       void loadSummary();
       if (shouldAutoCheck(deps.autoCheckOn(), lastCheckAt, deps.now())) {
@@ -123,3 +151,5 @@ engine.events.on("addons.autoUpdated", ({ result }) => {
   }
   void steamUpdates.loadSummary();
 });
+// A check any surface started, the QAM's included: the band and badge follow it (#399).
+engine.events.on("addons.checking", steamUpdates.checkingChanged);

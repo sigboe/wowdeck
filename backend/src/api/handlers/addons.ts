@@ -52,7 +52,7 @@ export function addonsHandlers({ service, catalogue, installationService, addonU
       return service.addonList(installation);
     },
 
-    "addons.refresh": async (params) => addonUpdates.refresh(installationService.require(params.installationId)),
+    "addons.refresh": async (params) => addonUpdates.refresh(installationService.require(params.installationId), params.everyInstallation === true),
 
     "addons.folders": async (params) => {
       const installation = installationService.require(params.installationId);

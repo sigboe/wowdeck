@@ -1,0 +1,74 @@
+/// <reference types="bun-types" />
+import { describe, expect, mock, test } from "bun:test";
+import { createFakeEngine, settle, type Answers } from "./testSupport/fakeEngine";
+
+// The module's own toasts go through @decky/api, which needs Decky's loader.
+mock.module("@decky/api", () => ({ toaster: { toast: () => {} } }));
+const { createSteamUpdates } = await import("./steamUpdates");
+
+const counts = (updates: number) => [{ installationId: "i1", displayName: "Retail", updates }];
+
+/** The Steam pages' store over the typed fake engine, its clock at `clock.now`. */
+function harness(answers: Answers = {}) {
+  const fake = createFakeEngine(answers);
+  const clock = { now: 1000 };
+  const updates = createSteamUpdates({
+    rpc: fake.rpc,
+    toast: () => {},
+    toastError: () => {},
+    autoCheckOn: () => false,
+    now: () => clock.now,
+  });
+  return { fake, clock, updates };
+}
+
+// #399: the game page box and the home badge follow a check the QAM started.
+describe("a check another surface started", () => {
+  test("shows checking while it runs, then the new counts and time", async () => {
+    const { clock, updates } = harness({ "addons.updateSummary": { installations: counts(3) } });
+    updates.checkingChanged({ running: true, installationIds: ["i1"] });
+    expect(updates.get().checking).toBe(true);
+
+    clock.now = 5000;
+    updates.checkingChanged({ running: false, installationIds: ["i1"] });
+    await settle();
+    expect(updates.get()).toEqual({ summary: counts(3), checking: false, checkedAt: 5000 });
+  });
+
+  test("one that left out an installation the box lists keeps the last time (a card back)", async () => {
+    const both = [...counts(1), { installationId: "i2", displayName: "Classic", updates: 0 }];
+    const { updates } = harness({ "addons.updateSummary": { installations: both } });
+    updates.checkingChanged({ running: true, installationIds: ["i2"] });
+    updates.checkingChanged({ running: false, installationIds: ["i2"] });
+    await settle();
+    expect(updates.get()).toEqual({ summary: both, checking: false, checkedAt: null });
+  });
+
+  test("ending while our own check still waits on its answer keeps checking", async () => {
+    const { fake, updates } = harness();
+    const own = updates.checkNow({ toast: false });
+    updates.checkingChanged({ running: true, installationIds: ["i1"] });
+    updates.checkingChanged({ running: false, installationIds: ["i1"] });
+    await settle();
+    expect(updates.get().checking).toBe(true);
+
+    await fake.next("addons.updateSummary").resolve({ installations: counts(1) });
+    await fake.next("addons.updateSummary").resolve({ installations: counts(1) });
+    await own;
+    expect(updates.get().checking).toBe(false);
+  });
+
+  test("still running when our own check answers keeps checking until it ends", async () => {
+    const { fake, updates } = harness();
+    const own = updates.checkNow({ toast: false });
+    updates.checkingChanged({ running: true, installationIds: ["i1"] });
+    await fake.next("addons.updateSummary").resolve({ installations: counts(1) });
+    await own;
+    expect(updates.get().checking).toBe(true);
+
+    fake.answers["addons.updateSummary"] = { installations: counts(0) };
+    updates.checkingChanged({ running: false, installationIds: ["i1"] });
+    await settle();
+    expect(updates.get()).toMatchObject({ summary: counts(0), checking: false });
+  });
+});
