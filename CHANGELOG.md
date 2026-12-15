@@ -6,6 +6,12 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-15
+
+### Fixed
+
+- Install WoW now finishes World of Warcraft: Forever instead of deleting the finished download and telling you to re-attempt it in Battle.net.
+
 ## [1.5.0] - 2026-12-12
 
 ### Added
@@ -259,7 +265,8 @@ First release.
 - Back up and restore your WoW settings.
 - Import and export addon lists that WowUp understands.
 
-[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/sigboe/wowdeck/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/sigboe/wowdeck/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/sigboe/wowdeck/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/sigboe/wowdeck/compare/v1.2.1...v1.3.0

@@ -1174,9 +1174,10 @@ export class ClientDownloadRunner {
    */
   async #checkPlayable(agent: RunningAgent, versionUid: string): Promise<void> {
     const helper = agent.helper!;
+    const { patchProduct } = installableClient(versionUid);
     const read = async (): Promise<DownloadEvent> => {
       const answer = await this.agents.through(agent, () => helper.call("GET", `/game/${versionUid}`));
-      return { type: "checked", playable: readGamePlayable(answer, versionUid) };
+      return { type: "checked", playable: readGamePlayable(answer, patchProduct) };
     };
     this.#apply(await read());
     if (this.#download?.phase !== "repairing") return;
