@@ -811,8 +811,8 @@ function parseObject(answer: AgentAnswer, what: string): Record<string, unknown>
 /**
  * The Agent's answer to `GET /game/<uid>` (spike #366,
  * fixtures/install/agent/game.json): whether the client is playable.
- * The answer's `product` is the client's patch product, not its version
- * UID: Forever's `GET /game/wow_forever` answers `wowf` (Deck, 2026-12-13).
+ * The answer's `product` is the client's patch product, even for an install
+ * under another uid: `GET /game/wow_forever` answers `wowf` (Deck, 2026-12-13).
  * Throws "agent_unexpected" or "unauthorized".
  */
 export function readGamePlayable(answer: AgentAnswer, patchProduct: string): boolean {

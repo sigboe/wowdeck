@@ -482,21 +482,21 @@ describe("a client download an install run starts", () => {
       expect(updateCalls(e.agent)).toEqual([]);
     });
 
-    test("Forever: the Agent's answer names the patch product wowf, not the uid wow_forever; the client is finished and kept", async () => {
+    test("Forever: the Agent's answer names wowf; the client is finished and kept", async () => {
       // Only Forever's GET /game was recorded (PR #461); its finalize and progress are Classic Era's with the uid swapped.
-      const asForever = (answer: RecordedAnswer): RecordedAnswer => ({ ...answer, body: answer.body.replaceAll("wow_classic_era", "wow_forever") });
+      const asForever = (answer: RecordedAnswer): RecordedAnswer => ({ ...answer, body: answer.body.replaceAll("wow_classic_era", "wowf") });
       const e = engine({
         writesClient: true,
-        finalize: { wow_forever: asForever(progressRecording.finalize.wow_classic_era!) },
-        progress: { wow_forever: progressRecording.sequences.wow_classic_era!.map(asForever) },
+        finalize: { wowf: asForever(progressRecording.finalize.wow_classic_era!) },
+        progress: { wowf: progressRecording.sequences.wow_classic_era!.map(asForever) },
       });
 
-      await e.install("wow_forever");
+      await e.install("wowf");
       const last = await e.until(ended);
 
-      expect(JSON.parse(gameRecording.game.wow_forever.ready.body).product).toBe("wowf");
+      expect(JSON.parse(gameRecording.game.wowf.ready.body).product).toBe("wowf");
       expect(last).toMatchObject({ phase: "finished", playable: true, error: null });
-      expect(e.agent.requests.filter((request) => request.path === "/game/wow_forever")).toHaveLength(1);
+      expect(e.agent.requests.filter((request) => request.path === "/game/wowf")).toHaveLength(1);
       expect(existsSync(join(FOLDER, "_forever_"))).toBe(true);
     });
 

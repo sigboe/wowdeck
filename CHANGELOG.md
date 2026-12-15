@@ -6,6 +6,10 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Battle.net now shows a World of Warcraft: Forever that Install WoW downloaded as installed, instead of asking you to install it again.
+
 ## [1.5.1] - 2026-12-15
 
 ### Fixed

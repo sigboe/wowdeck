@@ -49,12 +49,12 @@ export const uninstallRecording = JSON.parse(
 
 /**
  * The Agent's answers to GET /game/<uid> and POST /update (spike #366): Classic Era ready, flipped unplayable,
- * repaired; Forever ready (PR #461), whose `product` is its patch product `wowf`.
+ * repaired; Forever ready (PR #461).
  */
 export const gameRecording = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/install/agent/game.json"), "utf8")) as {
   game: {
     wow_classic_era: { ready: RecordedAnswer; unplayable: RecordedAnswer; repaired: RecordedAnswer };
-    wow_forever: { ready: RecordedAnswer };
+    wowf: { ready: RecordedAnswer };
   } & Record<string, { ready: RecordedAnswer } | undefined>;
   update: RecordedAnswer;
 };

@@ -70,7 +70,7 @@ describe("client table", () => {
       { folder: "_classic_", patchProduct: "wow_classic", versionUid: "wow_classic" },
       { folder: "_classic_era_", patchProduct: "wow_classic_era", versionUid: "wow_classic_era" },
       { folder: "_anniversary_", patchProduct: "wow_anniversary", versionUid: "wow_anniversary" },
-      { folder: "_forever_", patchProduct: "wowf", versionUid: "wow_forever" },
+      { folder: "_forever_", patchProduct: "wowf", versionUid: "wowf" },
     ]);
     for (const client of WOW_CLIENTS.filter((c) => !c.installable)) {
       expect(client.patchProduct, client.folder).toBeUndefined();

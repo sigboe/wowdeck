@@ -111,7 +111,7 @@ test("every installable client Blizzard still serves is listed, in client table 
           branding: { branding: "burning-crusade-anniversary", set: "main" },
         },
         {
-          versionUid: "wow_forever",
+          versionUid: "wowf",
           patchProduct: "wowf",
           folder: "_forever_",
           name: "Forever",
@@ -121,9 +121,7 @@ test("every installable client Blizzard still serves is listed, in client table 
     },
     error: null,
   });
-  // Forever is checked by its patch product; `wow_forever/versions` is a 404.
   expect(network.asked).toContain(VERSIONS("wowf"));
-  expect(network.asked).not.toContain(VERSIONS("wow_forever"));
   expect(network.misses).toEqual([]);
 });
 
@@ -134,7 +132,7 @@ test("a client whose patch product answers with no build is retired and left out
 
   const answer = await engine.call("install.clients", {});
   expect(answer.error).toBeNull();
-  expect(answer.result?.clients.map((c) => c.versionUid)).toEqual(["wow", "wow_classic", "wow_classic_era", "wow_forever"]);
+  expect(answer.result?.clients.map((c) => c.versionUid)).toEqual(["wow", "wow_classic", "wow_classic_era", "wowf"]);
 });
 
 test("a client whose patch product the patch service no longer knows (404) is retired and left out", async () => {
