@@ -399,6 +399,7 @@ device-passed 2026-10-23 on the Deck screen, pane 506 CSS px):
 | O-10 | P2 | | Move to GitHub at the end of Addon sources, with and without a saved token | GitHub is a single `>` row with no token help text. The chevron is at the far right, centered against the whole row |
 | O-10a | P1 | | Open GitHub, enter a rejected token, then a valid token and Save | The masked field keeps rejected input and shows the error. A valid token saves and closes the modal. Explanation and saved status appear beside the field, with no separate status focus stop |
 | O-10b | P1 | | With a token saved, open GitHub and choose Remove token; reopen and Cancel | Removal clears the token. Closing returns to the GitHub row. The modal uses Steam spacing and native controls |
+| O-10c | P1 | S | Move down through Options with the D-pad from Addon sources to Updates. Then sign TradeSkillMaster out elsewhere, open Get Addons › TradeSkillMaster and press A on its sign-in action | Helpers sits right under Addon sources and holds the TradeSkillMaster row, with the same toggle, description, X Sign out and Sign in / Cancel sign-in buttons as before. Addon sources no longer lists it. Down from GitHub reaches Helpers, and Down from Helpers reaches Updates. The jump opens Options with the TradeSkillMaster row blinking in Helpers and focus on its toggle |
 | O-11 | P1 | | Providers: turn one off | Its results vanish from Search; turning it back on restores them |
 | O-12 | P2 | | Notifications: **Update available toast** off/on | Respected by the once-a-day toast (L-3) (verified DEVICE 2026-10-29, build 521db61: with the switch off and the daily check due, a plugin reload showed no toast and `notifications.checkUpdateToast` answered `{"toast":null}`; switched on again, the next reload toasted) |
 | O-13 | P2 | | Options › About › **Diagnostics** (A) | Diagnostics is the last About row. A modal titled "Diagnostics" opens with versions, installations and recent errors; no paths, keys or tokens. Nested values read as words ("Signed in: Yes", "Followed realms: 2") and TradeSkillMaster's last push as a local date and time, not milliseconds. Options has no Diagnostics section |
@@ -960,14 +961,14 @@ URL. Installation must refuse the conflict and leave both addons unchanged.
 
 | ID | Pri | S | Steps | Expected |
 |---|---|---|---|---|
-| TSM-174-1 | P1 | | In game mode, open Options → Addon sources. Enable TradeSkillMaster and finish browser sign-in. Turn the source off, then on. Press X on its row (Sign out). Repeat on arm64 when phone testing is authorized | Source starts off. Steam's browser signs in without copied codes, closes once sign-in finishes and Options reopens. The row shows the account. Off keeps the account and says X signs out; on again needs no browser. Sign out turns the source off, forgets the account and leaves installed addons intact |
+| TSM-174-1 | P1 | | In game mode, open Options → Helpers. Enable TradeSkillMaster and finish browser sign-in. Turn the source off, then on. Press X on its row (Sign out). Repeat on arm64 when phone testing is authorized | Source starts off. Steam's browser signs in without copied codes, closes once sign-in finishes and Options reopens. The row shows the account. Off keeps the account and says X signs out; on again needs no browser. Sign out turns the source off, forgets the account and leaves installed addons intact |
 | TSM-174-2 | P1 | | Start sign-in, return and cancel. Start again and leave it unfinished for ten minutes | Both attempts leave the source off; a late browser callback cannot enable it |
 
 Device runs are pending; this ticket's automated checks use local endpoints.
 
 | TSM-175-1 | P1 | | Sign in, restart Decky, then reopen Options | The source stays on, shows the account and remains usable |
 | TSM-175-2 | P1 | | End the session elsewhere and wait for refresh; reopen Options repeatedly | One notification; blue dots on Options and the source row. Source stays on but unusable |
-| TSM-175-3 | P1 | | Open Get Addons after session rejection, select TradeSkillMaster, use its Options jump and sign in again | Fifth destination follows Manual Install, has no browse bar, and focuses the source row in Options. Sign-in clears dots. Turning the source off hides the destination and stops token refresh requests |
+| TSM-175-3 | P1 | | Open Get Addons after session rejection, select TradeSkillMaster, use its Options jump and sign in again | Fifth destination follows Manual Install, has no browse bar, and focuses the source row in Options › Helpers. Sign-in clears dots. Turning the source off hides the destination and stops token refresh requests |
 | TSM-175-4 | P1 | | Disconnect the network across token refresh, then reconnect | No session-ended notification or blue dots; refresh retries without signing out |
 
 

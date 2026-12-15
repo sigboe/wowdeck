@@ -68,7 +68,7 @@ _Avoid_: From URL (the pre-2026-10-24 name), Install from URL, install from file
 **TradeSkillMaster**:
 An addon source like the others, for the TradeSkillMaster addon and its
 TradeSkillMaster_AppHelper library (the source lists the library as required
-by the addon). Shown in Options' addon sources, off until the user turns it
+by the addon). Shown in Options' Helpers section, off until the user turns it
 on, and usable only while the user is also signed in to a TradeSkillMaster
 account. Turning it on starts sign-in; successful sign-in turns the source
 on. While usable it owns the
@@ -187,10 +187,18 @@ revision 2026-10-24). A category is the active source's content grouping
 with provider-specific ids — it is never a destination.
 _Avoid_: menu, picker, dropdown row, tab
 
+**Helpers**:
+The Options section directly under Addon sources. It holds the source rows
+of helpers, the services that work with an account or a third-party site
+rather than an addon catalog. TradeSkillMaster's row is there. One list in
+the frontend names the helpers, and Addon sources leaves them out.
+_Avoid_: integrations, services, accounts
+
 **Options jump**:
-Navigation from Get Addons to Options' Addon sources section carrying a set of
-marked provider ids. Their rows blink briefly, then focus lands on the first
-marked row that can take focus; the jump never enables or disables anything.
+Navigation from Get Addons to Options' Addon sources or Helpers section
+carrying a set of marked provider ids. Their rows blink briefly, then focus
+lands on the first marked row on screen that can take focus; the jump never
+enables or disables anything.
 _Avoid_: deep link, shortcut, quick toggle
 
 **Full-screen route**:
