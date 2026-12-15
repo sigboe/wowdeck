@@ -153,6 +153,15 @@ describe("firstFocusableMarkedSource", () => {
       "WowUpHub",
     );
   });
+  test("follows Options' order: Addon sources' rows before Helpers' rows", () => {
+    const providers = [provider("TradeSkillMaster"), provider("WowUpHub")];
+    expect(
+      firstFocusableMarkedSource(providers, new Set(["TradeSkillMaster", "WowUpHub"]))?.id,
+    ).toBe("WowUpHub");
+    expect(firstFocusableMarkedSource(providers, new Set(["TradeSkillMaster"]))?.id).toBe(
+      "TradeSkillMaster",
+    );
+  });
   test("skips a source whose toggle needs setup (no key yet)", () => {
     const providers = [
       provider("Curse", { requiresApiKey: true, configured: false }),

@@ -6,6 +6,7 @@ import { deckyUiStub } from "./deckyUiStub";
 import { connectEngine } from "./engineLink";
 import { createFakeEngine } from "./testSupport/fakeEngine";
 import type { InstallationsSession } from "./components/settings/InstallationsSection";
+import type { ProviderInfo } from "./types";
 
 mock.module("@decky/api", () => ({
   FileSelectionType: { FILE: 0, FOLDER: 1 },
@@ -22,15 +23,28 @@ mock.module("./session", () => ({
   activeInstallationId: () => "",
   addonSession: { get: () => sessionState, subscribe: () => () => {} },
 }));
-// The engine never answers: Options must still show every section.
-connectEngine(createFakeEngine());
+// The engine answers only the source list (the Helpers section lists
+// TradeSkillMaster from it); every other call never answers, and Options
+// must still show every section.
+const tsm: ProviderInfo = {
+  id: "TradeSkillMaster",
+  name: "TradeSkillMaster",
+  enabled: false,
+  available: false,
+  requiresApiKey: false,
+  configured: true,
+  allowEdit: true,
+  catalogSearch: false,
+  discovers: false,
+};
+connectEngine(createFakeEngine({ "providers.list": { providers: [tsm] } }));
 const { SettingsView } = await import("./components/SettingsView");
 const session = {
   get: () => sessionState,
   subscribe: () => () => {},
 } as unknown as InstallationsSession;
 
-test("Options has exactly eight sections in the player's navigation order", async () => {
+test("Options has exactly nine sections in the player's navigation order", async () => {
   const dom = new JSDOM('<div id="root"></div>');
   const old = { window: globalThis.window, document: globalThis.document };
   Object.assign(globalThis, {
@@ -50,6 +64,7 @@ test("Options has exactly eight sections in the player's navigation order", asyn
       "Addon list",
       "Settings backup",
       "Addon sources",
+      "Helpers",
       "Updates",
       "Steam library",
       "Notifications",

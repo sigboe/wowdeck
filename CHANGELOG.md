@@ -6,6 +6,10 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- TradeSkillMaster moved to a new Helpers section in Options, under Addon sources.
+
 ## [1.5.2] - 2026-12-15
 
 ### Fixed
