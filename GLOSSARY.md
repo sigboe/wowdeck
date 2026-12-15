@@ -111,7 +111,25 @@ ForeverWowCraftScanner and ForeverWowCraftPlans folders, and no other source
 can claim them. A scanner already on disk (installed by hand, copied from
 another computer, or installed from another source) becomes the source's
 with no download, when its folder name and `.toc` title are the scanner's.
+While the source is on, WoWDeck looks at the project's site on the site's
+own schedule (every 10 minutes unless the site says otherwise) and writes
+the routes and prices of the player's auction houses into the Plans
+library. Turning the source off stops the looks and leaves the Plans library
+as it is.
 _Avoid_: FWC (in UI text), the helper (the project's own desktop app)
+
+**Plans library**:
+The ForeverWowCraftPlans folder, a library the ForeverWowCraft scanner
+requires. Nobody publishes it. WoWDeck makes it when it installs the scanner,
+from its own kept copies of Plans.lua, Fresh.lua and Queue.lua, or the
+scanner's empty stubs when it has none. The scanner reads its routes, prices,
+freshness and scan lists from it. WoWDeck writes each file whole and keeps a
+copy in its own data, one set per Forever installation. A scanner update
+never replaces it, and a Plans folder already there (written by the
+project's own helper on another computer, say) is adopted as it is. Once the
+scanner is gone it is an unneeded library, removed only when the player
+chooses.
+_Avoid_: Plans addon, routes folder
 
 **ForeverWowCraft destination**:
 The destination listed after the TradeSkillMaster destination, present only
@@ -125,7 +143,12 @@ in the active installation: whether it is installed, its version and a
 waiting update, with install or update. When the scanner's old name,
 ForeverCraftScanner, is in the installation, it offers Replace instead of
 Install: WoWDeck backs up WTF, installs the scanner, carries each
-account's saved scans to the new name and removes the old folder. For an
+account's saved scans to the new name and removes the old folder. Below the
+scanner it lists each auction house whose routes WoWDeck fetched and when,
+when it last looked, and the last problem: the site couldn't be reached, its
+routes need a newer WoWDeck, or it sent something WoWDeck couldn't use. The
+last routes stay in the game through any problem, and nothing else (no
+toast, no dot) tells the player about it. For an
 installation that isn't Forever it says the scanner is for World of
 Warcraft: Forever; with no Forever installation at all it says there is
 none.

@@ -1581,3 +1581,24 @@ folder and the saved files as they were, and the backup stays. Further
 tests cover the refusal while WoW runs and developer copies under either
 name. `src/fwcDestination.test.tsx` checks the offer, its confirmation,
 declining and a refusal.
+
+### ForeverWowCraft: routes reach the game (#476)
+
+| ID | Pri | S | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| FWC-476-1 | P0 | S | With ForeverWowCraft on and no scanner in the Forever installation, install it from Get Addons › ForeverWowCraft. Open My Addons | My Addons lists ForeverWowCraftPlans as a library ForeverWowCraftScanner needs. Within a minute, the Scanner view lists your characters' auction houses with when their routes were fetched (on a fresh install with no character yet, the houses of your region) |
+| FWC-476-2 | P0 | S | Start World of Warcraft: Forever, log in and type `/fwc` | The window shows routes priced for your realm, not an empty window or a note that the helper isn't running. An item tooltip shows the house's lowest price |
+| FWC-476-3 | P1 | | Update the scanner when a newer release is out, then remove it from My Addons without removing its library | ForeverWowCraftPlans keeps its Plans.lua through the update. After removal it stays as an unneeded library, and Remove offers to remove it only when asked |
+| FWC-476-4 | P1 | | Turn Wi-Fi off and wait ten minutes, then open the Scanner view. Turn Wi-Fi on and wait ten minutes more | The view says WoWDeck couldn't reach ForeverWowCraft's site and that the last routes stay; no toast appears. `/fwc` still shows the routes. Once back online the problem goes on the next look |
+| FWC-476-5 | P2 | | Turn ForeverWowCraft off in Options › Helpers, wait ten minutes and copy diagnostics | No new look happens (the Scanner view's last look doesn't move) and ForeverWowCraftPlans stays as it was. Diagnostics list ForeverWowCraft as off with each Forever installation's routes |
+
+`backend/tests/foreverwowcraft-plans-rpc.test.ts` checks, through the
+engine's RPC handlers with a fake site serving synthetic documents and a
+manual clock: the library made from the scanner's stubs and kept copies,
+never replaced, adopted, and left unneeded; two houses' routes and prices
+written and read back through the SavedVariables reader; only a moved
+house fetched again; the region's houses before any character; hostile
+strings, NaN and infinity; each problem keeping the last routes; a bad price
+list left out; the schedule and turning off; two installations and an
+unreachable one; the state and diagnostics. `src/fwcDestination.test.tsx`
+checks the Scanner view's routes and problems.
