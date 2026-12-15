@@ -1544,3 +1544,22 @@ checks that the slot holds while icons read and goes when none come.
 | ID | Pri | S | Steps | Expected |
 | --- | --- | --- | --- | --- |
 | LEDGER-INSET-1 | P2 | Passed, DEVICE 2026-11-30. See `docs/hardware/2026-11-30-ledger-insets/report.md` | Open the Ledger with records and run `node tools/deck-ui/audit-view.mjs QuickAccess`. Repeat with icons, without icons, and with a wrapping item name. Focus a header, sort, and scroll through the rows | All six headers and every item row keep text and icons at least 6 px inside their focus highlight. No audit findings at the top of the list; no INSET findings when scrolled. Rows passing behind the sticky header can produce TOUCH findings. Columns stay aligned and the sticky header stays below the title |
+
+### ForeverWowCraft consent and scanner (#474)
+
+| ID | Pri | S | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| FWC-474-1 | P1 | S | On a fresh data folder, open Options › Helpers. Turn ForeverWowCraft on. In the dialog press Cancel, then turn it on again and press B | The row is off at first and says what turning it on brings. Each time, the dialog opens and lists what is sent, what comes back and what is never sent, and says turning off stops sending. Cancel and B both close it with the row still off, and focus returns to the row |
+| FWC-474-2 | P1 | | Open the dialog again. Move focus to each row and to both buttons, and read the bottom bar. Press Y once, come back with B, then open the dialog again and touch the privacy address | The bottom bar shows Y Privacy page wherever focus is. Y and the touch both open `https://www.foreverwowcraft.com/privacy` in Steam's browser; B from the page brings Options back on the ForeverWowCraft row. The row stays off |
+| FWC-474-3 | P1 | S | Open the dialog and press Accept. Turn the row off, then on | Accept turns the row on and focus returns to it. Off and on again switches it without the dialog. Get Addons lists ForeverWowCraft after TradeSkillMaster while on, and not while off |
+| FWC-474-4 | P1 | S | With a Forever installation active and no scanner, open Get Addons › ForeverWowCraft and press Install. Open My Addons | The destination shows its title with no pill bar and the scanner as not installed. Install puts the newest ForeverWowCraftScanner from GitHub into the Forever installation's AddOns folder and the view shows its version. My Addons lists it from ForeverWowCraft |
+| FWC-474-5 | P1 | | With an older scanner installed from ForeverWowCraft (roll back, or install before a new release), check for updates, then press Update in the Scanner view | The Scanner view and My Addons both show the waiting update. Update installs the newest version and the view shows it, with no update left |
+| FWC-474-6 | P2 | | Pick a Retail installation, then remove every Forever installation from Options | With Retail active the view says the scanner is for World of Warcraft: Forever and offers no install. With no Forever installation it says there is none |
+| FWC-474-7 | P2 | | With ForeverWowCraft on, search Get Addons for "ForeverWowCraft" and open Latest and Popular; try Manual Install with a zip holding a ForeverWowCraftScanner folder | ForeverWowCraft never appears as a source in Search, Latest or Popular. The zip is refused with "ForeverWowCraft installs this addon"; with ForeverWowCraft off it installs |
+
+`backend/tests/foreverwowcraft-scanner-rpc.test.ts` checks consent, install,
+update, a failed update keeping the old copy, the Forever-only rule and the
+owned folders through the engine's RPC handlers, from recorded GitHub
+release pages with synthetic scanner zips. `src/fwcConsent.test.tsx` and
+`src/fwcDestination.test.tsx` check the row, the dialog and the Scanner
+view's states.

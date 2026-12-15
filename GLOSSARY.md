@@ -46,7 +46,8 @@ _Avoid_: sub-tabs, view tabs
 
 **Destination**:
 One of the Get Addons lists: Search, Latest, Popular, Manual Install, and
-the TradeSkillMaster destination while that source is on.
+each helper's destination while its source is on: the TradeSkillMaster
+destination, then the ForeverWowCraft destination.
 _Avoid_: browse tab, sub-tab, category
 
 **Catalogue**:
@@ -93,6 +94,35 @@ views: Auction data, which installs the addon for the active installation
 and shows the state of its auction data (while signed out it offers the way
 back to signing in instead), the Dashboard and the Ledger.
 _Avoid_: TSM page, TSM tab
+
+**ForeverWowCraft**:
+A helper source for World of Warcraft: Forever. It installs the
+ForeverWowCraftScanner addon of the ForeverWowCraft community project. The
+addon shows in game the cheapest route to level each profession, priced from
+the auction house scans players share. The source sits in Options' Helpers
+section and is off until the player turns it on. The first time, a consent
+dialog says what WoWDeck sends to the project and what comes back, and only
+Accept turns the source on. WoWDeck keeps that consent, with no version, so
+off and on again asks nothing. The source installs the scanner from the
+project's GitHub releases, for Forever installations only, and never shows
+in Search, Latest or Popular. While usable it owns the
+ForeverWowCraftScanner and ForeverWowCraftPlans folders, and no other source
+can claim them.
+_Avoid_: FWC (in UI text), the helper (the project's own desktop app)
+
+**ForeverWowCraft destination**:
+The destination listed after the TradeSkillMaster destination, present only
+while the ForeverWowCraft source is on. It has one view, Scanner, and so no
+pill bar.
+_Avoid_: FWC page, FWC tab
+
+**Scanner**:
+The ForeverWowCraft destination's view of the ForeverWowCraftScanner addon
+in the active installation: whether it is installed, its version and a
+waiting update, with install or update. For an installation that isn't
+Forever it says the scanner is for World of Warcraft: Forever; with no
+Forever installation at all it says there is none.
+_Avoid_: Scanner tab, addon page
 
 **TradeSkillMaster records**:
 What the TradeSkillMaster addon recorded in the game's saved settings for
@@ -190,8 +220,9 @@ _Avoid_: menu, picker, dropdown row, tab
 **Helpers**:
 The Options section directly under Addon sources. It holds the source rows
 of helpers, the services that work with an account or a third-party site
-rather than an addon catalog. TradeSkillMaster's row is there. One list in
-the frontend names the helpers, and Addon sources leaves them out.
+rather than an addon catalog. TradeSkillMaster's and ForeverWowCraft's rows
+are there. One list in the frontend names the helpers, and Addon sources
+leaves them out.
 _Avoid_: integrations, services, accounts
 
 **Options jump**:
