@@ -42,7 +42,7 @@ test("the sign-in token request goes through the network client and a refused re
     const network = new SpyNetwork();
     const registry = new ProviderRegistry();
     const base = `http://localhost:${mock.port}`;
-    const auth = new TradeSkillMasterAuth(dir, "1", registry, { authorize: base, token: base + "/token", revoke: base }, clock, network);
+    const auth = new TradeSkillMasterAuth(dir, registry, { authorize: base, token: base + "/token", revoke: base }, clock, network);
     registry.register(new TradeSkillMasterProvider(auth));
     registry.attachStore(createStateStore(dir));
     registry.get("TradeSkillMaster")!.enabled = true;
@@ -72,7 +72,7 @@ test("an oversized catalogue answer fails with the network client's error and is
     const registry = new ProviderRegistry();
     const base = `http://localhost:${mock.port}`;
     const auth = new TradeSkillMasterAuth(
-      dir, "1", registry,
+      dir, registry,
       { authorize: base, token: base, revoke: base, realms: base, regions: base, gameVersions: base, userRealms: base },
       clock, network,
     );

@@ -74,7 +74,6 @@ test("all Classic account follows deliver isolated faction and region data to in
   const store = createStateStore(dir);
   const auth = new TradeSkillMasterAuth(
     dir,
-    "1",
     registry,
     {
       authorize: base,

@@ -16,7 +16,7 @@ import { subset } from "./helpers/subset";
 test("RPC starts disabled and cancellation closes the callback without enabling the source", async () => {
   const dir = mkdtempSync(join(tmpdir(), "tsm-auth-"));
   const registry = new ProviderRegistry();
-  const auth = new TradeSkillMasterAuth(dir, "1.1.1", registry);
+  const auth = new TradeSkillMasterAuth(dir, registry);
   registry.register(new TradeSkillMasterProvider(auth));
   registry.attachStore(createStateStore(dir));
   let response: any;
@@ -90,7 +90,6 @@ test("local browser redirect exchanges PKCE, keeps only a private refresh token,
   let timer = 0;
   const auth = new TradeSkillMasterAuth(
     dir,
-    "1.1.1",
     registry,
     { authorize: `${base}/auth`, token: `${base}/token`, revoke: `${base}/revoke` },
     {
@@ -139,7 +138,6 @@ test("local browser redirect exchanges PKCE, keeps only a private refresh token,
     expect(existsSync(path)).toBe(false);
     expect(readFileSync(join(addon, "TradeSkillMaster.toc"), "utf8")).toBe("## Version: 1\n");
     expect(requests.map((r) => r.path)).toEqual(["/token", "/revoke"]);
-    expect(requests.every((r) => r.ua === "WoWDeck/1.1.1")).toBe(true);
     expect(requests[1]!.body.get("token")).toBe("fixture-offline-refresh");
     const pending = await call("tradeskillmaster.signIn");
     const callback = new URL(pending.authorizeUrl).searchParams.get("redirect_uri")!;
@@ -176,7 +174,6 @@ test("sign out deletes stored credentials and returns after five seconds even wh
   const base = `http://127.0.0.1:${mock.port}`;
   const auth = new TradeSkillMasterAuth(
     dir,
-    "1.1.1",
     registry,
     { authorize: `${base}/auth`, token: `${base}/token`, revoke: `${base}/revoke` },
     {
@@ -251,7 +248,6 @@ test("restart restores claims, refreshes early, retries temporary failures and p
   const base = `http://127.0.0.1:${mock.port}`;
   const auth = new TradeSkillMasterAuth(
     dir,
-    "1",
     registry,
     { authorize: base, token: base, revoke: base },
     {
@@ -327,7 +323,7 @@ test("restart restores claims, refreshes early, retries temporary failures and p
     expect(requests.length).toBe(countWhileOff);
     // Off remembers the account across a restart without using its token.
     expect(existsSync(join(dir, "tsm-refresh-token"))).toBe(true);
-    const restarted = new TradeSkillMasterAuth(dir, "1", registry, { authorize: base, token: base, revoke: base });
+    const restarted = new TradeSkillMasterAuth(dir, registry, { authorize: base, token: base, revoke: base });
     await restarted.restore();
     expect(restarted.status()).toEqual({ state: "off", account: "fixture-player" });
     expect(requests.length).toBe(countWhileOff);
@@ -357,7 +353,7 @@ test("an email account leaves the engine masked; other names and the stored acco
 
   const dir = mkdtempSync(join(tmpdir(), "tsm-label-"));
   const registry = new ProviderRegistry();
-  const auth = new TradeSkillMasterAuth(dir, "1", registry);
+  const auth = new TradeSkillMasterAuth(dir, registry);
   registry.register(new TradeSkillMasterProvider(auth));
   registry.attachStore(createStateStore(dir));
   writeFileSync(join(dir, "tsm-refresh-token"), "fixture-offline-refresh");
