@@ -26,9 +26,10 @@ import type { Diagnostics } from "./types";
  * doc comments), never a key or token value, a prefix/suffix of one, or
  * any encoded/hashed form of one.
  *
- * `foreverWowCraft` is the source's on/off state and each Forever
- * installation's routes: house names, times and the last problem's kind,
- * never an address, a token or a saved file's content.
+ * `foreverWowCraft` is the source's on/off state, whether it has an
+ * identity at the pipe, and each Forever installation's routes and scans:
+ * house names, times, outcomes and the last problem's kind, never an
+ * address, a token or a saved file's content.
  */
 export function diagnosticsText(diagnostics: Diagnostics): string {
   return JSON.stringify(

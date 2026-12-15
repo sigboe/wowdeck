@@ -1,14 +1,15 @@
 /**
  * The ForeverWowCraft source's engine side (project-owned): the consent that
  * turns it on, the state its destination shows, and the replacement of the
- * scanner's old name, and the routes the helper (Helper.ts) fetched. The
- * scans the helper sends join the state later.
+ * scanner's old name, and the routes the helper (Helper.ts) fetched and the
+ * scans it sent, with the identity it sends under.
  */
 import { join } from "node:path";
 import type {
   ForeverWowCraftDiagnostics,
   ForeverWowCraftReplaceResult,
   ForeverWowCraftRoutes,
+  ForeverWowCraftScans,
   ForeverWowCraftState,
   GameRunning,
   ProviderInfo,
@@ -46,6 +47,10 @@ export interface ForeverWowCraftDeps {
   now?: () => number;
   /** An installation's routes, as the helper last left them (ForeverWowCraftHelper.routes). */
   routes: (installationId: string) => Promise<ForeverWowCraftRoutes>;
+  /** An installation's scans, as the helper last left them (ForeverWowCraftHelper.scans). */
+  scans: (installationId: string) => Promise<ForeverWowCraftScans>;
+  /** Whether WoWDeck has an identity at the pipe, and forgetting it (ForeverWowCraftHelper). */
+  identity: { has: () => boolean; forget: () => boolean };
 }
 
 const NO_CARRY: Carry = {
@@ -82,11 +87,12 @@ export class ForeverWowCraft {
     const installations = this.deps.installations.list();
     const installation = installations.find((i) => i.id === installationId);
     const consented = this.consented();
+    const identity = this.deps.identity.has();
     if (!installations.some((i) => i.clientType === WowClientType.Forever)) {
-      return { consented, client: "noForever", scanner: null, oldScanner: null, routes: null };
+      return { consented, client: "noForever", scanner: null, oldScanner: null, routes: null, scans: null, identity };
     }
     if (installation?.clientType !== WowClientType.Forever) {
-      return { consented, client: "otherClient", scanner: null, oldScanner: null, routes: null };
+      return { consented, client: "otherClient", scanner: null, oldScanner: null, routes: null, scans: null, identity };
     }
     const { addons } = await this.deps.addons.addonList(installation);
     const scanner =
@@ -98,18 +104,32 @@ export class ForeverWowCraft {
       scanner,
       oldScanner: old ? { version: old.tocs.find((t) => t.version)?.version ?? null } : null,
       routes: await this.deps.routes(installation.id),
+      scans: await this.deps.scans(installation.id),
+      identity,
     };
   }
 
-  /** ForeverWowCraft in diagnostics: on or off, and each Forever installation's routes. */
+  /** ForeverWowCraft in diagnostics: on or off, the identity's presence, and each Forever installation's routes and scans. */
   async diagnostics(): Promise<ForeverWowCraftDiagnostics> {
     const forever = this.deps.installations.list().filter((i) => i.clientType === WowClientType.Forever);
     return {
       enabled: !!this.deps.registry.usable(PROVIDER_ID.ForeverWowCraft),
+      identity: this.deps.identity.has(),
       installations: await Promise.all(
-        forever.map(async (i) => ({ installationId: i.id, routes: await this.deps.routes(i.id) })),
+        forever.map(async (i) => ({
+          installationId: i.id,
+          routes: await this.deps.routes(i.id),
+          scans: await this.deps.scans(i.id),
+        })),
       ),
     };
+  }
+
+  /** Forget WoWDeck's identity at the pipe (foreverwowcraft.forgetIdentity). */
+  forgetIdentity(): { forgotten: boolean } {
+    const forgotten = this.deps.identity.forget();
+    this.deps.changed();
+    return { forgotten };
   }
 
   /**

@@ -28,14 +28,14 @@ const SAVED = "FWCS_DB";
 const OLD_SAVED = "FCS_DB";
 
 export const isTable = (value: LuaValue | undefined): value is LuaTable => typeof value === "object" && value !== null;
-const tableOf = (value: LuaValue | undefined): LuaTable => (isTable(value) ? value : {});
+export const tableOf = (value: LuaValue | undefined): LuaTable => (isTable(value) ? value : {});
 /** A Lua list's items in order, or null when `value` is no list (keys 1..n). */
 export function listOf(value: LuaValue | undefined): LuaValue[] | null {
   if (!isTable(value)) return null;
   const keys = Object.keys(value);
   return keys.every((k, i) => k === String(i + 1)) ? keys.map((k) => value[k]!) : null;
 }
-const named = (x: LuaValue | undefined): string | null => (typeof x === "string" && x.trim() && x !== "?" ? x : null);
+export const named = (x: LuaValue | undefined): string | null => (typeof x === "string" && x.trim() && x !== "?" ? x : null);
 const text = (x: LuaValue | undefined): string => (x === undefined || x === "" || x === false || x === 0 ? "" : String(x));
 /** A positive whole id, from a key that is one. */
 const idOf = (key: string): number | null => (/^[0-9]+$/.test(key) && Number(key) > 0 ? Number(key) : null);
@@ -118,7 +118,7 @@ export function realmIds(db: LuaTable): { real: Map<number, string>; inferred: M
 }
 
 /** The key a realm's scans are kept under: its connected group's, else its name without spaces. */
-function houseOf(db: LuaTable, name: string): string {
+export function houseOf(db: LuaTable, name: string): string {
   const spelt = short(name);
   for (const [key, group] of Object.entries(tableOf(db.__groups))) {
     if (listOf(group)?.includes(spelt)) return key;

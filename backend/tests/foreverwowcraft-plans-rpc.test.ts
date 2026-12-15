@@ -471,7 +471,8 @@ describe("the schedule", () => {
     f.served.set("data/houses.json", { json: housesDoc([EU_A], { helper: { plans_every: 120 } }) });
     await withScanner(f);
     await f.advance(0);
-    expect(f.timers.pending()).toEqual([120_000]);
+    // Beside the look, the saved-file watch checks for the game every 5 s.
+    expect(f.timers.pending().filter((ms) => ms !== 5_000)).toEqual([120_000]);
     asked(f);
     await f.advance(119_999);
     expect(asked(f)).toEqual([]);
@@ -480,7 +481,7 @@ describe("the schedule", () => {
 
     f.served.set("data/houses.json", { json: housesDoc([EU_A], { helper: { plans_every: 5 } }) });
     await f.advance(120_000);
-    expect(f.timers.pending()).toEqual([60_000]);
+    expect(f.timers.pending().filter((ms) => ms !== 5_000)).toEqual([60_000]);
   });
 
   test("turning the source off stops the looks and leaves the Plans library as it is", async () => {
@@ -546,7 +547,8 @@ describe("the Scanner view and diagnostics", () => {
     expect((await f.call("foreverwowcraft.state", { installationId: f.forever.id })).routes).toEqual(expected);
     expect((await f.call("system.diagnostics")).foreverWowCraft).toEqual({
       enabled: true,
-      installations: [{ installationId: "forever", routes: expected }],
+      identity: false,
+      installations: [{ installationId: "forever", routes: expected, scans: { houses: [], waiting: null } }],
     });
 
     // A look with nothing new: looked again, the house's routes still from the first fetch.

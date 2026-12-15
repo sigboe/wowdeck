@@ -12,7 +12,8 @@
  * look that finds nothing new moves the written-at stamp alone. A look that
  * fails keeps the last good routes and records the problem for the addon
  * (FWCS_PLANS_PROBLEM) and the Scanner view. Turning the source off stops
- * the looks and leaves the files as they are.
+ * the looks and leaves the files as they are. The scans go up through the
+ * sender (Sender.ts), which this helper starts and stops with the source.
  *
  * Changes from upstream: every Forever installation is served, each with its
  * own kept files; a house whose `generated` didn't move isn't fetched again
@@ -20,7 +21,7 @@
  * data); a document holding a number Lua can't write is "unusable".
  */
 import { join } from "node:path";
-import type { ForeverWowCraftProblem, ForeverWowCraftRoutes, ForeverWowCraftRoutesHouse } from "../../api/contracts";
+import type { ForeverWowCraftProblem, ForeverWowCraftRoutes, ForeverWowCraftRoutesHouse, ForeverWowCraftScans } from "../../api/contracts";
 import { readFile } from "../fs/disk";
 import { isDirectory, pathExists, writeFileAtomic } from "../fs/safe-fs";
 import { getAddonsPath } from "../installation/InstallationDetector";
@@ -54,6 +55,8 @@ import {
 import { FWC_PLANS_FOLDER, FWC_SCANNER_FOLDER, keptDir } from "./plansLibrary";
 import { FACTIONS, isTable, savedDb, savedFiles } from "./savedFile";
 import type { Site } from "./site";
+import type { Pipe } from "./pipe";
+import { ScanSender, type SenderDeps } from "./Sender";
 
 export interface HelperDeps {
   site: Site;
@@ -71,6 +74,12 @@ export interface HelperDeps {
   changed: () => void;
   /** The scanner's saved files are read through the engine's shared reader. */
   savedVariables?: SavedVariablesReader;
+  /** The pipe scans go up to (one identity for every installation). */
+  pipe: Pipe;
+  /** What the documents sent to the pipe say sent them: "WoWDeck <version> (Steam Deck)". */
+  helper: string;
+  /** The saved-file watch's folder subscriptions and game check (tests). */
+  watch?: SenderDeps["watch"];
 }
 
 type Doc = Record<string, any>;
@@ -119,10 +128,32 @@ export class ForeverWowCraftHelper {
   /** Reads WoWDeck's own Plans.lua (held), apart from the shared reader's cache. */
   readonly #plansReader = new SavedVariablesReader({ entries: 2 });
 
-  constructor(private deps: HelperDeps) {}
+  /** The scans' half: watching the saved files and sending to the pipe. */
+  readonly #sender: ScanSender;
 
-  /** Follow the source: on, look now and every plans_every seconds; off, stop. */
+  constructor(private deps: HelperDeps) {
+    this.#sender = new ScanSender({
+      pipe: deps.pipe,
+      helper: deps.helper,
+      root: deps.root,
+      clock: deps.clock,
+      now: deps.now,
+      on: deps.on,
+      forever: () => deps.installations().filter((i) => i.clientType === WowClientType.Forever),
+      served: () => this.#served(),
+      reachable: deps.reachable,
+      changed: deps.changed,
+      savedVariables: deps.savedVariables,
+      watch: deps.watch,
+    });
+  }
+
+  /**
+   * Follow the source and the installations: on, look for routes now and
+   * every plans_every seconds, and watch and send the scans; off, stop both.
+   */
   sync(): void {
+    this.#sender.sync();
     if (!this.deps.on()) {
       this.#generation++;
       this.#clear();
@@ -138,12 +169,34 @@ export class ForeverWowCraftHelper {
   /** Look now (the Plans library was just installed), when the source is on. */
   soon(): void {
     if (!this.deps.on()) return;
+    // The scanner came with the library: what its saved file holds goes up now.
+    this.#sender.soon();
     if (this.#looking) {
       this.#again = true;
       return;
     }
     this.#clear();
     this.#schedule(0);
+  }
+
+  /** An installation's scans, as the Scanner view and diagnostics show them. */
+  scans(installationId: string): Promise<ForeverWowCraftScans> {
+    return this.#sender.scans(installationId);
+  }
+
+  /** Whether WoWDeck has an identity at the pipe. */
+  hasIdentity(): boolean {
+    return this.deps.pipe.hasIdentity();
+  }
+
+  /** Forget the identity at the pipe: the next upload registers anew. */
+  forgetIdentity(): boolean {
+    return this.deps.pipe.forget();
+  }
+
+  /** Resolves once no scan is being sent (tests). */
+  settled(): Promise<void> {
+    return this.#sender.settled();
   }
 
   /** An installation's routes, as the Scanner view and diagnostics show them. */

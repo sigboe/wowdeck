@@ -8,7 +8,7 @@
 import { zipSync } from "fflate";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { JsonlServer } from "../../src/bridge/jsonl";
 import { addonsHandlers } from "../../src/api/handlers/addons";
 import { providersHandlers } from "../../src/api/handlers/providers";
@@ -35,6 +35,8 @@ import { SavedVariablesReader } from "../../src/wow/tsm/SavedVariables";
 import { WowClientType } from "../../src/wow/types";
 import { WtfBackupService } from "../../src/wow/wtf/WtfBackupService";
 import { listZipEntries } from "../../src/wow/wtf/ZipReader";
+import { Pipe } from "../../src/wow/fwc/pipe";
+import { mockPipe, PIPE } from "./mockPipe";
 import { subset } from "./subset";
 import { addonService } from "./addon-service";
 
@@ -112,8 +114,23 @@ export function manualTimers() {
 /** What the fake site serves at a path: a document (as JSON), raw text or bytes, or an HTTP status. */
 export type Served = { json: unknown } | { text: string } | { bytes: Uint8Array } | { status: number };
 
-export function fwcFixture({ forever = true, foreverCount = 1 }: { forever?: boolean; foreverCount?: number } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "wowdeck-fwc-"));
+/** The documents' sender, as the engine names it. */
+export const HELPER = "WoWDeck 9.9.9 (Steam Deck)";
+
+export function fwcFixture({
+  forever = true,
+  foreverCount = 1,
+  start = Date.UTC(2026, 11, 15),
+  reuse,
+}: {
+  forever?: boolean;
+  foreverCount?: number;
+  /** Epoch ms when the fixture starts; the manual timers move it. */
+  start?: number;
+  /** An earlier fixture's folders: the engine starting again over what it left. */
+  reuse?: string;
+} = {}) {
+  const root = reuse ?? mkdtempSync(join(tmpdir(), "wowdeck-fwc-"));
   roots.push(root);
   const foreverInstalls = Array.from({ length: foreverCount }, (_, i) =>
     installationAt(root, i ? `forever${i + 1}` : "forever", WowClientType.Forever, i ? `card${i}/_forever_` : "_forever_"),
@@ -132,7 +149,13 @@ export function fwcFixture({ forever = true, foreverCount = 1 }: { forever?: boo
   const served = new Map<string, Served>();
   /** Every request the fake site received: its path and headers. */
   const siteRequests: { path: string; headers: Record<string, string> }[] = [];
+  /** The mock pipe, behind the fake network: every request it gets is recorded. */
+  const pipe = mockPipe();
   const network = {
+    send: async (method: string, url: string, options: RequestOptions & { body?: string | Uint8Array } = {}) => {
+      if (!url.startsWith(`${PIPE}/`)) throw new Error(`unexpected ${method} ${url}`);
+      return pipe.send(method, url, options);
+    },
     getJson: async <T>(url: string): Promise<T> => {
       site.requests.push(url);
       if (url === API) return REPO as T;
@@ -181,15 +204,32 @@ export function fwcFixture({ forever = true, foreverCount = 1 }: { forever?: boo
   });
   const events: string[] = [];
   const game = { running: "not_running" as GameRunning };
-  /** Epoch ms when the fixture starts; the manual timers move it. */
-  const start = Date.UTC(2026, 11, 15);
   const timers = manualTimers();
   const now = () => start + timers.elapsed();
   /** The WTF backups' clock: each backup a second after the last. */
   let clock = start;
   const out = new Set<string>();
+  /** The saved-file watch's folder subscriptions, fired by hand (`save`). */
+  const watched = new Map<string, Set<(name: string | null) => void>>();
+  const watchDirectory = (path: string, onChange: (name: string | null) => void) => {
+    const listeners = watched.get(path) ?? new Set();
+    watched.set(path, listeners);
+    listeners.add(onChange);
+    return { close: () => void listeners.delete(onChange) };
+  };
   const helper = new ForeverWowCraftHelper({
     site: new Site(network, SITE, USER_AGENT),
+    pipe: new Pipe({
+      network,
+      base: PIPE,
+      userAgent: USER_AGENT,
+      helper: HELPER,
+      identityFile: join(fwcRoot, "identity.json"),
+      may: () => !!registry.usable("ForeverWowCraft"),
+      now,
+    }),
+    helper: HELPER,
+    watch: { watchDirectory, gameRunning: async () => game.running },
     root: fwcRoot,
     clock: timers.clock,
     now,
@@ -219,6 +259,8 @@ export function fwcFixture({ forever = true, foreverCount = 1 }: { forever?: boo
     gameStatus: () => wtf.gameStatus(),
     backupWtf: (i: WowInstallation) => wtf.createBackup(wtfTarget(i), { kind: "auto" }),
     routes: (id) => helper.routes(id),
+    scans: (id) => helper.scans(id),
+    identity: { has: () => helper.hasIdentity(), forget: () => helper.forgetIdentity() },
   });
   let response: { result?: any; error?: { code: string; message: string } } = {};
   const server = new JsonlServer((line) => {
@@ -260,7 +302,36 @@ export function fwcFixture({ forever = true, foreverCount = 1 }: { forever?: boo
   const addonsDir = (i: WowInstallation) => join(i.location, "Interface", "AddOns");
   const savedDir = (i: WowInstallation, account: string) => join(i.location, "WTF", "Account", account, "SavedVariables");
   const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : null);
+  /** Let async work started outside the timers (a watch binding, an RPC's follow-up) run. */
+  const flush = async () => {
+    for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+    await helper.settled();
+  };
   return {
+    pipe,
+    flush,
+    /** What the engine's start does: follow the source as stored. */
+    startHelper: () => helper.sync(),
+    fwcRoot,
+    /**
+     * The game saves: the saved file is written, and the watch hears it.
+     * `advance(1500)` then sends.
+     */
+    save: async (i: WowInstallation, text: string, { account = "ACCOUNT", file = "ForeverWowCraftScanner.lua" } = {}) => {
+      await flush();
+      mkdirSync(savedDir(i, account), { recursive: true });
+      writeFileSync(join(savedDir(i, account), file), text);
+      const at = new Date(now());
+      utimesSync(join(savedDir(i, account), file), at, at);
+      // Each watched folder on the way hears its child change, as a directory watch would.
+      const chain = [dirname(i.location), i.location, join(i.location, "WTF"), join(i.location, "WTF", "Account")];
+      chain.push(join(chain[3]!, account), savedDir(i, account), join(savedDir(i, account), file));
+      for (let at = 0; at < chain.length - 1; at++) {
+        for (const listener of watched.get(chain[at]!) ?? []) listener(basename(chain[at + 1]!));
+      }
+    },
+    /** How many saved-file folders are watched. */
+    watching: () => [...watched.values()].reduce((n, l) => n + l.size, 0),
     root,
     site,
     served,

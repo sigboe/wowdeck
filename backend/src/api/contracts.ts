@@ -747,7 +747,7 @@ export interface WtfJobSnapshot {
 
 /**
  * The ForeverWowCraft destination's state for one installation
- * (foreverwowcraft.state). Later tickets add scans.
+ * (foreverwowcraft.state). Later tickets add the sightings.
  */
 export interface ForeverWowCraftState {
   /**
@@ -783,6 +783,50 @@ export interface ForeverWowCraftState {
    * null when the installation isn't Forever.
    */
   routes: ForeverWowCraftRoutes | null;
+  /**
+   * The scans WoWDeck sent to the project's pipe from this installation, or
+   * null when the installation isn't Forever.
+   */
+  scans: ForeverWowCraftScans | null;
+  /**
+   * WoWDeck has an identity at the pipe (it registered at its first
+   * upload). It stays while the source is off; foreverwowcraft.forgetIdentity
+   * forgets it.
+   */
+  identity: boolean;
+}
+
+/**
+ * What came of the last scan of an auction house: `taken`, the pipe holds it
+ * (it took it, or had it already); `notNeeded`, the house had a fresh scan
+ * from someone, so nothing was sent or the pipe didn't want it; `refused`,
+ * the pipe refused it, or WoWDeck didn't send a scan it would refuse.
+ */
+export type ForeverWowCraftScanOutcome = "taken" | "notNeeded" | "refused";
+
+/** The last scan of one auction house WoWDeck dealt with. */
+export interface ForeverWowCraftScansHouse {
+  /** The realm as the scan names it (the addon's spelling). */
+  realm: string;
+  /** `Alliance`, `Horde`, or "" when the scan doesn't say. */
+  faction: string;
+  /** When WoWDeck dealt with it (epoch ms). */
+  at: number;
+  outcome: ForeverWowCraftScanOutcome;
+}
+
+/** One installation's scans (ForeverWowCraftState.scans, diagnostics). */
+export interface ForeverWowCraftScans {
+  /** Each auction house's last scan, the most recent last. */
+  houses: ForeverWowCraftScansHouse[];
+  /**
+   * A scan waiting to be sent, or null: `unreachable`, the pipe couldn't be
+   * reached; `refused`, it refused a scan; both are tried again at
+   * `retryAt` (epoch ms). `tooSoon`, the pipe asked WoWDeck to wait until
+   * `retryAt`: the scan goes with the next save after that. `since` is
+   * when it started waiting (epoch ms).
+   */
+  waiting: { reason: "unreachable" | "refused" | "tooSoon"; since: number; retryAt: number } | null;
 }
 
 /**
@@ -817,10 +861,15 @@ export interface ForeverWowCraftRoutes {
   problem: { kind: ForeverWowCraftProblem; at: number } | null;
 }
 
-/** ForeverWowCraft in diagnostics: whether it is on, and each Forever installation's routes. */
+/**
+ * ForeverWowCraft in diagnostics: whether it is on, whether WoWDeck has an
+ * identity at the pipe (never its token), and each Forever installation's
+ * routes and scans.
+ */
 export interface ForeverWowCraftDiagnostics {
   enabled: boolean;
-  installations: { installationId: string; routes: ForeverWowCraftRoutes }[];
+  identity: boolean;
+  installations: { installationId: string; routes: ForeverWowCraftRoutes; scans: ForeverWowCraftScans }[];
 }
 
 /** What replacing the old-name scanner did (foreverwowcraft.replaceOldScanner). */
@@ -2301,6 +2350,12 @@ export interface MethodMap {
    * refuses ForeverWowCraft until then.
    */
   "foreverwowcraft.acceptConsent": { params: Record<string, never>; result: { providers: ProviderInfo[] } };
+  /**
+   * Forget WoWDeck's identity at the pipe (X on the ForeverWowCraft row):
+   * its token file goes, and the next upload registers anew. `forgotten`
+   * is false when there was none. Emits foreverwowcraft.changed.
+   */
+  "foreverwowcraft.forgetIdentity": { params: Record<string, never>; result: { forgotten: boolean } };
   /**
    * The player accepted the Scanner view's offer to replace ForeverCraftScanner
    * (ForeverWowCraftState.oldScanner), as the official helper does: back up

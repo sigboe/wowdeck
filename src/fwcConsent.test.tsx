@@ -136,6 +136,8 @@ const fwcState = (): ForeverWowCraftState => ({
   scanner: null,
   oldScanner: null,
   routes: null,
+  scans: null,
+  identity: false,
 });
 const fake = createFakeEngine({
   "providers.list": () => ({ providers: engineProviders }),

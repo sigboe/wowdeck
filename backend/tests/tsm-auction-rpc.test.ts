@@ -211,7 +211,7 @@ test("socket auction data reaches all Retail files and destination through RPC",
     installationService: { requireAvailable: async () => {}, require: (id?: string) => id === "classic" ? { ...installations[0], id: "classic", clientType: 2, location: join(dir, "_classic_era_") } : installations[0] },
   })));
   rpc.handle(systemHandlers(subset({ store, registry, tsmData: data, backendVersion: "test", installationService: { summaries: () => [], require: () => installations[0]! },
-    recentErrors: { list: () => [] }, fwc: { diagnostics: async () => ({ enabled: false, installations: [] }) }, curseForgeAuth: new CurseForgeAuthService(undefined, () => undefined) })));
+    recentErrors: { list: () => [] }, fwc: { diagnostics: async () => ({ enabled: false, identity: false, installations: [] }) }, curseForgeAuth: new CurseForgeAuthService(undefined, () => undefined) })));
   registry.register(new FileProvider());
   const service = addonService(store, registry, new DownloadService(new NetworkClient(), join(dir, "downloads")), { addonsChanged() {}, operationResult() {} });
   service.onFoldersChanged = (id, folders) => data.foldersChanged(id, folders);

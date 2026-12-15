@@ -29,6 +29,28 @@ describe("NetworkClient.send", () => {
     }
   });
 
+  test("sends a body of bytes as they are, and hands back the answer's headers", async () => {
+    const seen: number[][] = [];
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        seen.push([...new Uint8Array(await req.arrayBuffer())]);
+        return new Response("{}", { status: 429, headers: { "Retry-After": "120" } });
+      },
+    });
+    try {
+      const res = await new NetworkClient().send("POST", `http://localhost:${server.port}/x`, {
+        body: new Uint8Array([31, 139, 0, 255]),
+        retries: 0,
+      });
+      expect(seen).toEqual([[31, 139, 0, 255]]);
+      expect(res.header("retry-after")).toBe("120");
+      expect(res.header("x-missing")).toBeNull();
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test("returns the body bytes of a success", async () => {
     const s = serve(() => new Response(new Uint8Array([31, 139, 8])));
     try {

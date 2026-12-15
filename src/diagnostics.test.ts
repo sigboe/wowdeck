@@ -209,9 +209,10 @@ describe("diagnosticsText", () => {
     expect(text).not.toContain(SECRET);
   });
 
-  test("carries ForeverWowCraft's routes: on or off, and each Forever installation's houses, last look and problem", () => {
+  test("carries ForeverWowCraft: on or off, whether it has an identity, and each Forever installation's routes and scans", () => {
     const foreverWowCraft = {
       enabled: true,
+      identity: true,
       installations: [
         {
           installationId: "forever",
@@ -227,6 +228,21 @@ describe("diagnosticsText", () => {
               },
             ],
             problem: { kind: "reach" as const, at: 1796000000000 },
+          },
+          scans: {
+            houses: [
+              {
+                realm: "CAMWOWEU4Realm1PvE",
+                faction: "Alliance",
+                at: 1796000000000,
+                outcome: "taken" as const,
+              },
+            ],
+            waiting: {
+              reason: "unreachable" as const,
+              since: 1796000000000,
+              retryAt: 1796000030000,
+            },
           },
         },
       ],

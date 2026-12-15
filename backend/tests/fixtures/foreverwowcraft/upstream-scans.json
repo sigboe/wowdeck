@@ -1,0 +1,12 @@
+[
+ {
+  "sent": "CAMWOWEU4Realm1PvE (Alliance)",
+  "text": "{\"connected\":[\"CAMWOWEU4Realm1PvE\",\"CAMWOWEU4Realm2PvE\"],\"faction\":\"Alliance\",\"format\":\"fwc-scan/1\",\"helper\":\"WoWDeck 9.9.9 (Steam Deck)\",\"items\":{\"10\":{\"l\":[],\"name\":\"Crème \\\"Fixture\\\" Brûlée | 𝄞\",\"t\":1796000050},\"2589\":{\"full\":1,\"l\":[[19,200,2,1],[20,100,1,2],[25,20,1,4]],\"name\":\"Linen Cloth\",\"t\":1796000000},\"2592\":{\"l\":[[1,10,1],[90,20,1],[95,20,1]],\"name\":\"Wool Cloth\",\"t\":1796000100},\"2996\":{\"full\":1,\"l\":[],\"name\":\"Silk Cloth\",\"t\":1796000000}},\"realm\":\"CAMWOWEU4Realm1PvE\",\"realm_id\":424242,\"realm_names\":{\"CAMWOWEU4Realm1PvE\":\"CAMWOW EU4 Realm 1 PvE\"},\"scanned_at\":1796000100}",
+  "mark": "5e2b5f03ffb07ff2ad83a685973e71539925a34c5ea33747bc9d3a53b1f3f6f5"
+ },
+ {
+  "sent": "CAMWOWEU4Realm1PvE (Horde) [saved with no realm]",
+  "text": "{\"connected\":[\"CAMWOWEU4Realm1PvE\",\"CAMWOWEU4Realm2PvE\"],\"faction\":\"Horde\",\"format\":\"fwc-scan/1\",\"helper\":\"WoWDeck 9.9.9 (Steam Deck)\",\"items\":{\"2589\":{\"l\":[[21,20,1,3]],\"name\":\"Linen Cloth\",\"t\":1795990000}},\"realm\":\"CAMWOWEU4Realm1PvE\",\"realm_id\":424242,\"realm_names\":{\"CAMWOWEU4Realm1PvE\":\"CAMWOW EU4 Realm 1 PvE\"},\"scanned_at\":1795990000}",
+  "mark": "3943adf2e6b9b0ad2357869992042fb18ea9cca63bbdc1b848756280fd5362c8"
+ }
+]
