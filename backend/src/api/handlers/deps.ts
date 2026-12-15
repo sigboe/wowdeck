@@ -41,6 +41,8 @@ export interface HandlerDeps {
   shortcutReadBack: import("../../wow/install/ShortcutReadBack").ShortcutReadBack;
   /** The linked games and Show in Steam (GLOSSARY: Linked game). */
   linkedGames: import("../../wow/installation/LinkedGames").LinkedGameList;
+  /** The ForeverWowCraft source: consent and its destination's state. */
+  fwc: import("../../wow/fwc/ForeverWowCraft").ForeverWowCraft;
   tsmData: import("../../wow/tsm/TradeSkillMasterData").TradeSkillMasterData;
   tsmAuth: import("../../wow/tsm/TradeSkillMasterAuth").TradeSkillMasterAuth;
   tsmLedger: import("../../wow/tsm/Ledger").TradeSkillMasterLedgerReader;

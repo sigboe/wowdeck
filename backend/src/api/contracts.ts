@@ -745,6 +745,31 @@ export interface WtfJobSnapshot {
 // Method parameter/result contracts
 // ---------------------------------------------------------------------------
 
+/**
+ * The ForeverWowCraft destination's state for one installation
+ * (foreverwowcraft.state). Later tickets add routes, scans and problems.
+ */
+export interface ForeverWowCraftState {
+  /**
+   * The player accepted the consent dialog. Stored once, with no version:
+   * turning the source off and on again doesn't ask again.
+   */
+  consented: boolean;
+  /**
+   * What the Scanner view is for: `forever`, the installation asked about is
+   * a World of Warcraft: Forever installation; `otherClient`, it isn't, but
+   * a Forever installation exists; `noForever`, there is no Forever
+   * installation at all.
+   */
+  client: "forever" | "otherClient" | "noForever";
+  /**
+   * The ForeverWowCraftScanner addon as My Addons lists it (its version and
+   * a waiting update), or null when ForeverWowCraft hasn't installed it
+   * there or the installation isn't Forever.
+   */
+  scanner: Addon | null;
+}
+
 export interface TradeSkillMasterAccount {
   /** The signed-in account's label. An email address arrives shortened (`s•••@example.com`); bridge payloads end up in logs. */
   account: string | null;
@@ -2201,6 +2226,17 @@ export interface MethodMap {
     params: Record<string, never>;
     result: { folder: string };
   };
+  /**
+   * The ForeverWowCraft destination's state for an installation, the
+   * active one. Without one (Options), only `consented` is meaningful.
+   */
+  "foreverwowcraft.state": { params: { installationId?: string }; result: ForeverWowCraftState };
+  /**
+   * The player accepted the consent dialog: store the consent and turn the
+   * source on. The only way on before consent: `providers.setEnabled`
+   * refuses ForeverWowCraft until then.
+   */
+  "foreverwowcraft.acceptConsent": { params: Record<string, never>; result: { providers: ProviderInfo[] } };
   "tradeskillmaster.status": { params: Record<string, never>; result: TradeSkillMasterAuthStatus };
   "tradeskillmaster.signIn": { params: Record<string, never>; result: { authorizeUrl: string } };
   "tradeskillmaster.cancel": { params: Record<string, never>; result: TradeSkillMasterAuthStatus };
@@ -3069,6 +3105,12 @@ export interface PluginSettings {
   /** Optional GitHub personal access token — raises the unauthenticated rate limit; never logged, never echoed in full, never attached to downloads. */
   githubAccessToken: string | null;
   /**
+   * When the player accepted ForeverWowCraft's consent dialog (epoch ms), or
+   * null before. No version: the dialog lists categories and links the
+   * service's own privacy page. Engine-written (foreverwowcraft.acceptConsent).
+   */
+  foreverWowCraftConsentAt: number | null;
+  /**
    * Whether the SteamOS update-available toast
    * (checked on plugin load and on waking from sleep, at most once a
    * day — see notifications.checkUpdateToast / UpdateToastGate) is
@@ -3523,6 +3565,8 @@ export interface EventMap {
    * TradeSkillMaster API again; it is absent when only auction data moved.
    */
   "tradeskillmaster.changed": { account?: TradeSkillMasterAccount };
+  /** ForeverWowCraft's state moved (consent accepted): read foreverwowcraft.state again. */
+  "foreverwowcraft.changed": Record<string, never>;
   /** Saved Ledger records or the WoW running state changed for the active installation. */
   "tradeskillmaster.ledgerChanged": { installationId: string };
   "addons.changed": { addonIds: string[] };

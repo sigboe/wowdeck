@@ -22,7 +22,7 @@
  */
 
 import type { AddonSearchResult, AddonSearchResultFile, WowInstallation } from "../../models";
-import { AddonChannelType, WowClientType } from "../../types";
+import { AddonChannelType, WowClientType, type AddonProviderType } from "../../types";
 import type { NetworkClient } from "../../net/network";
 import { NetworkError } from "../../net/network";
 import { AddonProvider, type GetAllResult } from "../addon-provider";
@@ -218,8 +218,15 @@ export function parseGitHubRepoQuery(input: string): { owner: string; repo: stri
   return { owner: segments[0]!, repo: segments[1]!.replace(/\.git$/i, "") };
 }
 
+/** Picks a release's asset for a client: pickAssetForRelease, or a subclass's own rule. */
+export type ReleaseAssetPicker = (
+  release: GhRelease,
+  releaseJson: GhReleaseJson | undefined,
+  clientType: WowClientType,
+) => GhReleaseAsset | undefined;
+
 export class GitHubProvider extends AddonProvider {
-  override name = PROVIDER_ID.GitHub;
+  override name: AddonProviderType = PROVIDER_ID.GitHub;
   override enabled = true;
   // URL import is a dedicated Install from URL section — never
   // dispatched from the generic name-search box, and never a
@@ -239,6 +246,8 @@ export class GitHubProvider extends AddonProvider {
     private network: NetworkClient,
     /** Optional GitHub personal access token (never logged). */
     private tokenProvider: () => string | undefined = () => undefined,
+    /** Which asset of a release installs: the flavor rule, unless a subclass's source fixes its own. */
+    private pickAsset: ReleaseAssetPicker = pickAssetForRelease,
   ) {
     super();
   }
@@ -375,14 +384,14 @@ export class GitHubProvider extends AddonProvider {
 
     for (const release of candidates) {
       const releaseJson = await this.fetchReleaseJson(release);
-      const asset = pickAssetForRelease(release, releaseJson, installation.clientType);
+      const asset = this.pickAsset(release, releaseJson, installation.clientType);
       if (asset) {
         return { repo, release, asset, candidates };
       }
     }
 
     throw new ProviderError(
-      PROVIDER_ID.GitHub,
+      this.name,
       `no release compatible with ${getClientTypeLabel(installation.clientType)} found in the ${candidates.length} most recent release(s) of ${repo.full_name}`,
       "github_no_compatible_release",
     );

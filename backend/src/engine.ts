@@ -37,6 +37,8 @@ import { WowUpHubProvider } from "./wow/providers/wowup-hub/WowUpHubProvider";
 import { TukUiAddonProvider } from "./wow/providers/tukui/TukUiAddonProvider";
 import { CurseForgeProvider } from "./wow/providers/curseforge/CurseForgeProvider";
 import { GitHubProvider } from "./wow/providers/github/GitHubProvider";
+import { ForeverWowCraftProvider } from "./wow/fwc/ForeverWowCraftProvider";
+import { ForeverWowCraft } from "./wow/fwc/ForeverWowCraft";
 import { WowInterfaceProvider } from "./wow/providers/wowinterface/WowInterfaceProvider";
 import { ZipProvider } from "./wow/providers/zip/ZipProvider";
 import { ShortcutReadBack } from "./wow/install/ShortcutReadBack";
@@ -210,6 +212,9 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   );
   registry.register(curseForgeProvider);
   registry.register(new GitHubProvider(network, githubToken));
+  registry.register(
+    new ForeverWowCraftProvider(network, githubToken, () => store.settings.foreverWowCraftConsentAt !== null),
+  );
   registry.register(new WowInterfaceProvider(network));
   registry.register(new ZipProvider());
   registry.register(new FileProvider());
@@ -505,6 +510,13 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     launch,
     shortcutReadBack,
     linkedGames,
+    fwc: new ForeverWowCraft({
+      store,
+      registry,
+      installations: installationService,
+      addons: service,
+      changed: () => server.emit("foreverwowcraft.changed", {}),
+    }),
     tsmAuth,
     tsmData,
     tsmLedger: new TradeSkillMasterLedgerReader({ gameRunning: config.ledgerWatch?.gameRunning, now }),
