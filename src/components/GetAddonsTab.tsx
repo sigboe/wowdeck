@@ -2,9 +2,10 @@ import { TsmIcon } from "../icons/TsmIcon";
 import { TSM_ADDON_ACTION, TSM_REFRESH } from "./TsmAddon";
 import { focusTsmEntry, TsmDestination } from "./TsmDestination";
 import { RECORDS_LEFT_NEIGHBOUR } from "./TsmRecords";
-import { tsmSession, tsmOptionsSources, tsmDestinationVisible } from "../tsmSession";
+import { tsmSession, tsmOptionsSources } from "../tsmSession";
+import { FwcDestination } from "./FwcDestination";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { FaClock, FaFileArchive, FaFire, FaSearch } from "react-icons/fa";
+import { FaClock, FaFileArchive, FaFire, FaRoute, FaSearch } from "react-icons/fa";
 import {
   Field,
   Focusable,
@@ -58,7 +59,7 @@ import { InstallationSelect } from "./InstallationSelect";
 import { ListTab, ManualInstallTab, SearchTab, type SourceControls } from "./browseTabs";
 import { CapabilityGate } from "./ZeroCapabilityScreen";
 import { BrowseBar, SEGMENT_FOCUS, segmentOfFocusKey } from "./BrowseBar";
-import { destinationNote, validDiscoverSources } from "../sourceAccess";
+import { destinationListed, destinationNote, validDiscoverSources } from "../sourceAccess";
 import { QAM_DROPDOWN_BELOW_VALUE } from "./dropdownValue";
 import { descriptionStyle } from "../steamTheme";
 
@@ -73,6 +74,7 @@ import { descriptionStyle } from "../steamTheme";
 
 const DESTINATIONS: Record<GetAddonsTab, { label: string; icon: ReactNode }> = {
   tsm: { label: "TradeSkillMaster", icon: <TsmIcon /> },
+  fwc: { label: "ForeverWowCraft", icon: <FaRoute /> },
   search: { label: "Search", icon: <FaSearch /> },
   latest: { label: "Latest", icon: <FaClock /> },
   popular: { label: "Popular", icon: <FaFire /> },
@@ -201,7 +203,7 @@ export function GetAddonsTab({
   } = useSyncExternalStore(sourcesStore.subscribe, sourcesStore.get);
   const providers = loadedProviders ?? NO_PROVIDERS;
   useEffect(() => {
-    if (active === "tsm" && !tsmDestinationVisible(providers)) {
+    if (!destinationListed(active, providers)) {
       pageState.tab = "search";
       setActive("search");
     }
@@ -512,6 +514,8 @@ export function GetAddonsTab({
             onSignIn={() => sources.openSources(tsmOptionsSources())}
           />
         );
+      case "fwc":
+        return <FwcDestination installationId={installation?.id ?? null} />;
       case "url":
         return <ManualInstallTab sources={sources} />;
     }
@@ -603,38 +607,34 @@ export function GetAddonsTab({
               </Focusable>
             </PanelSectionRow>
           )}
-          {BROWSE_TABS.filter((tab) => tab !== "tsm" || tsmDestinationVisible(providers)).map(
-            (tab) => (
-              <PanelSectionRow key={tab}>
-                <Field
-                  focusable
-                  ref={(el) => {
-                    destinationRefs.current[tab] = el ?? undefined;
-                  }}
-                  className={
-                    wide && paneFocused && active === tab
-                      ? "wowdeck-destination-selected"
-                      : undefined
-                  }
-                  icon={DESTINATIONS[tab].icon}
-                  label={DESTINATIONS[tab].label}
-                  description={
-                    (tab === "latest" || tab === "popular") &&
-                    destinationNote(providers) && (
-                      <span style={descriptionStyle}>{destinationNote(providers)}</span>
-                    )
-                  }
-                  onClick={() => openDestination(tab)}
-                  onOKActionDescription="Open"
-                  onGamepadFocus={() => {
-                    setPaneFocused(false);
-                    setActive(tab);
-                    focusDestination(tab);
-                  }}
-                />
-              </PanelSectionRow>
-            ),
-          )}
+          {BROWSE_TABS.filter((tab) => destinationListed(tab, providers)).map((tab) => (
+            <PanelSectionRow key={tab}>
+              <Field
+                focusable
+                ref={(el) => {
+                  destinationRefs.current[tab] = el ?? undefined;
+                }}
+                className={
+                  wide && paneFocused && active === tab ? "wowdeck-destination-selected" : undefined
+                }
+                icon={DESTINATIONS[tab].icon}
+                label={DESTINATIONS[tab].label}
+                description={
+                  (tab === "latest" || tab === "popular") &&
+                  destinationNote(providers) && (
+                    <span style={descriptionStyle}>{destinationNote(providers)}</span>
+                  )
+                }
+                onClick={() => openDestination(tab)}
+                onOKActionDescription="Open"
+                onGamepadFocus={() => {
+                  setPaneFocused(false);
+                  setActive(tab);
+                  focusDestination(tab);
+                }}
+              />
+            </PanelSectionRow>
+          ))}
         </PanelSection>
       </Focusable>
       {wideningAvailable ? (

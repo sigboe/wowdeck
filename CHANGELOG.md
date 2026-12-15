@@ -8,11 +8,8 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ### Added
 
+- A new Helpers section in Options holds TradeSkillMaster and ForeverWowCraft, which installs and updates the ForeverWowCraft scanner for World of Warcraft: Forever.
 - An addon from GitHub now installs or updates only when its download matches the checksum GitHub published for it.
-
-### Changed
-
-- TradeSkillMaster moved to a new Helpers section in Options, under Addon sources.
 
 ## [1.5.2] - 2026-12-15
 

@@ -1,0 +1,201 @@
+/// <reference types="bun-types" />
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { JSDOM } from "jsdom";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { deckyUiStub } from "./deckyUiStub";
+import type { Addon } from "./types";
+import type { AddonOperation, ForeverWowCraftState } from "../backend/src/api/contracts";
+import { connectEngine } from "./engineLink";
+import { createFakeEngine, engineFailure, settle } from "./testSupport/fakeEngine";
+import { BROWSE_TABS } from "./browseSessionState";
+import { BROWSE_BAR_ITEMS, destinationListed } from "./sourceAccess";
+
+/**
+ * The ForeverWowCraft destination (#474): listed after TradeSkillMaster's
+ * while its source is on, with one view, Scanner, and no pill bar. The
+ * Scanner view shows whether the scanner is installed, its version and a
+ * waiting update, installs or updates it in the active Forever
+ * installation, and says so for another client or no Forever installation.
+ * A stubbed engine answers foreverwowcraft.state and the addon calls.
+ */
+
+mock.module("@decky/api", () => ({
+  toaster: { toast: () => {} },
+  openFilePicker: () => {},
+  FileSelectionType: { FILE: 0, FOLDER: 1 },
+}));
+mock.module("@decky/ui", () => ({ ...deckyUiStub, QuickAccessTab: { Decky: 999 } }));
+
+const scanner = (o: Partial<Addon> = {}) =>
+  ({
+    id: "scanner-1",
+    installationId: "forever",
+    folderName: "ForeverWowCraftScanner",
+    name: "ForeverWowCraftScanner",
+    providerId: "ForeverWowCraft",
+    version: "1.8.11",
+    updateAvailable: false,
+    availableVersion: null,
+    ...o,
+  }) as Addon;
+
+let state: ForeverWowCraftState | Error = { consented: true, client: "forever", scanner: null };
+let operation: AddonOperation["operation"]["status"] = "installed";
+let holdState: Promise<void> | undefined;
+const fake = createFakeEngine({
+  "foreverwowcraft.state": () => {
+    const answer = state;
+    return answer instanceof Error
+      ? engineFailure("internal_error", answer.message)
+      : (holdState ?? Promise.resolve()).then(() => answer);
+  },
+  "addons.install": () => ({
+    addon: scanner(),
+    operation: { operationId: "1", addonId: "scanner-1", status: operation, error: null },
+  }),
+  "addons.update": () => ({
+    addon: scanner({ version: "1.8.12" }),
+    operation: { operationId: "2", addonId: "scanner-1", status: operation, error: null },
+  }),
+});
+connectEngine(fake);
+
+const dom = new JSDOM('<div id="root"></div>');
+const doc = dom.window.document;
+const env = globalThis as unknown as {
+  window?: unknown;
+  document?: unknown;
+  IS_REACT_ACT_ENVIRONMENT?: boolean;
+};
+const old = { window: env.window, document: env.document };
+env.window = dom.window;
+env.document = doc;
+env.IS_REACT_ACT_ENVIRONMENT = true;
+
+const { createRoot } = await import("react-dom/client");
+const { FwcDestination } = await import("./components/FwcDestination");
+const { fwcModule, resetFwcScannerWork } = await import("./fwcReads");
+
+let root: Root;
+afterAll(() => {
+  env.window = old.window;
+  env.document = old.document;
+  delete env.IS_REACT_ACT_ENVIRONMENT;
+  dom.window.close();
+});
+beforeEach(() => {
+  fake.calls.length = 0;
+  operation = "installed";
+  fwcModule.state.invalidate();
+  for (const key of ["", "forever", "retail"]) fwcModule.state.forget(key);
+  resetFwcScannerWork();
+  root = createRoot(doc.getElementById("root")!);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+});
+
+async function show(installationId: string | null, answer: ForeverWowCraftState | Error) {
+  state = answer;
+  await act(async () => root.render(<FwcDestination installationId={installationId} />));
+  await act(settle);
+}
+const text = () => doc.getElementById("root")!.textContent ?? "";
+const button = (label: string) =>
+  [...doc.querySelectorAll<HTMLButtonElement>("#root button")].find(
+    (b) => b.textContent === label,
+  ) ?? null;
+
+describe("the ForeverWowCraft destination in Get Addons", () => {
+  test("is listed after TradeSkillMaster's while its source is on, and absent while off", () => {
+    expect(BROWSE_TABS.slice(-2)).toEqual(["tsm", "fwc"]);
+    expect(destinationListed("fwc", [{ id: "ForeverWowCraft", enabled: true }])).toBe(true);
+    expect(destinationListed("fwc", [{ id: "ForeverWowCraft", enabled: false }])).toBe(false);
+    expect(destinationListed("fwc", [])).toBe(false);
+    expect(BROWSE_BAR_ITEMS.fwc).toEqual([]);
+  });
+
+  test("titles its one view with no pill bar", async () => {
+    await show("forever", { consented: true, client: "forever", scanner: null });
+    expect(doc.querySelector(".wowdeck-pane-title")!.textContent).toBe("ForeverWowCraft");
+    expect(doc.querySelector(".wowdeck-tab")).toBeNull();
+  });
+});
+
+describe("the Scanner view", () => {
+  test("shows reading while the state loads", async () => {
+    state = { consented: true, client: "forever", scanner: null };
+    let release!: () => void;
+    holdState = new Promise<void>((r) => (release = r));
+    await act(async () => root.render(<FwcDestination installationId="forever" />));
+    expect(text()).toContain("Reading the scanner…");
+    release();
+    holdState = undefined;
+    await act(settle);
+    expect(text()).toContain("Not installed");
+  });
+
+  test("a failed read is an error, not 'not installed'", async () => {
+    await show("forever", new Error("boom"));
+    expect(text()).toContain("Couldn't read the scanner's state");
+    expect(text()).not.toContain("Not installed");
+  });
+
+  test("not installed: says so, and Install installs it from ForeverWowCraft into the active installation", async () => {
+    await show("forever", { consented: true, client: "forever", scanner: null });
+    expect(text()).toContain("Not installed");
+    state = { consented: true, client: "forever", scanner: scanner() };
+    await act(async () => button("Install")!.click());
+    await act(settle);
+    expect(fake.paramsOf("addons.install")).toEqual([
+      {
+        providerId: "ForeverWowCraft",
+        externalId: "ForeverWowCraft/ForeverWowCraft-Helper",
+        installationId: "forever",
+      },
+    ]);
+    expect(text()).toContain("Version 1.8.11");
+    expect(button("Install")).toBeNull();
+  });
+
+  test("installed and current: its version, and nothing to do", async () => {
+    await show("forever", { consented: true, client: "forever", scanner: scanner() });
+    expect(text()).toContain("ForeverWowCraftScanner");
+    expect(text()).toContain("Version 1.8.11");
+    expect(button("Install")).toBeNull();
+    expect(button("Update")).toBeNull();
+  });
+
+  test("a waiting update shows, and Update updates that addon", async () => {
+    await show("forever", {
+      consented: true,
+      client: "forever",
+      scanner: scanner({ updateAvailable: true, availableVersion: "1.8.12" }),
+    });
+    expect(text()).toContain("Version 1.8.11 · 1.8.12 is ready to install");
+    await act(async () => button("Update")!.click());
+    await act(settle);
+    expect(fake.paramsOf("addons.update")).toEqual([{ addonId: "scanner-1" }]);
+  });
+
+  test("a failed install says so", async () => {
+    operation = "failed";
+    await show("forever", { consented: true, client: "forever", scanner: null });
+    await act(async () => button("Install")!.click());
+    await act(settle);
+    expect(text()).toContain("Couldn't install the scanner. Try again.");
+  });
+
+  test("another client's installation: the scanner is for Forever, with nothing to install", async () => {
+    await show("retail", { consented: true, client: "otherClient", scanner: null });
+    expect(text()).toContain("The scanner is for World of Warcraft: Forever");
+    expect(button("Install")).toBeNull();
+  });
+
+  test("no Forever installation: says there is none", async () => {
+    await show("retail", { consented: true, client: "noForever", scanner: null });
+    expect(text()).toContain("No World of Warcraft: Forever installation");
+    expect(button("Install")).toBeNull();
+  });
+});

@@ -72,6 +72,7 @@ describe("browseBarItems", () => {
       search: [],
       url: [],
       tsm: [],
+      fwc: [],
       latest: ["source"],
       popular: ["source", "category"],
     });

@@ -19,6 +19,7 @@ import { sourcesStore } from "../../sourcesStore";
 import { startTsmSignIn } from "../../tsmSignIn";
 import { openPanel } from "../../openPanel";
 import { tsmModule, useTsmStatus } from "../../tsmReads";
+import { turnOnForeverWowCraft } from "./ForeverWowCraftConsentModal";
 
 const signInBrowser = {
   open: (url: string) => Navigation.NavigateToExternalWeb(url),
@@ -45,6 +46,8 @@ interface Props {
  * "API key" opens the same modal while the player's own key is in use.
  * TradeSkillMaster's toggle signs in when turned on with no account, X signs
  * out, and Sign in / Cancel sign-in buttons follow the account's state.
+ * ForeverWowCraft's toggle opens its consent dialog when turned on before
+ * the player has agreed.
  *
  * The Options jump (optionsJump.ts) marks the rows it navigated for; they
  * blink until the jump is used, focus moves on, or the section leaves.
@@ -144,6 +147,9 @@ export function SourceRows({
                         !tsm?.account
                       ) {
                         await startTsmSignIn(engine.rpc, signInBrowser);
+                      } else if (p.id === PROVIDER_ID.ForeverWowCraft && checked) {
+                        // The consent dialog first, until the player has agreed once.
+                        await turnOnForeverWowCraft(() => sourcesStore.setEnabled(p.id, true));
                       } else {
                         await sourcesStore.setEnabled(p.id, checked);
                       }
