@@ -408,6 +408,13 @@ export interface OperationResult {
   addonId: string | null;
   status: "updated" | "installed" | "removed" | "current" | "failed" | "skipped";
   error: string | null;
+  /**
+   * A failed operation's stable code, when its source gave the failure one
+   * (a `ProviderError` code): "digest_mismatch" when the download didn't
+   * match the SHA-256 its source published (a GitHub release asset's
+   * digest), so nothing was changed. `error` stays the player's text.
+   */
+  errorCode?: string;
   /** The addon's name, set where the caller has no addon record to look it up (import results). */
   addonName?: string;
   /**

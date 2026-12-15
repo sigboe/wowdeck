@@ -18,7 +18,7 @@ import { AddonChannelType, AddonDependencyType, type AddonProviderType } from ".
 import type { Toc } from "../toc/toc";
 import type { AddonProvider, ScanMatch } from "../providers/addon-provider";
 import type { SourceRequest } from "../catalogue/Catalogue";
-import { InstallError, InstallationUnavailableError, NotFoundError, RecoveryRequiredError, ValidationError } from "../errors";
+import { InstallError, InstallationUnavailableError, NotFoundError, ProviderError, RecoveryRequiredError, ValidationError } from "../errors";
 import { gameFolderAway } from "./TransactionRecovery";
 import type { ProviderRegistry } from "../providers/provider-registry";
 import type { StateStore } from "../storage/StateStore";
@@ -157,6 +157,8 @@ function failedOperation(operationId: string, addonId: string | null, err: unkno
     addonId,
     status: "failed",
     error: err instanceof Error ? err.message : String(err),
+    // The source's own code (digest_mismatch, github_rate_limited, …).
+    ...(err instanceof ProviderError && { errorCode: err.code }),
     // An undo that stopped, or a refusal because one did (InstallationRecovery).
     ...((err instanceof TransactionFailure && !err.restored) || err instanceof RecoveryRequiredError
       ? { recoveryRequired: true as const }
@@ -1080,7 +1082,8 @@ export class AddonService {
     searchResult: AddonSearchResult,
   ): Promise<{ matched?: AddonRecord; archive?: ReleaseArchive; failure?: unknown }> {
     const { installation, providerId, externalId } = request;
-    const archiveUrl = searchResult.files?.[0]?.downloadUrl;
+    const archiveFile = searchResult.files?.[0];
+    const archiveUrl = archiveFile?.downloadUrl;
     if (
       request.intent !== "install" ||
       !installsByArchive(providerId) ||
@@ -1090,7 +1093,7 @@ export class AddonService {
     }
     let archive: ReleaseArchive;
     try {
-      archive = await this.#archives.acquire(provider, archiveUrl);
+      archive = await this.#archives.acquire(provider, archiveUrl, archiveFile?.sha256);
     } catch (failure) {
       return { failure };
     }
