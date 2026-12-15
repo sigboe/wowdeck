@@ -130,7 +130,12 @@ const fwcSource = (o: Partial<ProviderInfo> = {}): ProviderInfo => ({
 
 let engineProviders: ProviderInfo[] = [];
 let consented = false;
-const fwcState = (): ForeverWowCraftState => ({ consented, client: "noForever", scanner: null });
+const fwcState = (): ForeverWowCraftState => ({
+  consented,
+  client: "noForever",
+  scanner: null,
+  oldScanner: null,
+});
 const fake = createFakeEngine({
   "providers.list": () => ({ providers: engineProviders }),
   "providers.setEnabled": ({ providerId, enabled }) => {

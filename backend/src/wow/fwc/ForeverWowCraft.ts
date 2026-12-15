@@ -1,28 +1,56 @@
 /**
  * The ForeverWowCraft source's engine side (project-owned): the consent that
- * turns it on, and the state its destination shows. This ticket's state is
- * the scanner; the routes, scans and problems of the helper's port join it
- * later.
+ * turns it on, the state its destination shows, and the replacement of the
+ * scanner's old name. The routes, scans and problems of the helper's port
+ * join the state later.
  */
-import type { ForeverWowCraftState, ProviderInfo } from "../../api/contracts";
+import { join } from "node:path";
+import type {
+  ForeverWowCraftReplaceResult,
+  ForeverWowCraftState,
+  GameRunning,
+  ProviderInfo,
+  WtfBackupInfo,
+} from "../../api/contracts";
 import { PROVIDER_ID } from "../../api/providers";
 import type { AddonService } from "../addons/AddonService";
+import { scanAddonFolder } from "../addons/AddonScanner";
+import { isDeveloperCopy } from "../addons/folderOwnership";
+import { InstallError, NotFoundError, ValidationError } from "../errors";
+import { isDirectory } from "../fs/safe-fs";
+import { getAddonsPath } from "../installation/InstallationDetector";
 import type { InstallationService } from "../installation/InstallationService";
+import type { WowInstallation } from "../models";
 import type { ProviderRegistry } from "../providers/provider-registry";
 import type { StateStore } from "../storage/StateStore";
 import { WowClientType } from "../types";
-import { FWC_SCANNER_FOLDER } from "./ForeverWowCraftProvider";
+import { WtfBackupError } from "../wtf/errors";
+import { wtfPathFor } from "../wtf/WtfPaths";
+import { FWC_SCANNER_FOLDER, FWC_SCANNER_ID } from "./ForeverWowCraftProvider";
+import { findOldScanner, OLD_SCANNER_FOLDER, prepareCarry, type Carry } from "./oldScanner";
 
 export interface ForeverWowCraftDeps {
   store: Pick<StateStore, "settings" | "updateSettings">;
-  registry: Pick<ProviderRegistry, "setEnabled">;
+  registry: Pick<ProviderRegistry, "setEnabled" | "usable">;
   installations: Pick<InstallationService, "list">;
-  addons: Pick<AddonService, "addonList">;
+  addons: Pick<AddonService, "addonList" | "install" | "removeEach">;
   /** ForeverWowCraft's state moved: the engine emits foreverwowcraft.changed. */
   changed: () => void;
+  /** Whether WoW runs (WtfBackupService.gameStatus). */
+  gameStatus: () => Promise<GameRunning>;
+  /** Back up the installation's WTF folder (the WTF backup, kind "auto"). */
+  backupWtf: (installation: WowInstallation) => Promise<Pick<WtfBackupInfo, "fileName">>;
   /** Epoch milliseconds, for the consent's stamp. */
   now?: () => number;
 }
+
+const NO_CARRY: Carry = {
+  count: 0,
+  commit: async () => {},
+  undo: async () => {},
+  finish: async () => {},
+  discard: async () => {},
+};
 
 export class ForeverWowCraft {
   constructor(private deps: ForeverWowCraftDeps) {}
@@ -51,14 +79,105 @@ export class ForeverWowCraft {
     const installation = installations.find((i) => i.id === installationId);
     const consented = this.consented();
     if (!installations.some((i) => i.clientType === WowClientType.Forever)) {
-      return { consented, client: "noForever", scanner: null };
+      return { consented, client: "noForever", scanner: null, oldScanner: null };
     }
     if (installation?.clientType !== WowClientType.Forever) {
-      return { consented, client: "otherClient", scanner: null };
+      return { consented, client: "otherClient", scanner: null, oldScanner: null };
     }
     const { addons } = await this.deps.addons.addonList(installation);
     const scanner =
       addons.find((a) => a.providerId === PROVIDER_ID.ForeverWowCraft && a.folderName === FWC_SCANNER_FOLDER) ?? null;
-    return { consented, client: "forever", scanner };
+    const old = await findOldScanner(installation);
+    return {
+      consented,
+      client: "forever",
+      scanner,
+      oldScanner: old ? { version: old.tocs.find((t) => t.version)?.version ?? null } : null,
+    };
+  }
+
+  /**
+   * Replace the scanner's old name (foreverwowcraft.replaceOldScanner), as
+   * the official helper does: back up WTF; prepare each account's saved
+   * file under the new name; install the scanner unless a copy is on disk;
+   * swap the saved files in; remove the old folder. A failure after the
+   * backup puts the saved files back and leaves the old folder; the backup
+   * stays.
+   */
+  async replaceOldScanner(installationId: string): Promise<ForeverWowCraftReplaceResult> {
+    const installation = this.deps.installations.list().find((i) => i.id === installationId);
+    if (!installation) {
+      throw new NotFoundError("installation", installationId);
+    }
+    if (installation.clientType !== WowClientType.Forever) {
+      throw new ValidationError("The scanner is for World of Warcraft: Forever");
+    }
+    if (!this.deps.registry.usable(PROVIDER_ID.ForeverWowCraft)) {
+      throw new ValidationError("Turn ForeverWowCraft on first");
+    }
+    if (!(await findOldScanner(installation))) {
+      throw new ValidationError(`There's no ${OLD_SCANNER_FOLDER} to replace`);
+    }
+    if ((await this.deps.gameStatus()) === "running") {
+      throw new WtfBackupError("game_running", "Close World of Warcraft first. It rewrites the saved scans when you log out.");
+    }
+
+    const wtfPath = wtfPathFor(installation.location);
+    const hasWtf = await isDirectory(wtfPath);
+    const backup = hasWtf ? await this.deps.backupWtf(installation) : null;
+    const carry = hasWtf ? await prepareCarry(wtfPath) : NO_CARRY;
+    try {
+      await this.#installScanner(installation);
+      await carry.commit();
+      try {
+        await this.#removeOldFolder(installation);
+      } catch (err) {
+        await carry.undo();
+        throw err;
+      }
+    } catch (err) {
+      await carry.discard();
+      throw err;
+    } finally {
+      this.deps.changed();
+    }
+    await carry.finish();
+    return { backupFileName: backup?.fileName ?? null, carried: carry.count };
+  }
+
+  /** Install the scanner, unless a copy is on disk already (adopted, or a developer's: left alone). */
+  async #installScanner(installation: WowInstallation): Promise<void> {
+    const addonsPath = getAddonsPath(installation);
+    if (await scanAddonFolder(FWC_SCANNER_FOLDER, join(addonsPath, FWC_SCANNER_FOLDER))) {
+      return;
+    }
+    const { operation } = await this.deps.addons.install({
+      intent: "install",
+      providerId: PROVIDER_ID.ForeverWowCraft,
+      externalId: FWC_SCANNER_ID,
+      installation,
+    });
+    if (operation.status === "failed") {
+      throw new InstallError(operation.error ?? "Couldn't install the scanner", operation.addonId ?? undefined);
+    }
+  }
+
+  /** Remove the old folder through the addon service, managed or not; never a developer copy or more than it. */
+  async #removeOldFolder(installation: WowInstallation): Promise<void> {
+    const [removal] = await this.deps.addons.removeEach(
+      installation,
+      (folderName) => folderName === OLD_SCANNER_FOLDER,
+      (owned, onDisk) => {
+        if (onDisk.some(isDeveloperCopy)) {
+          throw new ValidationError("Cannot remove a developer addon");
+        }
+        if (owned.some((name) => name !== OLD_SCANNER_FOLDER)) {
+          throw new ValidationError(`${OLD_SCANNER_FOLDER} also owns other folders. Remove it from My Addons.`);
+        }
+      },
+    );
+    if (removal?.status !== "removed") {
+      throw new InstallError(removal?.error ?? `Couldn't remove ${OLD_SCANNER_FOLDER}`);
+    }
   }
 }

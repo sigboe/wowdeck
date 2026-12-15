@@ -516,6 +516,8 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       installations: installationService,
       addons: service,
       changed: () => server.emit("foreverwowcraft.changed", {}),
+      gameStatus: () => wtfService.gameStatus(),
+      backupWtf: (installation) => wtfService.createBackup(wtfJobTarget(installation.id), { kind: "auto" }),
     }),
     tsmAuth,
     tsmData,

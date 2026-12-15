@@ -768,6 +768,27 @@ export interface ForeverWowCraftState {
    * there or the installation isn't Forever.
    */
   scanner: Addon | null;
+  /**
+   * The scanner under its old name, ForeverCraftScanner (an install from
+   * before 29 Sep 2026), in this Forever installation: two scanners would
+   * both run, so the Scanner view offers to replace it
+   * (foreverwowcraft.replaceOldScanner). `version` is its TOC's. Null when
+   * there is none, when it is a developer's copy (a git checkout or a
+   * development version, never replaced), or when the installation isn't
+   * Forever.
+   */
+  oldScanner: { version: string | null } | null;
+}
+
+/** What replacing the old-name scanner did (foreverwowcraft.replaceOldScanner). */
+export interface ForeverWowCraftReplaceResult {
+  /**
+   * The WTF backup made first (kind "auto"), or null when the installation
+   * has no WTF folder yet (nothing saved to carry).
+   */
+  backupFileName: string | null;
+  /** How many WoW accounts' saved file was carried to the new name. */
+  carried: number;
 }
 
 export interface TradeSkillMasterAccount {
@@ -2237,6 +2258,23 @@ export interface MethodMap {
    * refuses ForeverWowCraft until then.
    */
   "foreverwowcraft.acceptConsent": { params: Record<string, never>; result: { providers: ProviderInfo[] } };
+  /**
+   * The player accepted the Scanner view's offer to replace ForeverCraftScanner
+   * (ForeverWowCraftState.oldScanner), as the official helper does: back up
+   * WTF (kind "auto"), install ForeverWowCraftScanner unless a copy is on
+   * disk already, carry the old saved file to the new name under each WoW
+   * account (when the new one is absent or older; the old file stays), then
+   * remove the old folder. A failure after the backup leaves the old folder
+   * and the saved files as they were; the backup stays. Refused with
+   * game_running while WoW runs (it rewrites saved files at logout),
+   * invalid_request when the source isn't usable, the installation isn't
+   * Forever or there is no old scanner to replace. Emits
+   * foreverwowcraft.changed.
+   */
+  "foreverwowcraft.replaceOldScanner": {
+    params: { installationId: string };
+    result: ForeverWowCraftReplaceResult;
+  };
   "tradeskillmaster.status": { params: Record<string, never>; result: TradeSkillMasterAuthStatus };
   "tradeskillmaster.signIn": { params: Record<string, never>; result: { authorizeUrl: string } };
   "tradeskillmaster.cancel": { params: Record<string, never>; result: TradeSkillMasterAuthStatus };
@@ -3565,7 +3603,7 @@ export interface EventMap {
    * TradeSkillMaster API again; it is absent when only auction data moved.
    */
   "tradeskillmaster.changed": { account?: TradeSkillMasterAccount };
-  /** ForeverWowCraft's state moved (consent accepted): read foreverwowcraft.state again. */
+  /** ForeverWowCraft's state moved (consent accepted, the old-name scanner replaced): read foreverwowcraft.state again. */
   "foreverwowcraft.changed": Record<string, never>;
   /** Saved Ledger records or the WoW running state changed for the active installation. */
   "tradeskillmaster.ledgerChanged": { installationId: string };

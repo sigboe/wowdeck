@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { zipSync } from "fflate";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { JsonlServer } from "../src/bridge/jsonl";
@@ -29,6 +29,9 @@ import type { GhRelease } from "../src/wow/providers/github/github-models";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore } from "../src/wow/storage/StateStore";
 import { WowClientType } from "../src/wow/types";
+import { WtfBackupService } from "../src/wow/wtf/WtfBackupService";
+import { listZipEntries } from "../src/wow/wtf/ZipReader";
+import type { GameRunning } from "../src/api/contracts";
 import { subset } from "./helpers/subset";
 import { addonService } from "./helpers/addon-service";
 
@@ -111,12 +114,23 @@ function fixture({ forever = true }: { forever?: boolean } = {}) {
   });
   const installationService = new InstallationService(store, async () => {});
   const events: string[] = [];
+  const game = { running: "not_running" as GameRunning };
+  let clock = Date.UTC(2026, 11, 15);
+  const wtf = new WtfBackupService({
+    backupRoot: () => ({ path: join(root, "backups"), custom: false }),
+    now: () => (clock += 1000),
+    freeBytes: async () => null,
+    gameStatus: async () => game.running,
+  });
+  const wtfTarget = (i: WowInstallation) => ({ wtfPath: join(i.location, "WTF"), flavor: "_forever_" });
   const fwc = new ForeverWowCraft({
     store,
     registry,
     installations: installationService,
     addons: service,
     changed: () => events.push("foreverwowcraft.changed"),
+    gameStatus: () => wtf.gameStatus(),
+    backupWtf: (i: WowInstallation) => wtf.createBackup(wtfTarget(i), { kind: "auto" }),
   });
   let response: { result?: any; error?: { code: string; message: string } } = {};
   const server = new JsonlServer((line) => {
@@ -137,11 +151,36 @@ function fixture({ forever = true }: { forever?: boolean } = {}) {
     return response.result;
   };
   const addonsDir = (i: WowInstallation) => join(i.location, "Interface", "AddOns");
+  const savedDir = (i: WowInstallation, account: string) => join(i.location, "WTF", "Account", account, "SavedVariables");
   return {
     root,
     site,
     events,
+    game,
     call,
+    /** A saved file under a WoW account, its modification time `minutesAgo` before the clock. */
+    putSaved: (i: WowInstallation, account: string, file: string, text: string, minutesAgo: number) => {
+      mkdirSync(savedDir(i, account), { recursive: true });
+      const path = join(savedDir(i, account), file);
+      writeFileSync(path, text);
+      const at = new Date(clock - minutesAgo * 60_000);
+      utimesSync(path, at, at);
+    },
+    saved: (i: WowInstallation, account: string, file: string) => {
+      const path = join(savedDir(i, account), file);
+      return existsSync(path) ? readFileSync(path, "utf8") : null;
+    },
+    savedFiles: (i: WowInstallation, account: string) => readdirSync(savedDir(i, account)).sort(),
+    /** The WTF backups made, and the files each holds. */
+    backups: async (i: WowInstallation) => {
+      const { backups } = await wtf.listBackups(wtfTarget(i));
+      return Promise.all(
+        backups.map(async (b) => ({
+          kind: b.kind,
+          files: (await listZipEntries(join(root, "backups", "_forever_", b.fileName))).map((e) => e.name),
+        })),
+      );
+    },
     forever: foreverInstall,
     retail,
     publish: (tag: string) => {
@@ -386,4 +425,137 @@ describe("a developer copy of the scanner", () => {
       expect(f.folders(f.forever, "ForeverWowCraftScanner/ForeverWowCraftScanner.lua")).toBe(false);
     });
   }
+});
+
+/** A synthetic saved file, as the scanner under its old name wrote it. Fixture: no real scans. */
+const OLD_SAVED = (item: string) =>
+  `\nFCS_DB = {\n["Fixture Realm|Alliance"] = {\n[4358] = { ["name"] = "${item}", ["t"] = 1790000000, ["l"] = { { 79, 20 } } },\n},\n}\n`;
+const NEW_SAVED = 'FWCS_DB = {\n["Fixture Realm|Alliance"] = {\n[4358] = { ["name"] = "Newer Scan" },\n},\n}\n';
+
+describe("the scanner under its old name, ForeverCraftScanner", () => {
+  /** A Forever installation as an old install left it: the old addon, and saved files under two accounts. */
+  async function oldInstall() {
+    const f = fixture();
+    await f.call("foreverwowcraft.acceptConsent");
+    f.putFolder(
+      f.forever,
+      "ForeverCraftScanner",
+      "## Interface: 11508\n## Title: ForeverCraft Scanner\n## Version: 1.7.0\n## SavedVariables: FCS_DB\n",
+    );
+    // Account A: only the old name's file. Account B: both, the old one newer.
+    f.putSaved(f.forever, "A", "ForeverCraftScanner.lua", OLD_SAVED("Rough Dynamite"), 10);
+    f.putSaved(f.forever, "B", "ForeverCraftScanner.lua", OLD_SAVED("Copper Bar"), 10);
+    f.putSaved(f.forever, "B", "ForeverWowCraftScanner.lua", NEW_SAVED, 60);
+    return f;
+  }
+  const replace = (f: ReturnType<typeof fixture>) =>
+    f.call("foreverwowcraft.replaceOldScanner", { installationId: f.forever.id });
+
+  test("is offered for replacement in the Scanner view", async () => {
+    const f = await oldInstall();
+    expect(await f.call("foreverwowcraft.state", { installationId: f.forever.id })).toMatchObject({
+      client: "forever",
+      scanner: null,
+      oldScanner: { version: "1.7.0" },
+    });
+  });
+
+  test("accepting backs up WTF first, installs the scanner, carries each account's saved file and removes the old folder", async () => {
+    const f = await oldInstall();
+    const result = await replace(f);
+    expect(result).toMatchObject({ carried: 2 });
+    expect(result.backupFileName).toEqual(expect.any(String));
+
+    // The backup holds WTF as it was before anything changed.
+    const [backup, ...more] = await f.backups(f.forever);
+    expect(more).toEqual([]);
+    expect(backup!.kind).toBe("auto");
+    expect(backup!.files).toContain("Account/A/SavedVariables/ForeverCraftScanner.lua");
+    expect(backup!.files).not.toContain("Account/A/SavedVariables/ForeverWowCraftScanner.lua");
+
+    expect(f.folders(f.forever, "ForeverCraftScanner")).toBe(false);
+    expect(f.scannerLua(f.forever)).toBe("-- ForeverWowCraftScanner 1.8.11 (fixture)\n");
+    // Each account's scans under the new name and variable; the old file stays as it was.
+    expect(f.saved(f.forever, "A", "ForeverWowCraftScanner.lua")).toBe(
+      OLD_SAVED("Rough Dynamite").replace("FCS_DB", "FWCS_DB"),
+    );
+    expect(f.saved(f.forever, "B", "ForeverWowCraftScanner.lua")).toBe(OLD_SAVED("Copper Bar").replace("FCS_DB", "FWCS_DB"));
+    expect(f.saved(f.forever, "A", "ForeverCraftScanner.lua")).toBe(OLD_SAVED("Rough Dynamite"));
+    expect(f.savedFiles(f.forever, "B")).toEqual(["ForeverCraftScanner.lua", "ForeverWowCraftScanner.lua"]);
+
+    expect(f.events.at(-1)).toBe("foreverwowcraft.changed");
+    expect(await f.call("foreverwowcraft.state", { installationId: f.forever.id })).toMatchObject({
+      oldScanner: null,
+      scanner: { folderName: "ForeverWowCraftScanner", version: "1.8.11" },
+    });
+  });
+
+  test("a saved file under the new name that is newer than the old one is kept", async () => {
+    const f = await oldInstall();
+    f.putSaved(f.forever, "B", "ForeverWowCraftScanner.lua", NEW_SAVED, 1);
+    expect(await replace(f)).toMatchObject({ carried: 1 });
+    expect(f.saved(f.forever, "B", "ForeverWowCraftScanner.lua")).toBe(NEW_SAVED);
+  });
+
+  test("a scanner already under the new name stays as it is, with no download", async () => {
+    const f = await oldInstall();
+    f.putFolder(f.forever, "ForeverWowCraftScanner", scannerToc("1.8.11"), { "ForeverWowCraftScanner.lua": "-- by hand\n" });
+    await replace(f);
+    expect(f.downloads()).toEqual([]);
+    expect(f.scannerLua(f.forever)).toBe("-- by hand\n");
+    expect(f.folders(f.forever, "ForeverCraftScanner")).toBe(false);
+  });
+
+  test("an install that fails leaves the old folder and the saved files as they were, and the backup exists", async () => {
+    const f = await oldInstall();
+    f.site.releases = f.site.releases.map((r) => ({ ...r, assets: r.assets.map((a) => ({ ...a, digest: null })) }));
+    f.site.broken.add(f.urlOf("v1.8.11"));
+    await expect(replace(f)).rejects.toThrow();
+
+    expect(f.folders(f.forever, "ForeverCraftScanner")).toBe(true);
+    expect(f.folders(f.forever, "ForeverWowCraftScanner")).toBe(false);
+    expect(f.savedFiles(f.forever, "A")).toEqual(["ForeverCraftScanner.lua"]);
+    expect(f.saved(f.forever, "B", "ForeverWowCraftScanner.lua")).toBe(NEW_SAVED);
+    expect(await f.backups(f.forever)).toHaveLength(1);
+    expect((await f.call("foreverwowcraft.state", { installationId: f.forever.id })).oldScanner).toEqual({
+      version: "1.7.0",
+    });
+  });
+
+  test("a saved file that can't be carried leaves every account's files and the old folder as they were", async () => {
+    const f = await oldInstall();
+    // Account C's old saved file can't be read: the carry fails after A's and B's.
+    mkdirSync(join(f.forever.location, "WTF", "Account", "C", "SavedVariables", "ForeverCraftScanner.lua"), {
+      recursive: true,
+    });
+    await expect(replace(f)).rejects.toThrow();
+
+    expect(f.folders(f.forever, "ForeverCraftScanner")).toBe(true);
+    expect(f.savedFiles(f.forever, "A")).toEqual(["ForeverCraftScanner.lua"]);
+    expect(f.savedFiles(f.forever, "B")).toEqual(["ForeverCraftScanner.lua", "ForeverWowCraftScanner.lua"]);
+    expect(f.saved(f.forever, "B", "ForeverWowCraftScanner.lua")).toBe(NEW_SAVED);
+    expect(await f.backups(f.forever)).toHaveLength(1);
+  });
+
+  test("is refused while WoW runs, with nothing changed and no backup", async () => {
+    const f = await oldInstall();
+    f.game.running = "running";
+    await expect(replace(f)).rejects.toMatchObject({ code: "game_running" });
+    expect(f.folders(f.forever, "ForeverCraftScanner")).toBe(true);
+    expect(f.savedFiles(f.forever, "A")).toEqual(["ForeverCraftScanner.lua"]);
+    expect(await f.backups(f.forever)).toEqual([]);
+  });
+
+  test("a developer copy under the old name is neither offered nor replaced", async () => {
+    const f = fixture();
+    await f.call("foreverwowcraft.acceptConsent");
+    f.putFolder(f.forever, "ForeverCraftScanner", "## Title: ForeverCraft Scanner\n## Version: 1.7.0\n", {
+      ".git/HEAD": "ref: refs/heads/main\n",
+    });
+    expect((await f.call("foreverwowcraft.state", { installationId: f.forever.id })).oldScanner).toBeNull();
+    await expect(
+      f.call("foreverwowcraft.replaceOldScanner", { installationId: f.forever.id }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(f.folders(f.forever, "ForeverCraftScanner/.git")).toBe(true);
+  });
 });
