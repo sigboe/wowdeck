@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SavedVariablesReader } from "../src/wow/tsm/SavedVariables";
 import { cleanUpFixtures, fwcFixture, HELPER, USER_AGENT, type FwcFixture } from "./helpers/fwc";
+import { DEFAULT_FWC_PIPE } from "../src/wow/fwc/pipe";
 import type { WowInstallation } from "../src/wow/models";
 
 afterEach(cleanUpFixtures);
@@ -384,5 +385,30 @@ describe("the source and the installations", () => {
     const diagnostics = (await f.call("system.diagnostics")).foreverWowCraft;
     expect(diagnostics.identity).toBe(true);
     expect(diagnostics.installations[0].scans).toEqual({ houses, waiting: null });
+  });
+});
+
+describe("a test fixture's saved file and the project's pipe", () => {
+  /** A saved file holding scans and sightings, each marked WOWDECK_FIXTURE. */
+  const SIGHTINGS = readFileSync(join(FIXTURES, "ForeverWowCraftScanner-sightings.lua"), "utf8");
+
+  test("its scans and sightings are never sent when the pipe's address is the project's, and nothing spins", async () => {
+    const f = await sending({ pipeBase: DEFAULT_FWC_PIPE });
+    await saved(f, SAVED);
+    await saved(f, SIGHTINGS);
+    // Past the next looks at the sightings (every 600 s).
+    await after(f, 3 * 600_000);
+    expect(f.sends).toEqual([]);
+    expect(f.pipe.requests).toEqual([]);
+    // Only the next look waits: no round set for now, over and over.
+    expect(f.timers.pending().every((ms) => ms > 0)).toBe(true);
+  });
+
+  test("the same files go to any other pipe", async () => {
+    const f = await sending();
+    await saved(f, SAVED);
+    await saved(f, SIGHTINGS);
+    await after(f, 600_000);
+    expect(paths(f)).toEqual(expect.arrayContaining(["/v1/register", "/v1/scans", "/v1/vendors"]));
   });
 });

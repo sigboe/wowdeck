@@ -313,8 +313,9 @@ export class ScanSender {
       await this.deps.pipe.sendSightings(made.doc, FIXTURE_GLOBAL in read.globals);
     } catch (err) {
       if (err instanceof NotSent) {
+        // The guard said no: they wait for the next look, as the lists do (no round at once, again and again).
         log({ installationId: installation.id, sightings: "not sent", reason: err.message });
-        return "stopped";
+        return "clean";
       }
       if (err instanceof TooSoon) {
         this.#holdUntil = this.deps.now() + err.wait * 1000;

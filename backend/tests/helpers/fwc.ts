@@ -122,6 +122,7 @@ export function fwcFixture({
   foreverCount = 1,
   start = Date.UTC(2026, 11, 15),
   reuse,
+  pipeBase = PIPE,
 }: {
   forever?: boolean;
   foreverCount?: number;
@@ -129,6 +130,11 @@ export function fwcFixture({
   start?: number;
   /** An earlier fixture's folders: the engine starting again over what it left. */
   reuse?: string;
+  /**
+   * The pipe's address the engine is given (the mock pipe's by default). The
+   * fake network still answers only the mock's, and records every address.
+   */
+  pipeBase?: string;
 } = {}) {
   const root = reuse ?? mkdtempSync(join(tmpdir(), "wowdeck-fwc-"));
   roots.push(root);
@@ -153,8 +159,11 @@ export function fwcFixture({
   const siteRequests: { path: string; headers: Record<string, string> }[] = [];
   /** The mock pipe, behind the fake network: every request it gets is recorded. */
   const pipe = mockPipe();
+  /** Every url the engine sent to (the pipe's requests), recorded before the fake network answers or refuses. */
+  const sends: string[] = [];
   const network = {
     send: async (method: string, url: string, options: RequestOptions & { body?: string | Uint8Array } = {}) => {
+      sends.push(url);
       if (!url.startsWith(`${PIPE}/`)) throw new Error(`unexpected ${method} ${url}`);
       return pipe.send(method, url, options);
     },
@@ -226,7 +235,7 @@ export function fwcFixture({
     site: new Site(network, SITE, USER_AGENT),
     pipe: new Pipe({
       network,
-      base: PIPE,
+      base: pipeBase,
       userAgent: USER_AGENT,
       helper: HELPER,
       identityFile: join(fwcRoot, "identity.json"),
@@ -314,6 +323,7 @@ export function fwcFixture({
   };
   return {
     pipe,
+    sends,
     flush,
     /** What the engine's start does: follow the source as stored. */
     startHelper: () => helper.sync(),
