@@ -139,7 +139,6 @@ test("local browser redirect exchanges PKCE, keeps only a private refresh token,
     expect(existsSync(path)).toBe(false);
     expect(readFileSync(join(addon, "TradeSkillMaster.toc"), "utf8")).toBe("## Version: 1\n");
     expect(requests.map((r) => r.path)).toEqual(["/token", "/revoke"]);
-    expect(requests.every((r) => r.ua === "WoWDeck/1.1.1")).toBe(true);
     expect(requests[1]!.body.get("token")).toBe("fixture-offline-refresh");
     const pending = await call("tradeskillmaster.signIn");
     const callback = new URL(pending.authorizeUrl).searchParams.get("redirect_uri")!;

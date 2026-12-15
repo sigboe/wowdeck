@@ -87,7 +87,6 @@ export class TradeSkillMasterAuth {
   #generation = 0;
   constructor(
     private dir: string,
-    private version: string,
     private registry: Source,
     private endpoints = tradeSkillMasterEndpoints,
     private time: AuthClock = clock,
