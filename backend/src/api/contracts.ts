@@ -747,7 +747,7 @@ export interface WtfJobSnapshot {
 
 /**
  * The ForeverWowCraft destination's state for one installation
- * (foreverwowcraft.state). Later tickets add routes, scans and problems.
+ * (foreverwowcraft.state). Later tickets add scans.
  */
 export interface ForeverWowCraftState {
   /**
@@ -778,6 +778,49 @@ export interface ForeverWowCraftState {
    * Forever.
    */
   oldScanner: { version: string | null } | null;
+  /**
+   * The routes WoWDeck fetched into this installation's Plans library, or
+   * null when the installation isn't Forever.
+   */
+  routes: ForeverWowCraftRoutes | null;
+}
+
+/**
+ * What went wrong in the last look for routes, as the addon is told
+ * (FWCS_PLANS_PROBLEM): `reach`, the site couldn't be read; `update`, its
+ * routes need a newer WoWDeck than the helper release it speaks; `unusable`,
+ * it sent something that can't be used. The last good routes stay.
+ */
+export type ForeverWowCraftProblem = "reach" | "update" | "unusable";
+
+/** One auction house whose routes are in the Plans library. */
+export interface ForeverWowCraftRoutesHouse {
+  /** The site's key of the house (`eupve--alliance`). */
+  key: string;
+  /** The house's name as the site shows it (`EU PvE`). */
+  realm: string;
+  /** `Alliance` or `Horde`. */
+  faction: string;
+  /** When WoWDeck last fetched its routes (epoch ms); null when it has kept them since before it recorded that. */
+  fetchedAt: number | null;
+  /** When the site made those routes (epoch ms), or null when the site didn't say. */
+  generated: number | null;
+}
+
+/** One installation's routes (ForeverWowCraftState.routes, diagnostics). */
+export interface ForeverWowCraftRoutes {
+  /** When WoWDeck last looked at the site successfully (epoch ms), or null before the first look. */
+  lookedAt: number | null;
+  /** The houses in the Plans library, in the order they were written. */
+  houses: ForeverWowCraftRoutesHouse[];
+  /** The last look's problem (epoch ms); null when the last look worked or none was made. */
+  problem: { kind: ForeverWowCraftProblem; at: number } | null;
+}
+
+/** ForeverWowCraft in diagnostics: whether it is on, and each Forever installation's routes. */
+export interface ForeverWowCraftDiagnostics {
+  enabled: boolean;
+  installations: { installationId: string; routes: ForeverWowCraftRoutes }[];
 }
 
 /** What replacing the old-name scanner did (foreverwowcraft.replaceOldScanner). */
@@ -3286,6 +3329,7 @@ export interface TradeSkillMasterDiagnostics {
 
 export interface Diagnostics {
   tradeSkillMaster?: TradeSkillMasterDiagnostics;
+  foreverWowCraft?: ForeverWowCraftDiagnostics;
   backendVersion: string;
   protocolVersion: number;
   platform: string;
@@ -3603,7 +3647,10 @@ export interface EventMap {
    * TradeSkillMaster API again; it is absent when only auction data moved.
    */
   "tradeskillmaster.changed": { account?: TradeSkillMasterAccount };
-  /** ForeverWowCraft's state moved (consent accepted, the old-name scanner replaced): read foreverwowcraft.state again. */
+  /**
+   * ForeverWowCraft's state moved (consent accepted, the old-name scanner
+   * replaced, a look for routes done): read foreverwowcraft.state again.
+   */
   "foreverwowcraft.changed": Record<string, never>;
   /** Saved Ledger records or the WoW running state changed for the active installation. */
   "tradeskillmaster.ledgerChanged": { installationId: string };

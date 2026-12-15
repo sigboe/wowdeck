@@ -33,7 +33,8 @@ export class ReleaseArchives {
   /**
    * Download the release's archive — or, for the File provider, copy the
    * picked archive in: its downloadUrl is a path on this Deck, never a
-   * network address. Keyed on the provider (which owns that meaning), not
+   * network address. An archive its provider makes here
+   * (AddonProvider.localArchive) is copied in the same way. Keyed on the provider (which owns that meaning), not
    * on the URL's shape; copyLocal re-validates the path itself. A download
    * whose source published its SHA-256 (`expectedSha256`, lower-case hex)
    * must have that hash, or it is deleted and refused (DigestMismatchError).
@@ -42,6 +43,10 @@ export class ReleaseArchives {
   async acquire(provider: AddonProvider, downloadUrl: string, expectedSha256?: string): Promise<ReleaseArchive> {
     if (provider.name === PROVIDER_ID.File) {
       return this.local(downloadUrl);
+    }
+    const made = provider.localArchive(downloadUrl);
+    if (made) {
+      return this.local(await made);
     }
     const auth = await provider.getDownloadAuth().catch(() => undefined);
     const archive = this.#held(await this.downloads.download(downloadUrl, "release.archive", { auth }));

@@ -15,13 +15,15 @@ import type { GetAllResult, ScanMatch } from "../providers/addon-provider";
 import type { Toc } from "../toc/toc";
 import { GitHubProvider } from "../providers/github/GitHubProvider";
 import type { GhRelease, GhReleaseAsset } from "../providers/github/github-models";
-import { WowClientType, type AddonProviderType } from "../types";
+import { AddonChannelType, AddonDependencyType, WowClientType, type AddonProviderType } from "../types";
+import { PORTED_FROM } from "./plans";
+import { FWC_PLANS_FOLDER, FWC_SCANNER_FOLDER, type PlansLibrary } from "./plansLibrary";
 
-export { FWC_SCANNER_ID };
-/** The scanner addon's folder. */
-export const FWC_SCANNER_FOLDER = "ForeverWowCraftScanner";
-/** The folder the official helper writes routes, prices and lists into (the Plans library, #476). */
-export const FWC_PLANS_FOLDER = "ForeverWowCraftPlans";
+export { FWC_PLANS_FOLDER, FWC_SCANNER_FOLDER, FWC_SCANNER_ID };
+/** The Plans library's id with the ForeverWowCraft source: its folder's name. */
+export const FWC_PLANS_ID = FWC_PLANS_FOLDER;
+/** The generated library's one release: it never updates from the source. */
+const PLANS_RELEASE = "generated";
 
 /** The scanner's release asset, `ForeverWowCraftScanner-<version>.zip`; never the helper's zip or installers. */
 const SCANNER_ASSET = /^ForeverWowCraftScanner-\d+(?:\.\d+)*\.zip$/;
@@ -37,8 +39,10 @@ export function pickScannerAsset(
 
 const isForever = (installation: WowInstallation) => installation.clientType === WowClientType.Forever;
 
-/** The scanner's `.toc`: its title is "ForeverWowCraft Scanner" (colour codes already stripped). */
-const isScannerToc = (toc: Toc) => toc.title?.replace(/\s+/g, "").toLowerCase() === "foreverwowcraftscanner";
+/** A `.toc` whose title is `name` spelt with spaces or none (colour codes already stripped). */
+const titled = (name: string) => (toc: Toc) => toc.title?.replace(/\s+/g, "").toLowerCase() === name.toLowerCase();
+const isScannerToc = titled(FWC_SCANNER_FOLDER);
+const isPlansToc = titled(FWC_PLANS_FOLDER);
 
 export class ForeverWowCraftProvider extends GitHubProvider {
   override name: AddonProviderType = PROVIDER_ID.ForeverWowCraft;
@@ -53,6 +57,8 @@ export class ForeverWowCraftProvider extends GitHubProvider {
     tokenProvider: () => string | undefined,
     /** Whether the player accepted the consent dialog (settings foreverWowCraftConsentAt). */
     private consented: () => boolean,
+    /** The Plans library the scanner requires; without it the scanner lists none. */
+    private plansLibrary?: PlansLibrary,
   ) {
     super(network, tokenProvider, pickScannerAsset);
   }
@@ -70,13 +76,20 @@ export class ForeverWowCraftProvider extends GitHubProvider {
   }
 
   override isValidAddonId(addonId: string): boolean {
-    return addonId === FWC_SCANNER_ID;
+    return addonId === FWC_SCANNER_ID || (addonId === FWC_PLANS_ID && !!this.plansLibrary);
   }
 
-  /** The scanner for a Forever installation; nothing for any other client. */
+  /**
+   * The scanner for a Forever installation, with the Plans library as a
+   * required library, or the Plans library itself; nothing for any other
+   * client.
+   */
   override async getById(addonId: string, installation: WowInstallation): Promise<AddonSearchResult | undefined> {
     if (!isForever(installation) || !this.isValidAddonId(addonId)) {
       return undefined;
+    }
+    if (addonId === FWC_PLANS_ID) {
+      return this.#plansResult(installation);
     }
     const result = await super.getById(addonId, installation);
     return (
@@ -88,6 +101,7 @@ export class ForeverWowCraftProvider extends GitHubProvider {
           // Tags are "v1.8.12"; the scanner's TOC says "1.8.12".
           version: this.normalizeVersion(file.version),
           folders: [FWC_SCANNER_FOLDER],
+          dependencies: this.plansLibrary ? [{ externalAddonId: FWC_PLANS_ID, type: AddonDependencyType.Required }] : [],
         })),
       }
     );
@@ -101,8 +115,18 @@ export class ForeverWowCraftProvider extends GitHubProvider {
    */
   override async scan(installation: WowInstallation, folders: AddonFolder[]): Promise<Map<string, ScanMatch>> {
     const matches = new Map<string, ScanMatch>();
+    if (!isForever(installation)) {
+      return matches;
+    }
+    // A Plans folder the official helper wrote (copied over, say) is adopted as the library, never replaced.
+    const plans = folders.find((f) => f.name === FWC_PLANS_FOLDER && f.tocs.some(isPlansToc));
+    if (plans && this.plansLibrary) {
+      const addon = this.#plansResult(installation);
+      const file = addon.files![0]!;
+      matches.set(plans.name, { addon, latestFile: file, installedFile: file, library: true });
+    }
     const folder = folders.find((f) => f.name === FWC_SCANNER_FOLDER && f.tocs.some(isScannerToc));
-    if (!folder || !isForever(installation)) {
+    if (!folder) {
       return matches;
     }
     const addon = await this.getById(FWC_SCANNER_ID, installation);
@@ -115,6 +139,34 @@ export class ForeverWowCraftProvider extends GitHubProvider {
 
   override getAll(installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
     return isForever(installation) ? super.getAll(installation, addonIds) : Promise.resolve({ searchResults: [], errors: [] });
+  }
+
+  /** The Plans library's archive, made from WoWDeck's kept files when it is installed. */
+  override localArchive(downloadUrl: string): Promise<string> | undefined {
+    return this.plansLibrary?.generates(downloadUrl) ? this.plansLibrary.archive(downloadUrl) : undefined;
+  }
+
+  /** The Plans library as this source lists it: one release that never changes, made on this Deck. */
+  #plansResult(installation: WowInstallation): AddonSearchResult {
+    return {
+      externalId: FWC_PLANS_ID,
+      name: FWC_PLANS_FOLDER,
+      author: "ForeverWowCraft",
+      providerName: this.name,
+      externalUrl: "https://github.com/ForeverWowCraft/ForeverWowCraft-Helper",
+      summary: "The routes, prices and lists WoWDeck fetches for ForeverWowCraftScanner",
+      files: [
+        {
+          externalId: PLANS_RELEASE,
+          channelType: AddonChannelType.Stable,
+          version: PORTED_FROM,
+          folders: [FWC_PLANS_FOLDER],
+          gameVersion: "",
+          downloadUrl: this.plansLibrary!.downloadUrl(installation),
+          releaseDate: "",
+        },
+      ],
+    };
   }
 
   override normalizeVersion(version: string): string {

@@ -1,12 +1,14 @@
 /**
  * The ForeverWowCraft source's engine side (project-owned): the consent that
  * turns it on, the state its destination shows, and the replacement of the
- * scanner's old name. The routes, scans and problems of the helper's port
- * join the state later.
+ * scanner's old name, and the routes the helper (Helper.ts) fetched. The
+ * scans the helper sends join the state later.
  */
 import { join } from "node:path";
 import type {
+  ForeverWowCraftDiagnostics,
   ForeverWowCraftReplaceResult,
+  ForeverWowCraftRoutes,
   ForeverWowCraftState,
   GameRunning,
   ProviderInfo,
@@ -42,6 +44,8 @@ export interface ForeverWowCraftDeps {
   backupWtf: (installation: WowInstallation) => Promise<Pick<WtfBackupInfo, "fileName">>;
   /** Epoch milliseconds, for the consent's stamp. */
   now?: () => number;
+  /** An installation's routes, as the helper last left them (ForeverWowCraftHelper.routes). */
+  routes: (installationId: string) => Promise<ForeverWowCraftRoutes>;
 }
 
 const NO_CARRY: Carry = {
@@ -79,10 +83,10 @@ export class ForeverWowCraft {
     const installation = installations.find((i) => i.id === installationId);
     const consented = this.consented();
     if (!installations.some((i) => i.clientType === WowClientType.Forever)) {
-      return { consented, client: "noForever", scanner: null, oldScanner: null };
+      return { consented, client: "noForever", scanner: null, oldScanner: null, routes: null };
     }
     if (installation?.clientType !== WowClientType.Forever) {
-      return { consented, client: "otherClient", scanner: null, oldScanner: null };
+      return { consented, client: "otherClient", scanner: null, oldScanner: null, routes: null };
     }
     const { addons } = await this.deps.addons.addonList(installation);
     const scanner =
@@ -93,6 +97,18 @@ export class ForeverWowCraft {
       client: "forever",
       scanner,
       oldScanner: old ? { version: old.tocs.find((t) => t.version)?.version ?? null } : null,
+      routes: await this.deps.routes(installation.id),
+    };
+  }
+
+  /** ForeverWowCraft in diagnostics: on or off, and each Forever installation's routes. */
+  async diagnostics(): Promise<ForeverWowCraftDiagnostics> {
+    const forever = this.deps.installations.list().filter((i) => i.clientType === WowClientType.Forever);
+    return {
+      enabled: !!this.deps.registry.usable(PROVIDER_ID.ForeverWowCraft),
+      installations: await Promise.all(
+        forever.map(async (i) => ({ installationId: i.id, routes: await this.deps.routes(i.id) })),
+      ),
     };
   }
 

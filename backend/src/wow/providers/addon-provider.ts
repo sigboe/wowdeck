@@ -31,6 +31,12 @@ export interface ScanMatch {
   latestFile: AddonSearchResultFile;
   /** The release on disk, when the provider can tell which one it is. */
   installedFile?: AddonSearchResultFile;
+  /**
+   * The folder is a library another addon of this source requires
+   * (ForeverWowCraft's Plans library): a new record is marked installed as
+   * a library, so it follows the library rules.
+   */
+  library?: boolean;
 }
 
 /** Get Addons' browse lists (Catalogue.discover). */
@@ -235,6 +241,16 @@ export abstract class AddonProvider {
   /** Whether this provider can manage the given scanned addon. */
   public isValidAddonId(_addonId: string): boolean {
     return false;
+  }
+
+  /**
+   * The archive this provider makes on this Deck for a release whose
+   * `downloadUrl` names no network address (ForeverWowCraft's Plans
+   * library): a local file the install copies in, as a picked file.
+   * Undefined for a download.
+   */
+  public localArchive(_downloadUrl: string): Promise<string> | undefined {
+    return undefined;
   }
 
   /** Extra auth applied to the download request for this provider. */

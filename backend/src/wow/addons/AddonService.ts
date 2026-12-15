@@ -222,6 +222,7 @@ export function scannedAddonRecord(
     externalLatestReleaseId: latestFile.externalId,
     releasedAt: latestFile.releaseDate ? new Date(latestFile.releaseDate).getTime() : undefined,
     updatedAt: Date.now(),
+    ...(match.library ? { isDependency: true } : {}),
   });
 }
 

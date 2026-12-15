@@ -69,6 +69,7 @@ let state: ForeverWowCraftState | Error = {
   client: "forever",
   scanner: null,
   oldScanner: null,
+  routes: null,
 };
 let operation: AddonOperation["operation"]["status"] = "installed";
 let holdState: Promise<void> | undefined;
@@ -151,7 +152,13 @@ describe("the ForeverWowCraft destination in Get Addons", () => {
   });
 
   test("titles its one view with no pill bar", async () => {
-    await show("forever", { consented: true, client: "forever", scanner: null, oldScanner: null });
+    await show("forever", {
+      consented: true,
+      client: "forever",
+      scanner: null,
+      oldScanner: null,
+      routes: null,
+    });
     expect(doc.querySelector(".wowdeck-pane-title")!.textContent).toBe("ForeverWowCraft");
     expect(doc.querySelector(".wowdeck-tab")).toBeNull();
   });
@@ -159,7 +166,7 @@ describe("the ForeverWowCraft destination in Get Addons", () => {
 
 describe("the Scanner view", () => {
   test("shows reading while the state loads", async () => {
-    state = { consented: true, client: "forever", scanner: null, oldScanner: null };
+    state = { consented: true, client: "forever", scanner: null, oldScanner: null, routes: null };
     let release!: () => void;
     holdState = new Promise<void>((r) => (release = r));
     await act(async () => root.render(<FwcDestination installationId="forever" />));
@@ -177,9 +184,21 @@ describe("the Scanner view", () => {
   });
 
   test("not installed: says so, and Install installs it from ForeverWowCraft into the active installation", async () => {
-    await show("forever", { consented: true, client: "forever", scanner: null, oldScanner: null });
+    await show("forever", {
+      consented: true,
+      client: "forever",
+      scanner: null,
+      oldScanner: null,
+      routes: null,
+    });
     expect(text()).toContain("Not installed");
-    state = { consented: true, client: "forever", scanner: scanner(), oldScanner: null };
+    state = {
+      consented: true,
+      client: "forever",
+      scanner: scanner(),
+      oldScanner: null,
+      routes: null,
+    };
     await act(async () => button("Install")!.click());
     await act(settle);
     expect(fake.paramsOf("addons.install")).toEqual([
@@ -199,6 +218,7 @@ describe("the Scanner view", () => {
       client: "forever",
       scanner: scanner(),
       oldScanner: null,
+      routes: null,
     });
     expect(text()).toContain("ForeverWowCraftScanner");
     expect(text()).toContain("Version 1.8.11");
@@ -212,6 +232,7 @@ describe("the Scanner view", () => {
       client: "forever",
       scanner: scanner({ updateAvailable: true, availableVersion: "1.8.12" }),
       oldScanner: null,
+      routes: null,
     });
     expect(text()).toContain("Version 1.8.11 · 1.8.12 is ready to install");
     await act(async () => button("Update")!.click());
@@ -221,7 +242,13 @@ describe("the Scanner view", () => {
 
   test("a failed install says so", async () => {
     operation = "failed";
-    await show("forever", { consented: true, client: "forever", scanner: null, oldScanner: null });
+    await show("forever", {
+      consented: true,
+      client: "forever",
+      scanner: null,
+      oldScanner: null,
+      routes: null,
+    });
     await act(async () => button("Install")!.click());
     await act(settle);
     expect(text()).toContain("Couldn't install the scanner. Try again.");
@@ -233,13 +260,20 @@ describe("the Scanner view", () => {
       client: "otherClient",
       scanner: null,
       oldScanner: null,
+      routes: null,
     });
     expect(text()).toContain("The scanner is for World of Warcraft: Forever");
     expect(button("Install")).toBeNull();
   });
 
   test("no Forever installation: says there is none", async () => {
-    await show("retail", { consented: true, client: "noForever", scanner: null, oldScanner: null });
+    await show("retail", {
+      consented: true,
+      client: "noForever",
+      scanner: null,
+      oldScanner: null,
+      routes: null,
+    });
     expect(text()).toContain("No World of Warcraft: Forever installation");
     expect(button("Install")).toBeNull();
   });
@@ -251,6 +285,7 @@ describe("the offer to replace the scanner's old name", () => {
     client: "forever",
     scanner: null,
     oldScanner: { version: "1.7.0" },
+    routes: null,
   };
 
   test("shows ForeverCraftScanner with Replace instead of Install", async () => {
@@ -283,7 +318,7 @@ describe("the offer to replace the scanner's old name", () => {
   test("accepting replaces it in the active installation, and the view reads the state again", async () => {
     await show("forever", withOld);
     await act(async () => button("Replace")!.click());
-    state = { ...withOld, scanner: scanner(), oldScanner: null };
+    state = { ...withOld, scanner: scanner(), oldScanner: null, routes: null };
     await act(async () => modal!.element.props.onOK());
     await act(settle);
     expect(fake.paramsOf("foreverwowcraft.replaceOldScanner")).toEqual([
