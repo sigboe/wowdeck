@@ -28,7 +28,7 @@ const isId = (key: string): boolean => /^[0-9]{1,15}$/.test(key);
 /** Python's `int(x or 0)` of a number the file holds. */
 const int = (x: LuaValue | undefined): number => (typeof x === "number" && Number.isFinite(x) ? Math.trunc(x) : 0);
 /** Python's truthiness of a value the file holds. */
-function truthy(x: LuaValue | undefined): boolean {
+export function truthy(x: LuaValue | undefined): boolean {
   if (x === undefined || x === false || x === 0 || x === "") return false;
   return typeof x !== "object" || Object.keys(x).length > 0;
 }
@@ -209,12 +209,37 @@ export function scanDocument(db: LuaTable, realm: string, faction: string, helpe
 
 // ---- Python's JSON, for the bytes and the marks --------------------------------------------------
 const HEX = "0123456789abcdef";
+const u4 = (code: number) => `\\u${HEX[(code >> 12) & 15]}${HEX[(code >> 8) & 15]}${HEX[(code >> 4) & 15]}${HEX[code & 15]}`;
 
-/** A string as json.dumps(..., ensure_ascii=False) writes it. */
-function pyString(s: string): string {
+/**
+ * A number Python holds as a float (upstream's `float(...)`): JSON writes it
+ * as Python's repr does, `1.0` and `1.234e-05` where JavaScript writes `1`
+ * and `0.00001234`.
+ */
+export class PyFloat {
+  constructor(readonly value: number) {}
+}
+
+/** Python's repr of a float. */
+function floatRepr(x: number): string {
+  if (!Number.isFinite(x)) throw new Error("a number that is not finite");
+  if (Object.is(x, -0)) return "-0.0";
+  const [digits, exp] = x.toExponential().split("e") as [string, string];
+  const power = Number(exp);
+  if (power < -4 || power >= 16) return `${digits}e${power < 0 ? "-" : "+"}${String(Math.abs(power)).padStart(2, "0")}`;
+  return Number.isInteger(x) ? `${x}.0` : String(x);
+}
+
+/**
+ * A string as json.dumps writes it: non-ASCII as is, or with `ascii`
+ * (ensure_ascii=True) everything past `~` as a \u escape, a character past
+ * the Basic Multilingual Plane as its surrogate pair.
+ */
+function pyString(s: string, ascii: boolean): string {
   let out = '"';
-  for (const ch of s) {
-    const code = ch.codePointAt(0)!;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]!;
+    const code = s.charCodeAt(i);
     if (ch === "\\") out += "\\\\";
     else if (ch === '"') out += '\\"';
     else if (ch === "\b") out += "\\b";
@@ -222,7 +247,7 @@ function pyString(s: string): string {
     else if (ch === "\n") out += "\\n";
     else if (ch === "\r") out += "\\r";
     else if (ch === "\t") out += "\\t";
-    else if (code < 0x20) out += `\\u00${HEX[(code >> 4) & 15]}${HEX[code & 15]}`;
+    else if (code < 0x20 || (ascii && code > 0x7e)) out += u4(code);
     else out += ch;
   }
   return `${out}"`;
@@ -236,21 +261,33 @@ function byCodePoint(a: string, b: string): number {
   return x.length - y.length;
 }
 
-/** json.dumps(value, separators=(",", ":"), sort_keys=True, ensure_ascii=False). */
-export function pythonJson(value: unknown): string {
+/**
+ * json.dumps(value, separators=(",", ":"), sort_keys=True, ensure_ascii=`ascii`).
+ * A Map stands for a dict keyed by ints: Python sorts those by number
+ * before writing them as strings.
+ */
+export function pythonJson(value: unknown, ascii = false): string {
+  const json = (v: unknown) => pythonJson(v, ascii);
   if (value === null || value === undefined) return "null";
   if (typeof value === "boolean") return value ? "true" : "false";
+  if (value instanceof PyFloat) return floatRepr(value.value);
   if (typeof value === "number") {
     if (!Number.isFinite(value)) throw new Error("a number that is not finite");
     return String(value);
   }
-  if (typeof value === "string") return pyString(value);
-  if (Array.isArray(value)) return `[${value.map(pythonJson).join(",")}]`;
+  if (typeof value === "string") return pyString(value, ascii);
+  if (Array.isArray(value)) return `[${value.map(json).join(",")}]`;
+  if (value instanceof Map) {
+    return `{${[...(value as Map<number, unknown>)]
+      .sort(([a], [b]) => a - b)
+      .map(([k, v]) => `"${k}":${json(v)}`)
+      .join(",")}}`;
+  }
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
     return `{${Object.keys(record)
       .sort(byCodePoint)
-      .map((k) => `${pyString(k)}:${pythonJson(record[k])}`)
+      .map((k) => `${pyString(k, ascii)}:${json(record[k])}`)
       .join(",")}}`;
   }
   throw new Error(`no JSON for ${typeof value}`);

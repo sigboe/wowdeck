@@ -5,7 +5,9 @@
  * (fwchelper/pipe.py's docstring): register gives a token; a scan is 201
  * taken, 200 had it already (same mark), 409 not needed within `fresh`
  * seconds of the house's newest, 400 not a document, 401 for a token it
- * doesn't know. A test can queue answers (429 with Retry-After, 400, the pipe
+ * doesn't know. Sightings (fwc-vendors/1) are kept one document per sender,
+ * 400 when they hold no vendors, trainers or recipes. The lists (fwc-lists/1)
+ * are what `setLists` set, 404 when none was set. A test can queue answers (429 with Retry-After, 400, the pipe
  * down) ahead of the rules. Every request is recorded, its body unpacked.
  */
 import { gunzipSync } from "node:zlib";
@@ -50,6 +52,10 @@ export function mockPipe() {
   const houses = new Map<string, number>();
   let fresh = 600;
   let registered = 0;
+  /** What GET /v1/lists serves: a document, or null for 404. */
+  let lists: unknown = null;
+  /** Each sender's sightings mark, by token. */
+  const sightings = new Map<string, string>();
 
   const answer = (status: number, body: unknown, headers: Record<string, string> = {}): NetworkResponse => {
     const bytes = enc(JSON.stringify(body));
@@ -104,6 +110,18 @@ export function mockPipe() {
       houses.set(house, Math.max(newest ?? 0, json.scanned_at));
       return answer(201, { id: marks.size, new: true, trust: "public" });
     }
+    if (method === "POST" && path === "/v1/vendors") {
+      if (!json || json.format !== "fwc-vendors/1") return answer(400, { error: "not a fwc-vendors/1 document" });
+      const empty = (x: unknown) => !x || typeof x !== "object" || !Object.keys(x).length;
+      if (empty(json.vendors) && empty(json.trainers) && empty(json.recipes)) return answer(400, { error: "no vendors" });
+      const mark = createHash("sha256").update(canonical([json.vendors, json.trainers ?? {}, json.recipes ?? {}, json.colours ?? null])).digest("hex");
+      const fresh = sightings.get(bearer) !== mark;
+      sightings.set(bearer, mark);
+      return answer(200, { vendors: Object.keys(json.vendors ?? {}).length, new: fresh });
+    }
+    if (method === "GET" && path === "/v1/lists") {
+      return lists === null ? answer(404, { error: "no lists" }) : answer(200, lists);
+    }
     return answer(404, { error: "no such path" });
   }
 
@@ -118,6 +136,10 @@ export function mockPipe() {
     seed: (house: string, newest: number) => houses.set(house, newest),
     setFresh: (seconds: number) => {
       fresh = seconds;
+    },
+    /** The lists GET /v1/lists serves; null: none set (404). */
+    setLists: (doc: unknown) => {
+      lists = doc;
     },
     /** Forget every token, as a pipe reset would. */
     forgetTokens: () => tokens.clear(),

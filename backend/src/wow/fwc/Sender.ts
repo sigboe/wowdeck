@@ -1,7 +1,9 @@
 /**
- * WoWDeck sending the player's scans to the pipe (project-owned, adapted
- * from ForeverWowCraft-Helper v1.8.12, fwchelper/cli.py: watch, send_once,
- * _send_each, retry_wait, and fwchelper/fresh.py: write, known, learn, MIT).
+ * WoWDeck sending the player's scans and sightings to the pipe, and writing
+ * the lists it serves into Queue.lua (project-owned, adapted from
+ * ForeverWowCraft-Helper v1.8.12, fwchelper/cli.py: watch, send_once,
+ * _send_each, retry_wait, send_vendors_once, lists, daily_lists, and
+ * fwchelper/fresh.py: write, known, learn, MIT).
  * See docs/foreverwowcraft-provenance.md.
  *
  * While the ForeverWowCraft source is on, every Forever installation's saved
@@ -10,17 +12,22 @@
  * scanner has its newest saved file read, and every auction house in it not
  * sent already (upstream's mark, kept in sent.json) goes up, unless the pipe
  * would find it not needed (Fresh.lua). Turning the source on sends what
- * the file holds and wasn't sent (the backlog). Turning it off stops the
+ * the file holds and wasn't sent (the backlog). Every 600 s the sightings
+ * (sightings.ts) go up when they changed, and once a day the lists to scan
+ * (lists.ts) are fetched into Queue.lua. Turning the source off stops the
  * watches and timers at once.
  *
- * A refused scan or a pipe out of reach is tried again after 30 s, then
- * twice as long each time up to 15 minutes. A 429 is waited out for its
- * Retry-After, and the scan goes with the next save after that.
+ * A refused scan or sighting, or a pipe out of reach, is tried again after
+ * 30 s, then twice as long each time up to 15 minutes. A 429 is waited out
+ * for its Retry-After, and the scan goes with the next save after that.
  *
  * Changes from upstream: a folder watch instead of a 2 s poll; every Forever
- * installation, each with its own sent marks and Fresh.lua under one
- * identity; a 429 stops the round, so nothing else is sent during the wait;
- * a document the pipe's validator would refuse isn't sent.
+ * installation, each with its own sent marks, Fresh.lua and Queue.lua under
+ * one identity; a 429 stops the round, so nothing else is sent during the
+ * wait; a document the pipe's validator would refuse isn't sent; the lists
+ * are read with the identity an upload got and never register, and are
+ * fetched once a day while the source is on rather than when the helper
+ * starts; a failed sighting or lists fetch waits as a failed scan does.
  */
 import { join } from "node:path";
 import type { ForeverWowCraftScans, ForeverWowCraftScansHouse } from "../../api/contracts";
@@ -34,12 +41,18 @@ import type { Clock } from "../utils/clock";
 import { FRESH_GLOBAL, freshText, freshWindow, known, learn, notNeeded, type FreshTold } from "./fresh";
 import { NotNeeded, NotSent, PipeError, TooSoon, type Pipe } from "./pipe";
 import { FWC_PLANS_FOLDER, keptDir } from "./plansLibrary";
+import { checkLists, queueOf, queueText } from "./lists";
 import { savedDb, savedFiles } from "./savedFile";
 import { attributedRealm, checkScan, datasetName, datasetsByNewest, mark, scanDocument } from "./scan";
+import { SIGHTINGS_SENT, checkSightings, markSightings, sightingsDocument } from "./sightings";
 
 /** Seconds before the first retry, and the most a retry waits (settings.RETRY_FIRST, RETRY_MAX). */
 const RETRY_FIRST = 30;
 const RETRY_MAX = 900;
+/** Seconds between looks at the sightings (settings.VENDORS_EVERY). */
+const CHECK_EVERY = 600;
+/** Seconds the lists are kept before they are fetched again (settings.LISTS_EVERY). */
+const LISTS_EVERY = 86_400;
 /** The global a test fixture's saved file holds: its scans never go to the project's pipe. */
 const FIXTURE_GLOBAL = "WOWDECK_FIXTURE";
 
@@ -80,6 +93,8 @@ type Outcome =
   | { result: "stopped" }
   | { result: "failed"; reason: "unreachable" | "refused" }
   | { result: "tooSoon"; reason: "tooSoon" };
+/** How the look at the sightings and lists went. */
+type Checked = "clean" | "stopped" | "failed" | "tooSoon";
 
 const log = (fields: Record<string, unknown>) => console.error(JSON.stringify({ component: "foreverwowcraft", ...fields }));
 async function readJson<T>(path: string): Promise<T | null> {
@@ -93,8 +108,13 @@ async function readJson<T>(path: string): Promise<T | null> {
 export class ScanSender {
   readonly #watches = new Map<string, { location: string; close: () => void }>();
   #timer: unknown;
+  /** Epoch ms the timer is set for. */
+  #timerAt = 0;
   #sending: Promise<void> | null = null;
-  #again = false;
+  /** A save, the backlog or a retry asks for the scans to be sent at the next round. */
+  #wantScans = false;
+  /** Epoch ms from which the next look at the sightings and lists is due (0: at the next round). */
+  #checkDue = 0;
   /** Bumped when the source goes off: a round of an older generation stops before its next request. */
   #generation = 0;
   /** Refusals or failures in a row, for the retry's wait. */
@@ -115,6 +135,8 @@ export class ScanSender {
       if (this.#timer !== undefined) this.deps.clock.clearTimeout(this.#timer);
       this.#timer = undefined;
       this.#failures = 0;
+      this.#wantScans = false;
+      this.#checkDue = 0;
       return;
     }
     const forever = this.deps.forever();
@@ -146,47 +168,60 @@ export class ScanSender {
     return (await readJson<ForeverWowCraftScans>(this.#scansFile(installationId))) ?? NO_SCANS;
   }
 
-  /** Send what isn't sent yet: now, or once a wait the pipe asked for is over. */
+  /**
+   * The scanner came: send what isn't sent yet and look at the sightings and
+   * lists, now or once a wait the pipe asked for is over.
+   */
   soon(): void {
+    this.#checkDue = 0;
     this.#soon();
   }
 
   /** Send soon: now, or once a wait the pipe asked for is over. */
   #soon(): void {
     if (!this.deps.on()) return;
-    if (this.#sending) {
-      this.#again = true;
-      return;
-    }
-    if (this.#timer === undefined) this.#schedule(Math.max(0, this.#holdUntil - this.deps.now()));
+    this.#wantScans = true;
+    if (!this.#sending) this.#wake(Math.max(this.deps.now(), this.#holdUntil));
   }
 
-  #schedule(ms: number): void {
-    if (this.#timer !== undefined) this.deps.clock.clearTimeout(this.#timer);
+  /** Have a round run at `at` (epoch ms), unless one is set to run sooner. */
+  #wake(at: number): void {
+    if (this.#timer !== undefined) {
+      if (this.#timerAt <= at) return;
+      this.deps.clock.clearTimeout(this.#timer);
+    }
+    const ms = Math.max(0, at - this.deps.now());
+    this.#timerAt = this.deps.now() + ms;
     this.#timer = this.deps.clock.setTimeout(() => this.#run(), ms);
   }
 
   async #run(): Promise<void> {
     this.#timer = undefined;
-    this.#again = false;
     const round = this.#round(this.#generation).catch((err) => log({ send: "failed", error: String(err) }));
     this.#sending = round;
     await round;
     this.#sending = null;
-    if (this.#again && this.deps.on() && this.#timer === undefined) {
-      this.#schedule(Math.max(0, this.#holdUntil - this.deps.now()));
-    }
-    this.#again = false;
+    if (!this.deps.on()) return;
+    // Scans asked for (a save meanwhile, a retry) go as soon as the pipe may be asked; else the next look.
+    this.#wake(Math.max(this.#wantScans ? this.deps.now() : this.#checkDue, this.#holdUntil));
   }
 
+  /**
+   * One round: the scans when asked for, then, every 600 s, the sightings and
+   * the lists. A refusal or failure of either waits 30 s, then twice as long
+   * each time up to 15 minutes.
+   */
   async #round(generation: number): Promise<void> {
     const stopped = () => generation !== this.#generation || !this.deps.on();
     if (this.deps.now() < this.#holdUntil) return;
+    const scans = this.#wantScans;
+    this.#wantScans = false;
     const waiting: [WowInstallation, "unreachable" | "refused" | "tooSoon"][] = [];
     const clean: WowInstallation[] = [];
     let failed = false;
+    let halted = false;
     try {
-      for (const installation of await this.deps.served()) {
+      for (const installation of scans ? await this.deps.served() : []) {
         if (stopped()) return;
         const outcome = await this.#sendFor(installation, stopped);
         if (outcome.result === "stopped") return;
@@ -197,7 +232,20 @@ export class ScanSender {
         waiting.push([installation, outcome.reason]);
         if (outcome.result === "failed") failed = true;
         // A wait the pipe asked for, or a pipe out of reach: nothing more this round.
-        if (outcome.result === "tooSoon" || outcome.reason === "unreachable") break;
+        if (outcome.result === "tooSoon" || outcome.reason === "unreachable") {
+          halted = true;
+          break;
+        }
+      }
+      // Scans that failed go again with the retry.
+      if (failed) this.#wantScans = true;
+      let checked: Checked | null = null;
+      if (!halted && this.deps.now() >= this.#checkDue) {
+        checked = await this.#check(stopped);
+        if (checked === "stopped") return;
+        if (checked === "failed") failed = true;
+        // A look that failed or must wait stays due: it goes again with the retry, or once the wait is over.
+        if (checked === "clean") this.#checkDue = this.deps.now() + CHECK_EVERY * 1000;
       }
       let retryAt = this.#holdUntil;
       if (failed) {
@@ -205,8 +253,7 @@ export class ScanSender {
         const wait = Math.min(RETRY_FIRST * 2 ** (this.#failures - 1), RETRY_MAX) * 1000;
         retryAt = this.#holdUntil = this.deps.now() + wait;
         log({ send: "retry", inSeconds: wait / 1000 });
-        this.#schedule(wait);
-      } else if (!waiting.length) {
+      } else if (!waiting.length && checked !== "tooSoon") {
         this.#failures = 0;
       }
       for (const installation of clean) await this.#saveScans(installation.id, (s) => (s.waiting ? { ...s, waiting: null } : s));
@@ -216,6 +263,123 @@ export class ScanSender {
     } finally {
       this.deps.changed();
     }
+  }
+
+  /**
+   * The look every 600 s: each installation's sightings, sent when they
+   * changed, then the lists when a day has passed since they were fetched.
+   */
+  async #check(stopped: () => boolean): Promise<Checked> {
+    const served = await this.deps.served();
+    let outcome: Checked = "clean";
+    for (const installation of served) {
+      if (stopped()) return "stopped";
+      const sent = await this.#sightingsFor(installation, stopped);
+      if (sent === "stopped" || sent === "tooSoon") return sent;
+      // Out of reach: the lists would be too.
+      if (sent === "unreachable") return "failed";
+      if (sent === "refused") outcome = "failed";
+    }
+    if (stopped()) return "stopped";
+    const fetched = await this.#lists(served);
+    if (fetched === "tooSoon") return fetched;
+    return fetched === "clean" ? outcome : "failed";
+  }
+
+  /** Send one installation's sightings when they changed since they were last sent (upstream `send_vendors_once`). */
+  async #sightingsFor(
+    installation: WowInstallation,
+    stopped: () => boolean,
+  ): Promise<"clean" | "stopped" | "tooSoon" | "unreachable" | "refused"> {
+    const [path] = await savedFiles(installation);
+    if (!path) return "clean";
+    const reader = this.deps.savedVariables ?? savedVariables;
+    const read = reader.read(path);
+    if (read.status !== "ok") return "clean";
+    // Recipe colours alone are no document at the pipe: they wait, unsaid.
+    const made = sightingsDocument(savedDb(path, reader), this.deps.helper);
+    if (!made) return "clean";
+    const sentFile = join(keptDir(this.deps.root, installation.id), "sent.json");
+    const digest = markSightings(made.doc);
+    if ((await readJson<Record<string, string>>(sentFile))?.[SIGHTINGS_SENT] === digest) return "clean";
+    const problem = checkSightings(made.doc);
+    if (problem) {
+      log({ installationId: installation.id, sightings: "unusable", reason: problem });
+      return "clean";
+    }
+    if (made.dropped) log({ installationId: installation.id, sightings: "recipe colours left out", reason: made.dropped });
+    if (stopped()) return "stopped";
+    try {
+      await this.deps.pipe.sendSightings(made.doc, FIXTURE_GLOBAL in read.globals);
+    } catch (err) {
+      if (err instanceof NotSent) {
+        log({ installationId: installation.id, sightings: "not sent", reason: err.message });
+        return "stopped";
+      }
+      if (err instanceof TooSoon) {
+        this.#holdUntil = this.deps.now() + err.wait * 1000;
+        log({ installationId: installation.id, sightings: "too soon", waitSeconds: err.wait });
+        return "tooSoon";
+      }
+      if (!(err instanceof PipeError)) throw err;
+      log({ installationId: installation.id, sightings: err.kind, reason: err.message });
+      return err.kind;
+    }
+    const sent = (await readJson<Record<string, string>>(sentFile)) ?? {};
+    await writeFileAtomic(sentFile, JSON.stringify({ ...sent, [SIGHTINGS_SENT]: digest }));
+    log({ installationId: installation.id, sightings: "sent", vendors: Object.keys(made.doc.vendors).length });
+    return "clean";
+  }
+
+  /**
+   * The lists to scan, at most once a day, into each installation's Queue.lua
+   * (upstream `daily_lists`). Read with the identity an upload got: without
+   * one they wait. A 404 (no lists set) or a document that isn't lists leaves
+   * Queue.lua as it is.
+   */
+  async #lists(served: WowInstallation[]): Promise<"clean" | "tooSoon" | "failed"> {
+    if (!served.length || !this.deps.pipe.hasIdentity()) return "clean";
+    const lookedFile = join(this.deps.root, "looked.json");
+    const looked = (await readJson<Record<string, unknown>>(lookedFile)) ?? {};
+    const seconds = Math.floor(this.deps.now() / 1000);
+    const since = seconds - (typeof looked.lists === "number" ? looked.lists : 0);
+    // A time ahead of the clock (the clock was set back) is no reason to wait.
+    if (since >= 0 && since < LISTS_EVERY) return "clean";
+    let doc: unknown;
+    try {
+      doc = await this.deps.pipe.lists();
+    } catch (err) {
+      if (err instanceof NotSent) {
+        log({ lists: "not fetched", reason: err.message });
+        return "clean";
+      }
+      if (err instanceof TooSoon) {
+        this.#holdUntil = this.deps.now() + err.wait * 1000;
+        log({ lists: "too soon", waitSeconds: err.wait });
+        return "tooSoon";
+      }
+      if (!(err instanceof PipeError)) throw err;
+      log({ lists: err.kind, reason: err.message });
+      return "failed";
+    }
+    await writeFileAtomic(lookedFile, JSON.stringify({ ...looked, lists: seconds }));
+    if (doc === null) {
+      log({ lists: "none set" });
+      return "clean";
+    }
+    const problem = checkLists(doc);
+    if (problem) {
+      log({ lists: "unusable", reason: problem });
+      return "clean";
+    }
+    const text = queueText(queueOf(doc));
+    for (const installation of served) {
+      await writeFileAtomic(join(keptDir(this.deps.root, installation.id), "Queue.lua"), text);
+      const library = join(getAddonsPath(installation), FWC_PLANS_FOLDER);
+      if (await isDirectory(library)) await writeFileAtomic(join(library, "Queue.lua"), text);
+    }
+    log({ lists: "written", count: Object.keys(queueOf(doc)).length });
+    return "clean";
   }
 
   /** Send what one installation's newest saved file holds and wasn't sent. */

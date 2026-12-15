@@ -100,7 +100,8 @@ describe("a save in game", () => {
     again.startHelper();
     await after(again, 0);
     await saved(again);
-    expect(again.pipe.requests).toEqual([]);
+    // Only the day's lists are read, with the kept identity.
+    expect(again.pipe.requests.map((r) => r.path)).toEqual(["/v1/lists"]);
   });
 
   test("a scan saved before the source was turned on goes up once it is on (the backlog)", async () => {

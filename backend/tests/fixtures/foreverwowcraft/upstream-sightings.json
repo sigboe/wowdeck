@@ -1,0 +1,12 @@
+{
+ "sightings": {
+  "text": "{\"colours\":{\"2963\":{\"o\":[1,25],\"t\":1796000070,\"y\":[26,40]},\"3915\":{\"t\":1796000500,\"x\":[75,90]}},\"format\":\"fwc-vendors/1\",\"helper\":\"WoWDeck 9.9.9 (Steam Deck)\",\"recipes\":{\"2582\":{\"level\":1,\"t\":1796000040},\"4345\":{\"level\":12,\"made\":4310,\"made_level\":14,\"t\":1796000050,\"tip\":[1,12]}},\"trainers\":{\"4444\":{\"build\":\"16001\",\"faction\":\"Alliance\",\"map\":1519,\"name\":\"Fixture Tailor\",\"skill\":\"Tailoring\",\"t\":1796000030,\"teaches\":{\"Bolt of Linen Cloth\":1,\"Brown Linen Vest\":10},\"x\":0.5,\"y\":0.25}},\"vendors\":{\"1111\":{\"build\":\"16001\",\"faction\":\"Alliance\",\"items\":{\"2320\":{\"n\":-1,\"price\":12,\"stack\":1,\"t\":1796000000,\"usable\":true},\"2321\":{\"cost\":{\"20\":1,\"100\":2},\"n\":3,\"price\":100,\"stack\":5,\"t\":1796000010,\"usable\":false}},\"map\":1519,\"name\":\"Gästhaus Händler 😀\",\"t\":1796000000,\"x\":0.4531,\"y\":1.0},\"2222\":{\"build\":null,\"faction\":\"Horde\",\"items\":{},\"map\":1429,\"name\":\"Fixture \\\"Quoted\\\" Merchant | pipe\",\"t\":1796000020,\"x\":1.234e-05,\"y\":0.123456789}}}",
+  "mark": "f1d89e816848c696869854fdd6f27f56",
+  "dropped": null
+ },
+ "badColours": {
+  "text": "{\"format\":\"fwc-vendors/1\",\"helper\":\"WoWDeck 9.9.9 (Steam Deck)\",\"recipes\":{\"2582\":{\"level\":1,\"t\":1796000040},\"4345\":{\"level\":12,\"made\":4310,\"made_level\":14,\"t\":1796000050,\"tip\":[1,12]}},\"trainers\":{\"4444\":{\"build\":\"16001\",\"faction\":\"Alliance\",\"map\":1519,\"name\":\"Fixture Tailor\",\"skill\":\"Tailoring\",\"t\":1796000030,\"teaches\":{\"Bolt of Linen Cloth\":1,\"Brown Linen Vest\":10},\"x\":0.5,\"y\":0.25}},\"vendors\":{\"1111\":{\"build\":\"16001\",\"faction\":\"Alliance\",\"items\":{\"2320\":{\"n\":-1,\"price\":12,\"stack\":1,\"t\":1796000000,\"usable\":true},\"2321\":{\"cost\":{\"20\":1,\"100\":2},\"n\":3,\"price\":100,\"stack\":5,\"t\":1796000010,\"usable\":false}},\"map\":1519,\"name\":\"Gästhaus Händler 😀\",\"t\":1796000000,\"x\":0.4531,\"y\":1.0},\"2222\":{\"build\":null,\"faction\":\"Horde\",\"items\":{},\"map\":1429,\"name\":\"Fixture \\\"Quoted\\\" Merchant | pipe\",\"t\":1796000020,\"x\":1.234e-05,\"y\":0.123456789}}}",
+  "mark": "9ddc345237833bad7fd2e6229cc1de46",
+  "dropped": "recipe colour '3915' is not a row"
+ }
+}

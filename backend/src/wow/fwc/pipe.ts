@@ -3,28 +3,35 @@
  * ForeverWowCraft-Helper v1.8.12, fwchelper/pipe.py: Pipe.register, request,
  * ask, send_scan, MIT). See docs/foreverwowcraft-provenance.md.
  *
- *   POST /v1/register  {"helper"}            -> {"name", "token", "trust"}   no token
- *   POST /v1/scans     a fwc-scan/1, gzipped -> 201 taken, 200 had it already,
- *                                               409 {"fresh", "newest", "wanted_from"} not needed,
- *                                               400 refused, 429 + Retry-After too soon
+ *   POST /v1/register  {"helper"}               -> {"name", "token", "trust"}   no token
+ *   POST /v1/scans     a fwc-scan/1, gzipped    -> 201 taken, 200 had it already,
+ *                                                  409 {"fresh", "newest", "wanted_from"} not needed,
+ *                                                  400 refused, 429 + Retry-After too soon
+ *   POST /v1/vendors   a fwc-vendors/1, gzipped -> {"vendors", "new"}, 400 refused, 429 too soon
+ *   GET  /v1/lists                              -> the fwc-lists/1 document, 404 when none was set
  *
  * One function, `#request`, sends anything to the pipe, and it is guarded:
  * nothing goes while the ForeverWowCraft source is off (no consent, or turned
  * off), nothing goes over plain http but to this machine, and a scan from a
  * test fixture never goes to the project's pipe. One function, `#register`,
- * registers; only an upload that needs a token reaches it. The token is kept
+ * registers; only an upload that needs a token reaches it. Reading the lists
+ * takes the identity an upload got, and never registers. The token is kept
  * in plugin data with mode 0600 (as the TradeSkillMaster token, ADR 0011) and
  * never logged.
  *
  * Changes from upstream: the identity file is WoWDeck's, keyed by the pipe's
  * address as upstream's is; requests go through the engine's network client
- * with no retry and a 60 s limit; the documents and User-Agent name WoWDeck.
+ * with no retry and a 60 s limit; the documents and User-Agent name WoWDeck;
+ * reading the lists never registers, and a 401 there forgets the token
+ * instead, so the next upload registers anew.
  */
 import { randomBytes } from "node:crypto";
 import { dirname } from "node:path";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "../fs/disk";
 import type { NetworkClient, NetworkResponse } from "../net/network";
+import { gunzipSync } from "node:zlib";
 import { pack, type ScanDoc } from "./scan";
+import type { SightingsDoc } from "./sightings";
 
 /** The project's pipe (upstream settings.PIPE_URL). */
 export const DEFAULT_FWC_PIPE = "https://pipe.foreverwowcraft.com";
@@ -32,6 +39,8 @@ export const DEFAULT_FWC_PIPE = "https://pipe.foreverwowcraft.com";
 export const PIPE_TIMEOUT_MS = 60_000;
 /** The most of an answer read. */
 const MAX_ANSWER_BYTES = 1024 * 1024;
+/** The most an answer unpacks to (the lists: 3 499 rows ship with the scanner). */
+const MAX_UNPACKED_BYTES = 8 * 1024 * 1024;
 /** Seconds to wait after a refused registration that names no wait (upstream's). */
 const REGISTER_WAIT = 3600;
 /** Seconds to wait after a 429 that names no wait (upstream's). */
@@ -102,9 +111,20 @@ export interface PipeDeps {
 const log = (fields: Record<string, unknown>) => console.error(JSON.stringify({ component: "foreverwowcraft-pipe", ...fields }));
 const decoder = new TextDecoder();
 
+/** The answer's JSON, gunzipped first when it is gzipped (upstream `unpack`); undefined when it isn't JSON. */
+function parsed(res: NetworkResponse): unknown {
+  try {
+    const gzipped = res.bytes[0] === 0x1f && res.bytes[1] === 0x8b;
+    const bytes = gzipped ? gunzipSync(res.bytes, { maxOutputLength: MAX_UNPACKED_BYTES }) : res.bytes;
+    return JSON.parse(decoder.decode(bytes)) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
 function answerOf(res: NetworkResponse): Record<string, unknown> {
   try {
-    const value = JSON.parse(decoder.decode(res.bytes)) as unknown;
+    const value = parsed(res);
     return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
   } catch {
     return {};
@@ -162,18 +182,62 @@ export class Pipe {
       throw new NotSent("a test fixture's scan never goes to the project's pipe");
     }
     let token = await this.#token();
-    let res = await this.#request("/v1/scans", pack(doc), token);
+    let res = await this.#request("POST", "/v1/scans", pack(doc), token);
     if (res.status === 401) {
       // The pipe doesn't know the token (any more): register again and retry once.
       this.#drop(token);
       token = await this.#token();
-      res = await this.#request("/v1/scans", pack(doc), token);
+      res = await this.#request("POST", "/v1/scans", pack(doc), token);
     }
     const answer = answerOf(res);
     if (res.status === 429) throw new TooSoon(String(answer.error ?? "") || "sent too soon", retryAfter(res) || TOO_SOON_WAIT);
     if (res.status === 409 && answer.fresh) throw new NotNeeded(answer.newest, answer.wanted_from);
     if (res.status >= 400) throw new PipeError(`POST /v1/scans: ${res.status} ${String(answer.error ?? "").slice(0, 120)}`.trim(), "refused");
     return answer;
+  }
+
+  /**
+   * Send the sightings (POST /v1/vendors): the pipe's answer. Throws TooSoon
+   * on a 429, PipeError when refused or unreachable, NotSent when the guard
+   * says no. `fixture`: the saved file is a test's.
+   */
+  async sendSightings(doc: SightingsDoc, fixture: boolean): Promise<{ new?: unknown }> {
+    if (fixture && isProjects(this.deps.base)) {
+      throw new NotSent("a test fixture's sightings never go to the project's pipe");
+    }
+    let token = await this.#token();
+    let res = await this.#request("POST", "/v1/vendors", pack(doc), token);
+    if (res.status === 401) {
+      this.#drop(token);
+      token = await this.#token();
+      res = await this.#request("POST", "/v1/vendors", pack(doc), token);
+    }
+    const answer = answerOf(res);
+    if (res.status === 429) throw new TooSoon(String(answer.error ?? "") || "sent too soon", retryAfter(res) || TOO_SOON_WAIT);
+    if (res.status >= 400) throw new PipeError(`POST /v1/vendors: ${res.status} ${String(answer.error ?? "").slice(0, 120)}`.trim(), "refused");
+    return answer;
+  }
+
+  /**
+   * The lists to scan (GET /v1/lists): the document, or null when the pipe
+   * has none set (404). A read: it takes the kept identity and never
+   * registers. Throws NotSent without an identity (a 401 forgets it),
+   * TooSoon on a 429, PipeError when refused or unreachable.
+   */
+  async lists(): Promise<unknown> {
+    const token = this.#identity()?.token;
+    if (!token) throw new NotSent("no identity yet: the lists are read with the one an upload got");
+    const res = await this.#request("GET", "/v1/lists", null, token);
+    if (res.status === 401) {
+      this.#drop(token);
+      throw new NotSent("the pipe no longer knows the identity");
+    }
+    if (res.status === 404) return null;
+    if (res.status === 429) throw new TooSoon(String(answerOf(res).error ?? "") || "asked too soon", retryAfter(res) || TOO_SOON_WAIT);
+    if (res.status >= 400) throw new PipeError(`GET /v1/lists: ${res.status}`, "refused");
+    const doc = parsed(res);
+    if (doc === undefined) throw new PipeError("GET /v1/lists: not JSON", "refused");
+    return doc;
   }
 
   /** The token to upload with: the kept identity's, else one registered now. */
@@ -188,7 +252,7 @@ export class Pipe {
    * never asks again in a loop.
    */
   async #register(): Promise<string> {
-    const res = await this.#request("/v1/register", new TextEncoder().encode(JSON.stringify({ helper: this.deps.helper })), null);
+    const res = await this.#request("POST", "/v1/register", new TextEncoder().encode(JSON.stringify({ helper: this.deps.helper })), null);
     if (res.status === 429) {
       throw new TooSoon("the pipe is not registering anyone right now", retryAfter(res) || REGISTER_WAIT);
     }
@@ -206,22 +270,26 @@ export class Pipe {
   /**
    * The one place anything is sent to the pipe, guarded: the source must be
    * usable, and the address https (or plain http to this machine). `token`
-   * null: a request that takes none (register).
+   * null: a request that takes none (register). `body` null: a read.
    */
-  async #request(path: "/v1/register" | "/v1/scans", body: Uint8Array, token: string | null): Promise<NetworkResponse> {
+  async #request(
+    method: "POST" | "GET",
+    path: "/v1/register" | "/v1/scans" | "/v1/vendors" | "/v1/lists",
+    body: Uint8Array | null,
+    token: string | null,
+  ): Promise<NetworkResponse> {
     if (!this.deps.may()) throw new NotSent("ForeverWowCraft is off");
     const url = `${this.deps.base}${path}`;
     if (!/^(?:https:\/\/|http:\/\/127\.0\.0\.1[:/]|http:\/\/localhost[:/])/.test(url)) {
       throw new NotSent("the pipe's address is not https");
     }
-    const headers: Record<string, string> = { "User-Agent": this.deps.userAgent, "Content-Type": "application/json" };
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-      headers["Content-Encoding"] = "gzip";
-    }
+    const headers: Record<string, string> = { "User-Agent": this.deps.userAgent };
+    if (body) headers["Content-Type"] = "application/json";
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (token && body) headers["Content-Encoding"] = "gzip";
     try {
-      const res = await this.deps.network.send("POST", url, {
-        body,
+      const res = await this.deps.network.send(method, url, {
+        ...(body ? { body } : {}),
         headers,
         timeoutMs: PIPE_TIMEOUT_MS,
         maxBytes: MAX_ANSWER_BYTES,

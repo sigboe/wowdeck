@@ -471,8 +471,9 @@ describe("the schedule", () => {
     f.served.set("data/houses.json", { json: housesDoc([EU_A], { helper: { plans_every: 120 } }) });
     await withScanner(f);
     await f.advance(0);
-    // Beside the look, the saved-file watch checks for the game every 5 s.
-    expect(f.timers.pending().filter((ms) => ms !== 5_000)).toEqual([120_000]);
+    // Beside the look, the saved-file watch checks for the game every 5 s, and the sightings are looked at every 600 s.
+    const looks = () => f.timers.pending().filter((ms) => ms !== 5_000).sort((a, b) => a - b);
+    expect(looks()).toEqual([120_000, 600_000]);
     asked(f);
     await f.advance(119_999);
     expect(asked(f)).toEqual([]);
@@ -481,7 +482,7 @@ describe("the schedule", () => {
 
     f.served.set("data/houses.json", { json: housesDoc([EU_A], { helper: { plans_every: 5 } }) });
     await f.advance(120_000);
-    expect(f.timers.pending().filter((ms) => ms !== 5_000)).toEqual([60_000]);
+    expect(looks()).toEqual([60_000, 360_000]);
   });
 
   test("turning the source off stops the looks and leaves the Plans library as it is", async () => {
