@@ -45,13 +45,8 @@ import { conflictMessage, installsByArchive, type ArchiveTarget } from "./archiv
 import { getTocForGameType2 } from "../utils/toc";
 import { addonView, unmanagedFolders, type AddonView } from "./AddonView";
 import { PROVIDER_ID, providerDisplayName } from "../../api/providers";
-import { folderOwner } from "./folderOwnership";
-import {
-  isDeveloperAddon,
-  isTradeSkillMasterDevelopmentVersion,
-  retainsFolder,
-  takesOverRecord,
-} from "../tsm/TradeSkillMasterFolders";
+import { folderOwner, isDeveloperAddon, takesOverRecord } from "./folderOwnership";
+import { retainsFolder } from "../tsm/TradeSkillMasterFolders";
 import { needsUpdate, updateStatus } from "./addonStatus";
 import { traceSourceCall } from "./sourceCall";
 import { asCheckRequests, CHECK_REQUEST_TIMEOUT_MS } from "../net/checkRequests";
@@ -183,9 +178,13 @@ function releaseMetadata(
   return metadata;
 }
 
-/** TSM owns its named folders first; other providers keep their existing precedence. */
+/**
+ * The sources that own folders (TradeSkillMaster, ForeverWowCraft) match
+ * them first; other providers keep their existing precedence.
+ */
 const SCAN_ORDER: readonly AddonProviderType[] = [
   PROVIDER_ID.TradeSkillMaster,
+  PROVIDER_ID.ForeverWowCraft,
   PROVIDER_ID.WowUpHub,
   PROVIDER_ID.Curse,
   PROVIDER_ID.TukUI,
@@ -304,9 +303,10 @@ export class AddonService {
       // The first provider in SCAN_ORDER to match a folder claims it.
       const matches = new Map<string, ScanMatch>();
       const available = this.registry.available();
+      const owned = this.#ownedFolders();
       for (const provider of SCAN_ORDER.flatMap((name) => available.filter((p) => p.name === name))) {
         const unmatched = folders.filter((f) => !matches.has(f.name) && f.ignoreReason === undefined &&
-          !isTradeSkillMasterDevelopmentVersion(f) &&
+          !isDeveloperAddon(f, owned) &&
           !folderOwner(f.name, provider.name, available) &&
           !records.forInstallation(installation.id).some((r) => r.isIgnored && recordFolders(r).includes(f.name)));
         try {
@@ -392,7 +392,7 @@ export class AddonService {
         const retainedFolders = (existing.installedFolderList ?? []).filter((name) => retainsFolder(match, name, matches));
         const installedFolderList = [...new Set([...folderNames, ...retainedFolders])];
         change(existing.id, {
-          ...(takesOverRecord(match, existing.providerName)
+          ...(takesOverRecord(match, existing.providerName, this.registry.all())
             ? { providerName: match.addon.providerName, externalId: match.addon.externalId,
                 installedExternalReleaseId: undefined, downloadUrl: match.latestFile.downloadUrl,
                 latestVersion: match.latestFile.version, externalLatestReleaseId: match.latestFile.externalId,
@@ -811,9 +811,15 @@ export class AddonService {
 
   async #validateInstallFolders(providerId: string, folders: string[], installation: WowInstallation): Promise<void> {
     this.#requireFolderSource(providerId, folders);
+    const owned = this.#ownedFolders();
     const protectedFolder = (await scanAddons(installation)).find((folder) =>
-      folders.includes(folder.name) && isDeveloperAddon(folder));
+      folders.includes(folder.name) && isDeveloperAddon(folder, owned));
     if (protectedFolder) throw new ValidationError(protectedFolder.name + " is a developer addon");
+  }
+
+  /** Every folder a source owns, its source on or off: their developer copies are left alone. */
+  #ownedFolders(): string[] {
+    return this.registry.all().flatMap((p) => p.ownedFolders);
   }
 
   /**

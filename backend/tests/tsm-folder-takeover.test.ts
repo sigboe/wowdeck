@@ -29,6 +29,8 @@ const OTHER = "UnrelatedAddon";
 class RecordedTradeSkillMaster extends AddonProvider {
   override name = "TradeSkillMaster" as const;
   override enabled = true;
+  // As the real provider: the folders it owns.
+  override ownedFolders = [TSM, HELPER];
   override isConfigured() { return true; }
   override isValidAddonId(id: string) { return id === TSM || id === HELPER; }
   override async getById(id: string): Promise<AddonSearchResult | undefined> {

@@ -81,10 +81,11 @@ Options jump to that row.
 _Avoid_: TSM app, TSM provider (in UI text), logged out
 
 **Developer addon**:
-A TradeSkillMaster or TradeSkillMaster_AppHelper folder that is a git
-checkout or carries a development version instead of a release. WoWDeck
-never matches or replaces it, whether the TradeSkillMaster source is on or
-not. Other addons' git checkouts are left alone as ignored addons.
+A folder a source owns (TradeSkillMaster's two, ForeverWowCraft's
+scanner and Plans folders) that is a git checkout or carries a development
+version instead of a release. WoWDeck never matches or replaces it, whether
+its source is on or not. Other addons' git checkouts are left alone as
+ignored addons.
 _Avoid_: dev build, dev copy
 
 **TradeSkillMaster destination**:
@@ -107,7 +108,9 @@ off and on again asks nothing. The source installs the scanner from the
 project's GitHub releases, for Forever installations only, and never shows
 in Search, Latest or Popular. While usable it owns the
 ForeverWowCraftScanner and ForeverWowCraftPlans folders, and no other source
-can claim them.
+can claim them. A scanner already on disk (installed by hand, copied from
+another computer, or installed from another source) becomes the source's
+with no download, when its folder name and `.toc` title are the scanner's.
 _Avoid_: FWC (in UI text), the helper (the project's own desktop app)
 
 **ForeverWowCraft destination**:

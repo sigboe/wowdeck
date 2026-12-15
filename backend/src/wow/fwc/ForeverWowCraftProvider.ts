@@ -9,9 +9,10 @@
  */
 import { FWC_SCANNER_ID, PROVIDER_ID } from "../../api/providers";
 import { ValidationError } from "../errors";
-import type { AddonSearchResult, WowInstallation } from "../models";
+import type { AddonFolder, AddonSearchResult, WowInstallation } from "../models";
 import type { NetworkClient } from "../net/network";
-import type { GetAllResult } from "../providers/addon-provider";
+import type { GetAllResult, ScanMatch } from "../providers/addon-provider";
+import type { Toc } from "../toc/toc";
 import { GitHubProvider } from "../providers/github/GitHubProvider";
 import type { GhRelease, GhReleaseAsset } from "../providers/github/github-models";
 import { WowClientType, type AddonProviderType } from "../types";
@@ -35,6 +36,9 @@ export function pickScannerAsset(
 }
 
 const isForever = (installation: WowInstallation) => installation.clientType === WowClientType.Forever;
+
+/** The scanner's `.toc`: its title is "ForeverWowCraft Scanner" (colour codes already stripped). */
+const isScannerToc = (toc: Toc) => toc.title?.replace(/\s+/g, "").toLowerCase() === "foreverwowcraftscanner";
 
 export class ForeverWowCraftProvider extends GitHubProvider {
   override name: AddonProviderType = PROVIDER_ID.ForeverWowCraft;
@@ -87,6 +91,26 @@ export class ForeverWowCraftProvider extends GitHubProvider {
         })),
       }
     );
+  }
+
+  /**
+   * Adoption: a ForeverWowCraftScanner folder already on disk (installed by
+   * hand, or copied from a computer with the official helper) whose `.toc`
+   * title is the scanner's becomes this source's, with no download. The
+   * addon service never offers it a developer copy.
+   */
+  override async scan(installation: WowInstallation, folders: AddonFolder[]): Promise<Map<string, ScanMatch>> {
+    const matches = new Map<string, ScanMatch>();
+    const folder = folders.find((f) => f.name === FWC_SCANNER_FOLDER && f.tocs.some(isScannerToc));
+    if (!folder || !isForever(installation)) {
+      return matches;
+    }
+    const addon = await this.getById(FWC_SCANNER_ID, installation);
+    const latestFile = addon?.files?.[0];
+    if (addon && latestFile) {
+      matches.set(folder.name, { addon, latestFile });
+    }
+    return matches;
   }
 
   override getAll(installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {

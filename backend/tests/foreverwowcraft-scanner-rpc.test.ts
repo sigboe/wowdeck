@@ -154,6 +154,19 @@ function fixture({ forever = true }: { forever?: boolean } = {}) {
     folders: (i: WowInstallation, name: string) => existsSync(join(addonsDir(i), name)),
     installScanner: (i: WowInstallation) =>
       call("addons.install", { providerId: "ForeverWowCraft", externalId: FWC_SCANNER_ID, installationId: i.id }),
+    /** An addon folder put there by hand (or copied from another computer), with its .toc. */
+    putFolder: (i: WowInstallation, name: string, toc: string, files: Record<string, string> = {}) => {
+      const dir = join(addonsDir(i), name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, `${name}.toc`), toc);
+      for (const [file, text] of Object.entries(files)) {
+        mkdirSync(join(dir, file, ".."), { recursive: true });
+        writeFileSync(join(dir, file), text);
+      }
+    },
+    listed: async (i: WowInstallation, folderName: string) =>
+      ((await call("addons.list", { installationId: i.id })).addons as any[]).find((a) => a.folderName === folderName),
+    downloads: () => site.requests.filter((u) => !u.startsWith("https://api.github.com")),
     fwcSource: async () => ((await call("providers.list")).providers as any[]).find((p) => p.id === "ForeverWowCraft"),
   };
 }
@@ -301,4 +314,76 @@ describe("the folders ForeverWowCraft owns", () => {
     const { operation } = await f.call("addons.install", { providerId: "File", externalId: archive(f.root, "ForeverWowCraftScanner"), installationId: f.forever.id });
     expect(operation.status).toBe("installed");
   });
+});
+
+const scannerToc = (version: string, title = "ForeverWowCraft Scanner") =>
+  `## Interface: 11508\n## Title: ${title}\n## Version: ${version}\n## SavedVariables: FWCS_DB\n\nForeverWowCraftScanner.lua\n`;
+
+describe("adopting a scanner already on disk", () => {
+  test("a ForeverWowCraftScanner folder is recorded as ForeverWowCraft's with no download, and updates from there", async () => {
+    const f = fixture();
+    await f.call("foreverwowcraft.acceptConsent");
+    f.putFolder(f.forever, "ForeverWowCraftScanner", scannerToc("1.8.11"), { "ForeverWowCraftScanner.lua": "-- by hand\n" });
+    await f.call("addons.refresh", { installationId: f.forever.id });
+
+    expect(await f.listed(f.forever, "ForeverWowCraftScanner")).toMatchObject({ providerId: "ForeverWowCraft", version: "1.8.11" });
+    expect(f.downloads()).toEqual([]);
+    expect(f.scannerLua(f.forever)).toBe("-- by hand\n");
+    expect((await f.call("foreverwowcraft.state", { installationId: f.forever.id })).scanner).toMatchObject({ version: "1.8.11" });
+
+    f.publish("v1.8.12");
+    await f.call("addons.refresh", { installationId: f.forever.id });
+    const scanner = await f.listed(f.forever, "ForeverWowCraftScanner");
+    expect(scanner).toMatchObject({ updateAvailable: true, availableVersion: "1.8.12" });
+    expect((await f.call("addons.update", { addonId: scanner.id })).operation.status).toBe("updated");
+    expect(f.scannerLua(f.forever)).toBe("-- ForeverWowCraftScanner 1.8.12 (fixture)\n");
+  });
+
+  test("a scanner another source installed becomes ForeverWowCraft's", async () => {
+    const f = fixture();
+    const zip = join(f.root, "scanner.zip");
+    writeFileSync(zip, zipSync({ "ForeverWowCraftScanner/ForeverWowCraftScanner.toc": enc(scannerToc("1.8.11")) }));
+    const { addon } = await f.call("addons.install", { providerId: "File", externalId: zip, installationId: f.forever.id });
+    await f.call("foreverwowcraft.acceptConsent");
+    await f.call("addons.refresh", { installationId: f.forever.id });
+    expect(await f.listed(f.forever, "ForeverWowCraftScanner")).toMatchObject({ id: addon.id, providerId: "ForeverWowCraft" });
+  });
+
+  test("a folder of that name whose .toc title is another addon's isn't adopted", async () => {
+    const f = fixture();
+    await f.call("foreverwowcraft.acceptConsent");
+    f.putFolder(f.forever, "ForeverWowCraftScanner", scannerToc("1.8.11", "Something Else"));
+    await f.call("addons.refresh", { installationId: f.forever.id });
+    expect((await f.listed(f.forever, "ForeverWowCraftScanner")).providerId).toBeFalsy();
+  });
+
+  test("with ForeverWowCraft off, the folder stays as it was", async () => {
+    const f = fixture();
+    f.putFolder(f.forever, "ForeverWowCraftScanner", scannerToc("1.8.11"));
+    await f.call("addons.refresh", { installationId: f.forever.id });
+    expect((await f.listed(f.forever, "ForeverWowCraftScanner")).providerId).toBeFalsy();
+  });
+});
+
+describe("a developer copy of the scanner", () => {
+  const copies = {
+    "a git checkout": (f: ReturnType<typeof fixture>) =>
+      f.putFolder(f.forever, "ForeverWowCraftScanner", scannerToc("1.8.11"), { ".git/HEAD": "ref: refs/heads/main\n" }),
+    "a development version": (f: ReturnType<typeof fixture>) =>
+      f.putFolder(f.forever, "ForeverWowCraftScanner", scannerToc("@project-version@")),
+  };
+  for (const [kind, put] of Object.entries(copies)) {
+    test(`${kind} is never adopted or replaced`, async () => {
+      const f = fixture();
+      await f.call("foreverwowcraft.acceptConsent");
+      put(f);
+      await f.call("addons.refresh", { installationId: f.forever.id });
+      expect((await f.listed(f.forever, "ForeverWowCraftScanner"))?.providerId ?? null).toBeNull();
+
+      const { operation } = await f.installScanner(f.forever);
+      expect(operation.status).toBe("failed");
+      expect(operation.error).toBe("ForeverWowCraftScanner is a developer addon");
+      expect(f.folders(f.forever, "ForeverWowCraftScanner/ForeverWowCraftScanner.lua")).toBe(false);
+    });
+  }
 });
