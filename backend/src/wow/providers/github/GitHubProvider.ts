@@ -118,6 +118,16 @@ function byPublishedDesc(a: GhRelease, b: GhRelease): number {
 }
 
 /**
+ * The SHA-256 an asset's published digest names, as the file's `sha256`.
+ * Only `sha256:<64 hex>` counts; another algorithm, a malformed digest or
+ * none at all expects nothing, so the asset installs unchecked as before.
+ */
+function sha256Of(asset: GhReleaseAsset): { sha256?: string } {
+  const match = /^sha256:([0-9a-f]{64})$/i.exec(asset.digest ?? "");
+  return match ? { sha256: match[1]!.toLowerCase() } : {};
+}
+
+/**
  * Pick the best asset in one release for this client type, or `undefined`
  * if nothing in this release is compatible. release.json, when present
  * and parseable, is authoritative for that release — a release with a
@@ -497,6 +507,7 @@ export class GitHubProvider extends AddonProvider {
       folders: [],
       gameVersion: "",
       downloadUrl: asset.browser_download_url,
+      ...sha256Of(asset),
       releaseDate: release.published_at ?? new Date(0).toISOString(),
     };
     return {
