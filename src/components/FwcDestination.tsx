@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
+import { useNow } from "../useNow";
 import { ButtonItem, ConfirmModal, Field, PanelSectionRow, showModal } from "@decky/ui";
 import type { Addon } from "../types";
 import { engine } from "../engineLink";
@@ -25,24 +26,42 @@ const OLD_SCANNER = "ForeverCraftScanner";
 const FWC_REPLACE = "replace-old-scanner";
 
 /**
- * Replace the old-name scanner (foreverwowcraft.replaceOldScanner). Module
+ * Scanner work (install, update, replace) for an installation, in module
  * scope: the confirmation unmounts the panel (G4, P6), so the work and its
- * failure live in the installation's scanner work.
+ * failure live in the installation's scanner work. Busy while it runs; a
+ * failure kept as "<couldnt>. <why>" (C01); the state read again after.
+ * The addon session owns work it didn't start: switching waits for it, and
+ * My Addons reads its list again when it settles. `failed`: why an answer
+ * is a failure, or null when it isn't one.
  */
-function replaceOldScanner(installationId: string): void {
+function runScannerWork<T>(
+  installationId: string,
+  couldnt: string,
+  call: () => Promise<T>,
+  failed: (answer: T) => string | null = () => null,
+): void {
   const work = fwcScannerWork(installationId);
   work.patch({ busy: true, error: undefined });
   void addonSession
-    .installElsewhere(installationId, () =>
-      engine.rpc("foreverwowcraft.replaceOldScanner", { installationId }),
-    )
+    .installElsewhere(installationId, call)
+    .then((answer) => {
+      const why = failed(answer);
+      if (why !== null) work.patch({ error: `${couldnt}. ${why}` });
+    })
     .catch((e) => {
-      work.patch({ error: `Couldn't replace ${OLD_SCANNER}. ${errorText(e)}` });
+      work.patch({ error: `${couldnt}. ${errorText(e)}` });
     })
     .finally(() => {
       work.patch({ busy: false });
       fwcModule.changed();
     });
+}
+
+/** Replace the old-name scanner (foreverwowcraft.replaceOldScanner). */
+function replaceOldScanner(installationId: string): void {
+  runScannerWork(installationId, `Couldn't replace ${OLD_SCANNER}`, () =>
+    engine.rpc("foreverwowcraft.replaceOldScanner", { installationId }),
+  );
 }
 
 /** Ask before replacing: what happens, and that WoW must be closed. */
@@ -74,11 +93,6 @@ const FAILURE_TEXT: Record<string, string> = {
     "The download didn't match the file ForeverWowCraft published, so nothing changed. Try again later.",
 };
 
-/** "Couldn't install the scanner. <why>" (C01); "Try again." when there's no why. */
-export function scannerFailure(verb: "install" | "update", why = "Try again."): string {
-  return `Couldn't ${verb} the scanner. ${why}`;
-}
-
 /** The scanner row's description: its version, and a waiting update. */
 export function scannerDescription(scanner: Addon | null): string {
   if (!scanner) {
@@ -105,16 +119,6 @@ export function routesSummary(routes: ForeverWowCraftRoutes, now: number): strin
   return routes.houses.length
     ? `Looked for new routes ${formatWhen(routes.lookedAt, now)}`
     : "None of your auction houses has routes yet";
-}
-
-/** The time now, moved on every 30 s so "5 minutes ago" stays true. */
-function useNow(): number {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
 }
 
 /** "5 minutes ago" with a capital, to open a sentence. */
@@ -307,13 +311,11 @@ function Scanner({ installationId }: { installationId: string | null }) {
   const old = data.oldScanner;
   // With the old name on disk, Replace installs the scanner: Install would leave two running.
   const action = !scanner ? (old ? null : "Install") : scanner.updateAvailable ? "Update" : null;
-  const verb = scanner ? "update" : "install";
-  const run = () => {
-    work.patch({ busy: true, error: undefined });
-    // The addon session owns an install it didn't start: switching waits for
-    // it, and My Addons reads its list again when it settles.
-    void addonSession
-      .installElsewhere(installationId, () =>
+  const run = () =>
+    runScannerWork(
+      installationId,
+      `Couldn't ${scanner ? "update" : "install"} the scanner`,
+      () =>
         scanner
           ? engine.rpc("addons.update", { addonId: scanner.id })
           : engine.rpc("addons.install", {
@@ -321,20 +323,11 @@ function Scanner({ installationId }: { installationId: string | null }) {
               externalId: FWC_SCANNER_ID,
               installationId,
             }),
-      )
-      .then(({ operation }) => {
-        if (operation.status === "failed") {
-          work.patch({ error: scannerFailure(verb, FAILURE_TEXT[operation.errorCode ?? ""]) });
-        }
-      })
-      .catch((e) => {
-        work.patch({ error: scannerFailure(verb, errorText(e)) });
-      })
-      .finally(() => {
-        work.patch({ busy: false });
-        fwcModule.changed();
-      });
-  };
+      ({ operation }) =>
+        operation.status === "failed"
+          ? (FAILURE_TEXT[operation.errorCode ?? ""] ?? "Try again.")
+          : null,
+    );
   return (
     <>
       {old && (

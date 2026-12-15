@@ -1,13 +1,12 @@
 import {
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
-  useState,
   useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { useNow } from "../useNow";
 import { Field, PanelSectionRow } from "@decky/ui";
 import { FaCaretDown, FaCaretUp } from "react-icons/fa";
 import type {
@@ -347,11 +346,7 @@ function Figures({ figures, retail }: { figures: TradeSkillMasterLedgerFigures; 
  * reads.
  */
 export function TsmDashboard({ installationId }: { installationId: string }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useNow();
   return (
     <RecordsView installationId={installationId}>
       {(data) => (

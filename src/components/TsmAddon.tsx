@@ -1,5 +1,6 @@
 import { backendErrorMessage } from "../errors";
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
+import { useNow } from "../useNow";
 import {
   ButtonItem,
   DialogButton,
@@ -83,11 +84,6 @@ export function TsmAddon({ installationId }: { installationId: string }) {
   const { data: read, error: destinationError, loading } = useTsmDestination(installationId);
   const data = read ?? undefined;
   const [refreshing, setRefreshing] = useState(false);
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
   useEffect(() => {
     if (!refreshing) return;
     const timer = setTimeout(() => setRefreshing(false), REFRESH_WAIT_MS);
@@ -96,12 +92,13 @@ export function TsmAddon({ installationId }: { installationId: string }) {
   const currentInstallation = useRef(installationId);
   currentInstallation.current = installationId;
   const tsmChanges = useEngineChange("tradeskillmaster.changed");
+  // New data moves "5 minutes ago" on at once.
+  const now = useNow(tsmChanges);
   const shownChanges = useRef(tsmChanges);
   useEffect(() => {
     if (shownChanges.current !== tsmChanges) {
       shownChanges.current = tsmChanges;
       setRefreshing(false);
-      setNow(Date.now());
     }
   }, [tsmChanges]);
   const [followBusy, setFollowBusy] = useState(false);
