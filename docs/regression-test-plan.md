@@ -1602,3 +1602,31 @@ strings, NaN and infinity; each problem keeping the last routes; a bad price
 list left out; the schedule and turning off; two installations and an
 unreachable one; the state and diagnostics. `src/fwcDestination.test.tsx`
 checks the Scanner view's routes and problems.
+
+### ForeverWowCraft: scans reach the pipe (#477)
+
+Start the engine with `WOWDECK_FWC_PIPE_URL` pointed at a mock pipe. Never
+run these rows against the project's pipe.
+
+| ID | Pri | S | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| FWC-477-1 | P0 | S | With ForeverWowCraft on and the scanner installed, scan the auction house in game, press Save Prices (or `/reload`), and open Get Addons › ForeverWowCraft | Within seconds the mock pipe gets one registration and one scan per auction house saved. The Scanner view lists each house as sent just now |
+| FWC-477-2 | P1 | S | Save again without scanning, then restart the plugin | Nothing more reaches the mock pipe |
+| FWC-477-3 | P1 | | Stop the mock pipe, save a new scan, and open the Scanner view. Start the mock pipe again and wait a minute | The view says WoWDeck couldn't reach ForeverWowCraft and tries again on its own; no toast appears. Once the mock is back the scan goes up and the problem goes |
+| FWC-477-4 | P1 | | Turn ForeverWowCraft off in Options › Helpers, save a scan in game and wait a minute | Nothing reaches the mock pipe. The row says the identity stays while off and X forgets it |
+| FWC-477-5 | P2 | | Press X on the ForeverWowCraft row, turn it on and save a new scan | X removes `foreverwowcraft/identity.json` from the plugin's data folder. The next scan registers again |
+
+`backend/tests/foreverwowcraft-scans-rpc.test.ts` checks, through the
+engine's RPC handlers with a synthetic saved file, a manual clock and a
+mock pipe that records every request: the documents and marks byte for
+byte as upstream's, sent once 1.5 s after a save settles; nothing resent
+after the same save or a restart; the backlog when the source comes on; a
+dataset with no realm only when the file attributes it; a document the
+pipe would refuse not sent; registration at the first upload only, its
+identity file's mode and the token kept out of logs; a 401 registering
+again once; 429s on registering and on scans; the backoff from 30 s to
+15 minutes; the freshness gate and Fresh.lua after 201, 200 and 409
+answers; X forgetting the identity; turning off; and two installations,
+one unreachable. `src/fwcDestination.test.tsx` and
+`src/helpersSection.test.tsx` check the Scanner view's scans and X on the
+row.
