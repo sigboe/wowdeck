@@ -32,6 +32,7 @@ import type { NetworkClient, NetworkResponse } from "../net/network";
 import { gunzipSync } from "node:zlib";
 import { pack, type ScanDoc } from "./scan";
 import type { SightingsDoc } from "./sightings";
+import { logger } from "./kept";
 
 /** The project's pipe (upstream settings.PIPE_URL). */
 export const DEFAULT_FWC_PIPE = "https://pipe.foreverwowcraft.com";
@@ -102,13 +103,13 @@ export interface PipeDeps {
   helper: string;
   /** `<plugin data>/foreverwowcraft/identity.json`. */
   identityFile: string;
-  /** The guard: whether anything may go to the pipe now (the source is usable). */
-  may: () => boolean;
+  /** The guard: whether the ForeverWowCraft source is on (usable, with consent); nothing goes to the pipe while it isn't. */
+  sourceOn: () => boolean;
   /** Epoch milliseconds. */
   now: () => number;
 }
 
-const log = (fields: Record<string, unknown>) => console.error(JSON.stringify({ component: "foreverwowcraft-pipe", ...fields }));
+const log = logger("foreverwowcraft-pipe");
 const decoder = new TextDecoder();
 
 /** The answer's JSON, gunzipped first when it is gzipped (upstream `unpack`); undefined when it isn't JSON. */
@@ -278,7 +279,7 @@ export class Pipe {
     body: Uint8Array | null,
     token: string | null,
   ): Promise<NetworkResponse> {
-    if (!this.deps.may()) throw new NotSent("ForeverWowCraft is off");
+    if (!this.deps.sourceOn()) throw new NotSent("ForeverWowCraft is off");
     const url = `${this.deps.base}${path}`;
     if (!/^(?:https:\/\/|http:\/\/127\.0\.0\.1[:/]|http:\/\/localhost[:/])/.test(url)) {
       throw new NotSent("the pipe's address is not https");

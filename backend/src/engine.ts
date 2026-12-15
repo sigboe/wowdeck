@@ -308,7 +308,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       userAgent: fwcUserAgent,
       helper: fwcSending,
       identityFile: join(fwcRoot, "identity.json"),
-      may: fwcOn,
+      sourceOn: fwcOn,
       now,
     }),
     helper: fwcSending,

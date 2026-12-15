@@ -239,7 +239,7 @@ export function fwcFixture({
       userAgent: USER_AGENT,
       helper: HELPER,
       identityFile: join(fwcRoot, "identity.json"),
-      may: () => !!registry.usable("ForeverWowCraft"),
+      sourceOn: () => !!registry.usable("ForeverWowCraft"),
       now,
     }),
     helper: HELPER,

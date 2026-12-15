@@ -22,7 +22,6 @@
  */
 import { join } from "node:path";
 import type { ForeverWowCraftProblem, ForeverWowCraftRoutes, ForeverWowCraftRoutesHouse, ForeverWowCraftScans } from "../../api/contracts";
-import { readFile } from "../fs/disk";
 import { isDirectory, pathExists, writeFileAtomic } from "../fs/safe-fs";
 import { getAddonsPath } from "../installation/InstallationDetector";
 import type { WowInstallation } from "../models";
@@ -57,6 +56,7 @@ import { FACTIONS, isTable, savedDb, savedFiles } from "./savedFile";
 import type { Site } from "./site";
 import type { Pipe } from "./pipe";
 import { ScanSender, type SenderDeps } from "./Sender";
+import { log, readJson, readText } from "./kept";
 
 export interface HelperDeps {
   site: Site;
@@ -104,16 +104,6 @@ interface Paths {
 /** The look was stopped: the source went off while it ran. */
 class Stopped extends Error {}
 
-const log = (fields: Record<string, unknown>) => console.error(JSON.stringify({ component: "foreverwowcraft", ...fields }));
-const readText = (path: string) => readFile(path, "utf8").then((text) => text, () => null);
-async function readJson<T>(path: string): Promise<T | null> {
-  const text = await readText(path);
-  try {
-    return text === null ? null : (JSON.parse(text) as T);
-  } catch {
-    return null;
-  }
-}
 
 export class ForeverWowCraftHelper {
   #timer: unknown;

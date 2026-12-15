@@ -31,7 +31,6 @@
  */
 import { join } from "node:path";
 import type { ForeverWowCraftScans, ForeverWowCraftScansHouse } from "../../api/contracts";
-import { readFile } from "../fs/disk";
 import { isDirectory, writeFileAtomic } from "../fs/safe-fs";
 import { getAddonsPath } from "../installation/InstallationDetector";
 import type { WowInstallation } from "../models";
@@ -45,6 +44,7 @@ import { checkLists, queueOf, queueText } from "./lists";
 import { savedDb, savedFiles } from "./savedFile";
 import { attributedRealm, checkScan, datasetName, datasetsByNewest, mark, scanDocument } from "./scan";
 import { SIGHTINGS_SENT, checkSightings, markSightings, sightingsDocument } from "./sightings";
+import { log, readJson } from "./kept";
 
 /** Seconds before the first retry, and the most a retry waits (settings.RETRY_FIRST, RETRY_MAX). */
 const RETRY_FIRST = 30;
@@ -96,14 +96,6 @@ type Outcome =
 /** How the look at the sightings and lists went. */
 type Checked = "clean" | "stopped" | "failed" | "tooSoon";
 
-const log = (fields: Record<string, unknown>) => console.error(JSON.stringify({ component: "foreverwowcraft", ...fields }));
-async function readJson<T>(path: string): Promise<T | null> {
-  try {
-    return JSON.parse(await readFile(path, "utf8")) as T;
-  } catch {
-    return null;
-  }
-}
 
 export class ScanSender {
   readonly #watches = new Map<string, { location: string; close: () => void }>();
@@ -312,19 +304,9 @@ export class ScanSender {
     try {
       await this.deps.pipe.sendSightings(made.doc, FIXTURE_GLOBAL in read.globals);
     } catch (err) {
-      if (err instanceof NotSent) {
-        // The guard said no: they wait for the next look, as the lists do (no round at once, again and again).
-        log({ installationId: installation.id, sightings: "not sent", reason: err.message });
-        return "clean";
-      }
-      if (err instanceof TooSoon) {
-        this.#holdUntil = this.deps.now() + err.wait * 1000;
-        log({ installationId: installation.id, sightings: "too soon", waitSeconds: err.wait });
-        return "tooSoon";
-      }
-      if (!(err instanceof PipeError)) throw err;
-      log({ installationId: installation.id, sightings: err.kind, reason: err.message });
-      return err.kind;
+      const why = this.#notThrough(err, "sightings", { installationId: installation.id });
+      // The guard said no: they wait for the next look, as the lists do (no round at once, again and again).
+      return why === "notSent" ? "clean" : why;
     }
     const sent = (await readJson<Record<string, string>>(sentFile)) ?? {};
     await writeFileAtomic(sentFile, JSON.stringify({ ...sent, [SIGHTINGS_SENT]: digest }));
@@ -350,18 +332,8 @@ export class ScanSender {
     try {
       doc = await this.deps.pipe.lists();
     } catch (err) {
-      if (err instanceof NotSent) {
-        log({ lists: "not fetched", reason: err.message });
-        return "clean";
-      }
-      if (err instanceof TooSoon) {
-        this.#holdUntil = this.deps.now() + err.wait * 1000;
-        log({ lists: "too soon", waitSeconds: err.wait });
-        return "tooSoon";
-      }
-      if (!(err instanceof PipeError)) throw err;
-      log({ lists: err.kind, reason: err.message });
-      return "failed";
+      const why = this.#notThrough(err, "lists");
+      return why === "notSent" ? "clean" : why === "tooSoon" ? why : "failed";
     }
     await writeFileAtomic(lookedFile, JSON.stringify({ ...looked, lists: seconds }));
     if (doc === null) {
@@ -442,30 +414,47 @@ export class ScanSender {
         await this.#house(installation.id, doc.realm, doc.faction, "taken");
         log({ installationId: installation.id, scan: "taken", items: Object.keys(doc.items).length });
       } catch (err) {
-        if (err instanceof NotSent) {
-          log({ installationId: installation.id, scan: "not sent", reason: err.message });
-          return { result: "stopped" };
-        }
-        if (err instanceof TooSoon) {
-          this.#holdUntil = this.deps.now() + err.wait * 1000;
-          log({ installationId: installation.id, scan: "too soon", waitSeconds: err.wait });
-          return { result: "tooSoon", reason: "tooSoon" };
-        }
         if (err instanceof NotNeeded) {
           await learnt(doc.realm, doc.faction, err.newest, freshWindow(err.newest, err.wantedFrom));
           await note(key, digest);
           await this.#house(installation.id, doc.realm, doc.faction, "notNeeded");
           continue;
         }
-        if (!(err instanceof PipeError)) throw err;
-        log({ installationId: installation.id, scan: err.kind, reason: err.message });
-        if (err.kind === "refused") await this.#house(installation.id, doc.realm, doc.faction, "refused");
+        const why = this.#notThrough(err, "scan", { installationId: installation.id });
+        if (why === "notSent") return { result: "stopped" };
+        if (why === "tooSoon") return { result: "tooSoon", reason: why };
+        if (why === "refused") await this.#house(installation.id, doc.realm, doc.faction, "refused");
         // Out of reach: the other houses would be too, so the round stops here.
-        if (err.kind === "unreachable") return { result: "failed", reason: "unreachable" };
-        outcome = { result: "failed", reason: err.kind };
+        if (why === "unreachable") return { result: "failed", reason: why };
+        outcome = { result: "failed", reason: why };
       }
     }
     return outcome;
+  }
+
+  /**
+   * A request to the pipe that didn't go through, logged under `what`: the
+   * guard said no ("notSent"), the pipe asked for a wait (held until it is
+   * over: "tooSoon"), or it refused or was out of reach. Anything else is
+   * thrown on.
+   */
+  #notThrough(
+    err: unknown,
+    what: "scan" | "sightings" | "lists",
+    fields: Record<string, unknown> = {},
+  ): "notSent" | "tooSoon" | PipeError["kind"] {
+    if (err instanceof NotSent) {
+      log({ ...fields, [what]: what === "lists" ? "not fetched" : "not sent", reason: err.message });
+      return "notSent";
+    }
+    if (err instanceof TooSoon) {
+      this.#holdUntil = this.deps.now() + err.wait * 1000;
+      log({ ...fields, [what]: "too soon", waitSeconds: err.wait });
+      return "tooSoon";
+    }
+    if (!(err instanceof PipeError)) throw err;
+    log({ ...fields, [what]: err.kind, reason: err.message });
+    return err.kind;
   }
 
   /** What this installation's kept Fresh.lua says. */
