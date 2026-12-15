@@ -88,7 +88,7 @@ test.each(
   });
   const base = `http://127.0.0.1:${mock.port}`;
   const registry = new ProviderRegistry();
-  const auth = new TradeSkillMasterAuth(dir, "1", registry, {
+  const auth = new TradeSkillMasterAuth(dir, registry, {
     authorize: base,
     token: base,
     revoke: base,

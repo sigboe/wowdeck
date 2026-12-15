@@ -48,7 +48,7 @@ test("the auction-data sync and auto-follow leave an unavailable installation al
   let timer = 0;
   const registry = new ProviderRegistry();
   const store = createStateStore(dir);
-  const auth = new TradeSkillMasterAuth(dir, "1", registry, {
+  const auth = new TradeSkillMasterAuth(dir, registry, {
     authorize: base, token: base, revoke: base,
     realms: base + "/realms", regions: base + "/regions", gameVersions: base + "/versions", userRealms: base + "/follows",
   }, {

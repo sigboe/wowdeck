@@ -149,7 +149,6 @@ test("socket auction data reaches all Retail files and destination through RPC",
   const store = createStateStore(dir);
   const auth = new TradeSkillMasterAuth(
     dir,
-    "1",
     registry,
     {
       authorize: base,
@@ -518,7 +517,7 @@ test("socket auction data reaches all Retail files and destination through RPC",
     expect(response.error).toBeDefined();
     expect((await call()).followedCount).toBe(10);
     await auth.signOut();
-    const restartedAuth = new TradeSkillMasterAuth(dir, "1", registry, { authorize: base, token: base, revoke: base });
+    const restartedAuth = new TradeSkillMasterAuth(dir, registry, { authorize: base, token: base, revoke: base });
     const restarted = new TradeSkillMasterData(restartedAuth, new TradeSkillMasterProvider(restartedAuth), new InstallationService(store, async () => {}), dir, () => {}, () => candidates);
     expect((await restarted.destination("active")).realms[1]).toMatchObject({ declined: true, followed: false });
     registry.get("TradeSkillMaster")!.enabled = true;
@@ -600,7 +599,7 @@ test("socket auction data reaches all Retail files and destination through RPC",
     expect([...callbacks.values()].some((cb) => cb.ms === 5000)).toBe(false);
     expect(await diagnostics()).toMatchObject({ enabled: false, signedIn: false, connected: false });
     // Catalogue and per-file timestamps survive a disconnected engine restart.
-    const offlineAuth = new TradeSkillMasterAuth(dir, "1", registry, {
+    const offlineAuth = new TradeSkillMasterAuth(dir, registry, {
       authorize: base,
       token: base,
       revoke: base,
@@ -691,7 +690,7 @@ test("every committed AppHelper folder change refreshes auction data through RPC
   };
   const registry = new ProviderRegistry();
   const store = createStateStore(dir);
-  const auth = new TradeSkillMasterAuth(dir, "1", registry, {
+  const auth = new TradeSkillMasterAuth(dir, registry, {
     authorize: base, token: base, revoke: base,
     socket: base.replace("http", "ws") + "/socket",
     realms: base + "/realms", regions: base + "/regions", gameVersions: base + "/versions", userRealms: base + "/follows",

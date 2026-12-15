@@ -35,7 +35,7 @@ async function tradeSkillMaster() {
   const base = `http://127.0.0.1:${mock.port}`;
   const registry = new ProviderRegistry();
   const timers: unknown[] = [];
-  const auth = new TradeSkillMasterAuth(dir, "1", registry, { authorize: base, token: base, revoke: base }, {
+  const auth = new TradeSkillMasterAuth(dir, registry, { authorize: base, token: base, revoke: base }, {
     setTimeout: () => timers.push(0),
     clearTimeout: () => {},
   });

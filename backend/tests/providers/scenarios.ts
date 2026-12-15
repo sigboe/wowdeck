@@ -79,7 +79,7 @@ const ARCHIVE = realpathSync(`${import.meta.dir}/../fixtures/archives/addon.7z`)
 export const scenarios: ProviderScenario[] = [
   {
     // Authentication only in #174; catalogue capabilities arrive separately.
-    make: () => new TradeSkillMasterProvider(new TradeSkillMasterAuth("/unused", "fixture", new ProviderRegistry())),
+    make: () => new TradeSkillMasterProvider(new TradeSkillMasterAuth("/unused", new ProviderRegistry())),
     capabilities: ["getById", "getAll"],
     sessionRequired: true,
     addonId: "TradeSkillMaster",

@@ -53,7 +53,7 @@ test("discovery follows across flavors in recent order, stops at refusal and pre
   const base = `http://127.0.0.1:${mock.port}`;
   const callbacks = new Map<number, { fn: () => unknown; ms: number }>(); let timer = 0;
   const registry = new ProviderRegistry(); const store = createStateStore(dir);
-  const auth = new TradeSkillMasterAuth(dir, "1", registry, { authorize: base, token: base, revoke: base, realms: base + "/realms", regions: base + "/regions", gameVersions: base + "/versions", userRealms: base + "/follows" }, {
+  const auth = new TradeSkillMasterAuth(dir, registry, { authorize: base, token: base, revoke: base, realms: base + "/realms", regions: base + "/regions", gameVersions: base + "/versions", userRealms: base + "/follows" }, {
     now: () => now, setTimeout(fn, ms) { callbacks.set(++timer, { fn, ms }); return timer; }, clearTimeout(id) { callbacks.delete(id as number); },
   });
   const provider = new TradeSkillMasterProvider(auth); registry.register(provider); registry.attachStore(store); registry.get("TradeSkillMaster")!.enabled = true;

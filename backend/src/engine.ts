@@ -213,7 +213,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   registry.register(new WowInterfaceProvider(network));
   registry.register(new ZipProvider());
   registry.register(new FileProvider());
-  const tsmAuth = new TradeSkillMasterAuth(dataDir, backendVersion, registry, undefined, undefined, network);
+  const tsmAuth = new TradeSkillMasterAuth(dataDir, registry, undefined, undefined, network);
   const tsmProvider = new TradeSkillMasterProvider(tsmAuth);
   registry.register(tsmProvider);
   registry.attachStore(store);
