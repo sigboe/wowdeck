@@ -114,10 +114,13 @@ THE SOFTWARE.
 
 ## ForeverWowCraft-Helper
 
-The ForeverWowCraft routes, the Plans library, the Lua writer and the
-replacement of the scanner's old name follow
+These modules in `backend/src/wow/fwc/` follow
 [ForeverWowCraft-Helper](https://github.com/ForeverWowCraft/ForeverWowCraft-Helper),
-tag `v1.8.12`, under the MIT license.
+tag `v1.8.12` (commit `52a8b85d3cc40981fce488e3d1955490892f7209`), under the
+MIT license: `oldScanner.ts`, `lua.ts`, `plans.ts`, `site.ts`, `savedFile.ts`,
+`plansLibrary.ts`, `scan.ts`, `pipe.ts`, `sightings.ts`, `lists.ts`,
+`fresh.ts`, `Sender.ts` and `Helper.ts`. `docs/foreverwowcraft-provenance.md`
+says what each one takes from the helper.
 
 Copyright (c) 2026 ForeverWowCraft
 
