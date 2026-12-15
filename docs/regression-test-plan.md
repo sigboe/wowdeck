@@ -1563,3 +1563,21 @@ owned folders through the engine's RPC handlers, from recorded GitHub
 release pages with synthetic scanner zips. `src/fwcConsent.test.tsx` and
 `src/fwcDestination.test.tsx` check the row, the dialog and the Scanner
 view's states.
+
+### ForeverWowCraft: adopting a scanner and replacing its old name (#475)
+
+| ID | Pri | S | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| FWC-475-1 | P1 | S | With ForeverWowCraft off, unzip a ForeverWowCraftScanner release into the Forever installation's AddOns folder. Turn ForeverWowCraft on, check for updates, and open My Addons and Get Addons › ForeverWowCraft | Nothing is downloaded. My Addons lists the scanner from ForeverWowCraft with its version, and the Scanner view shows it installed. When a newer release is out, the update comes from ForeverWowCraft |
+| FWC-475-2 | P1 | S | Put a ForeverCraftScanner folder (the old name, any older release) in the Forever installation's AddOns folder, and a `ForeverCraftScanner.lua` under `WTF/Account/<account>/SavedVariables` for two accounts. Open the Scanner view, press Replace, then Cancel | The view shows ForeverCraftScanner with its version and Replace, and no Install. The confirmation says WTF is backed up and the saved scans carry over. Cancel changes nothing and focus returns to Replace |
+| FWC-475-3 | P1 | S | Press Replace again with World of Warcraft running, then close the game and press Replace and confirm | With the game running the view says to close World of Warcraft first and nothing changes. After, Options › Backups lists a new automatic backup, ForeverCraftScanner is gone, ForeverWowCraftScanner is installed, and each account has a `ForeverWowCraftScanner.lua` holding its scans under `FWCS_DB`. The old saved files stay. In game, `/fwc` shows the scans |
+| FWC-475-4 | P2 | | Make the ForeverWowCraftScanner folder a git checkout (a `.git` folder inside), check for updates, then try to install the scanner | My Addons lists it as ignored, not from ForeverWowCraft. WoWDeck refuses the install as a developer addon and leaves the folder untouched |
+
+`backend/tests/foreverwowcraft-scanner-rpc.test.ts` checks the adoption,
+a scanner taken over from another source, and the replacement with a
+synthetic saved file under two accounts. It also checks two failures, a
+failed install and a saved file that can't be carried. Both leave the old
+folder and the saved files as they were, and the backup stays. Further
+tests cover the refusal while WoW runs and developer copies under either
+name. `src/fwcDestination.test.tsx` checks the offer, its confirmation,
+declining and a refusal.

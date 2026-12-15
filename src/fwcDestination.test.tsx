@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { JSDOM } from "jsdom";
-import { act } from "react";
+import { act, type ReactElement } from "react";
 import type { Root } from "react-dom/client";
 import { deckyUiStub } from "./deckyUiStub";
 import type { Addon } from "./types";
@@ -25,7 +25,31 @@ mock.module("@decky/api", () => ({
   openFilePicker: () => {},
   FileSelectionType: { FILE: 0, FOLDER: 1 },
 }));
-mock.module("@decky/ui", () => ({ ...deckyUiStub, QuickAccessTab: { Decky: 999 } }));
+/** The modal Steam would show, and its options: tests accept, decline or close it. */
+interface ShownModal {
+  element: ReactElement<{
+    strTitle: string;
+    strDescription: string;
+    strOKButtonText: string;
+    strCancelButtonText: string;
+    onOK(): void;
+  }>;
+  options?: { fnOnClose?: () => void };
+}
+let modal: ShownModal | undefined;
+mock.module("@decky/ui", () => ({
+  ...deckyUiStub,
+  QuickAccessTab: { Decky: 999 },
+  Navigation: { OpenQuickAccessMenu: () => {} },
+  showModal: (
+    element: ShownModal["element"],
+    _parent: unknown,
+    options?: ShownModal["options"],
+  ) => {
+    modal = { element, options };
+    return { Close: () => {} };
+  },
+}));
 
 const scanner = (o: Partial<Addon> = {}) =>
   ({
@@ -63,7 +87,10 @@ const fake = createFakeEngine({
     addon: scanner({ version: "1.8.12" }),
     operation: { operationId: "2", addonId: "scanner-1", status: operation, error: null },
   }),
+  "foreverwowcraft.replaceOldScanner": () =>
+    replaceRefusal ?? { backupFileName: "WTF-backup.zip", carried: 2 },
 });
+let replaceRefusal: ReturnType<typeof engineFailure> | undefined;
 connectEngine(fake);
 
 const dom = new JSDOM('<div id="root"></div>');
@@ -92,6 +119,8 @@ afterAll(() => {
 beforeEach(() => {
   fake.calls.length = 0;
   operation = "installed";
+  modal = undefined;
+  replaceRefusal = undefined;
   fwcModule.state.invalidate();
   for (const key of ["", "forever", "retail"]) fwcModule.state.forget(key);
   resetFwcScannerWork();
@@ -213,5 +242,70 @@ describe("the Scanner view", () => {
     await show("retail", { consented: true, client: "noForever", scanner: null, oldScanner: null });
     expect(text()).toContain("No World of Warcraft: Forever installation");
     expect(button("Install")).toBeNull();
+  });
+});
+
+describe("the offer to replace the scanner's old name", () => {
+  const withOld: ForeverWowCraftState = {
+    consented: true,
+    client: "forever",
+    scanner: null,
+    oldScanner: { version: "1.7.0" },
+  };
+
+  test("shows ForeverCraftScanner with Replace instead of Install", async () => {
+    await show("forever", withOld);
+    expect(text()).toContain("ForeverCraftScanner");
+    expect(text()).toContain("Version 1.7.0");
+    expect(button("Replace")).not.toBeNull();
+    expect(button("Install")).toBeNull();
+  });
+
+  test("Replace asks first, saying WTF is backed up and the saved scans carry over", async () => {
+    await show("forever", withOld);
+    await act(async () => button("Replace")!.click());
+    expect(modal!.element.props.strTitle).toBe("Replace ForeverCraftScanner?");
+    expect(modal!.element.props.strDescription).toContain("backs up WTF");
+    expect(modal!.element.props.strDescription).toContain("saved scans");
+    expect(modal!.element.props.strOKButtonText).toBe("Replace");
+    expect(fake.paramsOf("foreverwowcraft.replaceOldScanner")).toEqual([]);
+  });
+
+  test("declining sends nothing and leaves the offer", async () => {
+    await show("forever", withOld);
+    await act(async () => button("Replace")!.click());
+    await act(async () => modal!.options!.fnOnClose!());
+    await act(settle);
+    expect(fake.paramsOf("foreverwowcraft.replaceOldScanner")).toEqual([]);
+    expect(button("Replace")).not.toBeNull();
+  });
+
+  test("accepting replaces it in the active installation, and the view reads the state again", async () => {
+    await show("forever", withOld);
+    await act(async () => button("Replace")!.click());
+    state = { ...withOld, scanner: scanner(), oldScanner: null };
+    await act(async () => modal!.element.props.onOK());
+    await act(settle);
+    expect(fake.paramsOf("foreverwowcraft.replaceOldScanner")).toEqual([
+      { installationId: "forever" },
+    ]);
+    expect(text()).toContain("Version 1.8.11");
+    expect(text()).not.toContain("ForeverCraftScanner");
+    expect(button("Replace")).toBeNull();
+  });
+
+  test("a refusal says why, and the offer stays", async () => {
+    replaceRefusal = engineFailure(
+      "game_running",
+      "Close World of Warcraft first. It rewrites the saved scans when you log out.",
+    );
+    await show("forever", withOld);
+    await act(async () => button("Replace")!.click());
+    await act(async () => modal!.element.props.onOK());
+    await act(settle);
+    expect(text()).toContain(
+      "Couldn't replace ForeverCraftScanner. Close World of Warcraft first.",
+    );
+    expect(button("Replace")).not.toBeNull();
   });
 });

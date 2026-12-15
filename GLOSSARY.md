@@ -122,9 +122,13 @@ _Avoid_: FWC page, FWC tab
 **Scanner**:
 The ForeverWowCraft destination's view of the ForeverWowCraftScanner addon
 in the active installation: whether it is installed, its version and a
-waiting update, with install or update. For an installation that isn't
-Forever it says the scanner is for World of Warcraft: Forever; with no
-Forever installation at all it says there is none.
+waiting update, with install or update. When the scanner's old name,
+ForeverCraftScanner, is in the installation, it offers Replace instead of
+Install: WoWDeck backs up WTF, installs the scanner, carries each
+account's saved scans to the new name and removes the old folder. For an
+installation that isn't Forever it says the scanner is for World of
+Warcraft: Forever; with no Forever installation at all it says there is
+none.
 _Avoid_: Scanner tab, addon page
 
 **TradeSkillMaster records**:

@@ -1,12 +1,65 @@
 import { useSyncExternalStore } from "react";
-import { ButtonItem, Field, PanelSectionRow } from "@decky/ui";
+import { ButtonItem, ConfirmModal, Field, PanelSectionRow, showModal } from "@decky/ui";
 import type { Addon } from "../types";
 import { engine } from "../engineLink";
 import { addonSession } from "../session";
-import { backendErrorMessage } from "../errors";
+import { backendErrorMessage, errorText } from "../errors";
 import { descriptionStyle } from "../steamTheme";
 import { fwcModule, fwcScannerWork, useFwcState } from "../fwcReads";
+import { browseFocusView, holdBrowseSessionForModal } from "../browseSessionState";
+import { requestFocus } from "../focusMemory";
+import { openPanel } from "../openPanel";
+import { FocusSlot } from "./FocusSlot";
 import { FWC_SCANNER_ID, PROVIDER_ID } from "../../backend/src/api/providers";
+
+/** The scanner's folder before it was renamed on 29 Sep 2026. */
+const OLD_SCANNER = "ForeverCraftScanner";
+/** Focus-memory key of the Replace button, for the confirmation's return (S36). */
+const FWC_REPLACE = "replace-old-scanner";
+
+/**
+ * Replace the old-name scanner (foreverwowcraft.replaceOldScanner). Module
+ * scope: the confirmation unmounts the panel (G4, P6), so the work and its
+ * failure live in the installation's scanner work.
+ */
+function replaceOldScanner(installationId: string): void {
+  const work = fwcScannerWork(installationId);
+  work.patch({ busy: true, error: undefined });
+  void addonSession
+    .installElsewhere(installationId, () =>
+      engine.rpc("foreverwowcraft.replaceOldScanner", { installationId }),
+    )
+    .catch((e) => {
+      work.patch({ error: `Couldn't replace ${OLD_SCANNER}. ${errorText(e)}` });
+    })
+    .finally(() => {
+      work.patch({ busy: false });
+      fwcModule.changed();
+    });
+}
+
+/** Ask before replacing: what happens, and that WoW must be closed. */
+function confirmReplace(installationId: string): void {
+  const releaseHold = holdBrowseSessionForModal();
+  showModal(
+    <ConfirmModal
+      strTitle={`Replace ${OLD_SCANNER}?`}
+      strDescription={`WoWDeck backs up WTF, removes ${OLD_SCANNER}, installs ForeverWowCraftScanner and carries each account's saved scans over to the new name. Close World of Warcraft first.`}
+      strOKButtonText="Replace"
+      strCancelButtonText="Cancel"
+      onOK={() => replaceOldScanner(installationId)}
+    />,
+    window,
+    {
+      bHideMainWindowForPopouts: false,
+      fnOnClose: () => {
+        requestFocus(browseFocusView("fwc"), FWC_REPLACE);
+        openPanel("browse");
+        releaseHold();
+      },
+    },
+  );
+}
 
 /** The scanner row's description: its version, and a waiting update. */
 export function scannerDescription(scanner: Addon | null): string {
@@ -67,7 +120,9 @@ function Scanner({ installationId }: { installationId: string | null }) {
   }
 
   const scanner = data.scanner;
-  const action = !scanner ? "Install" : scanner.updateAvailable ? "Update" : null;
+  const old = data.oldScanner;
+  // With the old name on disk, Replace installs the scanner: Install would leave two running.
+  const action = !scanner ? (old ? null : "Install") : scanner.updateAvailable ? "Update" : null;
   const run = () => {
     work.patch({ busy: true, error: undefined });
     // The addon session owns an install it didn't start: switching waits for
@@ -100,6 +155,33 @@ function Scanner({ installationId }: { installationId: string | null }) {
   };
   return (
     <>
+      {old && (
+        <>
+          <PanelSectionRow>
+            <Field
+              focusable
+              label={`${OLD_SCANNER}, the scanner's old name`}
+              description={
+                <span style={descriptionStyle}>
+                  {old.version ? `Version ${old.version}. ` : ""}Two scanners would both run.
+                  Replace it, and its saved scans carry over.
+                </span>
+              }
+            />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <FocusSlot view={browseFocusView("fwc")} id={FWC_REPLACE}>
+              <ButtonItem
+                layout="below"
+                disabled={busy}
+                onClick={() => confirmReplace(installationId)}
+              >
+                {busy ? "Working…" : "Replace"}
+              </ButtonItem>
+            </FocusSlot>
+          </PanelSectionRow>
+        </>
+      )}
       <PanelSectionRow>
         <Field
           focusable
