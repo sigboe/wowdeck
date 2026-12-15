@@ -101,7 +101,7 @@ describe("a client's install form", () => {
     ["wow_classic", "wow_classic", 11_500_000_000, 10, { os: "Windows 7", ramMb: 2048, cpuMhz: 2600, requires64bit: true }],
     ["wow_anniversary", "wow_anniversary", 11_500_000_000, 10, { os: "Windows 7", ramMb: 2048, cpuMhz: 2600, requires64bit: true }],
     // Forever's game_dir.error is 801 against the Agent's default folder, which WoWDeck never uses.
-    ["wow_forever", "wowf", 128_000_000_000, 10, { os: "Windows 10", ramMb: 8192, cpuMhz: 3000, requires64bit: true }],
+    ["wowf", "wowf", 128_000_000_000, 10, { os: "Windows 10", ramMb: 8192, cpuMhz: 3000, requires64bit: true }],
   ])("reads %s's recorded form, asking for patch product %s", async (versionUid, patchProduct, needsUpTo, languageCount, minSpec) => {
     const e = await helper();
 

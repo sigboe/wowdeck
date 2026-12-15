@@ -19,7 +19,7 @@ import { JsonlServer } from "../src/bridge/jsonl";
 import { InstallWow } from "../src/wow/install/InstallWow";
 import { readSavedDownload, type SavedDownload } from "../src/wow/install/ClientDownload";
 import type { LeftClient, LeftClientStore } from "../src/wow/install/LeftClients";
-import { FakeAgent, type FakeAgentOptions, gameRecording, progressRecording, resumeRecording, TOKEN } from "./helpers/fakeAgent";
+import { FakeAgent, type FakeAgentOptions, gameRecording, progressRecording, type RecordedAnswer, resumeRecording, TOKEN } from "./helpers/fakeAgent";
 import { writeProductDb } from "./helpers/productDb";
 import { subset } from "./helpers/subset";
 
@@ -480,6 +480,24 @@ describe("a client download an install run starts", () => {
       expect(gameCalls(e.agent)[0]!.at).toBeGreaterThan(installCalls.at(-1)!.at);
       expect(gameCalls(e.agent)[0]).toMatchObject({ method: "GET", authorization: TOKEN });
       expect(updateCalls(e.agent)).toEqual([]);
+    });
+
+    test("Forever: the Agent's answer names wowf; the client is finished and kept", async () => {
+      // Only Forever's GET /game was recorded (PR #461); its finalize and progress are Classic Era's with the uid swapped.
+      const asForever = (answer: RecordedAnswer): RecordedAnswer => ({ ...answer, body: answer.body.replaceAll("wow_classic_era", "wowf") });
+      const e = engine({
+        writesClient: true,
+        finalize: { wowf: asForever(progressRecording.finalize.wow_classic_era!) },
+        progress: { wowf: progressRecording.sequences.wow_classic_era!.map(asForever) },
+      });
+
+      await e.install("wowf");
+      const last = await e.until(ended);
+
+      expect(JSON.parse(gameRecording.game.wowf.ready.body).product).toBe("wowf");
+      expect(last).toMatchObject({ phase: "finished", playable: true, error: null });
+      expect(e.agent.requests.filter((request) => request.path === "/game/wowf")).toHaveLength(1);
+      expect(existsSync(join(FOLDER, "_forever_"))).toBe(true);
     });
 
     test("the recorded unplayable client: the engine sends POST /update, reads again until the recorded repair, then it is finished", async () => {

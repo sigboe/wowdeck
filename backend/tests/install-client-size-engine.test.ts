@@ -96,7 +96,7 @@ test("each installable client needs the most any language takes on Windows, with
     wow_classic: 24463188642,
     wow_classic_era: 5502694804,
     wow_anniversary: 7175749693,
-    wow_forever: 54237116684,
+    wowf: 54237116684,
   };
   for (const [versionUid, needsUpTo] of Object.entries(expected)) {
     expect(await engine.call("install.clientSize", { versionUid })).toEqual({

@@ -40,10 +40,6 @@ test("socket auction data reaches all Retail files and destination through RPC",
   let blocked = false;
   let fourStarted: () => void = () => {};
   const releases: (() => void)[] = [];
-  let joined!: () => void;
-  const ready = new Promise<void>((r) => {
-    joined = r;
-  });
   const recorded = await Bun.file(join(import.meta.dir, "fixtures/tsm/auction.json")).json();
   let downloads = 0;
   let blob = gzipSync(new TextEncoder().encode(recorded.blob));
@@ -61,6 +57,21 @@ test("socket auction data reaches all Retail files and destination through RPC",
   let showClassic = false;
 
   let socket: any;
+  // The client drops the frames of a socket it has replaced, yet that socket's
+  // handshake can reach the mock after the next reconnect began. Only the
+  // client's current socket answers a ping, so a wait for a new connection
+  // takes the first answer from a socket opened after its action.
+  let opened = 0;
+  const live = new Set<any>();
+  let probe: { after: number; found: (ws: any) => void } | undefined;
+  /** Marks the sockets open now; the returned wait resolves once a newer one is the client's current socket. */
+  const nextConnection = () => {
+    const after = opened;
+    return () => new Promise<void>((resolve) => {
+      probe = { after, found: (ws) => { probe = undefined; socket = ws; resolve(); } };
+      for (const ws of live) if (ws.data.id > after) ws.send("2");
+    });
+  };
   const realm = recorded.realm;
   const tokens = await Bun.file(join(import.meta.dir, "fixtures/tsm/token.json")).json();
   const mock = Bun.serve({
@@ -71,7 +82,7 @@ test("socket auction data reaches all Retail files and destination through RPC",
       if (path === "/socket") {
         if (rejectSocket) return new Response("offline", { status: 503 });
         expect(req.headers.get("Authorization")).toBe(tokens.access_token);
-        if (server.upgrade(req)) return;
+        if (server.upgrade(req, { data: { id: ++opened } })) return;
       }
       if (path === "/blob") {
         expect(req.headers.get("Authorization")).toBeNull();
@@ -114,15 +125,22 @@ test("socket auction data reaches all Retail files and destination through RPC",
       return Response.json(tokens);
     },
     websocket: {
+      data: {} as { id: number },
       open(ws) {
-        socket = ws;
         ws.send("0{}");
       },
       message(ws, msg) {
         if (msg === "40") {
           ws.send("40{}");
-          joined();
-        } else if (msg === "3") ack();
+          live.add(ws);
+          if (probe && ws.data.id > probe.after) ws.send("2");
+        } else if (msg === "3") {
+          if (probe && ws.data.id > probe.after) probe.found(ws);
+          else ack();
+        }
+      },
+      close(ws) {
+        live.delete(ws);
       },
     },
   });
@@ -207,8 +225,9 @@ test("socket auction data reaches all Retail files and destination through RPC",
   };
   try {
     writeFileSync(join(dir, "tsm-refresh-token"), "fixture");
+    const connected = nextConnection();
     await auth.restore();
-    await ready;
+    await connected();
     await data.ready;
     const flush = async () => {
       for (const [id, cb] of callbacks)
@@ -246,10 +265,10 @@ test("socket auction data reaches all Retail files and destination through RPC",
     expect((await call()).allowance).toBe(10);
     await publish("realm_auctiondb", event);
     expect(downloads).toBe(1);
-    const rejoined = new Promise<void>((resolve) => { joined = resolve; });
+    const rejoined = nextConnection();
     await rpc.handleLine(JSON.stringify({ id: 30, method: "tradeskillmaster.refresh", params: {} }));
     expect(response.error).toBeUndefined();
-    await rejoined;
+    await rejoined();
     blob = gzipSync(new TextEncoder().encode("{price=124}"));
     encoded = true;
     await publish("realm_auctiondb", event);
@@ -262,12 +281,12 @@ test("socket auction data reaches all Retail files and destination through RPC",
     writeFileSync(archive, zipSync({ "TradeSkillMaster_AppHelper/TradeSkillMaster_AppHelper.toc": new TextEncoder().encode("## Interface: 110200\n## Title: Helper\n## Version: 1\n") }));
     // Temporarily disable ownership for the local-file source transaction.
     registry.get("TradeSkillMaster")!.enabled = false;
-    const transactionJoin = new Promise<void>((resolve) => { joined = resolve; });
+    const transactionJoin = nextConnection();
     service.onFoldersChanged = (id, folders) => { registry.get("TradeSkillMaster")!.enabled = true; data.foldersChanged(id, folders); };
     await rpc.handleLine(JSON.stringify({ id: 31, method: "addons.install", params: { providerId: "File", externalId: archive } }));
     expect(response.error).toBeUndefined();
     expect(response.result.operation.status).toBe("installed");
-    await transactionJoin;
+    await transactionJoin();
     await publish("realm_auctiondb", event);
     expect(readFileSync(paths[0]!, "utf8")).toContain("{price=124}");
     expect(readFileSync(paths[1]!, "utf8")).toContain("{price=123}");
@@ -275,12 +294,12 @@ test("socket auction data reaches all Retail files and destination through RPC",
       registry.get("TradeSkillMaster")!.enabled = false;
       const nextArchive = operation === "update" ? archive : join(dir, "source.zip");
       writeFileSync(nextArchive, zipSync({ "TradeSkillMaster_AppHelper/TradeSkillMaster_AppHelper.toc": new TextEncoder().encode(`## Interface: 110200\n## Title: Helper\n## Version: ${operation}\n`) }));
-      const nextJoin = new Promise<void>((resolve) => { joined = resolve; });
+      const nextJoin = nextConnection();
       const addonId = store.addons.forInstallation("active")[0]!.id;
       await rpc.handleLine(JSON.stringify({ id: 36, method: operation === "source" ? "addons.changeSource" : "addons.install", params: operation === "source" ? { addonId, providerId: "File", externalId: nextArchive } : { providerId: "File", externalId: nextArchive } }));
       expect(response.error).toBeUndefined();
       expect(response.result.operation.status).toBe("installed");
-      await nextJoin;
+      await nextJoin();
       await publish("realm_auctiondb", event);
       expect(readFileSync(paths[0]!, "utf8")).toContain("{price=124}");
     }
@@ -315,9 +334,9 @@ test("socket auction data reaches all Retail files and destination through RPC",
     for (let n = 0; n < 6; n++) socket.send("42" + JSON.stringify(["realm_auctiondb", { ...event, lastModified: 800 + n }]));
     await staleFour;
     const beforeRefresh = downloads;
-    const freshJoin = new Promise<void>((resolve) => { joined = resolve; });
+    const freshJoin = nextConnection();
     await rpc.handleLine(JSON.stringify({ id: 38, method: "tradeskillmaster.refresh", params: {} }));
-    await freshJoin;
+    await freshJoin();
     blocked = false;
     for (const release of releases.splice(0)) release();
     await call();
@@ -339,9 +358,9 @@ test("socket auction data reaches all Retail files and destination through RPC",
       expect([...callbacks.values()].some((cb) => cb.ms === nextDelay)).toBe(true);
     }
     rejectSocket = false;
-    const wakeJoin = new Promise<void>((resolve) => { joined = resolve; });
+    const wakeJoin = nextConnection();
     await rpc.handleLine(JSON.stringify({ id: 33, method: "tradeskillmaster.wake", params: {} }));
-    await wakeJoin;
+    await wakeJoin();
     expect([...callbacks.values()].some((cb) => cb.ms === 5000 || cb.ms === 60000)).toBe(false);
     const disconnected = new Promise<void>((resolve) => { retryScheduled = resolve; });
     socket.send("41");
@@ -358,18 +377,18 @@ test("socket auction data reaches all Retail files and destination through RPC",
       expect([...callbacks.values()].some((cb) => cb.ms === nextDelay)).toBe(true);
     }
     rejectSocket = false;
-    const reconnectJoin = new Promise<void>((resolve) => { joined = resolve; });
+    const reconnectJoin = nextConnection();
     for (const [id, cb] of callbacks) if (cb.ms === 270000) { callbacks.delete(id); await cb.fn(); }
-    await reconnectJoin;
+    await reconnectJoin();
     for (const [random, expected] of [[0, 4000], [1, 5000]]) {
       randomValue = random!;
       const scheduled = new Promise<void>((resolve) => { retryScheduled = resolve; });
       socket.send("41");
       await scheduled;
       expect([...callbacks.values()].some((cb) => cb.ms === expected)).toBe(true);
-      const nextJoin = new Promise<void>((resolve) => { joined = resolve; });
+      const nextJoin = nextConnection();
       await rpc.handleLine(JSON.stringify({ id: 37, method: "tradeskillmaster.wake", params: {} }));
-      await nextJoin;
+      await nextJoin();
     }
     randomValue = 0.5;
     for (const path of paths) writeFileSync(path, '-- unknown line\nselect(2, ...).LoadData("AUCTIONDB_NON_COMMODITY_DATA","Tarren Mill",[[return {price=123}]]) --<AUCTIONDB_NON_COMMODITY_DATA,Tarren Mill,100,10>\n');
@@ -468,9 +487,9 @@ test("socket auction data reaches all Retail files and destination through RPC",
     expect(readFileSync(paths[0]!, "utf8")).toContain("{region=330}");
     // Rejoining reloads the account list and prunes only dropped realm keys.
     follows = [{ realmId: 1, auctionHouseType: "ALL" }];
-    const tokenJoin = new Promise<void>((resolve) => { joined = resolve; });
+    const tokenJoin = nextConnection();
     await auth.restore();
-    await tokenJoin;
+    await tokenJoin();
     await data.ready;
     await flush();
     expect(readFileSync(paths[0]!, "utf8")).not.toContain("|Connected");
@@ -560,9 +579,9 @@ test("socket auction data reaches all Retail files and destination through RPC",
     expect([...callbacks.values()].some((cb) => cb.ms === 1500)).toBe(true);
     await flush();
     expect(readFileSync(paths[0]!, "utf8")).toContain('--<APP_INFO,Global,1000>');
-    const beforeStop = new Promise<void>((resolve) => { joined = resolve; });
+    const beforeStop = nextConnection();
     await rpc.handleLine(JSON.stringify({ id: 35, method: "tradeskillmaster.wake", params: {} }));
-    await beforeStop;
+    await beforeStop();
     blocked = true;
     const stoppingDownloads = new Promise<void>((resolve) => { fourStarted = resolve; });
     for (let n = 0; n < 6; n++) socket.send("42" + JSON.stringify(["realm_auctiondb", { ...event, lastModified: 999 + n }]));

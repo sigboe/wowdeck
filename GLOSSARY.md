@@ -620,8 +620,9 @@ _Avoid_: fallback, failed download
 **Patch product**:
 The name Blizzard's patch servers give a WoW client's files, for example
 `wowf` for Forever or `wow_classic_era` for Classic Era. Install WoW downloads
-a client by its patch product. It is neither the product code that starts a
-client nor always the same as its version UID. Before Install WoW offers a
+a client by its patch product. It is not the product code that starts a
+client. It is also the client's version UID: Battle.net does not know a client
+that the Agent installed under another uid. Before Install WoW offers a
 client, it asks Blizzard's patch service for the patch product's versions. It
 leaves the client out as retired when the answer is a 404 or lists no build.
 _Avoid_: product code, TACT code

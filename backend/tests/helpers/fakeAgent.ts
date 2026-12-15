@@ -47,9 +47,15 @@ export const uninstallRecording = JSON.parse(
   readFileSync(join(import.meta.dir, "../fixtures/install/agent/uninstall.json"), "utf8"),
 ) as { refusedMidJob: RecordedAnswer; notInstalled: RecordedAnswer };
 
-/** The Agent's answers to GET /game/<uid> and POST /update (spike #366): ready, flipped unplayable, repaired. */
+/**
+ * The Agent's answers to GET /game/<uid> and POST /update (spike #366): Classic Era ready, flipped unplayable,
+ * repaired; Forever ready (PR #461).
+ */
 export const gameRecording = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/install/agent/game.json"), "utf8")) as {
-  game: Record<string, { ready: RecordedAnswer; unplayable: RecordedAnswer; repaired: RecordedAnswer }>;
+  game: {
+    wow_classic_era: { ready: RecordedAnswer; unplayable: RecordedAnswer; repaired: RecordedAnswer };
+    wowf: { ready: RecordedAnswer };
+  } & Record<string, { ready: RecordedAnswer } | undefined>;
   update: RecordedAnswer;
 };
 
@@ -156,6 +162,8 @@ export interface FakeAgentOptions {
   answer?: (request: AgentRequest) => { status: number; text: string } | undefined;
   /** The answers to GET /install/<uid> after finalize, one per call, by version UID; the last one repeats. Default: the recording. */
   progress?: Record<string, RecordedAnswer[]>;
+  /** The answer to POST /install/<uid> (finalize), by version UID. Default: the recording. */
+  finalize?: Record<string, RecordedAnswer>;
   /**
    * A finalize the Agent takes writes what Classic Era's did on kaptan
    * (spike #366, step 5): the client folder, `Data`, `.product.db` and
@@ -381,7 +389,7 @@ export class FakeAgent {
       }
       // DEVICE (spike #366): finalize without a form first was never recorded; the 404 is a guess.
       if (!this.#forms.has(operation) || this.#downloads.has(operation)) return { status: 404, text: "{}" };
-      const recorded = progressRecording.finalize[operation];
+      const recorded = this.options.finalize?.[operation] ?? progressRecording.finalize[operation];
       if (!recorded) return { status: 404, text: "{}" };
       this.#downloads.set(operation, 0);
       this.#known.add(operation);

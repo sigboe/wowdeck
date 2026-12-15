@@ -23,15 +23,19 @@ const ROOT = "/tmp/opencode/wowdeck-tests/pr-build-install";
 const INDEX_URL = "https://sigboe.github.io/wowdeck/index.json";
 const ZIP_URL = "https://sigboe.github.io/wowdeck/pr/117/WoWDeck.zip";
 
+/** The same zip, byte for byte, on every call: a fixed mtime, since zip times have 2-second steps and "now" made two builds differ. */
 function pluginZip(version: string): Uint8Array {
   const text = (s: string) => new TextEncoder().encode(s);
-  return zipSync({
-    "wowdeck/plugin.json": text(JSON.stringify({ name: "WoWDeck", version, api_version: 1 })),
-    "wowdeck/package.json": text(JSON.stringify({ name: "wowdeck", version })),
-    "wowdeck/main.py": text("# entry"),
-    "wowdeck/dist/index.js": text("// bundle"),
-    "wowdeck/bin/wowdeck-x86_64": text("#!/bin/bun"),
-  });
+  return zipSync(
+    {
+      "wowdeck/plugin.json": text(JSON.stringify({ name: "WoWDeck", version, api_version: 1 })),
+      "wowdeck/package.json": text(JSON.stringify({ name: "wowdeck", version })),
+      "wowdeck/main.py": text("# entry"),
+      "wowdeck/dist/index.js": text("// bundle"),
+      "wowdeck/bin/wowdeck-x86_64": text("#!/bin/bun"),
+    },
+    { mtime: new Date("2026-01-01T00:00:00Z") },
+  );
 }
 
 const sha256 = (data: Uint8Array) => new Bun.CryptoHasher("sha256").update(data).digest("hex");

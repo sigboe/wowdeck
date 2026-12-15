@@ -36,7 +36,7 @@ describe("the branding a client preselects", () => {
     expect(preselectedBranding("wow_classic")).toEqual({ branding: "mists-of-pandaria-classic", set: "main" });
     expect(preselectedBranding("wow_classic_era")).toEqual({ branding: "world-of-warcraft-classic", set: "alliance" });
     expect(preselectedBranding("wow_anniversary")).toEqual({ branding: "burning-crusade-anniversary", set: "main" });
-    expect(preselectedBranding("wow_forever")).toEqual({ branding: "world-of-warcraft-forever", set: "alliance" });
+    expect(preselectedBranding("wowf")).toEqual({ branding: "world-of-warcraft-forever", set: "alliance" });
   });
 
   test("a version UID that isn't an installable client's, or none, preselects Battle.net", () => {

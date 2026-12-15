@@ -79,8 +79,10 @@ export type InstallableWowClient = WowClient & { installable: true; patchProduct
 
 /**
  * Spike #366 (kaptan): the Agent took `POST /install` for these five uids,
- * and each patch product's versions answered 200. `wow_forever` is the only
- * uid whose patch product differs (`wowf`).
+ * and each patch product's versions answered 200. The Agent accepts any uid,
+ * but Battle.net knows a client only by its own uid, which is the patch
+ * product: an install under another uid shows as "Install" in Battle.net
+ * (Forever as `wow_forever`, Deck, 2026-12-13).
  */
 function installable(patchProduct: string, versionUid = patchProduct) {
   return { installable: true, patchProduct, versionUid } as const;
@@ -210,7 +212,7 @@ export const WOW_CLIENTS: readonly WowClient[] = [
     fullName: "World of Warcraft: Forever",
     formerNames: [],
     launch: { code: "WoWF" },
-    ...installable("wowf", "wow_forever"),
+    ...installable("wowf"),
   },
   {
     clientType: WowClientType.ClassicTitan,
