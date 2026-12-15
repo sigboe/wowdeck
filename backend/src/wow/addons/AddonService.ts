@@ -44,11 +44,11 @@ import { ReleaseArchives, type ReleaseArchive } from "../archives/ReleaseArchive
 import { conflictMessage, installsByArchive, type ArchiveTarget } from "./archiveMatch";
 import { getTocForGameType2 } from "../utils/toc";
 import { addonView, unmanagedFolders, type AddonView } from "./AddonView";
-import { PROVIDER_ID } from "../../api/providers";
+import { PROVIDER_ID, providerDisplayName } from "../../api/providers";
+import { folderOwner } from "./folderOwnership";
 import {
   isDeveloperAddon,
   isTradeSkillMasterDevelopmentVersion,
-  isReservedFolder,
   retainsFolder,
   takesOverRecord,
 } from "../tsm/TradeSkillMasterFolders";
@@ -305,10 +305,9 @@ export class AddonService {
       const matches = new Map<string, ScanMatch>();
       const available = this.registry.available();
       for (const provider of SCAN_ORDER.flatMap((name) => available.filter((p) => p.name === name))) {
-        const tradeSkillMasterUsable = this.#tradeSkillMasterUsable();
         const unmatched = folders.filter((f) => !matches.has(f.name) && f.ignoreReason === undefined &&
           !isTradeSkillMasterDevelopmentVersion(f) &&
-          !isReservedFolder(f.name, provider.name, tradeSkillMasterUsable) &&
+          !folderOwner(f.name, provider.name, available) &&
           !records.forInstallation(installation.id).some((r) => r.isIgnored && recordFolders(r).includes(f.name)));
         try {
           const found = await asCheckRequests(this.checkRequestTimeoutMs, () => provider.scan(installation, unmatched));
@@ -817,16 +816,19 @@ export class AddonService {
     if (protectedFolder) throw new ValidationError(protectedFolder.name + " is a developer addon");
   }
 
+  /**
+   * Refuses `providerId` on a folder another usable source owns
+   * (folderOwnership.ts): TradeSkillMaster's while it is on and signed in,
+   * ForeverWowCraft's while it is on.
+   */
   #requireFolderSource(providerId: string, folders: string[]): void {
-    const tradeSkillMasterUsable = this.#tradeSkillMasterUsable();
-    if (folders.some((name) => isReservedFolder(name, providerId, tradeSkillMasterUsable))) {
-      throw new ValidationError("TradeSkillMaster installs this addon");
+    const usable = this.registry.available();
+    for (const name of folders) {
+      const owner = folderOwner(name, providerId, usable);
+      if (owner) {
+        throw new ValidationError(`${providerDisplayName(owner.name)} installs this addon`);
+      }
     }
-  }
-
-  /** TradeSkillMaster's source is on and signed in: its folders are reserved to it. */
-  #tradeSkillMasterUsable(): boolean {
-    return !!this.registry.usable(PROVIDER_ID.TradeSkillMaster);
   }
 
   /**

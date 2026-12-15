@@ -1,6 +1,7 @@
 /**
- * TradeSkillMaster's folder rules (project-owned): which folders it owns,
- * which are developer addons, how its scan match takes over another
+ * TradeSkillMaster's folder rules (project-owned): which folders it owns
+ * (its provider's ownedFolders, kept from other sources while it is usable
+ * by folderOwnership.ts), which are developer addons, how its scan match takes over another
  * source's record, and what removing its addons may take. The addon service
  * asks at its own checks and does every record and filesystem change
  * itself; these functions only decide.
@@ -19,14 +20,6 @@ export const tradeSkillMasterFolders: readonly string[] = ["TradeSkillMaster", "
 
 /** A TOC version a release never carries: the packager's placeholder or a dev label. */
 const DEVELOPMENT_VERSION = /@project-version@|^dev(?:elopment)?$/i;
-
-/**
- * Whether `providerId` is kept off this folder: TradeSkillMaster owns it
- * while its source is usable, against every other source.
- */
-export function isReservedFolder(folderName: string, providerId: string | undefined, sourceUsable: boolean): boolean {
-  return sourceUsable && providerId !== PROVIDER_ID.TradeSkillMaster && tradeSkillMasterFolders.includes(folderName);
-}
 
 /**
  * A TradeSkillMaster folder whose TOC carries a development version. The

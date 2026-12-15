@@ -19,6 +19,7 @@ interface Release {
 }
 const names = tradeSkillMasterFolders;
 export class TradeSkillMasterProvider extends AddonProvider {
+  override ownedFolders = tradeSkillMasterFolders;
   override allowReinstall = true;
   override allowChannelChange = true;
   readonly dataListeners = new Set<(name: string, payload: unknown) => void>();

@@ -92,6 +92,13 @@ export abstract class AddonProvider {
    */
   public allowEdit = true;
   public authRequired = false;
+  /**
+   * Addon folders this source owns while it is usable (project-owned, not
+   * upstream): no other source may install, adopt, switch to or scan-match
+   * them (folderOwnership.ts). TradeSkillMaster owns its two, ForeverWowCraft
+   * its scanner and Plans folders.
+   */
+  public ownedFolders: readonly string[] = [];
 
   /**
    * Runs before the registry turns this provider on, on every path that
