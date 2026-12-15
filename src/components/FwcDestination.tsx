@@ -14,6 +14,8 @@ import { FWC_SCANNER_ID, PROVIDER_ID } from "../../backend/src/api/providers";
 import type {
   ForeverWowCraftProblem,
   ForeverWowCraftRoutes,
+  ForeverWowCraftScans,
+  ForeverWowCraftScansHouse,
 } from "../../backend/src/api/contracts";
 import { formatWhen } from "../text";
 
@@ -94,17 +96,27 @@ export function routesSummary(routes: ForeverWowCraftRoutes, now: number): strin
     : "None of your auction houses has routes yet";
 }
 
+/** The time now, moved on every 30 s so "5 minutes ago" stays true. */
+function useNow(): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/** "5 minutes ago" with a capital, to open a sentence. */
+const sentenceWhen = (at: number, now: number) =>
+  formatWhen(at, now).replace(/^./, (c) => c.toUpperCase());
+
 /**
  * The routes WoWDeck fetched into the Plans library: when it last looked,
  * each auction house with when its routes were fetched, and the last
  * problem, shown here only (no toast, no dot).
  */
 function Routes({ routes }: { routes: ForeverWowCraftRoutes }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useNow();
   return (
     <>
       <PanelSectionRow>
@@ -136,7 +148,7 @@ function Routes({ routes }: { routes: ForeverWowCraftRoutes }) {
             label={PROBLEM_TEXT[routes.problem.kind]}
             description={
               <span style={descriptionStyle}>
-                {`${formatWhen(routes.problem.at, now).replace(/^./, (c) => c.toUpperCase())}. Your last routes stay in the game.`}
+                {`${sentenceWhen(routes.problem.at, now)}. Your last routes stay in the game.`}
                 {routes.problem.kind === "update"
                   ? " Update WoWDeck to get new ones."
                   : " WoWDeck tries again on its own."}
@@ -149,10 +161,93 @@ function Routes({ routes }: { routes: ForeverWowCraftRoutes }) {
   );
 }
 
+/** What came of a house's last scan, as the player reads it. */
+export function scanOutcome(house: ForeverWowCraftScansHouse, now: number): string {
+  const when = formatWhen(house.at, now);
+  switch (house.outcome) {
+    case "taken":
+      return `Sent ${when}`;
+    case "notNeeded":
+      return `Not needed ${when}. Someone scanned it recently`;
+    case "refused":
+      return `Not taken ${when}`;
+  }
+}
+
+/** The Scans row's description: when WoWDeck last sent a scan, or that it hasn't yet. */
+export function scansSummary(scans: ForeverWowCraftScans, now: number): string {
+  if (!scans.houses.length) {
+    return "None sent yet. Save prices in game to send them";
+  }
+  return `Last scan ${formatWhen(Math.max(...scans.houses.map((h) => h.at)), now)}`;
+}
+
+/** A scan waiting to be sent, as the player reads it: what happened, and what happens next. */
+const WAITING_TEXT: Record<
+  NonNullable<ForeverWowCraftScans["waiting"]>["reason"],
+  { label: string; next: string }
+> = {
+  unreachable: {
+    label: "Couldn't reach ForeverWowCraft",
+    next: "Your scan waits. WoWDeck tries again on its own.",
+  },
+  refused: {
+    label: "ForeverWowCraft didn't take a scan",
+    next: "WoWDeck tries again on its own.",
+  },
+  tooSoon: {
+    label: "ForeverWowCraft asked WoWDeck to wait",
+    next: "Your scan goes with your next save in game.",
+  },
+};
+
+/**
+ * The scans WoWDeck sent to ForeverWowCraft: when it last sent one, each
+ * auction house with what came of its last scan, and a scan waiting to be
+ * retried, shown here only (no toast, no dot).
+ */
+function Scans({ scans }: { scans: ForeverWowCraftScans }) {
+  const now = useNow();
+  const waiting = scans.waiting && WAITING_TEXT[scans.waiting.reason];
+  return (
+    <>
+      <PanelSectionRow>
+        <Field
+          focusable
+          label="Scans"
+          description={<span style={descriptionStyle}>{scansSummary(scans, now)}</span>}
+        />
+      </PanelSectionRow>
+      {scans.houses.map((house) => (
+        <PanelSectionRow key={`${house.realm}|${house.faction}`}>
+          <Field
+            focusable
+            label={house.faction ? `${house.realm} ${house.faction}` : house.realm}
+            description={<span style={descriptionStyle}>{scanOutcome(house, now)}</span>}
+          />
+        </PanelSectionRow>
+      ))}
+      {scans.waiting && waiting && (
+        <PanelSectionRow>
+          <Field
+            focusable
+            label={waiting.label}
+            description={
+              <span style={descriptionStyle}>
+                {`${sentenceWhen(scans.waiting.since, now)}. ${waiting.next}`}
+              </span>
+            }
+          />
+        </PanelSectionRow>
+      )}
+    </>
+  );
+}
+
 /**
  * The Scanner view: whether the ForeverWowCraftScanner addon is installed in
  * the active installation, its version and a waiting update, with install
- * or update, then the routes WoWDeck fetched for it. A non-Forever
+ * or update, then the routes WoWDeck fetched for it and the scans it sent. A non-Forever
  * installation, or none at all, says so.
  */
 function Scanner({ installationId }: { installationId: string | null }) {
@@ -280,6 +375,7 @@ function Scanner({ installationId }: { installationId: string | null }) {
         </PanelSectionRow>
       )}
       {scanner && data.routes && <Routes routes={data.routes} />}
+      {scanner && data.scans && <Scans scans={data.scans} />}
     </>
   );
 }

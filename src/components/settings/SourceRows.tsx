@@ -20,6 +20,8 @@ import { startTsmSignIn } from "../../tsmSignIn";
 import { openPanel } from "../../openPanel";
 import { tsmModule, useTsmStatus } from "../../tsmReads";
 import { turnOnForeverWowCraft } from "./ForeverWowCraftConsentModal";
+import { fwcModule } from "../../fwcReads";
+import { useResource } from "../../useResource";
 
 const signInBrowser = {
   open: (url: string) => Navigation.NavigateToExternalWeb(url),
@@ -47,7 +49,8 @@ interface Props {
  * TradeSkillMaster's toggle signs in when turned on with no account, X signs
  * out, and Sign in / Cancel sign-in buttons follow the account's state.
  * ForeverWowCraft's toggle opens its consent dialog when turned on before
- * the player has agreed.
+ * the player has agreed, and X forgets its identity at the pipe while it
+ * has one.
  *
  * The Options jump (optionsJump.ts) marks the rows it navigated for; they
  * blink until the jump is used, focus moves on, or the section leaves.
@@ -59,6 +62,11 @@ export function SourceRows({
 }: Props) {
   const { data: tsm } = useTsmStatus();
   const jump = useSyncExternalStore(subscribeSourceJump, sourceJump);
+  // ForeverWowCraft's state (no installation): whether it has an identity at the pipe.
+  const { data: fwc } = useResource(
+    fwcModule.state,
+    providers.some((p) => p.id === PROVIDER_ID.ForeverWowCraft) ? "" : null,
+  );
 
   return (
     <>
@@ -73,6 +81,8 @@ export function SourceRows({
         };
         // Off keeps the TradeSkillMaster account; X forgets it.
         const tsmAccount = p.id === PROVIDER_ID.TradeSkillMaster && !!tsm?.account;
+        // Off keeps ForeverWowCraft's identity at the pipe; X forgets it.
+        const fwcIdentity = p.id === PROVIDER_ID.ForeverWowCraft && !!fwc?.identity;
         return (
           <SettingsRow
             key={p.id}
@@ -88,7 +98,18 @@ export function SourceRows({
                           .catch((e) => toastError("Couldn't sign out of TradeSkillMaster", e));
                       },
                     }
-                  : undefined
+                  : fwcIdentity
+                    ? {
+                        onSecondaryActionDescription: "Forget identity",
+                        onSecondaryButton: () => {
+                          void fwcModule
+                            .forgetIdentity()
+                            .catch((e) =>
+                              toastError("Couldn't forget the ForeverWowCraft identity", e),
+                            );
+                        },
+                      }
+                    : undefined
             }
             id={sourceRowKey(p.id)}
             className={marked ? "wowdeck-source-jump" : undefined}
@@ -127,11 +148,13 @@ export function SourceRows({
                         ? "Using your API key"
                         : tsmAccount && !p.enabled
                           ? "Your account stays signed in while off. X signs out."
-                          : p.id === PROVIDER_ID.TradeSkillMaster && tsm?.account
-                            ? `Signed in as ${tsm.account}`
-                            : !p.enabled
-                              ? (sourceOffDescription(p.id) ?? undefined)
-                              : undefined
+                          : fwcIdentity && !p.enabled
+                            ? "Your identity at ForeverWowCraft stays while off. X forgets it."
+                            : p.id === PROVIDER_ID.TradeSkillMaster && tsm?.account
+                              ? `Signed in as ${tsm.account}`
+                              : !p.enabled
+                                ? (sourceOffDescription(p.id) ?? undefined)
+                                : undefined
                   }
                   onChange={async (checked) => {
                     // The marked row was used: the attention effect has done its job.

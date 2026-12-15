@@ -17,6 +17,7 @@ import type { Addon } from "./types";
 import type {
   AddonOperation,
   ForeverWowCraftRoutes,
+  ForeverWowCraftScans,
   ForeverWowCraftState,
 } from "../backend/src/api/contracts";
 import { connectEngine } from "./engineLink";
@@ -482,5 +483,88 @@ describe("the routes in the Scanner view", () => {
       scanner: null,
     });
     expect(text()).not.toContain("Routes");
+  });
+});
+
+describe("the scans in the Scanner view", () => {
+  const NOW = Date.UTC(2026, 11, 15, 12);
+  const MIN = 60_000;
+  beforeEach(() => setSystemTime(new Date(NOW)));
+  afterEach(() => setSystemTime());
+  const withScans = (scans: ForeverWowCraftScans): ForeverWowCraftState => ({
+    consented: true,
+    client: "forever",
+    scanner: scanner(),
+    oldScanner: null,
+    routes: { lookedAt: null, houses: [], problem: null },
+    scans,
+    identity: true,
+  });
+
+  test("each auction house with when its last scan went and what came of it", async () => {
+    await show(
+      "forever",
+      withScans({
+        houses: [
+          {
+            realm: "CAMWOWEU4Realm1PvE",
+            faction: "Alliance",
+            at: NOW - 30 * MIN,
+            outcome: "taken",
+          },
+          {
+            realm: "CAMWOWEU4Realm1PvE",
+            faction: "Horde",
+            at: NOW - 5 * MIN,
+            outcome: "notNeeded",
+          },
+          { realm: "USPvE", faction: "", at: NOW - 120 * MIN, outcome: "refused" },
+        ],
+        waiting: null,
+      }),
+    );
+    expect(text()).toContain("ScansLast scan 5 minutes ago");
+    expect(text()).toContain("CAMWOWEU4Realm1PvE AllianceSent 30 minutes ago");
+    expect(text()).toContain(
+      "CAMWOWEU4Realm1PvE HordeNot needed 5 minutes ago. Someone scanned it recently",
+    );
+    expect(text()).toContain("USPvENot taken 2 hours ago");
+    expect(text()).not.toContain("tries again");
+  });
+
+  test("before the first scan, says how to send one", async () => {
+    await show("forever", withScans({ houses: [], waiting: null }));
+    expect(text()).toContain("ScansNone sent yet. Save prices in game to send them");
+  });
+
+  const waits: [NonNullable<ForeverWowCraftScans["waiting"]>["reason"], string, string][] = [
+    [
+      "unreachable",
+      "Couldn't reach ForeverWowCraft",
+      "Your scan waits. WoWDeck tries again on its own.",
+    ],
+    ["refused", "ForeverWowCraft didn't take a scan", "WoWDeck tries again on its own."],
+    [
+      "tooSoon",
+      "ForeverWowCraft asked WoWDeck to wait",
+      "Your scan goes with your next save in game.",
+    ],
+  ];
+  for (const [reason, label, next] of waits) {
+    test(`a scan waiting to be retried shows as a problem: ${reason}`, async () => {
+      await show(
+        "forever",
+        withScans({
+          houses: [],
+          waiting: { reason, since: NOW - 10 * MIN, retryAt: NOW + 20 * MIN },
+        }),
+      );
+      expect(text()).toContain(`${label}10 minutes ago. ${next}`);
+    });
+  }
+
+  test("no scans row before the scanner is installed", async () => {
+    await show("forever", { ...withScans({ houses: [], waiting: null }), scanner: null });
+    expect(text()).not.toContain("Scans");
   });
 });

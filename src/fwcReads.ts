@@ -41,6 +41,11 @@ export function createFwcModule(deps: {
       state.put("", answer);
       return answer.consented;
     },
+    /** Forget WoWDeck's identity at the pipe (X on the ForeverWowCraft row). */
+    async forgetIdentity(): Promise<void> {
+      await deps.rpc("foreverwowcraft.forgetIdentity");
+      state.invalidate();
+    },
     /** Accept the consent dialog: the engine stores it and turns the source on. */
     async acceptConsent(): Promise<void> {
       await deps.rpc("foreverwowcraft.acceptConsent");

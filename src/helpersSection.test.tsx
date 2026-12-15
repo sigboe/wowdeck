@@ -5,7 +5,10 @@ import { act, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref
 import type { Root } from "react-dom/client";
 import { deckyUiStub } from "./deckyUiStub";
 import type { CurseForgeAuthStatus, ProviderInfo } from "./types";
-import type { TradeSkillMasterAuthStatus } from "../backend/src/api/contracts";
+import type {
+  ForeverWowCraftState,
+  TradeSkillMasterAuthStatus,
+} from "../backend/src/api/contracts";
 import { connectEngine } from "./engineLink";
 import { createFakeEngine } from "./testSupport/fakeEngine";
 
@@ -14,6 +17,7 @@ import { createFakeEngine } from "./testSupport/fakeEngine";
  * TradeSkillMaster's source row with all its behaviour (sign-in on turning
  * on, Sign out on X, the signed-out dot, Sign in and Cancel sign-in), and an
  * Options jump marks and focuses rows in it as in Addon sources.
+ * ForeverWowCraft's row there forgets its identity at the pipe on X (#477).
  */
 
 mock.module("@decky/api", () => ({
@@ -101,7 +105,23 @@ const builtIn: CurseForgeAuthStatus = {
 let engineProviders: ProviderInfo[] = [];
 const off: TradeSkillMasterAuthStatus = { state: "off", account: null };
 let engineTsm = off;
+let fwcIdentity = false;
+const fwcState = (): ForeverWowCraftState => ({
+  consented: true,
+  client: "noForever",
+  scanner: null,
+  oldScanner: null,
+  routes: null,
+  scans: null,
+  identity: fwcIdentity,
+});
 const fake = createFakeEngine({
+  "foreverwowcraft.state": fwcState,
+  "foreverwowcraft.forgetIdentity": () => {
+    const forgotten = fwcIdentity;
+    fwcIdentity = false;
+    return { forgotten };
+  },
   "providers.list": () => ({ providers: engineProviders }),
   "providers.setEnabled": ({ providerId, enabled }) => {
     engineProviders = engineProviders.map((p) => (p.id === providerId ? { ...p, enabled } : p));
@@ -132,6 +152,7 @@ const { SourcesSection } = await import("./components/settings/SourcesSection");
 const { HelpersSection } = await import("./components/settings/HelpersSection");
 const { sourcesStore } = await import("./sourcesStore");
 const { tsmStatus } = await import("./tsmReads");
+const { fwcModule } = await import("./fwcReads");
 const { resetFocusMemory, restoreFocus } = await import("./focusMemory");
 const { QAM_VIEW } = await import("./qamState");
 const { clearSourceJump, sourceJump, startSourceJump } = await import("./optionsJump");
@@ -162,6 +183,8 @@ afterAll(() => {
 });
 beforeEach(() => {
   fake.calls.length = 0;
+  fwcIdentity = false;
+  fwcModule.state.invalidate();
   opened.length = 0;
   clearSourceJump();
   resetFocusMemory(() => 0);
@@ -290,5 +313,50 @@ describe("an Options jump into Helpers", () => {
     await act(async () => root.unmount());
     expect(sourceJump()).toBeNull();
     root = createRoot(doc.getElementById("root")!);
+  });
+});
+
+describe("ForeverWowCraft's row", () => {
+  const fwc = (o: Partial<ProviderInfo> = {}) =>
+    source("ForeverWowCraft", { enabled: false, catalogSearch: false, discovers: false, ...o });
+  const fwcToggle = () =>
+    [...doc.querySelectorAll<HTMLElement>('[role="switch"]')].find((t) =>
+      t.textContent?.startsWith("ForeverWowCraft"),
+    )!;
+  const fwcRow = () => fwcToggle().closest<HTMLElement>("[data-x]") ?? fwcToggle().parentElement!;
+  const showFwc = async (provider: ProviderInfo) => {
+    await show([provider], off);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  };
+
+  test("off with an identity at the pipe keeps it, and X forgets it", async () => {
+    fwcIdentity = true;
+    await showFwc(fwc());
+    expect(fwcToggle().textContent).toContain(
+      "Your identity at ForeverWowCraft stays while off. X forgets it.",
+    );
+    expect(fwcRow().getAttribute("data-x")).toBe("Forget identity");
+    await act(async () => fwcRow().querySelector<HTMLElement>("[data-x-button]")!.click());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(fake.calls.map((c) => c.method)).toContain("foreverwowcraft.forgetIdentity");
+    expect(fwcToggle().textContent).not.toContain("X forgets it");
+    expect(fwcRow().getAttribute("data-x")).toBeNull();
+  });
+
+  test("on with an identity, X still forgets it", async () => {
+    fwcIdentity = true;
+    await showFwc(fwc({ enabled: true }));
+    expect(fwcToggle().textContent).not.toContain("X forgets it");
+    expect(fwcRow().getAttribute("data-x")).toBe("Forget identity");
+  });
+
+  test("with no identity there is nothing to forget", async () => {
+    await showFwc(fwc());
+    expect(fwcToggle().textContent).not.toContain("X forgets it");
+    expect(fwcRow().getAttribute("data-x")).toBeNull();
   });
 });
