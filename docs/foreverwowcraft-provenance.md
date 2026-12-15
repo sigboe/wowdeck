@@ -16,9 +16,11 @@ and the engine compares it with a document's `needs_helper`.
 | `backend/src/wow/fwc/savedFile.ts` | `fwchelper/scan.py` (`find_saved_variables`, `saved_db`, `_datasets`, `realm_ids`, `house_of`, `known_realms`), `fwchelper/plans.py` (`characters`) | `v1.8.12` | Reads the saved file through the engine's SavedVariables reader, which keeps every key as a string and reads a Lua list as a table keyed 1 to n. |
 | `backend/src/wow/fwc/plansLibrary.ts` | `addon/ForeverWowCraftPlans/ForeverWowCraftPlans.toc`, `fwchelper/scan.py` (`install_addon`) | `v1.8.12` | The addon service installs the folder as a library of the scanner, so its rules apply: it never replaces a folder already there, and the folder stays after the scanner goes until the player removes it. A file that is neither kept nor stubbed by the scanner is written as a comment. |
 | `backend/src/wow/fwc/scan.ts` | `fwchelper/scan.py` (`datasets`, `load_scan`, `attributed_realm`, `realm_id_of`, `kind_realm_id`), `fwchelper/pipe.py` (`scan_document`, `check_scan`, `pack`, `mark`) | `v1.8.12` | Pure functions. The document and its mark come out byte for byte as upstream's: compact JSON, keys sorted by code point, non-ASCII as is. The `helper` field reads `WoWDeck <version> (Steam Deck)`. |
-| `backend/src/wow/fwc/pipe.ts` | `fwchelper/pipe.py` (`Pipe.register`, `request`, `ask`, `send_scan`) | `v1.8.12` | One guarded function sends everything to the pipe. Another registers, and only an upload reaches it. The identity file is WoWDeck's, keyed by the pipe's address as upstream's is, and WoWDeck writes it with mode 0600. No retry, a 60 s limit, and User-Agent `WoWDeck/<version> (Steam Deck)`. A 429 on registering waits for its Retry-After, or an hour when it names none. |
+| `backend/src/wow/fwc/pipe.ts` | `fwchelper/pipe.py` (`Pipe.register`, `request`, `ask`, `send_scan`, `send_vendors`, `lists`, `unpack`) | `v1.8.12` | One guarded function sends everything to the pipe. Another registers, and only an upload reaches it. Reading the lists takes the identity an upload got and never registers; a 401 there forgets the identity, so the next upload registers anew. The identity file is WoWDeck's, keyed by the pipe's address as upstream's is, and WoWDeck writes it with mode 0600. No retry, a 60 s limit, and User-Agent `WoWDeck/<version> (Steam Deck)`. A 429 on registering waits for its Retry-After, or an hour when it names none. |
+| `backend/src/wow/fwc/sightings.ts` | `fwchelper/scan.py` (`vendors`, `trainers`, `recipes`, `colours`), `fwchelper/pipe.py` (`vendors_document`, `check_colours`, `drop_bad_colours`, `check_vendors`, `mark_vendors`) | `v1.8.12` | Pure functions. The document and its mark come out byte for byte as upstream's, Python's floats (`1.0`, `1.234e-05`) and its ASCII-only JSON for the mark included. Reads the saved file through the SavedVariables reader, so an id is a key of ASCII digits and a Lua `5.0` reads as the whole number 5. |
+| `backend/src/wow/fwc/lists.ts` | `fwchelper/pipe.py` (`check_lists`), `fwchelper/scan.py` (`write_queue`) | `v1.8.12` | Pure functions. Every name goes through the ported Lua writer. The first comment line of Queue.lua names WoWDeck. An item id must be a whole number JavaScript holds exactly, where upstream takes any integer, a JSON `true` among them. |
 | `backend/src/wow/fwc/fresh.ts` | `fwchelper/fresh.py` (`for_addon`, `fresh_text`, `not_needed`, `a_time`, `window`, `known`, `learn`) | `v1.8.12` | Pure functions. The first comment line of Fresh.lua names WoWDeck. |
-| `backend/src/wow/fwc/Sender.ts` | `fwchelper/cli.py` (`watch`, `send_once`, `_send_each`, `retry_wait`), `fwchelper/fresh.py` (`write`) | `v1.8.12` | Watches saved files instead of polling them, and serves every Forever installation. See below. |
+| `backend/src/wow/fwc/Sender.ts` | `fwchelper/cli.py` (`watch`, `send_once`, `_send_each`, `retry_wait`, `send_vendors_once`, `lists`, `daily_lists`, `fetched_at`, `note_fetched`), `fwchelper/fresh.py` (`write`) | `v1.8.12` | Watches saved files instead of polling them, and serves every Forever installation. See below. |
 | `backend/src/wow/fwc/Helper.ts` | `fwchelper/plans.py` (`refresh`, `held`, `write`, `touch`, `note_problem`, `routes_for`, `prices_for`), the watch's cadence in `fwchelper/app.py` | `v1.8.12` | Serves every Forever installation with the scanner, each with its own kept files under `foreverwowcraft/<installation>` in plugin data. Skips an installation it can't reach. Timers use the engine's clock. |
 
 The MIT notice is in `THIRD_PARTY_NOTICES.md`.
@@ -67,6 +69,23 @@ The MIT notice is in `THIRD_PARTY_NOTICES.md`.
 - The Scanner view and diagnostics show each house's last scan and a scan
   waiting to be retried. WoWDeck keeps these in `scans.json` beside the
   kept files.
+- Upstream sends the sightings of one saved file. WoWDeck sends each Forever
+  installation's own, under the one identity, and keeps each one's mark in
+  that installation's `sent.json` under upstream's `__vendors` key.
+- Upstream tries failed sightings again at its next look, ten minutes on.
+  WoWDeck waits as for a failed scan: 30 s, doubling up to 15 minutes.
+- Upstream fetches the lists when the helper starts, if a day has passed
+  since the last fetch, and its first request for them registers. WoWDeck
+  looks every ten minutes while the source is on, fetches them once a day
+  at most, and reads them only with the identity an upload got. Until the
+  first upload, it doesn't fetch them.
+- Upstream fetches the lists again at the next start when the pipe serves
+  something that isn't lists. WoWDeck counts that as the day's fetch, so it
+  asks again a day later, and leaves Queue.lua as it was.
+- WoWDeck writes the lists into every Forever installation it serves: the
+  kept Queue.lua under `foreverwowcraft/<installation>` and the Plans
+  library's. It notes when it last fetched them in
+  `foreverwowcraft/looked.json`.
 
 ## On each new helper release
 
@@ -91,9 +110,12 @@ synthetic too, in the shape of `houses.json`, `ingame.json`, `prices.json`
 and the fishing route. The fake site's host ends in `.invalid`, so no test
 can reach the project's site.
 
-The saved file in `backend/tests/fixtures/foreverwowcraft` is synthetic and
-holds `WOWDECK_FIXTURE`. `upstream-scans.json` beside it holds the documents
-and marks upstream's own code makes of it. `upstream-scans.py` regenerates
-it from a checkout of the helper at the pinned tag. The mock pipe
+The saved files in `backend/tests/fixtures/foreverwowcraft` are synthetic
+and hold `WOWDECK_FIXTURE`. `upstream-scans.json` beside them holds the
+scan documents and marks upstream's own code makes of
+`ForeverWowCraftScanner.lua`, and `upstream-sightings.json` the sightings
+document and mark it makes of `ForeverWowCraftScanner-sightings.lua`. The
+`.py` file of each name regenerates it from a checkout of the helper at the
+pinned tag. The mock pipe
 (`backend/tests/helpers/mockPipe.ts`) answers behind the fake network at a
 `.invalid` host and records every request.

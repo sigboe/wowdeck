@@ -1630,3 +1630,25 @@ answers; X forgetting the identity; turning off; and two installations,
 one unreachable. `src/fwcDestination.test.tsx` and
 `src/helpersSection.test.tsx` check the Scanner view's scans and X on the
 row.
+
+### ForeverWowCraft: sightings and scan lists (#478)
+
+Start the engine with `WOWDECK_FWC_PIPE_URL` pointed at a mock pipe that
+serves lists. Never run these rows against the project's pipe.
+
+| ID | Pri | S | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| FWC-478-1 | P1 | S | With ForeverWowCraft on and the scanner installed, open a merchant's and a trainer's window in game, `/reload`, and wait ten minutes | The mock pipe gets one sightings document naming that merchant and trainer. Ten more minutes with no new sighting send nothing |
+| FWC-478-2 | P1 | S | After the first upload, look in the Plans library (`Interface/AddOns/ForeverWowCraftPlans/Queue.lua`), `/reload`, and open the scanner's list picker | Queue.lua holds the mock's lists, and the scanner offers them in place of the lists it ships with |
+| FWC-478-3 | P2 | | Clear the mock's lists so it answers 404, then wait a day (or move the clock on) | The mock gets one request for the lists and Queue.lua stays as it was |
+
+`backend/tests/foreverwowcraft-sightings-rpc.test.ts` checks, through the
+engine's RPC handlers with a synthetic saved file, a manual clock and the
+mock pipe: the sightings document and mark byte for byte as upstream's,
+sent when the source comes on and then only when they change, at a look
+every 600 s that stops when the source goes off; nothing sent for recipe
+colours alone; bad colours dropped as upstream drops them; the backoff and
+a 429; the lists read at most once a day with the identity an upload got,
+never registering, and written into Queue.lua so they read back as the
+mock's lists with hostile names escaped; a 401 forgetting the identity; and
+a 404 or a document that isn't lists leaving Queue.lua as it was.
