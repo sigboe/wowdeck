@@ -111,11 +111,17 @@ ForeverWowCraftScanner and ForeverWowCraftPlans folders, and no other source
 can claim them. A scanner already on disk (installed by hand, copied from
 another computer, or installed from another source) becomes the source's
 with no download, when its folder name and `.toc` title are the scanner's.
-While the source is on, WoWDeck looks at the project's site on the site's
-own schedule (every 10 minutes unless the site says otherwise) and writes
-the routes and prices of the player's auction houses into the Plans
-library. Turning the source off stops the looks and leaves the Plans library
-as it is.
+While the source is on, WoWDeck does the project's helper's work. It looks
+at the project's site on the site's own schedule (every 10 minutes unless
+the site says otherwise) and writes the routes and prices of the player's
+auction houses into the Plans library. After the player saves in game, it
+sends the auction scans the scanner saved to the project's pipe, and every
+10 minutes it sends the sightings (merchants, trainers, recipe scrolls and
+recipe colours) when they changed. It records each house's freshness from
+the pipe's answers, and once a day it fetches the lists of items to scan.
+Both go into the Plans library. Turning the source off stops the looks, the
+scans, the sightings and the lists at once, and leaves the Plans library as
+it is.
 _Avoid_: FWC (in UI text), the helper (the project's own desktop app)
 
 **Plans library**:
@@ -146,9 +152,12 @@ Install: WoWDeck backs up WTF, installs the scanner, carries each
 account's saved scans to the new name and removes the old folder. Below the
 scanner it lists each auction house whose routes WoWDeck fetched and when,
 when it last looked, and the last problem: the site couldn't be reached, its
-routes need a newer WoWDeck, or it sent something WoWDeck couldn't use. The
-last routes stay in the game through any problem, and nothing else (no
-toast, no dot) tells the player about it. For an
+routes need a newer WoWDeck, or it sent something WoWDeck couldn't use. Then
+it lists each auction house whose scan WoWDeck last sent, when, and what came
+of it (taken, not needed because the house was scanned recently, or not
+taken), and a scan waiting to be retried, with why it waits. The last routes
+stay in the game through any problem, and nothing else (no toast, no dot)
+tells the player about a problem or a waiting scan. For an
 installation that isn't Forever it says the scanner is for World of
 Warcraft: Forever; with no Forever installation at all it says there is
 none.
