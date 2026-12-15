@@ -88,6 +88,10 @@ let state: ForeverWowCraftState | Error = {
   identity: false,
 };
 let operation: AddonOperation["operation"]["status"] = "installed";
+/** The failed operation's code, when the engine gives one. */
+let operationCode: string | undefined;
+/** The install call refused outright, as the engine refuses a call. */
+let installRefusal: ReturnType<typeof engineFailure> | undefined;
 let holdState: Promise<void> | undefined;
 const fake = createFakeEngine({
   "foreverwowcraft.state": () => {
@@ -96,13 +100,26 @@ const fake = createFakeEngine({
       ? engineFailure("internal_error", answer.message)
       : (holdState ?? Promise.resolve()).then(() => answer);
   },
-  "addons.install": () => ({
-    addon: scanner(),
-    operation: { operationId: "1", addonId: "scanner-1", status: operation, error: null },
-  }),
+  "addons.install": () =>
+    installRefusal ?? {
+      addon: scanner(),
+      operation: {
+        operationId: "1",
+        addonId: "scanner-1",
+        status: operation,
+        error: null,
+        ...(operationCode ? { errorCode: operationCode } : {}),
+      },
+    },
   "addons.update": () => ({
     addon: scanner({ version: "1.8.12" }),
-    operation: { operationId: "2", addonId: "scanner-1", status: operation, error: null },
+    operation: {
+      operationId: "2",
+      addonId: "scanner-1",
+      status: operation,
+      error: null,
+      ...(operationCode ? { errorCode: operationCode } : {}),
+    },
   }),
   "foreverwowcraft.replaceOldScanner": () =>
     replaceRefusal ?? { backupFileName: "WTF-backup.zip", carried: 2 },
@@ -136,6 +153,8 @@ afterAll(() => {
 beforeEach(() => {
   fake.calls.length = 0;
   operation = "installed";
+  operationCode = undefined;
+  installRefusal = undefined;
   modal = undefined;
   replaceRefusal = undefined;
   fwcModule.state.invalidate();
@@ -207,6 +226,12 @@ describe("the Scanner view", () => {
     await show("forever", new Error("boom"));
     expect(text()).toContain("Couldn't read the scanner's state");
     expect(text()).not.toContain("Not installed");
+  });
+
+  test("a failed read says why, in plain words", async () => {
+    await show("forever", new Error("ENOSPC: no space left on device"));
+    expect(text()).toContain("Couldn't read the scanner's state. Not enough free space");
+    expect(text()).not.toContain("ENOSPC");
   });
 
   test("not installed: says so, and Install installs it from ForeverWowCraft into the active installation", async () => {
@@ -288,6 +313,43 @@ describe("the Scanner view", () => {
     await act(async () => button("Install")!.click());
     await act(settle);
     expect(text()).toContain("Couldn't install the scanner. Try again.");
+  });
+
+  test("a download that doesn't match what was published says so, and that nothing changed", async () => {
+    operation = "failed";
+    operationCode = "digest_mismatch";
+    await show("forever", {
+      consented: true,
+      client: "forever",
+      scanner: scanner({ updateAvailable: true, availableVersion: "1.8.12" }),
+      oldScanner: null,
+      routes: null,
+      scans: null,
+      identity: false,
+    });
+    await act(async () => button("Update")!.click());
+    await act(settle);
+    expect(text()).toContain(
+      "Couldn't update the scanner. The download didn't match the file ForeverWowCraft published, so nothing changed. Try again later.",
+    );
+    expect(text()).not.toContain("Couldn't update the scanner. Try again.");
+  });
+
+  test("an install the engine refuses says why, in plain words", async () => {
+    installRefusal = engineFailure("internal_error", "EACCES: permission denied, open '/x'");
+    await show("forever", {
+      consented: true,
+      client: "forever",
+      scanner: null,
+      oldScanner: null,
+      routes: null,
+      scans: null,
+      identity: false,
+    });
+    await act(async () => button("Install")!.click());
+    await act(settle);
+    expect(text()).toContain("Couldn't install the scanner. No permission to change those files");
+    expect(text()).not.toContain("EACCES");
   });
 
   test("another client's installation: the scanner is for Forever, with nothing to install", async () => {

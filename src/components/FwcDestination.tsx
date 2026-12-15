@@ -3,7 +3,7 @@ import { ButtonItem, ConfirmModal, Field, PanelSectionRow, showModal } from "@de
 import type { Addon } from "../types";
 import { engine } from "../engineLink";
 import { addonSession } from "../session";
-import { backendErrorMessage, errorText } from "../errors";
+import { errorText } from "../errors";
 import { descriptionStyle } from "../steamTheme";
 import { fwcModule, fwcScannerWork, useFwcState } from "../fwcReads";
 import { browseFocusView, holdBrowseSessionForModal } from "../browseSessionState";
@@ -66,6 +66,17 @@ function confirmReplace(installationId: string): void {
       },
     },
   );
+}
+
+/** A failed install or update's code (OperationResult.errorCode), as the player reads why. */
+const FAILURE_TEXT: Record<string, string> = {
+  digest_mismatch:
+    "The download didn't match the file ForeverWowCraft published, so nothing changed. Try again later.",
+};
+
+/** "Couldn't install the scanner. <why>" (C01); "Try again." when there's no why. */
+export function scannerFailure(verb: "install" | "update", why = "Try again."): string {
+  return `Couldn't ${verb} the scanner. ${why}`;
 }
 
 /** The scanner row's description: its version, and a waiting update. */
@@ -296,6 +307,7 @@ function Scanner({ installationId }: { installationId: string | null }) {
   const old = data.oldScanner;
   // With the old name on disk, Replace installs the scanner: Install would leave two running.
   const action = !scanner ? (old ? null : "Install") : scanner.updateAvailable ? "Update" : null;
+  const verb = scanner ? "update" : "install";
   const run = () => {
     work.patch({ busy: true, error: undefined });
     // The addon session owns an install it didn't start: switching waits for
@@ -312,14 +324,11 @@ function Scanner({ installationId }: { installationId: string | null }) {
       )
       .then(({ operation }) => {
         if (operation.status === "failed") {
-          work.patch({
-            error: `Couldn't ${scanner ? "update" : "install"} the scanner. Try again.`,
-          });
+          work.patch({ error: scannerFailure(verb, FAILURE_TEXT[operation.errorCode ?? ""]) });
         }
       })
       .catch((e) => {
-        backendErrorMessage(e);
-        work.patch({ error: `Couldn't ${scanner ? "update" : "install"} the scanner. Try again.` });
+        work.patch({ error: scannerFailure(verb, errorText(e)) });
       })
       .finally(() => {
         work.patch({ busy: false });

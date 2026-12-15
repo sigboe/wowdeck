@@ -1,6 +1,6 @@
 import type { Rpc } from "./services/envelope";
 import { sourcesStore } from "./sourcesStore";
-import { backendErrorMessage } from "./errors";
+import { errorText } from "./errors";
 import { systemClock, type Clock } from "./clock";
 import { engine } from "./engineLink";
 import { createKeyedResource } from "./keyedResource";
@@ -23,10 +23,7 @@ export function createFwcModule(deps: {
   const state = createKeyedResource<ForeverWowCraftState>({
     read: (installationId) =>
       deps.rpc("foreverwowcraft.state", installationId ? { installationId } : {}),
-    errorText: (e) => {
-      backendErrorMessage(e);
-      return "Couldn't read the scanner's state";
-    },
+    errorText: (e) => `Couldn't read the scanner's state. ${errorText(e)}`,
     clock: deps.clock,
   });
   return {
