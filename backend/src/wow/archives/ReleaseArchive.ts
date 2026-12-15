@@ -56,7 +56,10 @@ export class ReleaseArchives {
     try {
       const hash = await archive.hash();
       if (hash !== expectedSha256) {
-        console.error(`[archives] ${provider.name} download digest mismatch: expected ${expectedSha256}, got ${hash}`);
+        // Structured, and never the download's URL.
+        console.error(
+          JSON.stringify({ component: "archives", download: "digest mismatch", provider: provider.name, expected: expectedSha256, got: hash }),
+        );
         throw new DigestMismatchError(provider.name);
       }
       return archive;
