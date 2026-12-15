@@ -144,6 +144,8 @@ export function fwcFixture({
     broken: new Set<string>(),
     /** Every url asked for. */
     requests: [] as string[],
+    /** Every request to GitHub (API and downloads): its url and the headers it carried. */
+    sent: [] as { url: string; headers: Record<string, string> }[],
   };
   /** The ForeverWowCraft site's documents, by path under it ("data/houses.json"). */
   const served = new Map<string, Served>();
@@ -156,14 +158,16 @@ export function fwcFixture({
       if (!url.startsWith(`${PIPE}/`)) throw new Error(`unexpected ${method} ${url}`);
       return pipe.send(method, url, options);
     },
-    getJson: async <T>(url: string): Promise<T> => {
+    getJson: async <T>(url: string, options: RequestOptions = {}): Promise<T> => {
       site.requests.push(url);
+      site.sent.push({ url, headers: options.headers ?? {} });
       if (url === API) return REPO as T;
       if (url.startsWith(`${API}/releases`)) return site.releases as T;
       throw new Error(`unexpected GET ${url}`);
     },
-    getText: async (url: string): Promise<string> => {
+    getText: async (url: string, options: RequestOptions = {}): Promise<string> => {
       site.requests.push(url);
+      site.sent.push({ url, headers: options.headers ?? {} });
       throw new Error(`unexpected GET ${url}`);
     },
     getBytes: async (url: string, options: RequestOptions = {}): Promise<Uint8Array> => {
@@ -177,8 +181,9 @@ export function fwcFixture({
       if (options.maxBytes !== undefined && bytes.length > options.maxBytes) throw new NetworkError("too large", undefined, url);
       return bytes;
     },
-    downloadToFile: async (url: string, dest: string) => {
+    downloadToFile: async (url: string, dest: string, options: RequestOptions = {}) => {
       site.requests.push(url);
+      site.sent.push({ url, headers: options.headers ?? {} });
       const bytes = site.broken.has(url) ? enc("not a zip") : ARCHIVES.get(url);
       if (!bytes) throw new Error(`unexpected download ${url}`);
       writeFileSync(dest, bytes);
@@ -194,7 +199,7 @@ export function fwcFixture({
   const registry = new ProviderRegistry();
   registry.register(new GitHubProvider(network));
   registry.register(
-    new ForeverWowCraftProvider(network, () => undefined, () => store.settings.foreverWowCraftConsentAt !== null, plansLibrary),
+    new ForeverWowCraftProvider(network, () => undefined, () => store.settings.foreverWowCraftConsentAt !== null, USER_AGENT, plansLibrary),
   );
   registry.register(new FileProvider());
   registry.attachStore(store);

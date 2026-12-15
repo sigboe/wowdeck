@@ -110,7 +110,7 @@ export const scenarios: ProviderScenario[] = [
     // asked directly, this source answers only for its own repository.
     fixture: "github/foreverwowcraft",
     make: (network, { githubToken }) =>
-      new ForeverWowCraftProvider(network, () => githubToken, () => true),
+      new ForeverWowCraftProvider(network, () => githubToken, () => true, "WoWDeck/0.0.0 (Steam Deck)"),
     capabilities: ["urlImport", "getById", "getAll", "description", "changelog"],
     query: "https://github.com/ForeverWowCraft/ForeverWowCraft-Helper",
     addonId: "ForeverWowCraft/ForeverWowCraft-Helper",

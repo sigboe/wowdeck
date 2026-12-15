@@ -25,7 +25,7 @@ import type { AddonSearchResult, AddonSearchResultFile, WowInstallation } from "
 import { AddonChannelType, WowClientType, type AddonProviderType } from "../../types";
 import type { NetworkClient } from "../../net/network";
 import { NetworkError } from "../../net/network";
-import { AddonProvider, type GetAllResult } from "../addon-provider";
+import { AddonProvider, type DownloadAuth, type GetAllResult } from "../addon-provider";
 import { ProviderError } from "../../errors";
 import { getClientTypeLabel } from "../../utils/gametype";
 import { CHANGELOG_ENTRY_COUNT, composeChangelog } from "../changelog";
@@ -248,8 +248,24 @@ export class GitHubProvider extends AddonProvider {
     private tokenProvider: () => string | undefined = () => undefined,
     /** Which asset of a release installs: the flavor rule, unless a subclass's source fixes its own. */
     private pickAsset: ReleaseAssetPicker = pickAssetForRelease,
+    /**
+     * The User-Agent every request and download of this source names, for a
+     * subclass whose source must name itself (ForeverWowCraft); the
+     * network's own when omitted, as for every other GitHub addon.
+     */
+    private userAgent?: string,
   ) {
     super();
+  }
+
+  /** The User-Agent header this source names, or none (the network's own). */
+  private named(): Record<string, string> {
+    return this.userAgent ? { "User-Agent": this.userAgent } : {};
+  }
+
+  /** A download carries only the source's User-Agent, never the token (see authHeaders). */
+  override getDownloadAuth(): Promise<DownloadAuth | undefined> {
+    return Promise.resolve(this.userAgent ? { headers: this.named() } : undefined);
   }
 
   isValidAddonId(addonId: string): boolean {
@@ -263,7 +279,7 @@ export class GitHubProvider extends AddonProvider {
    * does extend its token to downloads via the authenticated asset API
    * endpoint, which is exactly the endpoint whose Accept-header handling
    * caused its still-open JSON-as-zip corruption bugs. getDownloadAuth()
-   * stays unconditionally undefined regardless of token state, so a
+   * never carries the token, whatever the token state, so a
    * private repo's metadata may resolve while its actual download still
    * fails with a plain, honest error — never a silently wrong/corrupt one.
    */
@@ -281,7 +297,7 @@ export class GitHubProvider extends AddonProvider {
   override async testApiKey(apiKey: string): Promise<{ ok: boolean; httpStatus: number | null; message: string }> {
     try {
       await this.network.getJson(`${API_BASE}/rate_limit`, {
-        headers: { ...GH_HEADERS, Authorization: `Bearer ${apiKey.trim()}` },
+        headers: { ...GH_HEADERS, ...this.named(), Authorization: `Bearer ${apiKey.trim()}` },
       });
       return { ok: true, httpStatus: 200, message: "Token accepted by GitHub." };
     } catch (err) {
@@ -326,7 +342,7 @@ export class GitHubProvider extends AddonProvider {
     }
     try {
       return await this.network.getText(`${API_BASE}/repos/${parsed.owner}/${parsed.repo}/readme`, {
-        headers: { Accept: "application/vnd.github.raw+json", ...this.authHeaders() },
+        headers: { Accept: "application/vnd.github.raw+json", ...this.named(), ...this.authHeaders() },
       });
     } catch (err) {
       if (err instanceof NetworkError && err.status === 404) {
@@ -428,7 +444,7 @@ export class GitHubProvider extends AddonProvider {
   private async fetchRepo(owner: string, repo: string): Promise<GhRepo | undefined> {
     try {
       return await this.network.getJson<GhRepo>(`${API_BASE}/repos/${owner}/${repo}`, {
-        headers: { ...GH_HEADERS, ...this.authHeaders() },
+        headers: { ...GH_HEADERS, ...this.named(), ...this.authHeaders() },
       });
     } catch (err) {
       if (err instanceof NetworkError && err.status === 404) {
@@ -441,7 +457,7 @@ export class GitHubProvider extends AddonProvider {
   private async fetchReleases(owner: string, repo: string): Promise<GhRelease[]> {
     try {
       return await this.network.getJson<GhRelease[]>(`${API_BASE}/repos/${owner}/${repo}/releases`, {
-        headers: { ...GH_HEADERS, ...this.authHeaders() },
+        headers: { ...GH_HEADERS, ...this.named(), ...this.authHeaders() },
         query: { per_page: "30" },
       });
     } catch (err) {
@@ -468,7 +484,8 @@ export class GitHubProvider extends AddonProvider {
       return undefined;
     }
     try {
-      const text = await this.network.getText(asset.browser_download_url);
+      // No token here; only the source's User-Agent, when it names one.
+      const text = await this.network.getText(asset.browser_download_url, this.userAgent ? { headers: this.named() } : undefined);
       const parsed = JSON.parse(text) as GhReleaseJson;
       return Array.isArray(parsed?.releases) ? parsed : undefined;
     } catch {

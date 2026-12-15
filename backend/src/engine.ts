@@ -237,8 +237,10 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   // WoWDeck's kept ForeverWowCraft files, per installation: the Plans library is made from them.
   const fwcRoot = join(dataDir, "foreverwowcraft");
   const plansLibrary = new PlansLibrary(fwcRoot, () => installationService.list());
+  // What WoWDeck names itself to ForeverWowCraft's pipe and site and to GitHub for its scanner.
+  const fwcUserAgent = `WoWDeck/${config.pluginVersion ?? backendVersion} (Steam Deck)`;
   registry.register(
-    new ForeverWowCraftProvider(network, githubToken, () => store.settings.foreverWowCraftConsentAt !== null, plansLibrary),
+    new ForeverWowCraftProvider(network, githubToken, () => store.settings.foreverWowCraftConsentAt !== null, fwcUserAgent, plansLibrary),
   );
   registry.register(new WowInterfaceProvider(network));
   registry.register(new ZipProvider());
@@ -295,7 +297,6 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   );
   const tsmData = new TradeSkillMasterData(tsmAuth, tsmProvider, installationService, dataDir, (change) => server.emit("tradeskillmaster.changed", change));
   // ForeverWowCraft's helper part: the routes, while the source is on (GLOSSARY: Plans library).
-  const fwcUserAgent = `WoWDeck/${config.pluginVersion ?? backendVersion} (Steam Deck)`;
   const fwcSending = `WoWDeck ${config.pluginVersion ?? backendVersion} (Steam Deck)`;
   const fwcOn = () => !!registry.usable(PROVIDER_ID.ForeverWowCraft);
   const fwcHelper = new ForeverWowCraftHelper({

@@ -10,7 +10,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { zipSync } from "fflate";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanUpFixtures, fwcFixture } from "./helpers/fwc";
+import { cleanUpFixtures, fwcFixture, USER_AGENT } from "./helpers/fwc";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const fixture = fwcFixture;
@@ -66,6 +66,22 @@ describe("the scanner, from GitHub releases", () => {
       version: "1.8.11",
       updateAvailable: false,
     });
+  });
+
+  test("every request to GitHub for the scanner names WoWDeck, and other GitHub addons' requests don't", async () => {
+    const f = fixture();
+    await f.call("foreverwowcraft.acceptConsent");
+    await f.installScanner(f.forever);
+    const scanner = f.site.sent.splice(0);
+    // The release pages and the scanner's download.
+    expect(scanner.map((r) => r.url)).toContain(f.urlOf("v1.8.11"));
+    expect(scanner.some((r) => r.url.startsWith("https://api.github.com"))).toBe(true);
+    for (const request of scanner) expect(request.headers["User-Agent"]).toBe(USER_AGENT);
+
+    // The same repository as a plain GitHub addon (Install from URL): the network's own User-Agent.
+    await f.call("addons.resolveUrlImport", { installationId: f.forever.id, url: "ForeverWowCraft/ForeverWowCraft-Helper" });
+    expect(f.site.sent.length).toBeGreaterThan(0);
+    for (const request of f.site.sent) expect(request.headers["User-Agent"]).toBeUndefined();
   });
 
   test("a newer release shows as an update in the Scanner view and in My Addons, and updates", async () => {

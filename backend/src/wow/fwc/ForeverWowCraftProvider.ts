@@ -4,8 +4,9 @@
  * whose releases carry the helper application and the scanner addon side by
  * side. It takes only the scanner's asset, answers only for the Forever
  * client, and is never searched or listed: the ForeverWowCraft destination
- * offers the scanner. Release reading, the token, rate limits, the digest
- * check and the install transaction stay the shared GitHub code.
+ * offers the scanner. Its requests name WoWDeck in their User-Agent. Release
+ * reading, the token, rate limits, the digest check and the install
+ * transaction stay the shared GitHub code.
  */
 import { FWC_SCANNER_ID, PROVIDER_ID } from "../../api/providers";
 import { ValidationError } from "../errors";
@@ -57,10 +58,12 @@ export class ForeverWowCraftProvider extends GitHubProvider {
     tokenProvider: () => string | undefined,
     /** Whether the player accepted the consent dialog (settings foreverWowCraftConsentAt). */
     private consented: () => boolean,
+    /** "WoWDeck/<plugin version> (Steam Deck)": on every request to GitHub, as on the pipe's and the site's. */
+    userAgent: string,
     /** The Plans library the scanner requires; without it the scanner lists none. */
     private plansLibrary?: PlansLibrary,
   ) {
-    super(network, tokenProvider, pickScannerAsset);
+    super(network, tokenProvider, pickScannerAsset, userAgent);
   }
 
   /** On needs consent: foreverwowcraft.acceptConsent stores it first. */
