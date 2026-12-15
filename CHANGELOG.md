@@ -6,9 +6,11 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-15
+
 ### Fixed
 
-- Battle.net now shows a World of Warcraft: Forever that Install WoW downloaded as installed, instead of asking you to install it again.
+- Battle.net now shows Play, not Install, for a World of Warcraft: Forever that Install WoW downloaded.
 
 ## [1.5.1] - 2026-12-15
 
@@ -269,7 +271,8 @@ First release.
 - Back up and restore your WoW settings.
 - Import and export addon lists that WowUp understands.
 
-[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.5.2...HEAD
+[1.5.2]: https://github.com/sigboe/wowdeck/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/sigboe/wowdeck/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/sigboe/wowdeck/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/sigboe/wowdeck/compare/v1.3.0...v1.4.0
