@@ -25,11 +25,16 @@ import type { Diagnostics } from "./types";
  * source/status-only (see CurseForgeAuthStatus and contracts.ts's own
  * doc comments), never a key or token value, a prefix/suffix of one, or
  * any encoded/hashed form of one.
+ *
+ * `foreverWowCraft` is the source's on/off state and each Forever
+ * installation's routes: house names, times and the last problem's kind,
+ * never an address, a token or a saved file's content.
  */
 export function diagnosticsText(diagnostics: Diagnostics): string {
   return JSON.stringify(
     {
       tradeSkillMaster: diagnostics.tradeSkillMaster,
+      foreverWowCraft: diagnostics.foreverWowCraft,
       backendVersion: diagnostics.backendVersion,
       deckyVersion: diagnostics.deckyVersion,
       pluginVersion: diagnostics.pluginVersion,

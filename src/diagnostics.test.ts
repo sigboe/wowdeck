@@ -208,4 +208,30 @@ describe("diagnosticsText", () => {
     );
     expect(text).not.toContain(SECRET);
   });
+
+  test("carries ForeverWowCraft's routes: on or off, and each Forever installation's houses, last look and problem", () => {
+    const foreverWowCraft = {
+      enabled: true,
+      installations: [
+        {
+          installationId: "forever",
+          routes: {
+            lookedAt: 1796000000000,
+            houses: [
+              {
+                key: "eupve--alliance",
+                realm: "EU PvE",
+                faction: "Alliance",
+                fetchedAt: 1795990000000,
+                generated: 1795980000000,
+              },
+            ],
+            problem: { kind: "reach" as const, at: 1796000000000 },
+          },
+        },
+      ],
+    };
+    const parsed = JSON.parse(diagnosticsText(makeDiagnostics({ foreverWowCraft })));
+    expect(parsed.foreverWowCraft).toEqual(foreverWowCraft);
+  });
 });

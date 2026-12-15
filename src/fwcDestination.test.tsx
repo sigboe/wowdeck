@@ -1,11 +1,24 @@
 /// <reference types="bun-types" />
-import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { JSDOM } from "jsdom";
 import { act, type ReactElement } from "react";
 import type { Root } from "react-dom/client";
 import { deckyUiStub } from "./deckyUiStub";
 import type { Addon } from "./types";
-import type { AddonOperation, ForeverWowCraftState } from "../backend/src/api/contracts";
+import type {
+  AddonOperation,
+  ForeverWowCraftRoutes,
+  ForeverWowCraftState,
+} from "../backend/src/api/contracts";
 import { connectEngine } from "./engineLink";
 import { createFakeEngine, engineFailure, settle } from "./testSupport/fakeEngine";
 import { BROWSE_TABS } from "./browseSessionState";
@@ -342,5 +355,95 @@ describe("the offer to replace the scanner's old name", () => {
       "Couldn't replace ForeverCraftScanner. Close World of Warcraft first.",
     );
     expect(button("Replace")).not.toBeNull();
+  });
+});
+
+describe("the routes in the Scanner view", () => {
+  const NOW = Date.UTC(2026, 11, 15, 12);
+  const MIN = 60_000;
+  beforeEach(() => setSystemTime(new Date(NOW)));
+  afterEach(() => setSystemTime());
+  const withRoutes = (routes: ForeverWowCraftRoutes): ForeverWowCraftState => ({
+    consented: true,
+    client: "forever",
+    scanner: scanner(),
+    oldScanner: null,
+    routes,
+  });
+
+  test("each house with when its routes were fetched, and when WoWDeck last looked", async () => {
+    await show(
+      "forever",
+      withRoutes({
+        lookedAt: NOW - 5 * MIN,
+        houses: [
+          {
+            key: "eupve--alliance",
+            realm: "EU PvE",
+            faction: "Alliance",
+            fetchedAt: NOW - 120 * MIN,
+            generated: NOW - 150 * MIN,
+          },
+          {
+            key: "uspvp--horde",
+            realm: "US PvP",
+            faction: "Horde",
+            fetchedAt: NOW - 5 * MIN,
+            generated: NOW - 20 * MIN,
+          },
+        ],
+        problem: null,
+      }),
+    );
+    expect(text()).toContain("RoutesLooked for new routes 5 minutes ago");
+    expect(text()).toContain("EU PvE AllianceFetched 2 hours ago");
+    expect(text()).toContain("US PvP HordeFetched 5 minutes ago");
+  });
+
+  test("before the first look, says none are fetched yet", async () => {
+    await show("forever", withRoutes({ lookedAt: null, houses: [], problem: null }));
+    expect(text()).toContain("RoutesNot fetched yet");
+  });
+
+  test("a look that found no house of the player's says so", async () => {
+    await show("forever", withRoutes({ lookedAt: NOW - MIN, houses: [], problem: null }));
+    expect(text()).toContain("None of your auction houses has routes yet");
+  });
+
+  const problems: [ForeverWowCraftRoutes["problem"] & object, string][] = [
+    [{ kind: "reach", at: NOW - 10 * MIN }, "Couldn't reach ForeverWowCraft's site"],
+    [{ kind: "update", at: NOW - 10 * MIN }, "ForeverWowCraft's routes need a newer WoWDeck"],
+    [{ kind: "unusable", at: NOW - 10 * MIN }, "Couldn't use what ForeverWowCraft's site sent"],
+  ];
+  for (const [problem, label] of problems) {
+    test(`the last problem, ${problem.kind}, shows with the routes that stay`, async () => {
+      await show(
+        "forever",
+        withRoutes({
+          lookedAt: NOW - 60 * MIN,
+          houses: [
+            {
+              key: "eupve--alliance",
+              realm: "EU PvE",
+              faction: "Alliance",
+              fetchedAt: NOW - 60 * MIN,
+              generated: null,
+            },
+          ],
+          problem,
+        }),
+      );
+      expect(text()).toContain(label);
+      expect(text()).toContain("10 minutes ago. Your last routes stay in the game.");
+      expect(text()).toContain("EU PvE AllianceFetched 1 hour ago");
+    });
+  }
+
+  test("no routes row before the scanner is installed", async () => {
+    await show("forever", {
+      ...withRoutes({ lookedAt: null, houses: [], problem: null }),
+      scanner: null,
+    });
+    expect(text()).not.toContain("Routes");
   });
 });

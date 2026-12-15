@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ButtonItem, ConfirmModal, Field, PanelSectionRow, showModal } from "@decky/ui";
 import type { Addon } from "../types";
 import { engine } from "../engineLink";
@@ -11,6 +11,11 @@ import { requestFocus } from "../focusMemory";
 import { openPanel } from "../openPanel";
 import { FocusSlot } from "./FocusSlot";
 import { FWC_SCANNER_ID, PROVIDER_ID } from "../../backend/src/api/providers";
+import type {
+  ForeverWowCraftProblem,
+  ForeverWowCraftRoutes,
+} from "../../backend/src/api/contracts";
+import { formatWhen } from "../text";
 
 /** The scanner's folder before it was renamed on 29 Sep 2026. */
 const OLD_SCANNER = "ForeverCraftScanner";
@@ -72,10 +77,83 @@ export function scannerDescription(scanner: Addon | null): string {
     : version;
 }
 
+/** What went wrong in the last look for routes, as the player reads it. */
+const PROBLEM_TEXT: Record<ForeverWowCraftProblem, string> = {
+  reach: "Couldn't reach ForeverWowCraft's site",
+  update: "ForeverWowCraft's routes need a newer WoWDeck",
+  unusable: "Couldn't use what ForeverWowCraft's site sent",
+};
+
+/** The Routes row's description: when WoWDeck last looked, or why there are none. */
+export function routesSummary(routes: ForeverWowCraftRoutes, now: number): string {
+  if (routes.lookedAt === null) {
+    return routes.houses.length ? "Kept from before" : "Not fetched yet";
+  }
+  return routes.houses.length
+    ? `Looked for new routes ${formatWhen(routes.lookedAt, now)}`
+    : "None of your auction houses has routes yet";
+}
+
+/**
+ * The routes WoWDeck fetched into the Plans library: when it last looked,
+ * each auction house with when its routes were fetched, and the last
+ * problem, shown here only (no toast, no dot).
+ */
+function Routes({ routes }: { routes: ForeverWowCraftRoutes }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <>
+      <PanelSectionRow>
+        <Field
+          focusable
+          label="Routes"
+          description={<span style={descriptionStyle}>{routesSummary(routes, now)}</span>}
+        />
+      </PanelSectionRow>
+      {routes.houses.map((house) => (
+        <PanelSectionRow key={house.key}>
+          <Field
+            focusable
+            label={`${house.realm} ${house.faction}`}
+            description={
+              <span style={descriptionStyle}>
+                {house.fetchedAt === null
+                  ? "Fetched"
+                  : `Fetched ${formatWhen(house.fetchedAt, now)}`}
+              </span>
+            }
+          />
+        </PanelSectionRow>
+      ))}
+      {routes.problem && (
+        <PanelSectionRow>
+          <Field
+            focusable
+            label={PROBLEM_TEXT[routes.problem.kind]}
+            description={
+              <span style={descriptionStyle}>
+                {`${formatWhen(routes.problem.at, now).replace(/^./, (c) => c.toUpperCase())}. Your last routes stay in the game.`}
+                {routes.problem.kind === "update"
+                  ? " Update WoWDeck to get new ones."
+                  : " WoWDeck tries again on its own."}
+              </span>
+            }
+          />
+        </PanelSectionRow>
+      )}
+    </>
+  );
+}
+
 /**
  * The Scanner view: whether the ForeverWowCraftScanner addon is installed in
  * the active installation, its version and a waiting update, with install
- * or update. A non-Forever installation, or none at all, says so.
+ * or update, then the routes WoWDeck fetched for it. A non-Forever
+ * installation, or none at all, says so.
  */
 function Scanner({ installationId }: { installationId: string | null }) {
   const { data, error } = useFwcState(installationId);
@@ -201,6 +279,7 @@ function Scanner({ installationId }: { installationId: string | null }) {
           <Field focusable label={workError} />
         </PanelSectionRow>
       )}
+      {scanner && data.routes && <Routes routes={data.routes} />}
     </>
   );
 }
