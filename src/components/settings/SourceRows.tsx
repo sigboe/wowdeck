@@ -19,7 +19,11 @@ import { sourcesStore } from "../../sourcesStore";
 import { startTsmSignIn } from "../../tsmSignIn";
 import { openPanel } from "../../openPanel";
 import { tsmModule, useTsmStatus } from "../../tsmReads";
-import { turnOnForeverWowCraft } from "./ForeverWowCraftConsentModal";
+import {
+  FWC_PRIVACY_LABEL,
+  openFwcPrivacyPage,
+  turnOnForeverWowCraft,
+} from "./ForeverWowCraftConsentModal";
 import { fwcModule } from "../../fwcReads";
 import { useResource } from "../../useResource";
 
@@ -49,8 +53,8 @@ interface Props {
  * TradeSkillMaster's toggle signs in when turned on with no account, X signs
  * out, and Sign in / Cancel sign-in buttons follow the account's state.
  * ForeverWowCraft's toggle opens its consent dialog when turned on before
- * the player has agreed, and X forgets its identity at the pipe while it
- * has one.
+ * the player has agreed, Y opens the project's privacy policy, and X
+ * forgets its identity at the pipe while it has one.
  *
  * The Options jump (optionsJump.ts) marks the rows it navigated for; they
  * blink until the jump is used, focus moves on, or the section leaves.
@@ -98,16 +102,21 @@ export function SourceRows({
                           .catch((e) => toastError("Couldn't sign out of TradeSkillMaster", e));
                       },
                     }
-                  : fwcIdentity
+                  : p.id === PROVIDER_ID.ForeverWowCraft
                     ? {
-                        onSecondaryActionDescription: "Forget identity",
-                        onSecondaryButton: () => {
-                          void fwcModule
-                            .forgetIdentity()
-                            .catch((e) =>
-                              toastError("Couldn't forget the ForeverWowCraft identity", e),
-                            );
-                        },
+                        // The project's policy, open again after consent; Y as in the dialog.
+                        onOptionsButton: () => openFwcPrivacyPage(),
+                        onOptionsActionDescription: FWC_PRIVACY_LABEL,
+                        ...(fwcIdentity && {
+                          onSecondaryActionDescription: "Forget identity",
+                          onSecondaryButton: () => {
+                            void fwcModule
+                              .forgetIdentity()
+                              .catch((e) =>
+                                toastError("Couldn't forget the ForeverWowCraft identity", e),
+                              );
+                          },
+                        }),
                       }
                     : undefined
             }

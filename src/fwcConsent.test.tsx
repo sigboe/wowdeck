@@ -13,8 +13,9 @@ import { createFakeEngine } from "./testSupport/fakeEngine";
  * ForeverWowCraft's row in Options' Helpers section and its consent dialog
  * (#474): off by default; turning it on before consent opens the dialog,
  * whose Accept turns it on and whose Cancel or B leaves it off; once agreed,
- * off and on again asks nothing. Y opens the privacy page from anywhere in
- * the dialog, named in the bottom bar.
+ * off and on again asks nothing. The dialog's body is text with no focus
+ * stops; Y opens ForeverWowCraft's privacy policy from its footer and from
+ * the row, named in the bottom bar.
  */
 
 mock.module("@decky/api", () => ({
@@ -50,7 +51,12 @@ mock.module("@decky/ui", () => ({
       {children}
     </div>
   ),
-  Focusable: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Focusable: ({ children, ...legend }: Legend & { children: ReactNode }) => (
+    <div>
+      {children}
+      {yHandle(legend)}
+    </div>
+  ),
   Field: ({
     label,
     description,
@@ -172,7 +178,8 @@ env.IS_REACT_ACT_ENVIRONMENT = true;
 const { createRoot } = await import("react-dom/client");
 const { HelpersSection } = await import("./components/settings/HelpersSection");
 const { sourcesStore } = await import("./sourcesStore");
-const { FWC_PRIVACY_URL } = await import("./components/settings/ForeverWowCraftConsentModal");
+const { FWC_PRIVACY_LABEL, FWC_PRIVACY_URL } =
+  await import("./components/settings/ForeverWowCraftConsentModal");
 
 function Helpers() {
   const { providers } = useSyncExternalStore(sourcesStore.subscribe, sourcesStore.get);
@@ -258,6 +265,18 @@ describe("ForeverWowCraft's row in Helpers", () => {
     ]);
     expect(toggle().getAttribute("aria-checked")).toBe("true");
   });
+
+  for (const agreed of [false, true]) {
+    test(`Y opens ForeverWowCraft's privacy policy from the row (${agreed ? "after" : "before"} consent)`, async () => {
+      consented = agreed;
+      await show([fwcSource({ enabled: agreed, available: agreed, configured: agreed })]);
+      const y = doc.querySelector<HTMLElement>("#root [data-y]")!;
+      expect(y.textContent).toBe(FWC_PRIVACY_LABEL);
+      await act(async () => y.click());
+      expect(opened).toEqual([FWC_PRIVACY_URL]);
+      expect(modal).toBeNull();
+    });
+  }
 });
 
 describe("the consent dialog", () => {
@@ -267,17 +286,29 @@ describe("the consent dialog", () => {
     const text = inModal("[data-modal]")!.textContent!;
     for (const part of [
       "Turn on ForeverWowCraft?",
-      "Auction prices from scans you saved in game",
-      "the merchants and trainers you visited with where your character stood",
-      "recipe colours",
-      "realm names",
-      "Routes, prices, the lists of items to scan, and when each auction house was last scanned.",
-      "Character names, account name, gold, bags, bank, mail, chat and guild.",
+      "ForeverWowCraft Helper",
+      "WoWDeck does the same job",
       "Turning this off stops sending. What was sent stays with the project.",
-      "https://www.foreverwowcraft.com/privacy",
+      "ForeverWowCraft's privacy policy",
+      "foreverwowcraft.com/privacy",
     ]) {
       expect(text).toContain(part);
     }
+    const bullets = [...doc.querySelectorAll("#modal li")].map((li) => li.textContent);
+    expect(bullets).toEqual([
+      "Auction prices from the scans you save in game",
+      "The merchants and trainers you visit, with where your character stood",
+      "Recipe colours and realm names",
+      "Routes and prices for your auction houses",
+      "The lists of items to scan, and when each auction house was last scanned",
+      "Character names, account name, gold, bags, bank, mail, chat and guild",
+    ]);
+  });
+
+  test("the body is text to read: no rows to move focus to", async () => {
+    await show([fwcSource()]);
+    await flip();
+    expect(doc.querySelectorAll("#modal [data-row]").length).toBe(0);
   });
 
   test("Accept turns ForeverWowCraft on and closes", async () => {
@@ -309,18 +340,17 @@ describe("the consent dialog", () => {
   test("the privacy address is a touch target that opens the page", async () => {
     await show([fwcSource()]);
     await flip();
-    await act(async () => inModal('[data-row="Privacy page"]')!.click());
+    await act(async () => inModal('[role="link"]')!.click());
     expect(opened).toEqual([FWC_PRIVACY_URL]);
     expect(FWC_PRIVACY_URL).toBe("https://www.foreverwowcraft.com/privacy");
   });
 
-  test("Y opens the privacy page from every focus target, named in the bottom bar", async () => {
+  test("Y opens the privacy policy from both footer buttons, named in the bottom bar", async () => {
     await show([fwcSource()]);
     await flip();
-    const handles = [...doc.querySelectorAll<HTMLElement>("#modal [data-y]")];
-    // Every row and both footer buttons carry it.
-    expect(handles.length).toBe(doc.querySelectorAll("#modal [data-row]").length + 2);
-    expect(handles.every((h) => h.textContent === "Privacy page")).toBe(true);
+    const handles = [...doc.querySelectorAll<HTMLElement>("#modal [data-dialog-button] [data-y]")];
+    expect(handles.length).toBe(2);
+    expect(handles.every((h) => h.textContent === FWC_PRIVACY_LABEL)).toBe(true);
     await act(async () => inModal('[data-dialog-button="Accept"] [data-y]')!.click());
     expect(opened).toEqual([FWC_PRIVACY_URL]);
     expect(methods()).not.toContain("foreverwowcraft.acceptConsent");

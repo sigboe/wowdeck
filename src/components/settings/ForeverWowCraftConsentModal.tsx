@@ -1,32 +1,39 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   DialogBody,
   DialogBodyText,
   DialogButton,
   DialogControlsSection,
+  DialogControlsSectionHeader,
   DialogFooter,
   DialogHeader,
-  Field,
   Focusable,
+  GamepadButton,
   ModalRoot,
   Navigation,
   showModal,
+  type GamepadEvent,
 } from "@decky/ui";
 import { PROVIDER_ID } from "../../../backend/src/api/providers";
-import { descriptionStyle } from "../../steamTheme";
-import { wowupModalStyleCss } from "../../sharedStyles";
+import { STEAM } from "../../steamTheme";
+import { directScrollHandles, registerDirectScroll } from "../../valveScroll";
 import { toastError } from "../../toast";
 import { requestFocus } from "../../focusMemory";
 import { sourceRowKey } from "../../optionsJump";
 import { openPanel } from "../../openPanel";
 import { mainWindowHistory, watchExternalWebLeave } from "../../steamDom/externalWebReturn";
 import { fwcModule } from "../../fwcReads";
-import { ScrollBuffer } from "../ScrollBuffer";
-import { RowChevron } from "../RowGlyph";
 import { VIEW } from "./common";
 
 /** The project's own privacy page: always its latest terms (the consent has no version). */
 export const FWC_PRIVACY_URL = "https://www.foreverwowcraft.com/privacy";
+
+/**
+ * Y's name in Steam's bottom bar, wherever it opens the privacy page. The
+ * policy is the project's: WoWDeck sends what its helper sends, so the
+ * label never reads as WoWDeck's own policy (owner, PR #479).
+ */
+export const FWC_PRIVACY_LABEL = "ForeverWowCraft's privacy policy";
 
 const TITLE = "Turn on ForeverWowCraft?";
 const FWC_ROW = sourceRowKey(PROVIDER_ID.ForeverWowCraft);
@@ -36,37 +43,60 @@ const FWC_ROW = sourceRowKey(PROVIDER_ID.ForeverWowCraft);
  * helper's README "What is sent" (v1.8.12). A ticket that moves the upstream
  * pin and adds a new kind of data updates this text.
  */
-const SECTIONS: { label: string; text: string }[] = [
+const SECTIONS: { label: string; items: string[] }[] = [
   {
     label: "What WoWDeck sends",
-    text: "Auction prices from scans you saved in game, the merchants and trainers you visited with where your character stood, recipe colours and realm names.",
+    items: [
+      "Auction prices from the scans you save in game",
+      "The merchants and trainers you visit, with where your character stood",
+      "Recipe colours and realm names",
+    ],
   },
   {
     label: "What comes back",
-    text: "Routes, prices, the lists of items to scan, and when each auction house was last scanned.",
+    items: [
+      "Routes and prices for your auction houses",
+      "The lists of items to scan, and when each auction house was last scanned",
+    ],
   },
   {
     label: "What is never sent",
-    text: "Character names, account name, gold, bags, bank, mail, chat and guild.",
+    items: ["Character names, account name, gold, bags, bank, mail, chat and guild"],
   },
 ];
 
+const listStyle = { margin: "4px 0 0", paddingLeft: "20px" } as const;
+const itemStyle = { padding: "2px 0" } as const;
+
 /**
- * The privacy page in Steam's browser. The browser closes the QAM, so the
- * dialog closes first and, back from the page with B, Options opens again on
- * ForeverWowCraft's row (device notes §8.4g).
+ * ForeverWowCraft's privacy page in Steam's browser. The browser closes the
+ * QAM, so a dialog closes first (`close`) and, back from the page with B,
+ * Options opens again on ForeverWowCraft's row (device notes §8.4g). Opened
+ * by Y from the consent dialog and from the row itself.
  */
-function openPrivacyPage(close: () => void): void {
+export function openFwcPrivacyPage(close: () => void = () => {}): void {
   close();
   const history = mainWindowHistory();
   if (history) {
     watchExternalWebLeave(history, (back) => {
       if (back) {
+        requestFocus(VIEW, FWC_ROW);
         openPanel("settings");
       }
     });
   }
   Navigation.NavigateToExternalWeb(FWC_PRIVACY_URL);
+}
+
+/** The nearest ancestor that scrolls vertically: the dialog body's own scroller. */
+function scrollerAbove(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    const overflow = getComputedStyle(p).overflowY;
+    if (overflow === "auto" || overflow === "scroll") {
+      return p;
+    }
+  }
+  return null;
 }
 
 interface Props {
@@ -77,15 +107,29 @@ interface Props {
  * ForeverWowCraft's consent dialog, opened by turning its row in Options'
  * Helpers section on before the player has agreed. Accept stores the
  * consent and turns the source on (foreverwowcraft.acceptConsent); Cancel
- * or B leaves it off. Y opens the privacy page, wherever focus is.
+ * or B leaves it off. Y opens ForeverWowCraft's privacy page.
+ *
+ * The body is text to read, not rows to visit (owner, PR #479): its only
+ * focus targets are the footer buttons. Up and Down scroll the text when it
+ * runs past the dialog (F4), as Valve's scroll regions do.
  */
 export function ForeverWowCraftConsentModal({ closeModal }: Props) {
   const close = () => closeModal?.();
   const [busy, setBusy] = useState(false);
-  // On every focus target, so Steam's bottom bar shows Y wherever focus is.
+  const textRef = useRef<HTMLDivElement>(null);
+  useEffect(() => registerDirectScroll(() => scrollerAbove(textRef.current)), []);
+  // Up/Down from the footer: ours while the text can scroll that way, so
+  // Steam rings no bell for the move it can't make (as in the Details modal).
+  const onGamepadDirection = (evt: GamepadEvent): boolean => {
+    const { button, is_repeat } = evt.detail;
+    const direction =
+      button === GamepadButton.DIR_UP ? "up" : button === GamepadButton.DIR_DOWN ? "down" : null;
+    return directScrollHandles(direction, !!is_repeat, scrollerAbove(textRef.current));
+  };
+  // On both footer buttons, so Steam's bottom bar shows Y wherever focus is.
   const privacy = {
-    onOptionsButton: () => openPrivacyPage(close),
-    onOptionsActionDescription: "Privacy page",
+    onOptionsButton: () => openFwcPrivacyPage(close),
+    onOptionsActionDescription: FWC_PRIVACY_LABEL,
   };
   const accept = async () => {
     if (busy) {
@@ -104,43 +148,47 @@ export function ForeverWowCraftConsentModal({ closeModal }: Props) {
     <ModalRoot onCancel={close} closeModal={close} bAllowFullSize>
       <DialogHeader>{TITLE}</DialogHeader>
       <DialogBody>
-        <style>{wowupModalStyleCss()}</style>
-        <ScrollBuffer>
+        <div ref={textRef}>
           <DialogBodyText>
             ForeverWowCraft shows, in game, the cheapest route to level each profession on World of
-            Warcraft: Forever, priced from the auction house scans players share. WoWDeck shares
-            yours with the project and brings its routes to your game.
+            Warcraft: Forever, priced from the auction house scans players share. On Windows and Mac
+            the project's ForeverWowCraft Helper sends your scans and fetches your routes. On the
+            Deck, WoWDeck does the same job.
           </DialogBodyText>
-          <DialogControlsSection>
-            {/* Focusable, so the D-pad scrolls through all of it (F4). */}
-            {SECTIONS.map((s) => (
-              <Field
-                key={s.label}
-                focusable
-                label={s.label}
-                description={<span style={descriptionStyle}>{s.text}</span>}
-                {...privacy}
-              />
-            ))}
-            <Field
-              focusable
-              label="Turning this off stops sending. What was sent stays with the project."
-              {...privacy}
-            />
-            <Field
-              focusable
-              label="Privacy page"
-              description={<span style={descriptionStyle}>{FWC_PRIVACY_URL}</span>}
-              onClick={() => openPrivacyPage(close)}
-              {...privacy}
+          {SECTIONS.map((s) => (
+            <DialogControlsSection key={s.label}>
+              <DialogControlsSectionHeader>{s.label}</DialogControlsSectionHeader>
+              <DialogBodyText>
+                <ul style={listStyle}>
+                  {s.items.map((item) => (
+                    <li key={item} style={itemStyle}>
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </DialogBodyText>
+            </DialogControlsSection>
+          ))}
+          <DialogBodyText>
+            Turning this off stops sending. What was sent stays with the project. WoWDeck sends only
+            what the Helper sends, under ForeverWowCraft's privacy policy:{" "}
+            {/* Touch only: a focus stop here would pull focus out of the footer. */}
+            <span
+              role="link"
+              style={{ color: STEAM.primary, cursor: "pointer" }}
+              onClick={() => openFwcPrivacyPage(close)}
             >
-              <RowChevron />
-            </Field>
-          </DialogControlsSection>
-        </ScrollBuffer>
+              {FWC_PRIVACY_URL.replace(/^https:\/\/(www\.)?/, "")}
+            </span>
+          </DialogBodyText>
+        </div>
       </DialogBody>
       <DialogFooter>
-        <Focusable flow-children="row" className="DialogTwoColLayout _DialogColLayout">
+        <Focusable
+          flow-children="row"
+          className="DialogTwoColLayout _DialogColLayout"
+          onGamepadDirection={onGamepadDirection as (evt: GamepadEvent) => void}
+        >
           <DialogButton disabled={busy} onClick={() => void accept()} {...privacy}>
             Accept
           </DialogButton>
