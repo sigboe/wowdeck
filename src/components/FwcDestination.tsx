@@ -239,23 +239,6 @@ export function sharedSummary(shared: ForeverWowCraftShared): string {
 }
 
 /**
- * What the player has shared, counted by WoWDeck: the pipe says nothing
- * of how others used it, so this is the player's own part.
- */
-function Shared({ shared }: { shared: ForeverWowCraftShared }) {
-  return (
-    <PanelSectionRow>
-      <Field
-        focusable
-        {...focusTarget(FWC_VIEW, "shared")}
-        label="What you've shared"
-        description={<span style={descriptionStyle}>{sharedSummary(shared)}</span>}
-      />
-    </PanelSectionRow>
-  );
-}
-
-/**
  * The routes WoWDeck fetched into the Plans library: when it last looked,
  * then one line per auction house with when its routes were fetched (a
  * green mark while the last look worked), and the last problem as a
@@ -317,14 +300,6 @@ export function scanLine(
   }
 }
 
-/** The Prices shared row's description: when WoWDeck last sent a scan, or how to send one. */
-export function scansSummary(scans: ForeverWowCraftScans, now: number): string {
-  if (!scans.houses.length) {
-    return "None yet. Click Save Prices at the auction house to send them";
-  }
-  return `Last scan ${formatWhen(Math.max(...scans.houses.map((h) => h.at)), now)}`;
-}
-
 /** A scan waiting to be sent, as the player reads it: what happened, and what happens next. */
 const WAITING_TEXT: Record<
   NonNullable<ForeverWowCraftScans["waiting"]>["reason"],
@@ -345,23 +320,25 @@ const WAITING_TEXT: Record<
 };
 
 /**
- * The scans WoWDeck sent to ForeverWowCraft: when it last sent one, one
- * line per auction house with what came of its last scan (sent, not needed
- * because someone scanned it recently, or not taken), and a scan waiting
- * to be retried as a warning, shown here only (no toast, no dot).
+ * What the player has shared with ForeverWowCraft, in one row (owner, PR
+ * #479): the totals WoWDeck counted (the pipe says nothing of how others
+ * used them, so this is the player's own part), one line per auction house
+ * with what came of its last scan (sent, not needed because someone
+ * scanned it recently, or not taken), and a scan waiting to be retried as
+ * a warning, shown here only (no toast, no dot).
  */
-function Scans({ scans }: { scans: ForeverWowCraftScans }) {
+function Shared({ scans }: { scans: ForeverWowCraftScans }) {
   const now = useNow();
   const waiting = scans.waiting && WAITING_TEXT[scans.waiting.reason];
   return (
     <PanelSectionRow>
       <Field
         focusable
-        {...focusTarget(FWC_VIEW, "scans")}
-        label="Prices shared"
+        {...focusTarget(FWC_VIEW, "shared")}
+        label="What you've shared"
         description={
           <>
-            <span style={descriptionStyle}>{scansSummary(scans, now)}</span>
+            <span style={descriptionStyle}>{sharedSummary(scans.shared)}</span>
             {scans.houses.length > 0 && (
               <Lines>
                 {scans.houses.map((house) => (
@@ -388,8 +365,8 @@ function Scans({ scans }: { scans: ForeverWowCraftScans }) {
 /**
  * The Scanner view: whether the ForeverWowCraftScanner addon is installed in
  * the active installation, its version and a waiting update, with install
- * or update, how to use it in game, then what the player has shared, the
- * routes WoWDeck fetched and the scans it sent. A non-Forever installation,
+ * or update, how to use it in game, then the routes WoWDeck fetched and
+ * what the player has shared. A non-Forever installation,
  * or none at all, says so.
  */
 function Scanner({ installationId }: { installationId: string | null }) {
@@ -508,9 +485,8 @@ function Scanner({ installationId }: { installationId: string | null }) {
         </PanelSectionRow>
       )}
       <InGame />
-      {scanner && data.scans && <Shared shared={data.scans.shared} />}
       {scanner && data.routes && <Routes routes={data.routes} />}
-      {scanner && data.scans && <Scans scans={data.scans} />}
+      {scanner && data.scans && <Shared scans={data.scans} />}
     </>
   );
 }

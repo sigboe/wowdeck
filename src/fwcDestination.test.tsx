@@ -608,7 +608,8 @@ describe("the scans in the Scanner view", () => {
         shared: NONE_SHARED,
       }),
     );
-    expect(text()).toContain("Prices sharedLast scan 5 minutes ago");
+    // One row: the totals, then the houses under them; no second row repeats them.
+    expect(rows().filter((r) => r?.includes("shared"))).toEqual(["What you've shared"]);
     expect(lines()).toEqual([
       { mark: "done", text: "CAMWOWEU4Realm1PvE Alliance30 minutes ago" },
       { mark: "quiet", text: "CAMWOWEU4Realm1PvE HordeNot needed" },
@@ -617,11 +618,12 @@ describe("the scans in the Scanner view", () => {
     expect(warnings()).toEqual([]);
   });
 
-  test("before the first scan, says how to send one", async () => {
+  test("before the first scan, says how to share one, with no house lines", async () => {
     await show("forever", withScans({ houses: [], waiting: null, shared: NONE_SHARED }));
     expect(text()).toContain(
-      "Prices sharedNone yet. Click Save Prices at the auction house to send them",
+      "What you've sharedNothing yet. Click Save Prices at the auction house to share your first scan.",
     );
+    expect(lines()).toEqual([]);
   });
 
   const waits: [NonNullable<ForeverWowCraftScans["waiting"]>["reason"], string, string][] = [
@@ -656,7 +658,6 @@ describe("the scans in the Scanner view", () => {
       ...withScans({ houses: [], waiting: null, shared: NONE_SHARED }),
       scanner: null,
     });
-    expect(text()).not.toContain("Prices shared");
     expect(text()).not.toContain("What you've shared");
   });
 
