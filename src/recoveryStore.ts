@@ -16,6 +16,7 @@ import { newestOffered, normalizeVersion } from "../backend/src/api/version";
 import type { Bridge } from "./services/envelope";
 import type { StagedUpdate, UpdateRequestResult } from "./pluginUpdate";
 import { createStore, type Store } from "./store";
+import { clockTime } from "./text";
 
 /** The build a channel offers, as published. */
 export interface RecoveryBuild {
@@ -42,6 +43,11 @@ export interface RecoveryState {
   preparing: UpdateChannel | null;
   /** The last install's failure, in player words; cleared by the next install. */
   error: string | null;
+  /**
+   * When GitHub's rate limit lets the next check through (epoch ms), after a
+   * check it refused; null otherwise. Shown so players see why it failed.
+   */
+  retryAt: number | null;
 }
 
 export interface RecoveryDeps {
@@ -71,6 +77,17 @@ export interface RecoveryStore extends Pick<Store<RecoveryState>, "get" | "subsc
  */
 export const RECOVERY_RELEASES_PAGE = "https://github.com/sigboe/wowdeck/releases";
 export const RECOVERY_CHECK_FAILED = "Couldn't check for builds";
+
+/**
+ * A failed check in player words. A rate limit names when GitHub allows the
+ * next check, so players see the wait is GitHub's: a check pressed sooner is
+ * refused again.
+ */
+export function checkFailedText(retryAt: number | null): string {
+  return retryAt === null
+    ? RECOVERY_CHECK_FAILED
+    : `${RECOVERY_CHECK_FAILED}. GitHub allows another check at ${clockTime(retryAt)}`;
+}
 export const RECOVERY_STAGE_FAILED = "Couldn't prepare the update";
 
 const UNKNOWN: Record<UpdateChannel, RecoveryChannel> = {
@@ -84,6 +101,7 @@ const initial = (): RecoveryState => ({
   channels: UNKNOWN,
   preparing: null,
   error: null,
+  retryAt: null,
 });
 
 /**
@@ -122,6 +140,7 @@ export function createRecoveryStore(deps: RecoveryDeps): RecoveryStore {
   const apply = (answer: Answer | null) => {
     store.patch({
       current: answer?.current ?? store.get().current,
+      retryAt: answer?.retryAt ?? null,
       channels: {
         stable: channelOf("stable", answer?.latest ?? null),
         beta: channelOf("beta", answer?.releases ?? null),
@@ -156,7 +175,7 @@ export function createRecoveryStore(deps: RecoveryDeps): RecoveryStore {
       await check();
       const row = store.get().channels[channel];
       if (row.kind === "failed") {
-        store.patch({ error: RECOVERY_CHECK_FAILED });
+        store.patch({ error: checkFailedText(store.get().retryAt) });
         return;
       }
       // No build, or none attached: the row says so and offers no install.
@@ -229,7 +248,7 @@ export function recoveryRow(state: RecoveryState, channel: UpdateChannel): Recov
     case "failed":
       return {
         label,
-        description: state.checking ? "Checking…" : RECOVERY_CHECK_FAILED,
+        description: state.checking ? "Checking…" : checkFailedText(state.retryAt),
         button: button("Install"),
         disabled,
       };

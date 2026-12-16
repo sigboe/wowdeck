@@ -27,11 +27,17 @@ export function dayMonth(date: Date, now: Date): string {
   return date.getFullYear() === now.getFullYear() ? base : `${base} ${date.getFullYear()}`;
 }
 
+/** "14:32": the device's local clock time (C10's time part). */
+export function clockTime(epochMs: number): string {
+  const date = new Date(epochMs);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
 /** "today at 14:32", "yesterday at 09:05", "14 Oct at 14:32" (C10). */
 export function dayAndTime(epochMs: number, now: number): string {
   const date = new Date(epochMs);
   const today = new Date(now);
-  const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  const time = clockTime(epochMs);
   const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
   if (epochMs >= startOfToday) {
     return `today at ${time}`;

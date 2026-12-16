@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import email.message
 import hashlib
 import importlib.util
 import inspect
@@ -23,6 +24,7 @@ import sys
 import tempfile
 import types
 import unittest
+import urllib.error
 from unittest import mock
 from pathlib import Path
 from typing import Any
@@ -582,6 +584,35 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(out["latest"])
         # A list answer that is no list reads as no releases.
         self.assertEqual(out["releases"], [])
+
+    @staticmethod
+    def http_error(code: int, headers: dict[str, str]) -> urllib.error.HTTPError:
+        message = email.message.Message()
+        for name, value in headers.items():
+            message[name] = value
+        return urllib.error.HTTPError("https://api.github.com/x", code, "refused", message, None)
+
+    async def test_a_rate_limited_check_says_when_github_allows_the_next(self) -> None:
+        limited = self.http_error(403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1797430744"})
+        self.answer(limited, limited)
+        with mock.patch.object(main, "_github_json", self.fake_github):
+            out = await main.Plugin().recover_releases()
+        self.assertEqual((out["latest"], out["releases"], out["retryAt"]), (None, None, 1797430744000))
+
+    async def test_a_burst_limit_counts_its_retry_after_from_now(self) -> None:
+        self.answer(self.http_error(429, {"retry-after": "60"}), [])
+        with mock.patch.object(main, "_github_json", self.fake_github), mock.patch.object(
+            main.time, "time", return_value=1_000.0
+        ):
+            out = await main.Plugin().recover_releases()
+        self.assertEqual(out["retryAt"], 1_060_000)
+        self.assertEqual(out["releases"], [])
+
+    async def test_other_failures_carry_no_retry_time(self) -> None:
+        self.answer(self.http_error(404, {}), self.http_error(403, {"x-ratelimit-remaining": "12"}))
+        with mock.patch.object(main, "_github_json", self.fake_github):
+            out = await main.Plugin().recover_releases()
+        self.assertIsNone(out["retryAt"])
 
     async def test_the_engines_releases_url_override_is_honoured(self) -> None:
         with mock.patch.dict(os.environ, {"WOWDECK_RELEASES_URL": "https://example.test/repos/x/releases/latest"}):

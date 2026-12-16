@@ -30,6 +30,7 @@ import stat
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from types import ModuleType
@@ -414,14 +415,51 @@ def _github_json(url: str) -> Any:
     return json.loads(body)
 
 
+class _Unanswered:
+    """A GitHub ask that failed; `retry_at` is when GitHub's rate limit lets
+    the next one through (epoch ms), None for any other failure."""
+
+    def __init__(self, retry_at: int | None = None):
+        self.retry_at = retry_at
+
+
+def _rate_limit_retry_at(exc: Exception) -> int | None:
+    """When a rate-limited GitHub answer allows the next call, in epoch ms.
+
+    The hourly limit answers 403 or 429 with `x-ratelimit-remaining: 0` and
+    `x-ratelimit-reset` (epoch seconds); the burst limit sends `retry-after`
+    (seconds). Anything else is not a rate limit: None.
+    """
+    if not isinstance(exc, urllib.error.HTTPError) or exc.code not in (403, 429) or exc.headers is None:
+        return None
+    try:
+        retry_after = exc.headers.get("retry-after")
+        if retry_after is not None:
+            return int((time.time() + max(0, int(retry_after))) * 1000)
+        if exc.headers.get("x-ratelimit-remaining") == "0":
+            reset = exc.headers.get("x-ratelimit-reset")
+            if reset is not None:
+                return int(reset) * 1000
+    except ValueError:
+        return None
+    return None
+
+
 def _ask_github(url: str) -> Any:
-    """`_github_json`, or None on any failure: a failed check is a state."""
+    """`_github_json`, or `_Unanswered` on any failure: a failed check is a state."""
     try:
         return _github_json(url)
     except Exception as exc:  # offline, rate limited, bad TLS, bad JSON
+        retry_at = _rate_limit_retry_at(exc)
+        if isinstance(exc, urllib.error.HTTPError):
+            exc.close()  # the refused answer's response
         # The type only: the message can carry the request URL.
-        decky.logger.warning("Recovery release check failed: %s", type(exc).__name__)
-        return None
+        decky.logger.warning(
+            "Recovery release check failed: %s%s",
+            type(exc).__name__,
+            " (GitHub rate limit)" if retry_at is not None else "",
+        )
+        return _Unanswered(retry_at)
 
 
 def _recovery_release(raw: Any) -> dict[str, Any] | None:
@@ -566,12 +604,17 @@ class Plugin:
             asyncio.to_thread(_ask_github, latest_url),
             asyncio.to_thread(_ask_github, list_url),
         )
+        retry_ats = [
+            raw.retry_at
+            for raw in (latest_raw, list_raw)
+            if isinstance(raw, _Unanswered) and raw.retry_at is not None
+        ]
         latest = None
-        if latest_raw is not None:
+        if not isinstance(latest_raw, _Unanswered):
             release = _recovery_release(latest_raw)
             latest = [release] if release is not None else []
         releases = None
-        if list_raw is not None:
+        if not isinstance(list_raw, _Unanswered):
             items = list_raw if isinstance(list_raw, list) else []
             releases = [r for r in map(_recovery_release, items) if r is not None]
         assets: dict[str, tuple[str, str | None]] = {}
@@ -583,6 +626,7 @@ class Plugin:
             "current": getattr(decky, "DECKY_PLUGIN_VERSION", None) or None,
             "latest": latest,
             "releases": releases,
+            "retryAt": max(retry_ats) if retry_ats else None,
         }
 
     async def recover_stage(self, url: str, version: str, digest: str) -> dict[str, Any]:

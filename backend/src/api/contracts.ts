@@ -3807,6 +3807,11 @@ export interface BridgeMethodMap {
       latest: RecoveryRelease[] | null;
       /** The release list, newest first, drafts included. */
       releases: RecoveryRelease[] | null;
+      /**
+       * When GitHub's rate limit lets the next check through (epoch ms), when
+       * a list failed for that reason; null otherwise.
+       */
+      retryAt: number | null;
     };
   };
   /**

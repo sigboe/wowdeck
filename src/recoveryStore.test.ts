@@ -36,6 +36,7 @@ const LISTS: Releases = {
     release("v1.5.2"),
     release("v1.6.0-beta.2"),
   ],
+  retryAt: null,
 };
 
 function harness(
@@ -134,8 +135,46 @@ describe("the recovery store", () => {
     expect(store.get().error).toBeNull();
   });
 
+  test("a check GitHub's rate limit refused says when the next check is allowed", async () => {
+    const reset = new Date(2026, 11, 16, 15, 19).getTime();
+    const { store, requests } = harness({
+      current: "1.5.2",
+      latest: null,
+      releases: null,
+      retryAt: reset,
+    });
+    await store.ensureChecked();
+    const text = "Couldn't check for builds. GitHub allows another check at 15:19";
+    expect(recoveryRow(store.get(), "stable")).toMatchObject({
+      description: text,
+      button: "Install",
+    });
+    expect(recoveryRow(store.get(), "beta").description).toBe(text);
+    await store.install("stable");
+    expect(store.get().error).toBe(text);
+    expect(requests).toEqual([]);
+  });
+
+  test("a check that answers clears the rate limit's time", async () => {
+    let limited = true;
+    const { store } = harness(() =>
+      limited ? { current: "1.5.2", latest: null, releases: null, retryAt: 1 } : LISTS,
+    );
+    await store.check();
+    expect(store.get().retryAt).toBe(1);
+    limited = false;
+    await store.check();
+    expect(store.get().retryAt).toBeNull();
+    expect(recoveryRow(store.get(), "stable").description).toBe("WoWDeck 1.5.2");
+  });
+
   test("a check whose lists both fail is not remembered, so the section asks again", async () => {
-    const { store, fake } = harness({ current: "1.5.2", latest: null, releases: null });
+    const { store, fake } = harness({
+      current: "1.5.2",
+      latest: null,
+      releases: null,
+      retryAt: null,
+    });
     await store.ensureChecked();
     await store.ensureChecked();
     expect(fake.log.filter((l) => l === "recover_releases")).toHaveLength(2);
@@ -215,7 +254,12 @@ describe("the recovery store", () => {
   });
 
   test("a channel with no release it may offer says so", async () => {
-    const { store } = harness({ current: null, latest: [], releases: [release("v1.6.0-test.4")] });
+    const { store } = harness({
+      current: null,
+      latest: [],
+      releases: [release("v1.6.0-test.4")],
+      retryAt: null,
+    });
     await store.ensureChecked();
     expect(recoveryRow(store.get(), "beta")).toMatchObject({
       description: "No build published",
