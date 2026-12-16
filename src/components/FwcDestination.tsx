@@ -8,9 +8,9 @@ import { errorText } from "../errors";
 import { descriptionStyle } from "../steamTheme";
 import { fwcModule, fwcScannerWork, useFwcState } from "../fwcReads";
 import { browseFocusView, holdBrowseSessionForModal } from "../browseSessionState";
-import { requestFocus } from "../focusMemory";
+import { rememberedFocus, requestFocus } from "../focusMemory";
 import { openPanel } from "../openPanel";
-import { FocusSlot } from "./FocusSlot";
+import { FocusSlot, focusTarget } from "./FocusSlot";
 import { FWC_SCANNER_ID, PROVIDER_ID } from "../../backend/src/api/providers";
 import type {
   ForeverWowCraftProblem,
@@ -22,8 +22,14 @@ import { formatWhen } from "../text";
 
 /** The scanner's folder before it was renamed on 29 Sep 2026. */
 const OLD_SCANNER = "ForeverCraftScanner";
+/** The Scanner view's focus memory (S21). */
+const FWC_VIEW = browseFocusView("fwc");
 /** Focus-memory key of the Replace button, for the confirmation's return (S36). */
 const FWC_REPLACE = "replace-old-scanner";
+/** Focus-memory key of the Install or Update button. */
+const FWC_ACTION = "scanner-action";
+/** Focus-memory key of the scanner row, where focus goes once its button is gone. */
+const FWC_SCANNER = "scanner";
 
 /**
  * Scanner work (install, update, replace) for an installation, in module
@@ -42,11 +48,13 @@ function runScannerWork<T>(
 ): void {
   const work = fwcScannerWork(installationId);
   work.patch({ busy: true, error: undefined });
+  let done = false;
   void addonSession
     .installElsewhere(installationId, call)
     .then((answer) => {
       const why = failed(answer);
       if (why !== null) work.patch({ error: `${couldnt}. ${why}` });
+      else done = true;
     })
     .catch((e) => {
       work.patch({ error: `${couldnt}. ${errorText(e)}` });
@@ -54,6 +62,13 @@ function runScannerWork<T>(
     .finally(() => {
       work.patch({ busy: false });
       fwcModule.changed();
+      // Done, the state read again has no button to run it from: focus on
+      // it would land on nothing (DEVICE 2026-12-15). A failure keeps the
+      // button, and focus stays there.
+      const from = rememberedFocus(FWC_VIEW);
+      if (done && (from === FWC_ACTION || from === FWC_REPLACE)) {
+        requestFocus(FWC_VIEW, FWC_SCANNER);
+      }
     });
 }
 
@@ -79,7 +94,7 @@ function confirmReplace(installationId: string): void {
     {
       bHideMainWindowForPopouts: false,
       fnOnClose: () => {
-        requestFocus(browseFocusView("fwc"), FWC_REPLACE);
+        requestFocus(FWC_VIEW, FWC_REPLACE);
         openPanel("browse");
         releaseHold();
       },
@@ -137,6 +152,7 @@ function Routes({ routes }: { routes: ForeverWowCraftRoutes }) {
       <PanelSectionRow>
         <Field
           focusable
+          {...focusTarget(FWC_VIEW, "routes")}
           label="Routes"
           description={<span style={descriptionStyle}>{routesSummary(routes, now)}</span>}
         />
@@ -145,6 +161,7 @@ function Routes({ routes }: { routes: ForeverWowCraftRoutes }) {
         <PanelSectionRow key={house.key}>
           <Field
             focusable
+            {...focusTarget(FWC_VIEW, `routes:${house.key}`)}
             label={`${house.realm} ${house.faction}`}
             description={
               <span style={descriptionStyle}>
@@ -160,6 +177,7 @@ function Routes({ routes }: { routes: ForeverWowCraftRoutes }) {
         <PanelSectionRow>
           <Field
             focusable
+            {...focusTarget(FWC_VIEW, "routes-problem")}
             label={PROBLEM_TEXT[routes.problem.kind]}
             description={
               <span style={descriptionStyle}>
@@ -229,6 +247,7 @@ function Scans({ scans }: { scans: ForeverWowCraftScans }) {
       <PanelSectionRow>
         <Field
           focusable
+          {...focusTarget(FWC_VIEW, "scans")}
           label="Scans"
           description={<span style={descriptionStyle}>{scansSummary(scans, now)}</span>}
         />
@@ -237,6 +256,7 @@ function Scans({ scans }: { scans: ForeverWowCraftScans }) {
         <PanelSectionRow key={`${house.realm}|${house.faction}`}>
           <Field
             focusable
+            {...focusTarget(FWC_VIEW, `scans:${house.realm}|${house.faction}`)}
             label={house.faction ? `${house.realm} ${house.faction}` : house.realm}
             description={<span style={descriptionStyle}>{scanOutcome(house, now)}</span>}
           />
@@ -246,6 +266,7 @@ function Scans({ scans }: { scans: ForeverWowCraftScans }) {
         <PanelSectionRow>
           <Field
             focusable
+            {...focusTarget(FWC_VIEW, "scans-waiting")}
             label={waiting.label}
             description={
               <span style={descriptionStyle}>
@@ -335,6 +356,7 @@ function Scanner({ installationId }: { installationId: string | null }) {
           <PanelSectionRow>
             <Field
               focusable
+              {...focusTarget(FWC_VIEW, "old-scanner")}
               label={`${OLD_SCANNER}, the scanner's old name`}
               description={
                 <span style={descriptionStyle}>
@@ -345,7 +367,7 @@ function Scanner({ installationId }: { installationId: string | null }) {
             />
           </PanelSectionRow>
           <PanelSectionRow>
-            <FocusSlot view={browseFocusView("fwc")} id={FWC_REPLACE}>
+            <FocusSlot view={FWC_VIEW} id={FWC_REPLACE}>
               <ButtonItem
                 layout="below"
                 disabled={busy}
@@ -360,20 +382,23 @@ function Scanner({ installationId }: { installationId: string | null }) {
       <PanelSectionRow>
         <Field
           focusable
+          {...focusTarget(FWC_VIEW, FWC_SCANNER)}
           label="ForeverWowCraftScanner"
           description={<span style={descriptionStyle}>{scannerDescription(scanner)}</span>}
         />
       </PanelSectionRow>
       {action && (
         <PanelSectionRow>
-          <ButtonItem layout="below" disabled={busy} onClick={run}>
-            {busy ? (scanner ? "Updating…" : "Installing…") : action}
-          </ButtonItem>
+          <FocusSlot view={FWC_VIEW} id={FWC_ACTION}>
+            <ButtonItem layout="below" disabled={busy} onClick={run}>
+              {busy ? (scanner ? "Updating…" : "Installing…") : action}
+            </ButtonItem>
+          </FocusSlot>
         </PanelSectionRow>
       )}
       {workError && (
         <PanelSectionRow>
-          <Field focusable label={workError} />
+          <Field focusable {...focusTarget(FWC_VIEW, "work-error")} label={workError} />
         </PanelSectionRow>
       )}
       {scanner && data.routes && <Routes routes={data.routes} />}
