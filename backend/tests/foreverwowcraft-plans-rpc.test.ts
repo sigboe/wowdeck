@@ -122,6 +122,21 @@ describe("the Plans library", () => {
       updateAvailable: false,
     });
   });
+
+  test("a scanner and its library already on disk are adopted with the library needed by the scanner", async () => {
+    const f = fwcFixture();
+    await f.call("foreverwowcraft.acceptConsent");
+    f.putFolder(f.forever, "ForeverWowCraftScanner", "## Interface: 11508\n## Title: ForeverWowCraft Scanner\n## Version: 1.8.11\n\nForeverWowCraftScanner.lua\n", {
+      "ForeverWowCraftScanner.lua": "-- by hand\n",
+    });
+    f.putFolder(f.forever, "ForeverWowCraftPlans", "## Interface: 11508\n## Title: ForeverWowCraft Plans\n## Version: 1.8.11\n## Dependencies: ForeverWowCraftScanner\n", {
+      "Plans.lua": "FWCS_PLANS = {}\n",
+    });
+    await f.call("addons.refresh", { installationId: f.forever.id });
+
+    expect(await f.listed(f.forever, "ForeverWowCraftPlans")).toMatchObject({ providerId: "ForeverWowCraft", neededBy: ["ForeverWowCraftScanner"] });
+    expect((await f.listed(f.forever, "ForeverWowCraftScanner")).leavesUnneeded).toEqual(["ForeverWowCraftPlans"]);
+  });
 });
 
 // ---- the site: synthetic documents in the real shape ------------------------------------------

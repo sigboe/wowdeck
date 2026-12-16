@@ -220,6 +220,7 @@ export function scannedAddonRecord(
     downloadUrl: latestFile.downloadUrl,
     latestVersion: latestFile.version,
     externalLatestReleaseId: latestFile.externalId,
+    dependencies: latestFile.dependencies ?? [],
     releasedAt: latestFile.releaseDate ? new Date(latestFile.releaseDate).getTime() : undefined,
     updatedAt: Date.now(),
     ...(match.library ? { isDependency: true } : {}),
