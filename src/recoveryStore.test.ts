@@ -168,6 +168,30 @@ describe("the recovery store", () => {
     expect(recoveryRow(store.get(), "stable").description).toBe("WoWDeck 1.5.2");
   });
 
+  test("a check that answers clears a failed check's message, never a failed install's", async () => {
+    let offline = false;
+    const { store } = harness(
+      () => {
+        if (offline) throw new Error("offline");
+        return LISTS;
+      },
+      { ok: false, message: "x" },
+    );
+    await store.check();
+    offline = true;
+    await store.install("stable");
+    expect(store.get().error).toBe(RECOVERY_CHECK_FAILED);
+    await store.check();
+    expect(store.get().error).toBe(RECOVERY_CHECK_FAILED);
+    offline = false;
+    await store.check();
+    expect(store.get().error).toBeNull();
+    await store.install("stable");
+    expect(store.get().error).toBe(RECOVERY_STAGE_FAILED);
+    await store.check();
+    expect(store.get().error).toBe(RECOVERY_STAGE_FAILED);
+  });
+
   test("a check whose lists both fail is not remembered, so the section asks again", async () => {
     const { store, fake } = harness({
       current: "1.5.2",

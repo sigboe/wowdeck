@@ -41,7 +41,10 @@ export interface RecoveryState {
   channels: Record<UpdateChannel, RecoveryChannel>;
   /** The channel whose build is being prepared; rows are disabled only then. */
   preparing: UpdateChannel | null;
-  /** The last install's failure, in player words; cleared by the next install. */
+  /**
+   * The last install's failure, in player words; cleared by the next install,
+   * and a failed check's also by the next check that answers.
+   */
   error: string | null;
   /**
    * When GitHub's rate limit lets the next check through (epoch ms), after a
@@ -136,6 +139,8 @@ export function createRecoveryStore(deps: RecoveryDeps): RecoveryStore {
   const store = createStore<RecoveryState>(initial());
   let inFlight: Promise<void> | null = null;
   let answered = false;
+  /** `error` came from a failed check, so an answering check makes it stale. */
+  let errorFromCheck = false;
 
   const apply = (answer: Answer | null) => {
     store.patch({
@@ -153,15 +158,21 @@ export function createRecoveryStore(deps: RecoveryDeps): RecoveryStore {
     store.patch({ checking: true });
     inFlight = (async () => {
       let answer: Answer | null = null;
+      let listed = false;
       try {
         answer = await deps.bridge("recover_releases");
-        answered = answer.latest !== null || answer.releases !== null;
+        listed = answer.latest !== null || answer.releases !== null;
+        answered = listed;
       } catch {
         // A lost bridge call reads as a failed check, never as no builds.
         answer = null;
       }
       apply(answer);
       store.patch({ checking: false });
+      if (listed && errorFromCheck) {
+        errorFromCheck = false;
+        store.patch({ error: null });
+      }
     })().finally(() => {
       inFlight = null;
     });
@@ -170,11 +181,13 @@ export function createRecoveryStore(deps: RecoveryDeps): RecoveryStore {
 
   const install = async (channel: UpdateChannel): Promise<void> => {
     if (store.get().preparing !== null) return;
+    errorFromCheck = false;
     store.patch({ preparing: channel, error: null });
     try {
       await check();
       const row = store.get().channels[channel];
       if (row.kind === "failed") {
+        errorFromCheck = true;
         store.patch({ error: checkFailedText(store.get().retryAt) });
         return;
       }
