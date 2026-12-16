@@ -797,8 +797,11 @@ The Bun backend process started by `main.py`. It owns addon work, settings,
 update checks and normal update staging. The frontend calls its typed RPC.
 
 **Recovery screen**:
-The plugin screen for an engine that cannot start. It can offer a replacement
-build without calling the engine. Its update controls are separate work.
+The plugin screen shown when the engine cannot start. It has Retry, and below
+it the newest Stable and Beta builds. Either build installs over the broken
+one through Decky's prompt. The screen never calls the engine. `main.py`
+reads the releases and the recovery updater stages the chosen build. The
+installed build then picks its update channel on its first start.
 
 **Recovery updater**:
 The Python module shipped beside `main.py` that downloads a supplied release,

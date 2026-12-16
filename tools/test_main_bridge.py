@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import importlib.util
 import inspect
+import io
 import logging
 import os
 import re
@@ -492,6 +494,165 @@ class ShutdownTests(unittest.TestCase):
     def test_an_engine_ignoring_sigterm_is_killed(self) -> None:
         with mock.patch.object(main, "ENGINE_STOP_TIMEOUT", 0.3):
             self.run_hook_in_one_step("_unload", _ENGINE_IGNORING_SIGTERM)
+
+
+
+_RECOVERY_FIXTURES = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "recovery-packages"
+_ZIP_URL = "https://github.com/sigboe/wowdeck/releases/download/v0.2.0/WoWDeck.zip"
+
+
+def _release(tag: str, *, draft: bool = False, zip_url: str | None = None, digest: str | None = None) -> dict[str, Any]:
+    assets = [{"name": "WoWDeck.zip", "browser_download_url": zip_url, "digest": digest}] if zip_url else []
+    return {"tag_name": tag, "draft": draft, "assets": [{"name": "notes.txt"}, *assets]}
+
+
+class _Download(io.BytesIO):
+    headers: dict[str, str] = {}
+
+
+class RecoveryTests(unittest.IsolatedAsyncioTestCase):
+    """recover_releases and recover_stage, through a fake HTTP layer and the
+    shared recovery package fixtures: no network, no engine."""
+
+    def setUp(self) -> None:
+        self.good = (_RECOVERY_FIXTURES / "good.zip").read_bytes()
+        self.digest = "sha256:" + hashlib.sha256(self.good).hexdigest()
+        self.asked: list[str] = []
+        self.answers: dict[str, Any] = {}
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name)
+
+    def fake_github(self, url: str) -> Any:
+        self.asked.append(url)
+        answer = self.answers.get(url.split("?")[0])
+        if answer is None or isinstance(answer, Exception):
+            raise answer or OSError("offline")
+        return answer
+
+    def answer(self, latest: Any, listed: Any) -> None:
+        self.answers = {
+            "https://api.github.com/repos/sigboe/wowdeck/releases/latest": latest,
+            "https://api.github.com/repos/sigboe/wowdeck/releases": listed,
+        }
+
+    async def listed_plugin(self) -> Any:
+        plugin = main.Plugin()
+        plugin.recovery_temp_dir = str(self.temp)
+        self.answer(
+            _release("v0.2.0", zip_url=_ZIP_URL, digest=self.digest),
+            [_release("v0.2.0", zip_url=_ZIP_URL, digest=self.digest)],
+        )
+        with mock.patch.object(main, "_github_json", self.fake_github):
+            await plugin.recover_releases()
+        return plugin
+
+    async def test_releases_report_both_lists_as_published(self) -> None:
+        self.answer(
+            _release("v1.5.2", zip_url="https://example.test/a.zip", digest="sha256:" + "a" * 64),
+            [
+                _release("v1.6.0-beta.9", zip_url="https://example.test/b.zip"),
+                _release("v1.6.0-beta.10", draft=True),
+                "not a release",
+            ],
+        )
+        plugin = main.Plugin()
+        with mock.patch.object(main, "_github_json", self.fake_github), mock.patch.object(
+            main.decky, "DECKY_PLUGIN_VERSION", "1.5.2", create=True
+        ):
+            out = await plugin.recover_releases()
+        self.assertEqual(out["current"], "1.5.2")
+        self.assertEqual(
+            out["latest"],
+            [{"tag": "v1.5.2", "draft": False, "zip": {"url": "https://example.test/a.zip", "digest": "sha256:" + "a" * 64}}],
+        )
+        self.assertEqual(
+            out["releases"],
+            [
+                {"tag": "v1.6.0-beta.9", "draft": False, "zip": {"url": "https://example.test/b.zip", "digest": None}},
+                {"tag": "v1.6.0-beta.10", "draft": True, "zip": None},
+            ],
+        )
+        self.assertIn("https://api.github.com/repos/sigboe/wowdeck/releases?per_page=100", self.asked)
+
+    async def test_a_failed_check_is_a_state_not_an_exception(self) -> None:
+        self.answer(OSError("offline"), _release("v1.5.2"))
+        with mock.patch.object(main, "_github_json", self.fake_github):
+            out = await main.Plugin().recover_releases()
+        self.assertIsNone(out["latest"])
+        # A list answer that is no list reads as no releases.
+        self.assertEqual(out["releases"], [])
+
+    async def test_the_engines_releases_url_override_is_honoured(self) -> None:
+        with mock.patch.dict(os.environ, {"WOWDECK_RELEASES_URL": "https://example.test/repos/x/releases/latest"}):
+            with mock.patch.object(main, "_github_json", self.fake_github):
+                await main.Plugin().recover_releases()
+        self.assertCountEqual(
+            self.asked,
+            ["https://example.test/repos/x/releases/latest", "https://example.test/repos/x/releases?per_page=100"],
+        )
+
+    async def test_a_listed_build_is_staged_privately_for_deckys_installer(self) -> None:
+        plugin = await self.listed_plugin()
+        stale = self.temp / ".wowdeck-recovery-old.zip"
+        stale.write_bytes(b"old")
+        with mock.patch("urllib.request.OpenerDirector.open", return_value=_Download(self.good)):
+            out = await plugin.recover_stage(_ZIP_URL, "0.2.0", self.digest)
+        self.assertTrue(out["ok"], out)
+        path = Path(out["artifact"].removeprefix("file://"))
+        self.assertTrue(out["artifact"].startswith("file:///"))
+        self.assertEqual(path.parent, self.temp)
+        self.assertEqual(path.read_bytes(), self.good)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(out["version"], "0.2.0")
+        self.assertEqual(out["sha256"], hashlib.sha256(self.good).hexdigest())
+        self.assertFalse(stale.exists())
+        self.assertEqual(list(self.temp.iterdir()), [path])
+
+    async def test_only_a_listed_build_with_its_digest_and_version_is_staged(self) -> None:
+        plugin = await self.listed_plugin()
+        opened = mock.Mock(side_effect=AssertionError("nothing may be downloaded"))
+        with mock.patch("urllib.request.OpenerDirector.open", opened):
+            for args in [
+                ("https://example.test/other.zip", "0.2.0", self.digest),
+                (_ZIP_URL, "0.2.0", "sha256:" + "0" * 64),
+                (_ZIP_URL, "0.3.0", self.digest),
+            ]:
+                with self.subTest(args=args):
+                    out = await plugin.recover_stage(*args)
+                    self.assertEqual(out, {"ok": False, "message": main.RECOVERY_STAGE_FAILED})
+        self.assertEqual(list(self.temp.iterdir()), [])
+
+    async def test_nothing_is_staged_before_a_check(self) -> None:
+        out = await main.Plugin().recover_stage(_ZIP_URL, "0.2.0", self.digest)
+        self.assertFalse(out["ok"])
+
+    async def test_a_rejected_package_stages_nothing(self) -> None:
+        for name in ["wrong-version.zip", "corrupt.zip"]:
+            with self.subTest(package=name):
+                data = (_RECOVERY_FIXTURES / name).read_bytes()
+                plugin = main.Plugin()
+                plugin.recovery_temp_dir = str(self.temp)
+                digest = "sha256:" + hashlib.sha256(data).hexdigest()
+                self.answer(_release("v0.2.0", zip_url=_ZIP_URL, digest=digest), [])
+                with mock.patch.object(main, "_github_json", self.fake_github):
+                    await plugin.recover_releases()
+                with mock.patch("urllib.request.OpenerDirector.open", return_value=_Download(data)):
+                    out = await plugin.recover_stage(_ZIP_URL, "0.2.0", digest)
+                self.assertEqual(out, {"ok": False, "message": main.RECOVERY_STAGE_FAILED})
+                self.assertEqual(list(self.temp.iterdir()), [])
+                self.assertFalse(plugin.recovery_staging)
+
+    async def test_a_damaged_download_stages_nothing(self) -> None:
+        plugin = await self.listed_plugin()
+        with mock.patch("urllib.request.OpenerDirector.open", return_value=_Download(self.good[:40])):
+            out = await plugin.recover_stage(_ZIP_URL, "0.2.0", self.digest)
+        self.assertFalse(out["ok"])
+        self.assertEqual(list(self.temp.iterdir()), [])
+
+    def test_the_release_check_refuses_plain_http(self) -> None:
+        with self.assertRaises(ValueError):
+            main._github_json("http://api.github.com/repos/sigboe/wowdeck/releases/latest")
 
 
 if __name__ == "__main__":
