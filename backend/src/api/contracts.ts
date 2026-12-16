@@ -3792,6 +3792,48 @@ export interface BridgeMethodMap {
     args: [directory: string, filename: string, content: string];
     result: { ok: boolean; path: string | null; message: string };
   };
+  /**
+   * The Recovery screen's check (GLOSSARY: Recovery screen), without the
+   * engine: GitHub's latest release and its release list, as published.
+   * The frontend chooses each channel's build (api/version.ts). Never fails:
+   * a list that could not be read is null.
+   */
+  recover_releases: {
+    args: [];
+    result: {
+      /** The installed WoWDeck version (Decky's), null when Decky doesn't say. */
+      current: string | null;
+      /** releases/latest: one release, or none. */
+      latest: RecoveryRelease[] | null;
+      /** The release list, newest first, drafts included. */
+      releases: RecoveryRelease[] | null;
+      /**
+       * When GitHub's rate limit lets the next check through (epoch ms), when
+       * a list failed for that reason; null otherwise.
+       */
+      retryAt: number | null;
+    };
+  };
+  /**
+   * Download and verify a build recover_releases listed (GLOSSARY: Recovery
+   * updater) and stage it for Decky's installer. Writes no engine settings.
+   * Never fails: a refused or failed stage answers `ok: false`.
+   */
+  recover_stage: {
+    args: [url: string, version: string, digest: string];
+    result:
+      | { ok: true; artifact: string; version: string; sha256: string }
+      | { ok: false; message: string };
+  };
+}
+
+/** A GitHub release as recover_releases reports it. */
+export interface RecoveryRelease {
+  /** The tag as published, e.g. "v1.5.2". */
+  tag: string;
+  draft: boolean;
+  /** The WoWDeck.zip asset with GitHub's "sha256:…" digest; null when none is attached. */
+  zip: { url: string; digest: string | null } | null;
 }
 
 export type BridgeMethodName = keyof BridgeMethodMap & string;

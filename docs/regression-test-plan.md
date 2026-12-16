@@ -593,6 +593,12 @@ PU-42 passed through the normal Beta .52-to-.53 offer and native install.
 | PU-45 | P1 | S | Run a closed, unmerged PR build with Stable stored, then repeat with Beta. Check for updates | The panel says "PR #N was closed", with the update dot and the stored channel's newest build, even older. Checks and restarts keep the PR channel and stored choice. Installing leaves the PR channel. Engine and frontend store coverage; device check pending. |
 | PU-46 | P1 | S | Remove a running open PR from the builds list. Check with Stable stored, then Beta | The panel says "PR #N is no longer listed" and offers the stored channel's newest build with the update dot. The PR channel and stored choice stay unchanged until installation. Engine and frontend store coverage; device check pending. |
 | PU-47 | P1 | S | After PU-46, list the PR again with a newer build. Press Check again | The newer PR build replaces the return offer, with the update dot. The channel still reads PR #N. Engine tests use recorded PR list and open/closed fixtures; frontend store tests cover replacement. Device check pending. |
+| PU-48 | P0 | S | Make the engine unstartable inside WoWDeck's own plugin folder. Rename `bin/wowdeck-<machine>` aside, or replace it with a script that exits 1. Restart the plugin and open WoWDeck. Then put the engine back | The panel reads "WoWDeck Addon Manager couldn't start" with **Retry**, and below it "Install a working build" with a **Stable** and a **Beta** row, each naming WoWDeck's newest version on that channel, and **Open releases page**. Rows read "Checking…" until the answer. Do this on the Deck and on DroidDeck |
+| PU-49 | P0 | | PU-48's state on a beta build: press **Install** on Stable, confirm Decky's prompt, then open WoWDeck | The row reads "Preparing…" and the other row is disabled, then Decky's own install prompt names WoWDeck at the Stable version. After the install the engine starts, and Options › Updates shows the Stable channel. Repeat from a broken stable with Beta. The next start selects Beta |
+| PU-50 | P1 | | PU-48's state with the installed version equal to a channel's newest: press that row's button | The button reads **Reinstall**. Pressing it stages the same build again and Decky's prompt appears |
+| PU-51 | P1 | | PU-48's state with Wi-Fi off: open WoWDeck, press **Install** on a row, turn Wi-Fi on, close and reopen the QAM, press **Install** again | Offline, both rows read "Couldn't check for builds" and stay pressable. Pressing one checks again and shows "Couldn't check for builds" below the rows. With Wi-Fi back, closing and reopening the QAM lists both builds and clears that line; the press checks, stages and shows Decky's prompt. **Open releases page** opens the releases page in Steam's browser. When GitHub's limit of 60 unauthenticated checks an hour for the network is used up, the rows and the line below them read "Couldn't check for builds. GitHub allows another check at HH:MM", with the time GitHub's answer names |
+| PU-52 | P1 | | PU-48's state with `WOWDECK_RELEASES_URL` pointing at a copy of the releases whose WoWDeck.zip is damaged, or names another version. Press **Install** | "Couldn't prepare the update" appears below the rows. Decky's prompt never appears, and the temp directory holds no `.wowdeck-recovery-*` file. A release with no WoWDeck.zip shows "has no build attached" and no button |
+| PU-53 | P2 | | On a machine with no engine for its architecture, open WoWDeck | "This device isn't supported" with its message, and no Retry and no recovery section |
 
 ### 4.6 WTF backup (folds in WF-01 `deck_verification`)
 
@@ -1252,13 +1258,8 @@ These rows require the final device run. This change was checked with lint,
 formatting, typechecking, typed-fake tests and a build only. Layout, controller
 navigation and Steam browser return have not been checked on hardware.
 
-Recovery updater TLS verification is pending for both Deck and DroidDeck.
-Before wiring the Recovery screen, probe a valid HTTPS release endpoint and
-an endpoint with an invalid certificate in actual Decky Python on each.
-Confirm certificate rejection and record whether the default trust store or
-Decky's certifi bundle was needed. The read-only attempts on 2026-11-16 did
-not run TLS in either runtime; the phone was unreachable and the Deck used a
-frozen loader without a Python command interface.
+Recovery updater TLS verification passed on the Deck and DroidDeck on
+2026-11-16, as ADR-0013 records. The Recovery screen's device rows are PU-48 to PU-53.
 
 
 ## Spec 229 review regressions

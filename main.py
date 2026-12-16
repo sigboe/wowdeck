@@ -20,12 +20,20 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import glob
+import importlib.util
 import json
 import os
 import platform
+import re
 import stat
 import sys
+import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from types import ModuleType
 from typing import Any
 
 import decky
@@ -344,6 +352,138 @@ class BackendProcess:
         self.proc = None
 
 
+# The Recovery screen (GLOSSARY: Recovery screen, ADR-0013) works without
+# the engine: main.py asks GitHub for the releases and stages the chosen
+# build through recovery_updater.py; the frontend chooses the build with the
+# shared version module (backend/src/api/version.ts). The same releases URL
+# as the engine's update check (engine.ts, WOWDECK_RELEASES_URL overrides
+# it), asked without a token: the repository is public.
+RECOVERY_RELEASES_URL = "https://api.github.com/repos/sigboe/wowdeck/releases/latest"
+RECOVERY_ZIP_ASSET = "WoWDeck.zip"
+RECOVERY_SOCKET_TIMEOUT = 10
+# One page of 100 releases is far below this.
+RECOVERY_JSON_LIMIT = 4 * 1024 * 1024
+RECOVERY_STAGE_FAILED = "The update could not be prepared"
+# recovery_updater.py's staged and partial files in the temp directory.
+RECOVERY_STAGED_GLOB = ".wowdeck-recovery-*"
+
+_recovery_module: ModuleType | None = None
+
+
+def _recovery_updater() -> ModuleType:
+    """recovery_updater.py beside this file, loaded on first use.
+
+    Decky puts only the plugin's py_modules/ on sys.path, so a plain import
+    would not find it. Loading it lazily keeps a broken recovery module from
+    stopping the plugin itself from loading.
+    """
+    global _recovery_module
+    if _recovery_module is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "recovery_updater.py")
+        spec = importlib.util.spec_from_file_location("wowdeck_recovery_updater", path)
+        if spec is None or spec.loader is None:
+            raise ImportError("recovery_updater.py not found")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _recovery_module = module
+    return _recovery_module
+
+
+def _github_json(url: str) -> Any:
+    """One unauthenticated GitHub API answer, over verified HTTPS only.
+
+    Blocking: run it in a worker thread. Raises on any failure.
+    """
+    if urllib.parse.urlparse(url).scheme != "https":
+        raise ValueError("Recovery release check requires HTTPS")
+    updater = _recovery_updater()
+    opener = urllib.request.build_opener(
+        updater.HTTPSRedirect(), urllib.request.HTTPSHandler(context=updater.tls_context())
+    )
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "WoWDeck",
+        },
+    )
+    with opener.open(request, timeout=RECOVERY_SOCKET_TIMEOUT) as response:
+        body = response.read(RECOVERY_JSON_LIMIT + 1)
+    if len(body) > RECOVERY_JSON_LIMIT:
+        raise ValueError("Recovery release answer exceeds limits")
+    return json.loads(body)
+
+
+class _Unanswered:
+    """A GitHub ask that failed; `retry_at` is when GitHub's rate limit lets
+    the next one through (epoch ms), None for any other failure."""
+
+    def __init__(self, retry_at: int | None = None):
+        self.retry_at = retry_at
+
+
+def _rate_limit_retry_at(exc: Exception) -> int | None:
+    """When a rate-limited GitHub answer allows the next call, in epoch ms.
+
+    The hourly limit answers 403 or 429 with `x-ratelimit-remaining: 0` and
+    `x-ratelimit-reset` (epoch seconds); the burst limit sends `retry-after`
+    (seconds). Anything else is not a rate limit: None.
+    """
+    if not isinstance(exc, urllib.error.HTTPError) or exc.code not in (403, 429) or exc.headers is None:
+        return None
+    try:
+        retry_after = exc.headers.get("retry-after")
+        if retry_after is not None:
+            return int((time.time() + max(0, int(retry_after))) * 1000)
+        if exc.headers.get("x-ratelimit-remaining") == "0":
+            reset = exc.headers.get("x-ratelimit-reset")
+            if reset is not None:
+                return int(reset) * 1000
+    except ValueError:
+        return None
+    return None
+
+
+def _ask_github(url: str) -> Any:
+    """`_github_json`, or `_Unanswered` on any failure: a failed check is a state."""
+    try:
+        return _github_json(url)
+    except Exception as exc:  # offline, rate limited, bad TLS, bad JSON
+        retry_at = _rate_limit_retry_at(exc)
+        if isinstance(exc, urllib.error.HTTPError):
+            exc.close()  # the refused answer's response
+        # The type only: the message can carry the request URL.
+        decky.logger.warning(
+            "Recovery release check failed: %s%s",
+            type(exc).__name__,
+            " (GitHub rate limit)" if retry_at is not None else "",
+        )
+        return _Unanswered(retry_at)
+
+
+def _recovery_release(raw: Any) -> dict[str, Any] | None:
+    """A GitHub release as the Recovery screen reads it (RecoveryRelease)."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("tag_name"), str):
+        return None
+    zip_asset = None
+    for asset in raw.get("assets") or []:
+        if isinstance(asset, dict) and asset.get("name") == RECOVERY_ZIP_ASSET:
+            url = asset.get("browser_download_url")
+            digest = asset.get("digest")
+            if isinstance(url, str):
+                zip_asset = {"url": url, "digest": digest if isinstance(digest, str) else None}
+            break
+    return {"tag": raw["tag_name"], "draft": raw.get("draft") is True, "zip": zip_asset}
+
+
+def _sweep_recovery_files(temp_dir: str) -> None:
+    """Removes earlier recovery staging files; a new stage replaces them."""
+    for path in glob.glob(os.path.join(temp_dir, RECOVERY_STAGED_GLOB)):
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+
+
 # Plenty for an addon list export string (CurseForge ids + names for a
 # very large addon list); guards read_text_file/save_text_file against
 # an unrelated huge file.
@@ -355,6 +495,12 @@ class Plugin:
     # The machine name seen at load when it matched no engine binary; the
     # unsupported-architecture error names it.
     unsupported_machine: str | None = None
+    # The Recovery screen's last answer: each WoWDeck.zip URL it listed, with
+    # its tag and digest. recover_stage stages only one of these.
+    recovery_assets: dict[str, tuple[str, str | None]] | None = None
+    # Where recovery builds are staged; None is the OS temp directory.
+    recovery_temp_dir: str | None = None
+    recovery_staging: bool = False
 
     async def _main(self):
         # Self-heal a reload that skipped `_unload` (seen with some
@@ -446,6 +592,76 @@ class Plugin:
             return {"ok": True, **result}
         except BackendError as exc:
             return {"ok": False, "code": exc.code, "message": exc.message}
+
+    async def recover_releases(self) -> dict[str, Any]:
+        """The Recovery screen's check: GitHub's latest release and its
+        release list, asked once each without the engine. Never raises; a
+        list that could not be read is None.
+        """
+        latest_url = os.environ.get("WOWDECK_RELEASES_URL") or RECOVERY_RELEASES_URL
+        list_url = re.sub(r"/latest$", "", latest_url) + "?per_page=100"
+        latest_raw, list_raw = await asyncio.gather(
+            asyncio.to_thread(_ask_github, latest_url),
+            asyncio.to_thread(_ask_github, list_url),
+        )
+        retry_ats = [
+            raw.retry_at
+            for raw in (latest_raw, list_raw)
+            if isinstance(raw, _Unanswered) and raw.retry_at is not None
+        ]
+        latest = None
+        if not isinstance(latest_raw, _Unanswered):
+            release = _recovery_release(latest_raw)
+            latest = [release] if release is not None else []
+        releases = None
+        if not isinstance(list_raw, _Unanswered):
+            items = list_raw if isinstance(list_raw, list) else []
+            releases = [r for r in map(_recovery_release, items) if r is not None]
+        assets: dict[str, tuple[str, str | None]] = {}
+        for release in (latest or []) + (releases or []):
+            if release["zip"] is not None:
+                assets[release["zip"]["url"]] = (release["tag"], release["zip"]["digest"])
+        self.recovery_assets = assets
+        return {
+            "current": getattr(decky, "DECKY_PLUGIN_VERSION", None) or None,
+            "latest": latest,
+            "releases": releases,
+            "retryAt": max(retry_ats) if retry_ats else None,
+        }
+
+    async def recover_stage(self, url: str, version: str, digest: str) -> dict[str, Any]:
+        """Stages a build recover_releases listed, verified by
+        recovery_updater.py, for Decky's installer. Writes no engine
+        settings: the installed build then picks its update channel on its
+        first start. Never raises.
+        """
+        listed = (self.recovery_assets or {}).get(url) if isinstance(url, str) else None
+        if (
+            listed is None
+            or listed[1] != digest
+            or not isinstance(version, str)
+            or listed[0].strip().removeprefix("v") != version
+        ):
+            return {"ok": False, "message": RECOVERY_STAGE_FAILED}
+        if self.recovery_staging:
+            return {"ok": False, "message": "An update is already being prepared"}
+        self.recovery_staging = True
+        try:
+            temp_dir = self.recovery_temp_dir or tempfile.gettempdir()
+            await asyncio.to_thread(_sweep_recovery_files, temp_dir)
+            staged = await _recovery_updater().stage(url, version, digest, temp_dir=temp_dir)
+        except Exception as exc:  # recovery_updater's errors carry no URL
+            decky.logger.warning("Recovery staging failed: %s", exc)
+            return {"ok": False, "message": RECOVERY_STAGE_FAILED}
+        finally:
+            self.recovery_staging = False
+        decky.logger.info("Recovery staged WoWDeck %s for Decky's installer", staged["version"])
+        return {
+            "ok": True,
+            "artifact": "file://" + staged["path"],
+            "version": staged["version"],
+            "sha256": staged["sha256"],
+        }
 
     async def read_text_file(self, path: str) -> dict[str, Any]:
         """Reads a small text file the user explicitly picked via Decky's
