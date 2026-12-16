@@ -6,6 +6,8 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-16
+
 ### Added
 
 - A new Helpers section in Options holds TradeSkillMaster and ForeverWowCraft, which installs its Forever scanner, keeps routes and prices current and shares your auction scans.
@@ -277,7 +279,8 @@ First release.
 - Back up and restore your WoW settings.
 - Import and export addon lists that WowUp understands.
 
-[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/sigboe/wowdeck/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/sigboe/wowdeck/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/sigboe/wowdeck/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/sigboe/wowdeck/compare/v1.4.0...v1.5.0
