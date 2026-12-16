@@ -243,6 +243,7 @@ describe("diagnosticsText", () => {
               since: 1796000000000,
               retryAt: 1796000030000,
             },
+            shared: { scans: 1, prices: 40, places: 3 },
           },
         },
       ],

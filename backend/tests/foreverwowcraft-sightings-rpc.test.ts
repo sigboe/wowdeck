@@ -85,6 +85,19 @@ describe("sightings", () => {
     expect(JSON.parse(f.kept(f.forever, "sent.json")!)).toEqual({ __vendors: UPSTREAM.sightings.mark });
   });
 
+  test("the merchants and trainers sent are counted for the Scanner view, the last document's, not a sum", async () => {
+    const f = await on();
+    const doc = JSON.parse(UPSTREAM.sightings.text);
+    const places = Object.keys(doc.vendors).length + Object.keys(doc.trainers).length;
+    expect(places).toBeGreaterThan(0);
+    const shared = async () => (await f.call("foreverwowcraft.state", { installationId: f.forever.id })).scans!.shared;
+    expect(await shared()).toEqual({ scans: 0, prices: 0, places });
+    f.putSaved(f.forever, "ACCOUNT", FILE, MORE);
+    await after(f, CHECK);
+    expect(vendors(f)).toHaveLength(2);
+    expect((await shared()).places).toBe(places);
+  });
+
   test("are checked every 600 s; unchanged they send nothing, changed they go at the next check", async () => {
     const f = await on();
     await after(f, CHECK);

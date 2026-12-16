@@ -1,11 +1,13 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
+import { FaCheck, FaTimes } from "react-icons/fa";
 import { useNow } from "../useNow";
 import { ButtonItem, ConfirmModal, Field, PanelSectionRow, showModal } from "@decky/ui";
 import type { Addon } from "../types";
 import { engine } from "../engineLink";
 import { addonSession } from "../session";
 import { errorText } from "../errors";
-import { descriptionStyle } from "../steamTheme";
+import { STEAM, descriptionStyle } from "../steamTheme";
+import { Warning, WarningLine } from "./Warning";
 import { fwcModule, fwcScannerWork, useFwcState } from "../fwcReads";
 import { browseFocusView, holdBrowseSessionForModal } from "../browseSessionState";
 import { rememberedFocus, requestFocus } from "../focusMemory";
@@ -17,6 +19,7 @@ import type {
   ForeverWowCraftRoutes,
   ForeverWowCraftScans,
   ForeverWowCraftScansHouse,
+  ForeverWowCraftShared,
 } from "../../backend/src/api/contracts";
 import { formatWhen } from "../text";
 
@@ -140,77 +143,184 @@ export function routesSummary(routes: ForeverWowCraftRoutes, now: number): strin
 const sentenceWhen = (at: number, now: number) =>
   formatWhen(at, now).replace(/^./, (c) => c.toUpperCase());
 
+/** A count with its noun and a thousands separator ("3,450 item prices"). */
+const count = (n: number, one: string, many = `${one}s`) =>
+  `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+
+/** How a house line's mark reads: the words beside it carry the meaning, the colour backs them up (S38). */
+type Mark = "done" | "quiet" | "failed";
+const MARK_COLOR: Record<Mark, string> = {
+  done: STEAM.positive,
+  quiet: STEAM.textMuted,
+  failed: STEAM.danger,
+};
+
+/**
+ * One auction house on one compact line: a coloured mark, its name, and
+ * what came of it at the right. Lines replace a row per house, so the view
+ * shows a house once per list in a fraction of the height (owner, PR #479).
+ */
+function HouseLine({ mark, name, note }: { mark: Mark; name: string; note: string }) {
+  const Glyph = mark === "failed" ? FaTimes : FaCheck;
+  return (
+    <div
+      data-house-line={mark}
+      style={{ ...descriptionStyle, display: "flex", alignItems: "center", gap: "6px" }}
+    >
+      <Glyph
+        aria-hidden
+        style={{ color: MARK_COLOR[mark], flex: "none", width: "10px", height: "10px" }}
+      />
+      <span
+        style={{
+          color: STEAM.text,
+          flex: "1 1 auto",
+          minWidth: 0,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {name}
+      </span>
+      <span style={{ flex: "none" }}>{note}</span>
+    </div>
+  );
+}
+
+/** The lines under a row's summary: a little room above, as Steam's description lines have. */
+const Lines = ({ children }: { children: ReactNode }) => (
+  <div style={{ marginTop: "4px", display: "flex", flexDirection: "column", gap: "2px" }}>
+    {children}
+  </div>
+);
+
+/**
+ * How to use the scanner in game, after the upstream helper's "Setting up"
+ * and "In game: recording prices" (v1.8.12). Shown for a Forever
+ * installation, installed or not: it says what the scanner brings.
+ */
+function InGame() {
+  return (
+    <PanelSectionRow>
+      <Field
+        focusable
+        {...focusTarget(FWC_VIEW, "in-game")}
+        label="In game"
+        description={
+          <span style={descriptionStyle}>
+            Type /fwc for the cheapest route to level each profession, less what your characters
+            already have. You don't need to scan to get routes. At the auction house, the Save
+            Prices button lights up when there's something to save: click it and WoWDeck shares the
+            prices within seconds. It's optional, and keeps prices current for everyone. If the game
+            was running when the scanner was installed, log out to the character screen and back in.
+          </span>
+        }
+      />
+    </PanelSectionRow>
+  );
+}
+
+/** The Shared row's description: what this installation gave the project so far. */
+export function sharedSummary(shared: ForeverWowCraftShared): string {
+  if (!shared.scans && !shared.places) {
+    return "Nothing yet. Click Save Prices at the auction house to share your first scan.";
+  }
+  const parts = [];
+  if (shared.scans) {
+    parts.push(
+      `${count(shared.scans, "auction house scan")} with ${count(shared.prices, "item price")}`,
+    );
+  }
+  if (shared.places) {
+    parts.push(count(shared.places, "merchant or trainer", "merchants and trainers"));
+  }
+  return `${parts.join(", and ")}. Every player's routes are priced from scans like yours.`;
+}
+
+/**
+ * What the player has shared, counted by WoWDeck: the pipe says nothing
+ * of how others used it, so this is the player's own part.
+ */
+function Shared({ shared }: { shared: ForeverWowCraftShared }) {
+  return (
+    <PanelSectionRow>
+      <Field
+        focusable
+        {...focusTarget(FWC_VIEW, "shared")}
+        label="What you've shared"
+        description={<span style={descriptionStyle}>{sharedSummary(shared)}</span>}
+      />
+    </PanelSectionRow>
+  );
+}
+
 /**
  * The routes WoWDeck fetched into the Plans library: when it last looked,
- * each auction house with when its routes were fetched, and the last
- * problem, shown here only (no toast, no dot).
+ * then one line per auction house with when its routes were fetched (a
+ * green mark while the last look worked), and the last problem as a
+ * warning, shown here only (no toast, no dot).
  */
 function Routes({ routes }: { routes: ForeverWowCraftRoutes }) {
   const now = useNow();
   return (
-    <>
-      <PanelSectionRow>
-        <Field
-          focusable
-          {...focusTarget(FWC_VIEW, "routes")}
-          label="Routes"
-          description={<span style={descriptionStyle}>{routesSummary(routes, now)}</span>}
-        />
-      </PanelSectionRow>
-      {routes.houses.map((house) => (
-        <PanelSectionRow key={house.key}>
-          <Field
-            focusable
-            {...focusTarget(FWC_VIEW, `routes:${house.key}`)}
-            label={`${house.realm} ${house.faction}`}
-            description={
-              <span style={descriptionStyle}>
-                {house.fetchedAt === null
-                  ? "Fetched"
-                  : `Fetched ${formatWhen(house.fetchedAt, now)}`}
-              </span>
-            }
-          />
-        </PanelSectionRow>
-      ))}
-      {routes.problem && (
-        <PanelSectionRow>
-          <Field
-            focusable
-            {...focusTarget(FWC_VIEW, "routes-problem")}
-            label={PROBLEM_TEXT[routes.problem.kind]}
-            description={
-              <span style={descriptionStyle}>
-                {`${sentenceWhen(routes.problem.at, now)}. Your last routes stay in the game.`}
-                {routes.problem.kind === "update"
-                  ? " Update WoWDeck to get new ones."
-                  : " WoWDeck tries again on its own."}
-              </span>
-            }
-          />
-        </PanelSectionRow>
-      )}
-    </>
+    <PanelSectionRow>
+      <Field
+        focusable
+        {...focusTarget(FWC_VIEW, "routes")}
+        label="Routes"
+        description={
+          <>
+            <span style={descriptionStyle}>{routesSummary(routes, now)}</span>
+            {routes.houses.length > 0 && (
+              <Lines>
+                {routes.houses.map((house) => (
+                  <HouseLine
+                    key={house.key}
+                    mark={routes.problem ? "quiet" : "done"}
+                    name={`${house.realm} ${house.faction}`}
+                    note={house.fetchedAt === null ? "Kept" : formatWhen(house.fetchedAt, now)}
+                  />
+                ))}
+              </Lines>
+            )}
+            {routes.problem && (
+              <Warning heading={PROBLEM_TEXT[routes.problem.kind]}>
+                <WarningLine
+                  text={`${sentenceWhen(routes.problem.at, now)}. Your last routes stay in the game.${
+                    routes.problem.kind === "update"
+                      ? " Update WoWDeck to get new ones."
+                      : " WoWDeck tries again on its own."
+                  }`}
+                />
+              </Warning>
+            )}
+          </>
+        }
+      />
+    </PanelSectionRow>
   );
 }
 
-/** What came of a house's last scan, as the player reads it. */
-export function scanOutcome(house: ForeverWowCraftScansHouse, now: number): string {
-  const when = formatWhen(house.at, now);
+/** A house's last scan on its line: the mark, and the words that carry it. */
+export function scanLine(
+  house: ForeverWowCraftScansHouse,
+  now: number,
+): { mark: Mark; note: string } {
   switch (house.outcome) {
     case "taken":
-      return `Sent ${when}`;
+      return { mark: "done", note: formatWhen(house.at, now) };
     case "notNeeded":
-      return `Not needed ${when}. Someone scanned it recently`;
+      return { mark: "quiet", note: "Not needed" };
     case "refused":
-      return `Not taken ${when}`;
+      return { mark: "failed", note: "Not taken" };
   }
 }
 
-/** The Scans row's description: when WoWDeck last sent a scan, or that it hasn't yet. */
+/** The Prices shared row's description: when WoWDeck last sent a scan, or how to send one. */
 export function scansSummary(scans: ForeverWowCraftScans, now: number): string {
   if (!scans.houses.length) {
-    return "None sent yet. Save prices in game to send them";
+    return "None yet. Click Save Prices at the auction house to send them";
   }
   return `Last scan ${formatWhen(Math.max(...scans.houses.map((h) => h.at)), now)}`;
 }
@@ -235,56 +345,52 @@ const WAITING_TEXT: Record<
 };
 
 /**
- * The scans WoWDeck sent to ForeverWowCraft: when it last sent one, each
- * auction house with what came of its last scan, and a scan waiting to be
- * retried, shown here only (no toast, no dot).
+ * The scans WoWDeck sent to ForeverWowCraft: when it last sent one, one
+ * line per auction house with what came of its last scan (sent, not needed
+ * because someone scanned it recently, or not taken), and a scan waiting
+ * to be retried as a warning, shown here only (no toast, no dot).
  */
 function Scans({ scans }: { scans: ForeverWowCraftScans }) {
   const now = useNow();
   const waiting = scans.waiting && WAITING_TEXT[scans.waiting.reason];
   return (
-    <>
-      <PanelSectionRow>
-        <Field
-          focusable
-          {...focusTarget(FWC_VIEW, "scans")}
-          label="Scans"
-          description={<span style={descriptionStyle}>{scansSummary(scans, now)}</span>}
-        />
-      </PanelSectionRow>
-      {scans.houses.map((house) => (
-        <PanelSectionRow key={`${house.realm}|${house.faction}`}>
-          <Field
-            focusable
-            {...focusTarget(FWC_VIEW, `scans:${house.realm}|${house.faction}`)}
-            label={house.faction ? `${house.realm} ${house.faction}` : house.realm}
-            description={<span style={descriptionStyle}>{scanOutcome(house, now)}</span>}
-          />
-        </PanelSectionRow>
-      ))}
-      {scans.waiting && waiting && (
-        <PanelSectionRow>
-          <Field
-            focusable
-            {...focusTarget(FWC_VIEW, "scans-waiting")}
-            label={waiting.label}
-            description={
-              <span style={descriptionStyle}>
-                {`${sentenceWhen(scans.waiting.since, now)}. ${waiting.next}`}
-              </span>
-            }
-          />
-        </PanelSectionRow>
-      )}
-    </>
+    <PanelSectionRow>
+      <Field
+        focusable
+        {...focusTarget(FWC_VIEW, "scans")}
+        label="Prices shared"
+        description={
+          <>
+            <span style={descriptionStyle}>{scansSummary(scans, now)}</span>
+            {scans.houses.length > 0 && (
+              <Lines>
+                {scans.houses.map((house) => (
+                  <HouseLine
+                    key={`${house.realm}|${house.faction}`}
+                    name={house.faction ? `${house.realm} ${house.faction}` : house.realm}
+                    {...scanLine(house, now)}
+                  />
+                ))}
+              </Lines>
+            )}
+            {scans.waiting && waiting && (
+              <Warning heading={waiting.label}>
+                <WarningLine text={`${sentenceWhen(scans.waiting.since, now)}. ${waiting.next}`} />
+              </Warning>
+            )}
+          </>
+        }
+      />
+    </PanelSectionRow>
   );
 }
 
 /**
  * The Scanner view: whether the ForeverWowCraftScanner addon is installed in
  * the active installation, its version and a waiting update, with install
- * or update, then the routes WoWDeck fetched for it and the scans it sent. A non-Forever
- * installation, or none at all, says so.
+ * or update, how to use it in game, then what the player has shared, the
+ * routes WoWDeck fetched and the scans it sent. A non-Forever installation,
+ * or none at all, says so.
  */
 function Scanner({ installationId }: { installationId: string | null }) {
   const { data, error } = useFwcState(installationId);
@@ -401,6 +507,8 @@ function Scanner({ installationId }: { installationId: string | null }) {
           <Field focusable {...focusTarget(FWC_VIEW, "work-error")} label={workError} />
         </PanelSectionRow>
       )}
+      <InGame />
+      {scanner && data.scans && <Shared shared={data.scans.shared} />}
       {scanner && data.routes && <Routes routes={data.routes} />}
       {scanner && data.scans && <Scans scans={data.scans} />}
     </>

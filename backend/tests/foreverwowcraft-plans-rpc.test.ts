@@ -564,7 +564,7 @@ describe("the Scanner view and diagnostics", () => {
     expect((await f.call("system.diagnostics")).foreverWowCraft).toEqual({
       enabled: true,
       identity: false,
-      installations: [{ installationId: "forever", routes: expected, scans: { houses: [], waiting: null } }],
+      installations: [{ installationId: "forever", routes: expected, scans: { houses: [], waiting: null, shared: { scans: 0, prices: 0, places: 0 } } }],
     });
 
     // A look with nothing new: looked again, the house's routes still from the first fetch.

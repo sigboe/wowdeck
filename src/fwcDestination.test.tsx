@@ -172,6 +172,18 @@ async function show(installationId: string | null, answer: ForeverWowCraftState 
   await act(settle);
 }
 const text = () => doc.getElementById("root")!.textContent ?? "";
+/** Each compact house line: its mark and its words. */
+const lines = () =>
+  [...doc.querySelectorAll<HTMLElement>("#root [data-house-line]")].map((l) => ({
+    mark: l.dataset.houseLine,
+    text: l.textContent,
+  }));
+/** Each warning's words: its heading and lines. */
+const warnings = () =>
+  [...doc.querySelectorAll<HTMLElement>("#root [role=note]")].map((w) => w.textContent);
+/** Every row's label. */
+const rows = () => [...doc.querySelectorAll("#root b")].map((b) => b.textContent);
+const NONE_SHARED = { scans: 0, prices: 0, places: 0 };
 const button = (label: string) =>
   [...doc.querySelectorAll<HTMLButtonElement>("#root button")].find(
     (b) => b.textContent === label,
@@ -496,8 +508,12 @@ describe("the routes in the Scanner view", () => {
       }),
     );
     expect(text()).toContain("RoutesLooked for new routes 5 minutes ago");
-    expect(text()).toContain("EU PvE AllianceFetched 2 hours ago");
-    expect(text()).toContain("US PvP HordeFetched 5 minutes ago");
+    // One compact line per house inside the one Routes row, marked current.
+    expect(lines()).toEqual([
+      { mark: "done", text: "EU PvE Alliance2 hours ago" },
+      { mark: "done", text: "US PvP Horde5 minutes ago" },
+    ]);
+    expect(rows()).not.toContain("EU PvE Alliance");
   });
 
   test("before the first look, says none are fetched yet", async () => {
@@ -533,9 +549,15 @@ describe("the routes in the Scanner view", () => {
           problem,
         }),
       );
-      expect(text()).toContain(label);
-      expect(text()).toContain("10 minutes ago. Your last routes stay in the game.");
-      expect(text()).toContain("EU PvE AllianceFetched 1 hour ago");
+      expect(warnings()).toEqual([
+        `${label}10 minutes ago. Your last routes stay in the game.${
+          problem.kind === "update"
+            ? " Update WoWDeck to get new ones."
+            : " WoWDeck tries again on its own."
+        }`,
+      ]);
+      // The routes kept from before stay listed, no longer marked current.
+      expect(lines()).toEqual([{ mark: "quiet", text: "EU PvE Alliance1 hour ago" }]);
     });
   }
 
@@ -583,20 +605,23 @@ describe("the scans in the Scanner view", () => {
           { realm: "USPvE", faction: "", at: NOW - 120 * MIN, outcome: "refused" },
         ],
         waiting: null,
+        shared: NONE_SHARED,
       }),
     );
-    expect(text()).toContain("ScansLast scan 5 minutes ago");
-    expect(text()).toContain("CAMWOWEU4Realm1PvE AllianceSent 30 minutes ago");
-    expect(text()).toContain(
-      "CAMWOWEU4Realm1PvE HordeNot needed 5 minutes ago. Someone scanned it recently",
-    );
-    expect(text()).toContain("USPvENot taken 2 hours ago");
-    expect(text()).not.toContain("tries again");
+    expect(text()).toContain("Prices sharedLast scan 5 minutes ago");
+    expect(lines()).toEqual([
+      { mark: "done", text: "CAMWOWEU4Realm1PvE Alliance30 minutes ago" },
+      { mark: "quiet", text: "CAMWOWEU4Realm1PvE HordeNot needed" },
+      { mark: "failed", text: "USPvENot taken" },
+    ]);
+    expect(warnings()).toEqual([]);
   });
 
   test("before the first scan, says how to send one", async () => {
-    await show("forever", withScans({ houses: [], waiting: null }));
-    expect(text()).toContain("ScansNone sent yet. Save prices in game to send them");
+    await show("forever", withScans({ houses: [], waiting: null, shared: NONE_SHARED }));
+    expect(text()).toContain(
+      "Prices sharedNone yet. Click Save Prices at the auction house to send them",
+    );
   });
 
   const waits: [NonNullable<ForeverWowCraftScans["waiting"]>["reason"], string, string][] = [
@@ -619,14 +644,73 @@ describe("the scans in the Scanner view", () => {
         withScans({
           houses: [],
           waiting: { reason, since: NOW - 10 * MIN, retryAt: NOW + 20 * MIN },
+          shared: NONE_SHARED,
         }),
       );
-      expect(text()).toContain(`${label}10 minutes ago. ${next}`);
+      expect(warnings()).toEqual([`${label}10 minutes ago. ${next}`]);
     });
   }
 
-  test("no scans row before the scanner is installed", async () => {
-    await show("forever", { ...withScans({ houses: [], waiting: null }), scanner: null });
-    expect(text()).not.toContain("Scans");
+  test("no scans or shared row before the scanner is installed", async () => {
+    await show("forever", {
+      ...withScans({ houses: [], waiting: null, shared: NONE_SHARED }),
+      scanner: null,
+    });
+    expect(text()).not.toContain("Prices shared");
+    expect(text()).not.toContain("What you've shared");
+  });
+
+  const shares: [ForeverWowCraftScans["shared"], string][] = [
+    [NONE_SHARED, "Nothing yet. Click Save Prices at the auction house to share your first scan."],
+    [
+      { scans: 1, prices: 1, places: 0 },
+      "1 auction house scan with 1 item price. Every player's routes are priced from scans like yours.",
+    ],
+    [
+      { scans: 12, prices: 3450, places: 41 },
+      "12 auction house scans with 3,450 item prices, and 41 merchants and trainers. Every player's routes are priced from scans like yours.",
+    ],
+    [
+      { scans: 0, prices: 0, places: 1 },
+      "1 merchant or trainer. Every player's routes are priced from scans like yours.",
+    ],
+  ];
+  for (const [shared, says] of shares) {
+    test(`what you've shared: ${says.split(".")[0]}`, async () => {
+      await show("forever", withScans({ houses: [], waiting: null, shared }));
+      expect(text()).toContain(`What you've shared${says}`);
+    });
+  }
+});
+
+describe("how to use the scanner in game", () => {
+  test("says /fwc shows the routes and Save Prices shares prices, installed or not", async () => {
+    for (const installed of [null, scanner()]) {
+      await show("forever", {
+        consented: true,
+        client: "forever",
+        scanner: installed,
+        oldScanner: null,
+        routes: null,
+        scans: null,
+        identity: false,
+      });
+      expect(text()).toContain("In gameType /fwc for the cheapest route to level each profession");
+      expect(text()).toContain("Save Prices");
+      expect(text()).toContain("log out to the character screen and back in");
+    }
+  });
+
+  test("not shown for another client's installation", async () => {
+    await show("retail", {
+      consented: true,
+      client: "otherClient",
+      scanner: null,
+      oldScanner: null,
+      routes: null,
+      scans: null,
+      identity: false,
+    });
+    expect(text()).not.toContain("In game");
   });
 });

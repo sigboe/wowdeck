@@ -827,6 +827,21 @@ export interface ForeverWowCraftScans {
    * when it started waiting (epoch ms).
    */
   waiting: { reason: "unreachable" | "refused" | "tooSoon"; since: number; retryAt: number } | null;
+  /** What this installation has shared with the project so far, for the Scanner view. */
+  shared: ForeverWowCraftShared;
+}
+
+/**
+ * Running totals of what one installation shared, counted by WoWDeck (the
+ * pipe reports nothing back): `scans`, auction house scans the pipe took;
+ * `prices`, the items priced in them, summed over every scan; `places`,
+ * the merchants and trainers in the last sightings sent (each sightings
+ * document holds every one the addon kept, so this is a count, not a sum).
+ */
+export interface ForeverWowCraftShared {
+  scans: number;
+  prices: number;
+  places: number;
 }
 
 /**

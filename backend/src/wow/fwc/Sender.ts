@@ -30,7 +30,7 @@
  * starts; a failed sighting or lists fetch waits as a failed scan does.
  */
 import { join } from "node:path";
-import type { ForeverWowCraftScans, ForeverWowCraftScansHouse } from "../../api/contracts";
+import type { ForeverWowCraftScans, ForeverWowCraftScansHouse, ForeverWowCraftShared } from "../../api/contracts";
 import { isDirectory, writeFileAtomic } from "../fs/safe-fs";
 import { getAddonsPath } from "../installation/InstallationDetector";
 import type { WowInstallation } from "../models";
@@ -63,7 +63,8 @@ export const SCANNER_WATCH: SavedFileWatch = {
   component: "foreverwowcraft-watch",
 };
 
-const NO_SCANS: ForeverWowCraftScans = { houses: [], waiting: null };
+const NO_SHARED: ForeverWowCraftShared = { scans: 0, prices: 0, places: 0 };
+const NO_SCANS: ForeverWowCraftScans = { houses: [], waiting: null, shared: NO_SHARED };
 
 export interface SenderDeps {
   pipe: Pipe;
@@ -157,7 +158,9 @@ export class ScanSender {
 
   /** An installation's scans, as the Scanner view and diagnostics show them. */
   async scans(installationId: string): Promise<ForeverWowCraftScans> {
-    return (await readJson<ForeverWowCraftScans>(this.#scansFile(installationId))) ?? NO_SCANS;
+    const kept = await readJson<Partial<ForeverWowCraftScans>>(this.#scansFile(installationId));
+    // A file from before the totals were counted has none: they start at 0.
+    return kept ? { ...NO_SCANS, ...kept, shared: { ...NO_SHARED, ...kept.shared } } : NO_SCANS;
   }
 
   /**
@@ -310,6 +313,8 @@ export class ScanSender {
     }
     const sent = (await readJson<Record<string, string>>(sentFile)) ?? {};
     await writeFileAtomic(sentFile, JSON.stringify({ ...sent, [SIGHTINGS_SENT]: digest }));
+    const places = Object.keys(made.doc.vendors).length + Object.keys(made.doc.trainers).length;
+    await this.#saveScans(installation.id, (s) => ({ ...s, shared: { ...s.shared, places } }));
     log({ installationId: installation.id, sightings: "sent", vendors: Object.keys(made.doc.vendors).length });
     return "clean";
   }
@@ -411,7 +416,7 @@ export class ScanSender {
         const answer = await this.deps.pipe.sendScan(doc, fixture);
         await note(key, digest);
         if (typeof answer.new === "boolean") await learnt(doc.realm, doc.faction, Math.min(doc.scanned_at, seconds()), null);
-        await this.#house(installation.id, doc.realm, doc.faction, "taken");
+        await this.#house(installation.id, doc.realm, doc.faction, "taken", Object.keys(doc.items).length);
         log({ installationId: installation.id, scan: "taken", items: Object.keys(doc.items).length });
       } catch (err) {
         if (err instanceof NotNeeded) {
@@ -471,11 +476,22 @@ export class ScanSender {
     if (await isDirectory(library)) await writeFileAtomic(join(library, "Fresh.lua"), text);
   }
 
-  async #house(installationId: string, realm: string, faction: string, outcome: ForeverWowCraftScansHouse["outcome"]): Promise<void> {
+  /** Record a house's last scan; `prices`, the items in a scan the pipe took, goes into the totals. */
+  async #house(
+    installationId: string,
+    realm: string,
+    faction: string,
+    outcome: ForeverWowCraftScansHouse["outcome"],
+    prices = 0,
+  ): Promise<void> {
     const at = this.deps.now();
     await this.#saveScans(installationId, (s) => ({
       ...s,
       houses: [...s.houses.filter((h) => h.realm !== realm || h.faction !== faction), { realm, faction, at, outcome }],
+      shared:
+        outcome === "taken"
+          ? { ...s.shared, scans: s.shared.scans + 1, prices: s.shared.prices + prices }
+          : s.shared,
     }));
   }
 

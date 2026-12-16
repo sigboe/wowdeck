@@ -381,10 +381,23 @@ describe("the source and the installations", () => {
       { realm: "CAMWOWEU4Realm1PvE", faction: "Alliance", at: START + 1500, outcome: "taken" },
       { realm: "CAMWOWEU4Realm1PvE", faction: "Horde", at: START + 1500, outcome: "taken" },
     ];
-    expect((await f.call("foreverwowcraft.state", { installationId: f.forever.id })).scans).toEqual({ houses, waiting: null });
+    // Both scans taken: 4 items priced at Alliance, 1 at Horde.
+    const shared = { scans: 2, prices: 5, places: 0 };
+    expect((await f.call("foreverwowcraft.state", { installationId: f.forever.id })).scans).toEqual({ houses, waiting: null, shared });
     const diagnostics = (await f.call("system.diagnostics")).foreverWowCraft;
     expect(diagnostics.identity).toBe(true);
-    expect(diagnostics.installations[0].scans).toEqual({ houses, waiting: null });
+    expect(diagnostics.installations[0].scans).toEqual({ houses, waiting: null, shared });
+  });
+
+  test("the totals count only scans the pipe took, and a scans file from before them starts at 0", async () => {
+    const f = await sending();
+    writeFileSync(f.keptPath(f.forever, "scans.json"), JSON.stringify({ houses: [], waiting: null }));
+    expect((await f.call("foreverwowcraft.state", { installationId: f.forever.id })).scans!.shared).toEqual({ scans: 0, prices: 0, places: 0 });
+    await saved(f);
+    await f.save(f.forever, SAVED);
+    await after(f, 3_600_000);
+    // The same scans again are marked sent: nothing more is counted.
+    expect((await f.call("foreverwowcraft.state", { installationId: f.forever.id })).scans!.shared).toEqual({ scans: 2, prices: 5, places: 0 });
   });
 });
 
