@@ -72,6 +72,7 @@ describe("browseBarItems", () => {
       search: [],
       url: [],
       tsm: [],
+      fwc: [],
       latest: ["source"],
       popular: ["source", "category"],
     });
@@ -151,6 +152,15 @@ describe("firstFocusableMarkedSource", () => {
     const providers = [provider("Curse"), provider("WowUpHub"), provider("TukUI")];
     expect(firstFocusableMarkedSource(providers, new Set(["TukUI", "WowUpHub"]))?.id).toBe(
       "WowUpHub",
+    );
+  });
+  test("follows Options' order: Addon sources' rows before Helpers' rows", () => {
+    const providers = [provider("TradeSkillMaster"), provider("WowUpHub")];
+    expect(
+      firstFocusableMarkedSource(providers, new Set(["TradeSkillMaster", "WowUpHub"]))?.id,
+    ).toBe("WowUpHub");
+    expect(firstFocusableMarkedSource(providers, new Set(["TradeSkillMaster"]))?.id).toBe(
+      "TradeSkillMaster",
     );
   });
   test("skips a source whose toggle needs setup (no key yet)", () => {

@@ -27,6 +27,12 @@ export interface GhReleaseAsset {
   content_type: string;
   size: number;
   browser_download_url: string;
+  /**
+   * The asset's digest as GitHub publishes it, `"<algorithm>:<hex>"`
+   * (`"sha256:…"` today). Null or missing on assets uploaded before GitHub
+   * started computing digests.
+   */
+  digest?: string | null;
 }
 
 export interface GhRelease {

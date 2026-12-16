@@ -408,6 +408,13 @@ export interface OperationResult {
   addonId: string | null;
   status: "updated" | "installed" | "removed" | "current" | "failed" | "skipped";
   error: string | null;
+  /**
+   * A failed operation's stable code, when its source gave the failure one
+   * (a `ProviderError` code): "digest_mismatch" when the download didn't
+   * match the SHA-256 its source published (a GitHub release asset's
+   * digest), so nothing was changed. `error` stays the player's text.
+   */
+  errorCode?: string;
   /** The addon's name, set where the caller has no addon record to look it up (import results). */
   addonName?: string;
   /**
@@ -737,6 +744,159 @@ export interface WtfJobSnapshot {
 // ---------------------------------------------------------------------------
 // Method parameter/result contracts
 // ---------------------------------------------------------------------------
+
+/**
+ * The ForeverWowCraft destination's state for one installation
+ * (foreverwowcraft.state). Later tickets add the sightings.
+ */
+export interface ForeverWowCraftState {
+  /**
+   * The player accepted the consent dialog. Stored once, with no version:
+   * turning the source off and on again doesn't ask again.
+   */
+  consented: boolean;
+  /**
+   * What the Scanner view is for: `forever`, the installation asked about is
+   * a World of Warcraft: Forever installation; `otherClient`, it isn't, but
+   * a Forever installation exists; `noForever`, there is no Forever
+   * installation at all.
+   */
+  client: "forever" | "otherClient" | "noForever";
+  /**
+   * The ForeverWowCraftScanner addon as My Addons lists it (its version and
+   * a waiting update), or null when ForeverWowCraft hasn't installed it
+   * there or the installation isn't Forever.
+   */
+  scanner: Addon | null;
+  /**
+   * The scanner under its old name, ForeverCraftScanner (an install from
+   * before 29 Sep 2026), in this Forever installation: two scanners would
+   * both run, so the Scanner view offers to replace it
+   * (foreverwowcraft.replaceOldScanner). `version` is its TOC's. Null when
+   * there is none, when it is a developer's copy (a git checkout or a
+   * development version, never replaced), or when the installation isn't
+   * Forever.
+   */
+  oldScanner: { version: string | null } | null;
+  /**
+   * The routes WoWDeck fetched into this installation's Plans library, or
+   * null when the installation isn't Forever.
+   */
+  routes: ForeverWowCraftRoutes | null;
+  /**
+   * The scans WoWDeck sent to the project's pipe from this installation, or
+   * null when the installation isn't Forever.
+   */
+  scans: ForeverWowCraftScans | null;
+  /**
+   * WoWDeck has an identity at the pipe (it registered at its first
+   * upload). It stays while the source is off; foreverwowcraft.forgetIdentity
+   * forgets it.
+   */
+  identity: boolean;
+}
+
+/**
+ * What came of the last scan of an auction house: `taken`, the pipe holds it
+ * (it took it, or had it already); `notNeeded`, the house had a fresh scan
+ * from someone, so nothing was sent or the pipe didn't want it; `refused`,
+ * the pipe refused it, or WoWDeck didn't send a scan it would refuse.
+ */
+export type ForeverWowCraftScanOutcome = "taken" | "notNeeded" | "refused";
+
+/** The last scan of one auction house WoWDeck dealt with. */
+export interface ForeverWowCraftScansHouse {
+  /** The realm as the scan names it (the addon's spelling). */
+  realm: string;
+  /** `Alliance`, `Horde`, or "" when the scan doesn't say. */
+  faction: string;
+  /** When WoWDeck dealt with it (epoch ms). */
+  at: number;
+  outcome: ForeverWowCraftScanOutcome;
+}
+
+/** One installation's scans (ForeverWowCraftState.scans, diagnostics). */
+export interface ForeverWowCraftScans {
+  /** Each auction house's last scan, the most recent last. */
+  houses: ForeverWowCraftScansHouse[];
+  /**
+   * A scan waiting to be sent, or null: `unreachable`, the pipe couldn't be
+   * reached; `refused`, it refused a scan; both are tried again at
+   * `retryAt` (epoch ms). `tooSoon`, the pipe asked WoWDeck to wait until
+   * `retryAt`: the scan goes with the next save after that. `since` is
+   * when it started waiting (epoch ms).
+   */
+  waiting: { reason: "unreachable" | "refused" | "tooSoon"; since: number; retryAt: number } | null;
+  /** What this installation has shared with the project so far, for the Scanner view. */
+  shared: ForeverWowCraftShared;
+}
+
+/**
+ * Running totals of what one installation shared, counted by WoWDeck (the
+ * pipe reports nothing back): `scans`, auction house scans the pipe took;
+ * `prices`, the items priced in them, summed over every scan; `places`,
+ * the merchants and trainers in the last sightings sent (each sightings
+ * document holds every one the addon kept, so this is a count, not a sum).
+ */
+export interface ForeverWowCraftShared {
+  scans: number;
+  prices: number;
+  places: number;
+}
+
+/**
+ * What went wrong in the last look for routes, as the addon is told
+ * (FWCS_PLANS_PROBLEM): `reach`, the site couldn't be read; `update`, its
+ * routes need a newer WoWDeck than the helper release it speaks; `unusable`,
+ * it sent something that can't be used. The last good routes stay.
+ */
+export type ForeverWowCraftProblem = "reach" | "update" | "unusable";
+
+/** One auction house whose routes are in the Plans library. */
+export interface ForeverWowCraftRoutesHouse {
+  /** The site's key of the house (`eupve--alliance`). */
+  key: string;
+  /** The house's name as the site shows it (`EU PvE`). */
+  realm: string;
+  /** `Alliance` or `Horde`. */
+  faction: string;
+  /** When WoWDeck last fetched its routes (epoch ms); null when it has kept them since before it recorded that. */
+  fetchedAt: number | null;
+  /** When the site made those routes (epoch ms), or null when the site didn't say. */
+  generated: number | null;
+}
+
+/** One installation's routes (ForeverWowCraftState.routes, diagnostics). */
+export interface ForeverWowCraftRoutes {
+  /** When WoWDeck last looked at the site successfully (epoch ms), or null before the first look. */
+  lookedAt: number | null;
+  /** The houses in the Plans library, in the order they were written. */
+  houses: ForeverWowCraftRoutesHouse[];
+  /** The last look's problem (epoch ms); null when the last look worked or none was made. */
+  problem: { kind: ForeverWowCraftProblem; at: number } | null;
+}
+
+/**
+ * ForeverWowCraft in diagnostics: whether it is on, whether WoWDeck has an
+ * identity at the pipe (never its token), and each Forever installation's
+ * routes and scans.
+ */
+export interface ForeverWowCraftDiagnostics {
+  enabled: boolean;
+  identity: boolean;
+  installations: { installationId: string; routes: ForeverWowCraftRoutes; scans: ForeverWowCraftScans }[];
+}
+
+/** What replacing the old-name scanner did (foreverwowcraft.replaceOldScanner). */
+export interface ForeverWowCraftReplaceResult {
+  /**
+   * The WTF backup made first (kind "auto"), or null when the installation
+   * has no WTF folder yet (nothing saved to carry).
+   */
+  backupFileName: string | null;
+  /** How many WoW accounts' saved file was carried to the new name. */
+  carried: number;
+}
 
 export interface TradeSkillMasterAccount {
   /** The signed-in account's label. An email address arrives shortened (`s•••@example.com`); bridge payloads end up in logs. */
@@ -2194,6 +2354,40 @@ export interface MethodMap {
     params: Record<string, never>;
     result: { folder: string };
   };
+  /**
+   * The ForeverWowCraft destination's state for an installation, the
+   * active one. Without one (Options), only `consented` is meaningful.
+   */
+  "foreverwowcraft.state": { params: { installationId?: string }; result: ForeverWowCraftState };
+  /**
+   * The player accepted the consent dialog: store the consent and turn the
+   * source on. The only way on before consent: `providers.setEnabled`
+   * refuses ForeverWowCraft until then.
+   */
+  "foreverwowcraft.acceptConsent": { params: Record<string, never>; result: { providers: ProviderInfo[] } };
+  /**
+   * Forget WoWDeck's identity at the pipe (X on the ForeverWowCraft row):
+   * its token file goes, and the next upload registers anew. `forgotten`
+   * is false when there was none. Emits foreverwowcraft.changed.
+   */
+  "foreverwowcraft.forgetIdentity": { params: Record<string, never>; result: { forgotten: boolean } };
+  /**
+   * The player accepted the Scanner view's offer to replace ForeverCraftScanner
+   * (ForeverWowCraftState.oldScanner), as the official helper does: back up
+   * WTF (kind "auto"), install ForeverWowCraftScanner unless a copy is on
+   * disk already, carry the old saved file to the new name under each WoW
+   * account (when the new one is absent or older; the old file stays), then
+   * remove the old folder. A failure after the backup leaves the old folder
+   * and the saved files as they were; the backup stays. Refused with
+   * game_running while WoW runs (it rewrites saved files at logout),
+   * invalid_request when the source isn't usable, the installation isn't
+   * Forever or there is no old scanner to replace. Emits
+   * foreverwowcraft.changed.
+   */
+  "foreverwowcraft.replaceOldScanner": {
+    params: { installationId: string };
+    result: ForeverWowCraftReplaceResult;
+  };
   "tradeskillmaster.status": { params: Record<string, never>; result: TradeSkillMasterAuthStatus };
   "tradeskillmaster.signIn": { params: Record<string, never>; result: { authorizeUrl: string } };
   "tradeskillmaster.cancel": { params: Record<string, never>; result: TradeSkillMasterAuthStatus };
@@ -3062,6 +3256,12 @@ export interface PluginSettings {
   /** Optional GitHub personal access token — raises the unauthenticated rate limit; never logged, never echoed in full, never attached to downloads. */
   githubAccessToken: string | null;
   /**
+   * When the player accepted ForeverWowCraft's consent dialog (epoch ms), or
+   * null before. No version: the dialog lists categories and links the
+   * service's own privacy page. Engine-written (foreverwowcraft.acceptConsent).
+   */
+  foreverWowCraftConsentAt: number | null;
+  /**
    * Whether the SteamOS update-available toast
    * (checked on plugin load and on waking from sleep, at most once a
    * day — see notifications.checkUpdateToast / UpdateToastGate) is
@@ -3199,6 +3399,7 @@ export interface TradeSkillMasterDiagnostics {
 
 export interface Diagnostics {
   tradeSkillMaster?: TradeSkillMasterDiagnostics;
+  foreverWowCraft?: ForeverWowCraftDiagnostics;
   backendVersion: string;
   protocolVersion: number;
   platform: string;
@@ -3516,6 +3717,11 @@ export interface EventMap {
    * TradeSkillMaster API again; it is absent when only auction data moved.
    */
   "tradeskillmaster.changed": { account?: TradeSkillMasterAccount };
+  /**
+   * ForeverWowCraft's state moved (consent accepted, the old-name scanner
+   * replaced, a look for routes done): read foreverwowcraft.state again.
+   */
+  "foreverwowcraft.changed": Record<string, never>;
   /** Saved Ledger records or the WoW running state changed for the active installation. */
   "tradeskillmaster.ledgerChanged": { installationId: string };
   "addons.changed": { addonIds: string[] };
@@ -3586,6 +3792,48 @@ export interface BridgeMethodMap {
     args: [directory: string, filename: string, content: string];
     result: { ok: boolean; path: string | null; message: string };
   };
+  /**
+   * The Recovery screen's check (GLOSSARY: Recovery screen), without the
+   * engine: GitHub's latest release and its release list, as published.
+   * The frontend chooses each channel's build (api/version.ts). Never fails:
+   * a list that could not be read is null.
+   */
+  recover_releases: {
+    args: [];
+    result: {
+      /** The installed WoWDeck version (Decky's), null when Decky doesn't say. */
+      current: string | null;
+      /** releases/latest: one release, or none. */
+      latest: RecoveryRelease[] | null;
+      /** The release list, newest first, drafts included. */
+      releases: RecoveryRelease[] | null;
+      /**
+       * When GitHub's rate limit lets the next check through (epoch ms), when
+       * a list failed for that reason; null otherwise.
+       */
+      retryAt: number | null;
+    };
+  };
+  /**
+   * Download and verify a build recover_releases listed (GLOSSARY: Recovery
+   * updater) and stage it for Decky's installer. Writes no engine settings.
+   * Never fails: a refused or failed stage answers `ok: false`.
+   */
+  recover_stage: {
+    args: [url: string, version: string, digest: string];
+    result:
+      | { ok: true; artifact: string; version: string; sha256: string }
+      | { ok: false; message: string };
+  };
+}
+
+/** A GitHub release as recover_releases reports it. */
+export interface RecoveryRelease {
+  /** The tag as published, e.g. "v1.5.2". */
+  tag: string;
+  draft: boolean;
+  /** The WoWDeck.zip asset with GitHub's "sha256:…" digest; null when none is attached. */
+  zip: { url: string; digest: string | null } | null;
 }
 
 export type BridgeMethodName = keyof BridgeMethodMap & string;

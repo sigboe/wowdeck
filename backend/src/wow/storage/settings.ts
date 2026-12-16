@@ -195,6 +195,12 @@ const RULES: Rules = {
   customWowPaths: { default: () => [], normalize: (value) => stringList(value) ?? [], userWritable: false },
   curseApiKey: stringOrNull(true),
   githubAccessToken: stringOrNull(true),
+  // Engine-written by foreverwowcraft.acceptConsent, never by settings.set.
+  foreverWowCraftConsentAt: {
+    default: () => null,
+    normalize: (value) => (typeof value === "number" && Number.isFinite(value) ? value : null),
+    userWritable: false,
+  },
   // Default on: this replaces the old every-My-Addons-visit toast with
   // one that's already rate-limited to at most once a day, so shipping
   // it off by default would leave users with no update notification at

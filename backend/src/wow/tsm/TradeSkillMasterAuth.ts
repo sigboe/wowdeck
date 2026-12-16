@@ -75,7 +75,7 @@ export class TradeSkillMasterAuth {
   get apiEndpoints(): TradeSkillMasterEndpoints { return this.endpoints; }
   get sessionClock(): AuthClock { return this.time; }
   get socketUrl(): string | undefined { return this.endpoints.socket; }
-  get userAgent(): string { return `WoWDeck/${this.version}`; }
+  get userAgent(): string { return `TradeSkillMaster/1.0`; }
   #access: string | null = null;
   #refresh: string | null = null;
   #account: string | null = null;
@@ -87,7 +87,6 @@ export class TradeSkillMasterAuth {
   #generation = 0;
   constructor(
     private dir: string,
-    private version: string,
     private registry: Source,
     private endpoints = tradeSkillMasterEndpoints,
     private time: AuthClock = clock,
@@ -300,7 +299,7 @@ export class TradeSkillMasterAuth {
   ): Promise<NetworkResponse> {
     return this.network.send("POST", endpoint, {
       headers: {
-        "User-Agent": `WoWDeck/${this.version}`,
+        "User-Agent": `TradeSkillMaster/1.0`,
         "Content-Type": "application/x-www-form-urlencoded",
       },
       body: new URLSearchParams({ client_id: "desktop-app", ...body }).toString(),

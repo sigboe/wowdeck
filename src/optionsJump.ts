@@ -1,20 +1,20 @@
 /**
- * The Options jump (ADR 0002): navigation to Options' Addon sources section
- * carrying a marked provider-id set — the mechanism the zero-capability
- * screen's button relies on (ZeroCapabilityScreen). The marked rows
- * blink-highlight; first focus lands on the first marked row that can take
+ * The Options jump (ADR 0002): navigation to Options' Addon sources or
+ * Helpers section carrying a marked provider-id set — the mechanism the
+ * zero-capability screen's button relies on (ZeroCapabilityScreen). The
+ * marked rows blink-highlight; first focus lands on the first marked row that can take
  * focus (firstFocusableMarkedSource, sourceAccess.ts), or the caller's
  * fallback row when none can. The jump only navigates and draws attention: it
  * never enables or disables anything (spec story 18) — no engine call happens
  * here, and the only provider state read is the caller's own list.
  *
  * Module scope on purpose (guide G4/P6): the jump is set before the plugin
- * tab switches, and the panel is rebuilt on the way to the sources section.
+ * tab switches, and the panel is rebuilt on the way to Options.
  *
- * The highlight is transient. It clears on use (the section's toggles call
+ * The highlight is transient. It clears on use (the sections' toggles call
  * clearSourceJump), when focus moves on to any settings row that is neither
  * marked nor the landing row (observed through focus memory, which every
- * settings row reports to), and when the section leaves (its unmount
+ * settings row reports to), and when either section leaves (its unmount
  * clears), so a modal round-trip or tab change ends it too.
  */
 
@@ -27,7 +27,7 @@ import { PROVIDER_ID } from "../backend/src/api/providers";
 
 const ROW_KEY_PREFIX = "provider:";
 
-/** The sources section's focus-memory key for a provider's row. */
+/** The focus-memory key for a provider's row in Addon sources or Helpers. */
 export const sourceRowKey = (providerId: string): string => `${ROW_KEY_PREFIX}${providerId}`;
 
 /**
@@ -75,7 +75,7 @@ function set(jump: SourceJump | null): void {
 }
 
 /**
- * Jump to Options carrying `marked`: their rows in the sources section
+ * Jump to Options carrying `marked`: their rows in Addon sources or Helpers
  * blink-highlight, and focus lands on the first of them that can take focus,
  * or `fallbackKey` when none can (CurseForge's `>` row for "Set up
  * CurseForge", which has no toggle until that key exists). Landing
@@ -117,7 +117,7 @@ export function subscribeSourceJump(listener: JumpListener): () => void {
   };
 }
 
-/** End the highlight (a marked row was used, or the section is leaving). */
+/** End the highlight (a marked row was used, or a section is leaving). */
 export function clearSourceJump(): void {
   if (state.jump) {
     set(null);

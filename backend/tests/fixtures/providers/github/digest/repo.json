@@ -1,0 +1,11 @@
+{
+  "id": 100001,
+  "name": "MockAddon",
+  "full_name": "mockauthor/MockAddon",
+  "html_url": "https://github.com/mockauthor/MockAddon",
+  "description": "A mock addon whose releases publish asset digests",
+  "owner": {
+    "login": "mockauthor",
+    "avatar_url": "https://avatars.githubusercontent.com/u/1?v=4"
+  }
+}

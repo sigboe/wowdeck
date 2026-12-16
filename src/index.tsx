@@ -41,6 +41,7 @@ import { MY_ADDONS_FIRST_ROW, QAM_VIEW, qamState, type QamTab } from "./qamState
 import { CURSE_KEY_ROW, startSourceJump, startInstallationJump } from "./optionsJump";
 import { FocusRow } from "./components/FocusSlot";
 import { RecoveryNotice } from "./components/RecoveryNotice";
+import { RecoverySection } from "./components/RecoverySection";
 import { UnavailableNotice, useUnavailableSwapFocus } from "./components/UnavailableNotice";
 import { listRefreshing, unavailableActive } from "./addonSession";
 import { QAM_DROPDOWN_BELOW_VALUE } from "./components/dropdownValue";
@@ -213,20 +214,25 @@ function Content() {
   }
 
   if (engineOk === false) {
+    // The Recovery screen (GLOSSARY): Retry, and below it a way out of a
+    // build whose engine can't start that never calls the engine.
     return (
-      <PanelSection>
-        <PanelSectionRow>
-          <Field
-            label="WoWDeck Addon Manager couldn't start"
-            description="Try again. If it keeps happening, restart your Steam Deck."
-          />
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => window.location.reload()}>
-            Retry
-          </ButtonItem>
-        </PanelSectionRow>
-      </PanelSection>
+      <>
+        <PanelSection>
+          <PanelSectionRow>
+            <Field
+              label="WoWDeck Addon Manager couldn't start"
+              description="Try again. If it keeps happening, install a working build below."
+            />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={() => window.location.reload()}>
+              Retry
+            </ButtonItem>
+          </PanelSectionRow>
+        </PanelSection>
+        <RecoverySection />
+      </>
     );
   }
 

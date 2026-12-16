@@ -1,0 +1,60 @@
+[
+  {
+    "url": "https://api.github.com/repos/mockauthor/MockAddon/releases/200011",
+    "html_url": "https://github.com/mockauthor/MockAddon/releases/tag/v1.1",
+    "id": 200011,
+    "tag_name": "v1.1",
+    "target_commitish": "main",
+    "name": "v1.1",
+    "draft": false,
+    "prerelease": false,
+    "created_at": "2026-11-09T12:00:00Z",
+    "published_at": "2026-11-09T12:00:00Z",
+    "assets": [
+      {
+        "url": "https://api.github.com/repos/mockauthor/MockAddon/releases/assets/300011",
+        "id": 300011,
+        "name": "MockAddon-1.1.zip",
+        "label": "",
+        "content_type": "application/zip",
+        "state": "uploaded",
+        "size": 346,
+        "digest": "sha256:543a01dcbabb2788ca40f9f4961026ca4a3fb0a7c9d6bc4be41df8d223e85266",
+        "download_count": 0,
+        "created_at": "2026-11-09T12:00:00Z",
+        "updated_at": "2026-11-09T12:00:00Z",
+        "browser_download_url": "https://github.com/mockauthor/MockAddon/releases/download/v1.1/MockAddon-1.1.zip"
+      }
+    ],
+    "body": "MockAddon 1.1"
+  },
+  {
+    "url": "https://api.github.com/repos/mockauthor/MockAddon/releases/200010",
+    "html_url": "https://github.com/mockauthor/MockAddon/releases/tag/v1.0",
+    "id": 200010,
+    "tag_name": "v1.0",
+    "target_commitish": "main",
+    "name": "v1.0",
+    "draft": false,
+    "prerelease": false,
+    "created_at": "2026-11-02T12:00:00Z",
+    "published_at": "2026-11-02T12:00:00Z",
+    "assets": [
+      {
+        "url": "https://api.github.com/repos/mockauthor/MockAddon/releases/assets/300010",
+        "id": 300010,
+        "name": "MockAddon-1.0.zip",
+        "label": "",
+        "content_type": "application/zip",
+        "state": "uploaded",
+        "size": 346,
+        "digest": "sha256:73b0fd29fa59b96f5fd097683a8c4c16beb84c219dd574ed3c9ebc84ca6df98e",
+        "download_count": 0,
+        "created_at": "2026-11-02T12:00:00Z",
+        "updated_at": "2026-11-02T12:00:00Z",
+        "browser_download_url": "https://github.com/mockauthor/MockAddon/releases/download/v1.0/MockAddon-1.0.zip"
+      }
+    ],
+    "body": "MockAddon 1.0"
+  }
+]

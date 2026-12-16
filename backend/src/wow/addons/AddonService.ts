@@ -18,7 +18,7 @@ import { AddonChannelType, AddonDependencyType, type AddonProviderType } from ".
 import type { Toc } from "../toc/toc";
 import type { AddonProvider, ScanMatch } from "../providers/addon-provider";
 import type { SourceRequest } from "../catalogue/Catalogue";
-import { InstallError, InstallationUnavailableError, NotFoundError, RecoveryRequiredError, ValidationError } from "../errors";
+import { InstallError, InstallationUnavailableError, NotFoundError, ProviderError, RecoveryRequiredError, ValidationError } from "../errors";
 import { gameFolderAway } from "./TransactionRecovery";
 import type { ProviderRegistry } from "../providers/provider-registry";
 import type { StateStore } from "../storage/StateStore";
@@ -44,14 +44,9 @@ import { ReleaseArchives, type ReleaseArchive } from "../archives/ReleaseArchive
 import { conflictMessage, installsByArchive, type ArchiveTarget } from "./archiveMatch";
 import { getTocForGameType2 } from "../utils/toc";
 import { addonView, unmanagedFolders, type AddonView } from "./AddonView";
-import { PROVIDER_ID } from "../../api/providers";
-import {
-  isDeveloperAddon,
-  isTradeSkillMasterDevelopmentVersion,
-  isReservedFolder,
-  retainsFolder,
-  takesOverRecord,
-} from "../tsm/TradeSkillMasterFolders";
+import { PROVIDER_ID, providerDisplayName } from "../../api/providers";
+import { folderOwner, isDeveloperAddon, takesOverRecord } from "./folderOwnership";
+import { retainsFolder } from "../tsm/TradeSkillMasterFolders";
 import { needsUpdate, updateStatus } from "./addonStatus";
 import { traceSourceCall } from "./sourceCall";
 import { asCheckRequests, CHECK_REQUEST_TIMEOUT_MS } from "../net/checkRequests";
@@ -157,6 +152,8 @@ function failedOperation(operationId: string, addonId: string | null, err: unkno
     addonId,
     status: "failed",
     error: err instanceof Error ? err.message : String(err),
+    // The source's own code (digest_mismatch, github_rate_limited, …).
+    ...(err instanceof ProviderError && { errorCode: err.code }),
     // An undo that stopped, or a refusal because one did (InstallationRecovery).
     ...((err instanceof TransactionFailure && !err.restored) || err instanceof RecoveryRequiredError
       ? { recoveryRequired: true as const }
@@ -181,9 +178,13 @@ function releaseMetadata(
   return metadata;
 }
 
-/** TSM owns its named folders first; other providers keep their existing precedence. */
+/**
+ * The sources that own folders (TradeSkillMaster, ForeverWowCraft) match
+ * them first; other providers keep their existing precedence.
+ */
 const SCAN_ORDER: readonly AddonProviderType[] = [
   PROVIDER_ID.TradeSkillMaster,
+  PROVIDER_ID.ForeverWowCraft,
   PROVIDER_ID.WowUpHub,
   PROVIDER_ID.Curse,
   PROVIDER_ID.TukUI,
@@ -219,8 +220,10 @@ export function scannedAddonRecord(
     downloadUrl: latestFile.downloadUrl,
     latestVersion: latestFile.version,
     externalLatestReleaseId: latestFile.externalId,
+    dependencies: latestFile.dependencies ?? [],
     releasedAt: latestFile.releaseDate ? new Date(latestFile.releaseDate).getTime() : undefined,
     updatedAt: Date.now(),
+    ...(match.library ? { isDependency: true } : {}),
   });
 }
 
@@ -302,11 +305,11 @@ export class AddonService {
       // The first provider in SCAN_ORDER to match a folder claims it.
       const matches = new Map<string, ScanMatch>();
       const available = this.registry.available();
+      const owned = this.#ownedFolders();
       for (const provider of SCAN_ORDER.flatMap((name) => available.filter((p) => p.name === name))) {
-        const tradeSkillMasterUsable = this.#tradeSkillMasterUsable();
         const unmatched = folders.filter((f) => !matches.has(f.name) && f.ignoreReason === undefined &&
-          !isTradeSkillMasterDevelopmentVersion(f) &&
-          !isReservedFolder(f.name, provider.name, tradeSkillMasterUsable) &&
+          !isDeveloperAddon(f, owned) &&
+          !folderOwner(f.name, provider.name, available) &&
           !records.forInstallation(installation.id).some((r) => r.isIgnored && recordFolders(r).includes(f.name)));
         try {
           const found = await asCheckRequests(this.checkRequestTimeoutMs, () => provider.scan(installation, unmatched));
@@ -391,7 +394,7 @@ export class AddonService {
         const retainedFolders = (existing.installedFolderList ?? []).filter((name) => retainsFolder(match, name, matches));
         const installedFolderList = [...new Set([...folderNames, ...retainedFolders])];
         change(existing.id, {
-          ...(takesOverRecord(match, existing.providerName)
+          ...(takesOverRecord(match, existing.providerName, this.registry.all())
             ? { providerName: match.addon.providerName, externalId: match.addon.externalId,
                 installedExternalReleaseId: undefined, downloadUrl: match.latestFile.downloadUrl,
                 latestVersion: match.latestFile.version, externalLatestReleaseId: match.latestFile.externalId,
@@ -810,21 +813,30 @@ export class AddonService {
 
   async #validateInstallFolders(providerId: string, folders: string[], installation: WowInstallation): Promise<void> {
     this.#requireFolderSource(providerId, folders);
+    const owned = this.#ownedFolders();
     const protectedFolder = (await scanAddons(installation)).find((folder) =>
-      folders.includes(folder.name) && isDeveloperAddon(folder));
+      folders.includes(folder.name) && isDeveloperAddon(folder, owned));
     if (protectedFolder) throw new ValidationError(protectedFolder.name + " is a developer addon");
   }
 
-  #requireFolderSource(providerId: string, folders: string[]): void {
-    const tradeSkillMasterUsable = this.#tradeSkillMasterUsable();
-    if (folders.some((name) => isReservedFolder(name, providerId, tradeSkillMasterUsable))) {
-      throw new ValidationError("TradeSkillMaster installs this addon");
-    }
+  /** Every folder a source owns, its source on or off: their developer copies are left alone. */
+  #ownedFolders(): string[] {
+    return this.registry.all().flatMap((p) => p.ownedFolders);
   }
 
-  /** TradeSkillMaster's source is on and signed in: its folders are reserved to it. */
-  #tradeSkillMasterUsable(): boolean {
-    return !!this.registry.usable(PROVIDER_ID.TradeSkillMaster);
+  /**
+   * Refuses `providerId` on a folder another usable source owns
+   * (folderOwnership.ts): TradeSkillMaster's while it is on and signed in,
+   * ForeverWowCraft's while it is on.
+   */
+  #requireFolderSource(providerId: string, folders: string[]): void {
+    const usable = this.registry.available();
+    for (const name of folders) {
+      const owner = folderOwner(name, providerId, usable);
+      if (owner) {
+        throw new ValidationError(`${providerDisplayName(owner.name)} installs this addon`);
+      }
+    }
   }
 
   /**
@@ -1080,7 +1092,8 @@ export class AddonService {
     searchResult: AddonSearchResult,
   ): Promise<{ matched?: AddonRecord; archive?: ReleaseArchive; failure?: unknown }> {
     const { installation, providerId, externalId } = request;
-    const archiveUrl = searchResult.files?.[0]?.downloadUrl;
+    const archiveFile = searchResult.files?.[0];
+    const archiveUrl = archiveFile?.downloadUrl;
     if (
       request.intent !== "install" ||
       !installsByArchive(providerId) ||
@@ -1090,7 +1103,7 @@ export class AddonService {
     }
     let archive: ReleaseArchive;
     try {
-      archive = await this.#archives.acquire(provider, archiveUrl);
+      archive = await this.#archives.acquire(provider, archiveUrl, archiveFile?.sha256);
     } catch (failure) {
       return { failure };
     }

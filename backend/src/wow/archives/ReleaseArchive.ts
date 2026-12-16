@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { PROVIDER_ID } from "../../api/providers";
 import type { AddonRecord } from "../addons/AddonRecords";
+import { DigestMismatchError } from "../errors";
 import { archiveHash, archiveTarget, sameArchive, type ArchiveTarget } from "../addons/archiveMatch";
 import type { DownloadHandle, DownloadService } from "../downloads/DownloadService";
 import type { AddonProvider } from "../providers/addon-provider";
@@ -32,16 +33,40 @@ export class ReleaseArchives {
   /**
    * Download the release's archive — or, for the File provider, copy the
    * picked archive in: its downloadUrl is a path on this Deck, never a
-   * network address. Keyed on the provider (which owns that meaning), not
-   * on the URL's shape; copyLocal re-validates the path itself. A failure
-   * leaves nothing behind.
+   * network address. An archive its provider makes here
+   * (AddonProvider.localArchive) is copied in the same way. Keyed on the provider (which owns that meaning), not
+   * on the URL's shape; copyLocal re-validates the path itself. A download
+   * whose source published its SHA-256 (`expectedSha256`, lower-case hex)
+   * must have that hash, or it is deleted and refused (DigestMismatchError).
+   * A failure leaves nothing behind.
    */
-  async acquire(provider: AddonProvider, downloadUrl: string): Promise<ReleaseArchive> {
+  async acquire(provider: AddonProvider, downloadUrl: string, expectedSha256?: string): Promise<ReleaseArchive> {
     if (provider.name === PROVIDER_ID.File) {
       return this.local(downloadUrl);
     }
+    const made = provider.localArchive(downloadUrl);
+    if (made) {
+      return this.local(await made);
+    }
     const auth = await provider.getDownloadAuth().catch(() => undefined);
-    return this.#held(await this.downloads.download(downloadUrl, "release.archive", { auth }));
+    const archive = this.#held(await this.downloads.download(downloadUrl, "release.archive", { auth }));
+    if (expectedSha256 === undefined) {
+      return archive;
+    }
+    try {
+      const hash = await archive.hash();
+      if (hash !== expectedSha256) {
+        // Structured, and never the download's URL.
+        console.error(
+          JSON.stringify({ component: "archives", download: "digest mismatch", provider: provider.name, expected: expectedSha256, got: hash }),
+        );
+        throw new DigestMismatchError(provider.name);
+      }
+      return archive;
+    } catch (err) {
+      await archive.dispose();
+      throw err;
+    }
   }
 
   /** A picked local archive, copied in under its own name (the preview shows it). */

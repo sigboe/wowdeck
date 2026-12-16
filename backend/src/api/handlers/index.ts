@@ -15,6 +15,7 @@ import { launchHandlers } from "./launch";
 import { linkedGamesHandlers } from "./linkedGames";
 import { notificationsHandlers } from "./notifications";
 import { providersHandlers } from "./providers";
+import { foreverWowCraftHandlers } from "./foreverwowcraft";
 import { settingsHandlers } from "./settings";
 import { systemHandlers } from "./system";
 import { wtfHandlers } from "./wtf";
@@ -27,6 +28,7 @@ export function handlerTable(deps: HandlerDeps): HandlerTable {
     ...linkedGamesHandlers(deps),
     ...addonsHandlers(deps),
     ...providersHandlers(deps),
+    ...foreverWowCraftHandlers(deps),
     ...settingsHandlers(deps),
     ...wtfHandlers(deps),
     ...notificationsHandlers(deps),

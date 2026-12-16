@@ -111,3 +111,33 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+## ForeverWowCraft-Helper
+
+These modules in `backend/src/wow/fwc/` follow
+[ForeverWowCraft-Helper](https://github.com/ForeverWowCraft/ForeverWowCraft-Helper),
+tag `v1.8.12` (commit `52a8b85d3cc40981fce488e3d1955490892f7209`), under the
+MIT license: `oldScanner.ts`, `lua.ts`, `plans.ts`, `site.ts`, `savedFile.ts`,
+`plansLibrary.ts`, `scan.ts`, `pipe.ts`, `sightings.ts`, `lists.ts`,
+`fresh.ts`, `Sender.ts` and `Helper.ts`. `docs/foreverwowcraft-provenance.md`
+says what each one takes from the helper.
+
+Copyright (c) 2026 ForeverWowCraft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

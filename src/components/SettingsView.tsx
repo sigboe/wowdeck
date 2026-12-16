@@ -11,6 +11,7 @@ import { WtfBackupSection } from "./WtfBackupSection";
 import { VIEW } from "./settings/common";
 import { InstallationsSection, type InstallationsSession } from "./settings/InstallationsSection";
 import { AddonListSection } from "./settings/AddonListSection";
+import { HelpersSection } from "./settings/HelpersSection";
 import { SourcesSection } from "./settings/SourcesSection";
 import { UpdatesSection } from "./settings/UpdatesSection";
 import { SteamLibrarySection } from "./settings/SteamLibrarySection";
@@ -95,6 +96,7 @@ export function SettingsView({ installations, selectedId, session, restoreRows }
           await reloadCurseForgeAuth();
         }}
       />
+      <HelpersSection providers={providers} />
       <UpdatesSection />
       <SteamLibrarySection />
       <NotificationsSection diagnostics={diagnostics} installation={selected} />

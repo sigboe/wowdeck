@@ -41,7 +41,7 @@ export async function openDiagnosticsModal(title: string): Promise<void> {
 }
 
 /** Epoch-millisecond fields, shown as the player's local date and time. */
-const TIMESTAMP_KEYS = new Set(["lastPush"]);
+const TIMESTAMP_KEYS = new Set(["lastPush", "lookedAt", "fetchedAt", "generated", "at"]);
 
 /** Nested keys whose sentence-case form would not read well. */
 const NESTED_LABELS: Record<string, string> = {
@@ -49,6 +49,9 @@ const NESTED_LABELS: Record<string, string> = {
   companionAddonDetected: "Companion addon",
   followedCount: "Followed realms",
   id: "Source",
+  installationId: "Installation",
+  lookedAt: "Last looked",
+  fetchedAt: "Fetched",
   requiresApiKey: "Needs API key",
 };
 
@@ -62,6 +65,7 @@ function nestedLabel(key: string): string {
 export function DiagnosticsRows({ text }: { text: string }) {
   const labels: Record<string, string> = {
     tradeSkillMaster: "TradeSkillMaster",
+    foreverWowCraft: "ForeverWowCraft",
     backendVersion: "Backend version",
     deckyVersion: "Decky version",
     pluginVersion: "WoWDeck version",

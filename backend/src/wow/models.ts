@@ -169,6 +169,12 @@ export interface AddonSearchResultFile {
    */
   gameVersionClients?: Record<string, GameVersionClient>;
   downloadUrl: string;
+  /**
+   * The SHA-256 (lower-case hex) the source publishes for the download,
+   * when it publishes one (GitHub's release asset digest). A download
+   * that doesn't match is refused (ReleaseArchives.acquire).
+   */
+  sha256?: string;
   releaseDate: string;
   dependencies?: AddonSearchResultDependency[];
   title?: string;

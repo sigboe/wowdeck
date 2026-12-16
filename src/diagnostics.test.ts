@@ -208,4 +208,47 @@ describe("diagnosticsText", () => {
     );
     expect(text).not.toContain(SECRET);
   });
+
+  test("carries ForeverWowCraft: on or off, whether it has an identity, and each Forever installation's routes and scans", () => {
+    const foreverWowCraft = {
+      enabled: true,
+      identity: true,
+      installations: [
+        {
+          installationId: "forever",
+          routes: {
+            lookedAt: 1796000000000,
+            houses: [
+              {
+                key: "eupve--alliance",
+                realm: "EU PvE",
+                faction: "Alliance",
+                fetchedAt: 1795990000000,
+                generated: 1795980000000,
+              },
+            ],
+            problem: { kind: "reach" as const, at: 1796000000000 },
+          },
+          scans: {
+            houses: [
+              {
+                realm: "CAMWOWEU4Realm1PvE",
+                faction: "Alliance",
+                at: 1796000000000,
+                outcome: "taken" as const,
+              },
+            ],
+            waiting: {
+              reason: "unreachable" as const,
+              since: 1796000000000,
+              retryAt: 1796000030000,
+            },
+            shared: { scans: 1, prices: 40, places: 3 },
+          },
+        },
+      ],
+    };
+    const parsed = JSON.parse(diagnosticsText(makeDiagnostics({ foreverWowCraft })));
+    expect(parsed.foreverWowCraft).toEqual(foreverWowCraft);
+  });
 });
