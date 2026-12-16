@@ -46,7 +46,8 @@ _Avoid_: sub-tabs, view tabs
 
 **Destination**:
 One of the Get Addons lists: Search, Latest, Popular, Manual Install, and
-the TradeSkillMaster destination while that source is on.
+each helper's destination while its source is on: the TradeSkillMaster
+destination, then the ForeverWowCraft destination.
 _Avoid_: browse tab, sub-tab, category
 
 **Catalogue**:
@@ -68,7 +69,7 @@ _Avoid_: From URL (the pre-2026-10-24 name), Install from URL, install from file
 **TradeSkillMaster**:
 An addon source like the others, for the TradeSkillMaster addon and its
 TradeSkillMaster_AppHelper library (the source lists the library as required
-by the addon). Shown in Options' addon sources, off until the user turns it
+by the addon). Shown in Options' Helpers section, off until the user turns it
 on, and usable only while the user is also signed in to a TradeSkillMaster
 account. Turning it on starts sign-in; successful sign-in turns the source
 on. While usable it owns the
@@ -80,10 +81,11 @@ Options jump to that row.
 _Avoid_: TSM app, TSM provider (in UI text), logged out
 
 **Developer addon**:
-A TradeSkillMaster or TradeSkillMaster_AppHelper folder that is a git
-checkout or carries a development version instead of a release. WoWDeck
-never matches or replaces it, whether the TradeSkillMaster source is on or
-not. Other addons' git checkouts are left alone as ignored addons.
+A folder a source owns (TradeSkillMaster's two, ForeverWowCraft's
+scanner and Plans folders) that is a git checkout or carries a development
+version instead of a release. WoWDeck never matches or replaces it, whether
+its source is on or not. Other addons' git checkouts are left alone as
+ignored addons.
 _Avoid_: dev build, dev copy
 
 **TradeSkillMaster destination**:
@@ -93,6 +95,73 @@ views: Auction data, which installs the addon for the active installation
 and shows the state of its auction data (while signed out it offers the way
 back to signing in instead), the Dashboard and the Ledger.
 _Avoid_: TSM page, TSM tab
+
+**ForeverWowCraft**:
+A helper source for World of Warcraft: Forever. It installs the
+ForeverWowCraftScanner addon of the ForeverWowCraft community project. The
+addon shows in game the cheapest route to level each profession, priced from
+the auction house scans players share. The source sits in Options' Helpers
+section and is off until the player turns it on. The first time, a consent
+dialog says what WoWDeck sends to the project and what comes back, and only
+Accept turns the source on. WoWDeck keeps that consent, with no version, so
+off and on again asks nothing. The source installs the scanner from the
+project's GitHub releases, for Forever installations only, and never shows
+in Search, Latest or Popular. While usable it owns the
+ForeverWowCraftScanner and ForeverWowCraftPlans folders, and no other source
+can claim them. A scanner already on disk (installed by hand, copied from
+another computer, or installed from another source) becomes the source's
+with no download, when its folder name and `.toc` title are the scanner's.
+While the source is on, WoWDeck does the project's helper's work. It looks
+at the project's site on the site's own schedule (every 10 minutes unless
+the site says otherwise) and writes the routes and prices of the player's
+auction houses into the Plans library. After the player saves in game, it
+sends the auction scans the scanner saved to the project's pipe, and every
+10 minutes it sends the sightings (merchants, trainers, recipe scrolls and
+recipe colours) when they changed. It records each house's freshness from
+the pipe's answers, and once a day it fetches the lists of items to scan.
+Both go into the Plans library. Turning the source off stops the looks, the
+scans, the sightings and the lists at once, and leaves the Plans library as
+it is.
+_Avoid_: FWC (in UI text), the helper (the project's own desktop app)
+
+**Plans library**:
+The ForeverWowCraftPlans folder, a library the ForeverWowCraft scanner
+requires. Nobody publishes it. WoWDeck makes it when it installs the scanner,
+from its own kept copies of Plans.lua, Fresh.lua and Queue.lua, or the
+scanner's empty stubs when it has none. The scanner reads its routes, prices,
+freshness and scan lists from it. WoWDeck writes each file whole and keeps a
+copy in its own data, one set per Forever installation. A scanner update
+never replaces it, and a Plans folder already there (written by the
+project's own helper on another computer, say) is adopted as it is. Once the
+scanner is gone it is an unneeded library, removed only when the player
+chooses.
+_Avoid_: Plans addon, routes folder
+
+**ForeverWowCraft destination**:
+The destination listed after the TradeSkillMaster destination, present only
+while the ForeverWowCraft source is on. It has one view, Scanner, and so no
+pill bar.
+_Avoid_: FWC page, FWC tab
+
+**Scanner**:
+The ForeverWowCraft destination's view of the ForeverWowCraftScanner addon
+in the active installation: whether it is installed, its version and a
+waiting update, with install or update. When the scanner's old name,
+ForeverCraftScanner, is in the installation, it offers Replace instead of
+Install: WoWDeck backs up WTF, installs the scanner, carries each
+account's saved scans to the new name and removes the old folder. Below the
+scanner it lists each auction house whose routes WoWDeck fetched and when,
+when it last looked, and the last problem: the site couldn't be reached, its
+routes need a newer WoWDeck, or it sent something WoWDeck couldn't use. Then
+it lists each auction house whose scan WoWDeck last sent, when, and what came
+of it (taken, not needed because the house was scanned recently, or not
+taken), and a scan waiting to be retried, with why it waits. The last routes
+stay in the game through any problem, and nothing else (no toast, no dot)
+tells the player about a problem or a waiting scan. For an
+installation that isn't Forever it says the scanner is for World of
+Warcraft: Forever; with no Forever installation at all it says there is
+none.
+_Avoid_: Scanner tab, addon page
 
 **TradeSkillMaster records**:
 What the TradeSkillMaster addon recorded in the game's saved settings for
@@ -187,10 +256,19 @@ revision 2026-10-24). A category is the active source's content grouping
 with provider-specific ids — it is never a destination.
 _Avoid_: menu, picker, dropdown row, tab
 
+**Helpers**:
+The Options section directly under Addon sources. It holds the source rows
+of helpers, the services that work with an account or a third-party site
+rather than an addon catalog. TradeSkillMaster's and ForeverWowCraft's rows
+are there. One list in the frontend names the helpers, and Addon sources
+leaves them out.
+_Avoid_: integrations, services, accounts
+
 **Options jump**:
-Navigation from Get Addons to Options' Addon sources section carrying a set of
-marked provider ids. Their rows blink briefly, then focus lands on the first
-marked row that can take focus; the jump never enables or disables anything.
+Navigation from Get Addons to Options' Addon sources or Helpers section
+carrying a set of marked provider ids. Their rows blink briefly, then focus
+lands on the first marked row on screen that can take focus; the jump never
+enables or disables anything.
 _Avoid_: deep link, shortcut, quick toggle
 
 **Full-screen route**:

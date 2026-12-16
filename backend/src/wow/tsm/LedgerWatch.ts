@@ -46,14 +46,38 @@ function directoryIdentity(path: string): string | null {
   } catch { return null; }
 }
 
-function watchFailed(reason: string): void {
-  console.error(JSON.stringify({ component: "ledger-watch", reason }));
+/** What a saved-file watch looks for, and how long a save must settle. */
+export interface SavedFileWatch {
+  /** Whether a file name in an account's SavedVariables folder is one to watch. */
+  files: (name: string) => boolean;
+  /** How long the folder must stay quiet after a change before `changed` runs. */
+  quietMs: number;
+  /** The `component` of the watch's log lines. */
+  component: string;
 }
 
+/** The TradeSkillMaster Ledger's watch: its saved file, 300 ms after the last change. */
+const LEDGER_WATCH: SavedFileWatch = {
+  files: (name) => name === LEDGER_SAVED_FILE,
+  quietMs: SAVE_QUIET_MS,
+  component: "ledger-watch",
+};
+
 /** Watch one active installation until its selection or the engine session ends. */
-export function watchLedger(
+export function watchLedger(installation: WowInstallation, changed: () => void, options: LedgerWatchOptions = {}): () => void {
+  return watchSavedFiles(installation, changed, LEDGER_WATCH, options);
+}
+
+/**
+ * Watch an installation's saved files (every WoW account's SavedVariables
+ * folder) until closed: `changed` runs once a save settles, when the game
+ * starts or stops, and when the folder comes back after it couldn't be
+ * reached. Shared by the TradeSkillMaster Ledger and ForeverWowCraft.
+ */
+export function watchSavedFiles(
   { location }: WowInstallation,
   changed: () => void,
+  { files, quietMs, component }: SavedFileWatch,
   {
     clock = systemClock,
     watchDirectory: subscribe = watchDirectory,
@@ -61,6 +85,7 @@ export function watchLedger(
     reachable = async () => true,
   }: LedgerWatchOptions = {},
 ): () => void {
+  const watchFailed = (reason: string) => console.error(JSON.stringify({ component, reason }));
   const watchers = new Map<string, { identity: string; subscription: ReturnType<WatchDirectory> }>();
   let retryTree = false;
   let closed = false;
@@ -79,7 +104,7 @@ export function watchLedger(
         bindTree();
       }
       changed();
-    }, SAVE_QUIET_MS);
+    }, quietMs);
   }
 
   function closeWatchers(): void {
@@ -139,7 +164,7 @@ export function watchLedger(
         accounts.add(entry.name);
         const account = join(root, entry.name);
         if (listen(account, (name) => name === "SavedVariables")) {
-          listen(join(account, "SavedVariables"), (name) => name === LEDGER_SAVED_FILE, false);
+          listen(join(account, "SavedVariables"), files, false);
         }
       }
     } catch {

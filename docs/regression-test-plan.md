@@ -399,6 +399,7 @@ device-passed 2026-10-23 on the Deck screen, pane 506 CSS px):
 | O-10 | P2 | | Move to GitHub at the end of Addon sources, with and without a saved token | GitHub is a single `>` row with no token help text. The chevron is at the far right, centered against the whole row |
 | O-10a | P1 | | Open GitHub, enter a rejected token, then a valid token and Save | The masked field keeps rejected input and shows the error. A valid token saves and closes the modal. Explanation and saved status appear beside the field, with no separate status focus stop |
 | O-10b | P1 | | With a token saved, open GitHub and choose Remove token; reopen and Cancel | Removal clears the token. Closing returns to the GitHub row. The modal uses Steam spacing and native controls |
+| O-10c | P1 | S | Move down through Options with the D-pad from Addon sources to Updates. Then sign TradeSkillMaster out elsewhere, open Get Addons › TradeSkillMaster and press A on its sign-in action | Helpers sits right under Addon sources and holds the TradeSkillMaster row, with the same toggle, description, X Sign out and Sign in / Cancel sign-in buttons as before. Addon sources no longer lists it. Down from GitHub reaches Helpers, and Down from Helpers reaches Updates. The jump opens Options with the TradeSkillMaster row blinking in Helpers and focus on its toggle |
 | O-11 | P1 | | Providers: turn one off | Its results vanish from Search; turning it back on restores them |
 | O-12 | P2 | | Notifications: **Update available toast** off/on | Respected by the once-a-day toast (L-3) (verified DEVICE 2026-10-29, build 521db61: with the switch off and the daily check due, a plugin reload showed no toast and `notifications.checkUpdateToast` answered `{"toast":null}`; switched on again, the next reload toasted) |
 | O-13 | P2 | | Options › About › **Diagnostics** (A) | Diagnostics is the last About row. A modal titled "Diagnostics" opens with versions, installations and recent errors; no paths, keys or tokens. Nested values read as words ("Signed in: Yes", "Followed realms: 2") and TradeSkillMaster's last push as a local date and time, not milliseconds. Options has no Diagnostics section |
@@ -960,14 +961,14 @@ URL. Installation must refuse the conflict and leave both addons unchanged.
 
 | ID | Pri | S | Steps | Expected |
 |---|---|---|---|---|
-| TSM-174-1 | P1 | | In game mode, open Options → Addon sources. Enable TradeSkillMaster and finish browser sign-in. Turn the source off, then on. Press X on its row (Sign out). Repeat on arm64 when phone testing is authorized | Source starts off. Steam's browser signs in without copied codes, closes once sign-in finishes and Options reopens. The row shows the account. Off keeps the account and says X signs out; on again needs no browser. Sign out turns the source off, forgets the account and leaves installed addons intact |
+| TSM-174-1 | P1 | | In game mode, open Options → Helpers. Enable TradeSkillMaster and finish browser sign-in. Turn the source off, then on. Press X on its row (Sign out). Repeat on arm64 when phone testing is authorized | Source starts off. Steam's browser signs in without copied codes, closes once sign-in finishes and Options reopens. The row shows the account. Off keeps the account and says X signs out; on again needs no browser. Sign out turns the source off, forgets the account and leaves installed addons intact |
 | TSM-174-2 | P1 | | Start sign-in, return and cancel. Start again and leave it unfinished for ten minutes | Both attempts leave the source off; a late browser callback cannot enable it |
 
 Device runs are pending; this ticket's automated checks use local endpoints.
 
 | TSM-175-1 | P1 | | Sign in, restart Decky, then reopen Options | The source stays on, shows the account and remains usable |
 | TSM-175-2 | P1 | | End the session elsewhere and wait for refresh; reopen Options repeatedly | One notification; blue dots on Options and the source row. Source stays on but unusable |
-| TSM-175-3 | P1 | | Open Get Addons after session rejection, select TradeSkillMaster, use its Options jump and sign in again | Fifth destination follows Manual Install, has no browse bar, and focuses the source row in Options. Sign-in clears dots. Turning the source off hides the destination and stops token refresh requests |
+| TSM-175-3 | P1 | | Open Get Addons after session rejection, select TradeSkillMaster, use its Options jump and sign in again | Fifth destination follows Manual Install, has no browse bar, and focuses the source row in Options › Helpers. Sign-in clears dots. Turning the source off hides the destination and stops token refresh requests |
 | TSM-175-4 | P1 | | Disconnect the network across token refresh, then reconnect | No session-ended notification or blue dots; refresh retries without signing out |
 
 
@@ -1543,3 +1544,112 @@ checks that the slot holds while icons read and goes when none come.
 | ID | Pri | S | Steps | Expected |
 | --- | --- | --- | --- | --- |
 | LEDGER-INSET-1 | P2 | Passed, DEVICE 2026-11-30. See `docs/hardware/2026-11-30-ledger-insets/report.md` | Open the Ledger with records and run `node tools/deck-ui/audit-view.mjs QuickAccess`. Repeat with icons, without icons, and with a wrapping item name. Focus a header, sort, and scroll through the rows | All six headers and every item row keep text and icons at least 6 px inside their focus highlight. No audit findings at the top of the list; no INSET findings when scrolled. Rows passing behind the sticky header can produce TOUCH findings. Columns stay aligned and the sticky header stays below the title |
+
+### ForeverWowCraft consent and scanner (#474)
+
+| ID | Pri | S | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| FWC-474-1 | P1 | S | On a fresh data folder, open Options › Helpers. Turn ForeverWowCraft on. In the dialog press Cancel, then turn it on again and press B | The row is off at first and says what turning it on brings. Each time, the dialog opens and lists what is sent, what comes back and what is never sent, and says turning off stops sending. Cancel and B both close it with the row still off, and focus returns to the row |
+| FWC-474-2 | P1 | | Open the dialog again. Press Up and Down, then read the bottom bar on both buttons. Press Y once and come back with B. Open the dialog again and touch the privacy address. Then focus the ForeverWowCraft row itself, off and on, and press Y | The dialog's body is text with bullet lists and no focus stops; Up and Down scroll it only when it runs past the dialog. The bottom bar shows Y ForeverWowCraft's privacy policy on both buttons and on the row, before and after consent. Y and the touch open `https://www.foreverwowcraft.com/privacy` in Steam's browser; B from the page brings Options back on the ForeverWowCraft row. The row stays as it was |
+| FWC-474-3 | P1 | S | Open the dialog and press Accept. Turn the row off, then on | Accept turns the row on and focus returns to it. Off and on again switches it without the dialog. Get Addons lists ForeverWowCraft after TradeSkillMaster while on, and not while off |
+| FWC-474-4 | P1 | S | With a Forever installation active and no scanner, open Get Addons › ForeverWowCraft and press Install. Open My Addons | The destination shows its title with no pill bar and the scanner as not installed. Install puts the newest ForeverWowCraftScanner from GitHub into the Forever installation's AddOns folder and the view shows its version. My Addons lists it from ForeverWowCraft |
+| FWC-474-5 | P1 | | With an older scanner installed from ForeverWowCraft (roll back, or install before a new release), check for updates, then press Update in the Scanner view | The Scanner view and My Addons both show the waiting update. Update installs the newest version and the view shows it, with no update left |
+| FWC-474-6 | P2 | | Pick a Retail installation, then remove every Forever installation from Options | With Retail active the view says the scanner is for World of Warcraft: Forever and offers no install. With no Forever installation it says there is none |
+| FWC-474-7 | P2 | | With ForeverWowCraft on, search Get Addons for "ForeverWowCraft" and open Latest and Popular; try Manual Install with a zip holding a ForeverWowCraftScanner folder | ForeverWowCraft never appears as a source in Search, Latest or Popular. The zip is refused with "ForeverWowCraft installs this addon"; with ForeverWowCraft off it installs |
+| FWC-474-8 | P1 | | With the scanner installed, routes fetched and a scan sent, open Get Addons › ForeverWowCraft and step down with the D-pad | One focus stop each, in order: the scanner, In game, Routes, What you've shared. In game says `/fwc` shows the routes and Save Prices shares prices. What you've shared counts the scans, item prices, and merchants and trainers sent. Routes and What you've shared each list one short line per auction house under their summary: a coloured mark, its name, and its time or outcome in words |
+
+`backend/tests/foreverwowcraft-scanner-rpc.test.ts` checks consent, install,
+update, a failed update keeping the old copy, the Forever-only rule and the
+owned folders through the engine's RPC handlers, from recorded GitHub
+release pages with synthetic scanner zips. `src/fwcConsent.test.tsx` and
+`src/fwcDestination.test.tsx` check the row, the dialog and the Scanner
+view's states.
+
+### ForeverWowCraft: adopting a scanner and replacing its old name (#475)
+
+| ID | Pri | S | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| FWC-475-1 | P1 | S | With ForeverWowCraft off, unzip a ForeverWowCraftScanner release into the Forever installation's AddOns folder. Turn ForeverWowCraft on, check for updates, and open My Addons and Get Addons › ForeverWowCraft | Nothing is downloaded. My Addons lists the scanner from ForeverWowCraft with its version, and the Scanner view shows it installed. When a newer release is out, the update comes from ForeverWowCraft |
+| FWC-475-2 | P1 | S | Put a ForeverCraftScanner folder (the old name, any older release) in the Forever installation's AddOns folder, and a `ForeverCraftScanner.lua` under `WTF/Account/<account>/SavedVariables` for two accounts. Open the Scanner view, press Replace, then Cancel | The view shows ForeverCraftScanner with its version and Replace, and no Install. The confirmation says WTF is backed up and the saved scans carry over. Cancel changes nothing and focus returns to Replace |
+| FWC-475-3 | P1 | S | Press Replace again with World of Warcraft running, then close the game and press Replace and confirm | With the game running the view says to close World of Warcraft first and nothing changes. After, Options › Backups lists a new automatic backup, ForeverCraftScanner is gone, ForeverWowCraftScanner is installed, and each account has a `ForeverWowCraftScanner.lua` holding its scans under `FWCS_DB`. The old saved files stay. In game, `/fwc` shows the scans |
+| FWC-475-4 | P2 | | Make the ForeverWowCraftScanner folder a git checkout (a `.git` folder inside), check for updates, then try to install the scanner | My Addons lists it as ignored, not from ForeverWowCraft. WoWDeck refuses the install as a developer addon and leaves the folder untouched |
+
+`backend/tests/foreverwowcraft-scanner-rpc.test.ts` checks the adoption,
+a scanner taken over from another source, and the replacement with a
+synthetic saved file under two accounts. It also checks two failures, a
+failed install and a saved file that can't be carried. Both leave the old
+folder and the saved files as they were, and the backup stays. Further
+tests cover the refusal while WoW runs and developer copies under either
+name. `src/fwcDestination.test.tsx` checks the offer, its confirmation,
+declining and a refusal.
+
+### ForeverWowCraft: routes reach the game (#476)
+
+| ID | Pri | S | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| FWC-476-1 | P0 | S | With ForeverWowCraft on and no scanner in the Forever installation, install it from Get Addons › ForeverWowCraft. Open My Addons | My Addons lists ForeverWowCraftPlans as a library ForeverWowCraftScanner needs. Within a minute, the Scanner view lists your characters' auction houses with when their routes were fetched (on a fresh install with no character yet, the houses of your region) |
+| FWC-476-2 | P0 | S | Start World of Warcraft: Forever, log in and type `/fwc` | The window shows routes priced for your realm, not an empty window or a note that the helper isn't running. An item tooltip shows the house's lowest price |
+| FWC-476-3 | P1 | | Update the scanner when a newer release is out, then remove it from My Addons without removing its library | ForeverWowCraftPlans keeps its Plans.lua through the update. After removal it stays as an unneeded library, and Remove offers to remove it only when asked |
+| FWC-476-4 | P1 | | Turn Wi-Fi off and wait ten minutes, then open the Scanner view. Turn Wi-Fi on and wait ten minutes more | The view says WoWDeck couldn't reach ForeverWowCraft's site and that the last routes stay; no toast appears. `/fwc` still shows the routes. Once back online the problem goes on the next look |
+| FWC-476-5 | P2 | | Turn ForeverWowCraft off in Options › Helpers, wait ten minutes and copy diagnostics | No new look happens (the Scanner view's last look doesn't move) and ForeverWowCraftPlans stays as it was. Diagnostics list ForeverWowCraft as off with each Forever installation's routes |
+
+`backend/tests/foreverwowcraft-plans-rpc.test.ts` checks, through the
+engine's RPC handlers with a fake site serving synthetic documents and a
+manual clock: the library made from the scanner's stubs and kept copies,
+never replaced, adopted, and left unneeded; two houses' routes and prices
+written and read back through the SavedVariables reader; only a moved
+house fetched again; the region's houses before any character; hostile
+strings, NaN and infinity; each problem keeping the last routes; a bad price
+list left out; the schedule and turning off; two installations and an
+unreachable one; the state and diagnostics. `src/fwcDestination.test.tsx`
+checks the Scanner view's routes and problems.
+
+### ForeverWowCraft: scans reach the pipe (#477)
+
+Start the engine with `WOWDECK_FWC_PIPE_URL` pointed at a mock pipe. Never
+run these rows against the project's pipe.
+
+| ID | Pri | S | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| FWC-477-1 | P0 | S | With ForeverWowCraft on and the scanner installed, scan the auction house in game, press Save Prices (or `/reload`), and open Get Addons › ForeverWowCraft | Within seconds the mock pipe gets one registration and one scan per auction house saved. What you've shared counts the scans and their item prices, and lists each house with a green mark and "just now" |
+| FWC-477-2 | P1 | S | Save again without scanning, then restart the plugin | Nothing more reaches the mock pipe |
+| FWC-477-3 | P1 | | Stop the mock pipe, save a new scan, and open the Scanner view. Start the mock pipe again and wait a minute | The view says WoWDeck couldn't reach ForeverWowCraft and tries again on its own; no toast appears. Once the mock is back the scan goes up and the problem goes |
+| FWC-477-4 | P1 | | Turn ForeverWowCraft off in Options › Helpers, save a scan in game and wait a minute | Nothing reaches the mock pipe. The row says the identity stays while off and X forgets it |
+| FWC-477-5 | P2 | | Press X on the ForeverWowCraft row, turn it on and save a new scan | X removes `foreverwowcraft/identity.json` from the plugin's data folder. The next scan registers again |
+
+`backend/tests/foreverwowcraft-scans-rpc.test.ts` checks, through the
+engine's RPC handlers with a synthetic saved file, a manual clock and a
+mock pipe that records every request: the documents and marks byte for
+byte as upstream's, sent once 1.5 s after a save settles; nothing resent
+after the same save or a restart; the backlog when the source comes on; a
+dataset with no realm only when the file attributes it; a document the
+pipe would refuse not sent; registration at the first upload only, its
+identity file's mode and the token kept out of logs; a 401 registering
+again once; 429s on registering and on scans; the backoff from 30 s to
+15 minutes; the freshness gate and Fresh.lua after 201, 200 and 409
+answers; X forgetting the identity; turning off; and two installations,
+one unreachable. `src/fwcDestination.test.tsx` and
+`src/helpersSection.test.tsx` check the Scanner view's scans and X on the
+row.
+
+### ForeverWowCraft: sightings and scan lists (#478)
+
+Start the engine with `WOWDECK_FWC_PIPE_URL` pointed at a mock pipe that
+serves lists. Never run these rows against the project's pipe.
+
+| ID | Pri | S | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| FWC-478-1 | P1 | S | With ForeverWowCraft on and the scanner installed, open a merchant's and a trainer's window in game, `/reload`, and wait ten minutes | The mock pipe gets one sightings document naming that merchant and trainer. Ten more minutes with no new sighting send nothing |
+| FWC-478-2 | P1 | S | After the first upload, look in the Plans library (`Interface/AddOns/ForeverWowCraftPlans/Queue.lua`), `/reload`, and open the scanner's list picker | Queue.lua holds the mock's lists, and the scanner offers them in place of the lists it ships with |
+| FWC-478-3 | P2 | | Clear the mock's lists so it answers 404, then wait a day (or move the clock on) | The mock gets one request for the lists and Queue.lua stays as it was |
+
+`backend/tests/foreverwowcraft-sightings-rpc.test.ts` checks, through the
+engine's RPC handlers with a synthetic saved file, a manual clock and the
+mock pipe: the sightings document and mark byte for byte as upstream's,
+sent when the source comes on and then only when they change, at a look
+every 600 s that stops when the source goes off; nothing sent for recipe
+colours alone; bad colours dropped as upstream drops them; the backoff and
+a 429; the lists read at most once a day with the identity an upload got,
+never registering, and written into Queue.lua so they read back as the
+mock's lists with hostile names escaped; a 401 forgetting the identity; and
+a 404 or a document that isn't lists leaving Queue.lua as it was.

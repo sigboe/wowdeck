@@ -10,9 +10,3 @@ export const tsmSession = {
 export const tsmActionRequired = (status: TradeSkillMasterAuthStatus): boolean =>
   status.state === "signedOut";
 export const tsmOptionsSources = (): string[] => ["TradeSkillMaster"];
-
-export function tsmDestinationVisible(
-  providers: readonly { id: string; enabled: boolean }[],
-): boolean {
-  return providers.some((p) => p.id === "TradeSkillMaster" && p.enabled);
-}

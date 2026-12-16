@@ -856,3 +856,29 @@ describe("GitHubProvider personal access token", () => {
     expect(provider.isConfigured()).toBe(true);
   });
 });
+
+describe("GitHubProvider release asset digest", () => {
+  const hex = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+  async function fileFor(digest: string | null | undefined) {
+    const asset = ghAsset({ id: 1, name: "Addon.zip", ...(digest !== undefined && { digest }) });
+    const { net } = fakeNet({ releases: [ghRelease({ id: 1, assets: [asset] })] });
+    const result = await new GitHubProvider(net).getById("mockauthor/MockAddon", retail);
+    return result!.files![0]!;
+  }
+
+  test("a sha256 digest becomes the file's expected SHA-256, in lower case", async () => {
+    expect((await fileFor(`sha256:${hex.toUpperCase()}`)).sha256).toBe(hex);
+  });
+
+  test("an asset with no digest, or a null one, expects no SHA-256", async () => {
+    expect((await fileFor(undefined)).sha256).toBeUndefined();
+    expect((await fileFor(null)).sha256).toBeUndefined();
+  });
+
+  test("a digest in another algorithm, or a malformed one, expects no SHA-256", async () => {
+    expect((await fileFor(`sha512:${hex}${hex}`)).sha256).toBeUndefined();
+    expect((await fileFor("sha256:not-hex")).sha256).toBeUndefined();
+    expect((await fileFor(hex)).sha256).toBeUndefined();
+  });
+});

@@ -1,11 +1,11 @@
 import { createTsmModule } from "./tsmReads";
 import { createManualClock } from "./testSupport/manualClock";
 import { test, expect } from "bun:test";
-import { tsmActionRequired, tsmOptionsSources, tsmDestinationVisible } from "./tsmSession";
+import { tsmActionRequired, tsmOptionsSources } from "./tsmSession";
 import { createFakeEngine } from "./testSupport/fakeEngine";
 import type { TradeSkillMasterAuthStatus } from "../backend/src/api/contracts";
 import { BROWSE_TABS } from "./browseSessionState";
-import { BROWSE_BAR_ITEMS } from "./sourceAccess";
+import { BROWSE_BAR_ITEMS, destinationListed } from "./sourceAccess";
 import { startSourceJump, sourceJump, clearSourceJump } from "./optionsJump";
 
 test("RPC signed-out transitions notify once, clear on sign-in, and jump to the source", async () => {
@@ -30,9 +30,9 @@ test("RPC signed-out transitions notify once, clear on sign-in, and jump to the 
   state = "signedOut";
   await read();
   expect(notifications).toBe(2);
-  expect(tsmDestinationVisible([{ id: "TradeSkillMaster", enabled: true }])).toBe(true);
-  expect(tsmDestinationVisible([{ id: "TradeSkillMaster", enabled: false }])).toBe(false);
-  expect(BROWSE_TABS.slice(-2)).toEqual(["url", "tsm"]);
+  expect(destinationListed("tsm", [{ id: "TradeSkillMaster", enabled: true }])).toBe(true);
+  expect(destinationListed("tsm", [{ id: "TradeSkillMaster", enabled: false }])).toBe(false);
+  expect(BROWSE_TABS.slice(-3)).toEqual(["url", "tsm", "fwc"]);
   expect(BROWSE_BAR_ITEMS.tsm).toEqual([]);
   startSourceJump(tsmOptionsSources(), [
     {

@@ -125,7 +125,7 @@ export class AddonInstaller {
     // release downloads in staging, once the transaction has begun.
     // A failed download or copy fails the install as it is.
     let archive = opts.archive;
-    const acquire = async (): Promise<ReleaseArchive> => (archive ??= await this.archives.acquire(provider, downloadUrl));
+    const acquire = async (): Promise<ReleaseArchive> => (archive ??= await this.archives.acquire(provider, downloadUrl, file?.sha256));
     try {
       const byArchive = installsByArchive(provider.name);
       const hash = byArchive ? await (await acquire()).hash().catch(() => undefined) : undefined;

@@ -72,6 +72,19 @@ export class ProviderError extends Error {
   }
 }
 
+/**
+ * A download whose SHA-256 isn't the one its source published (a GitHub
+ * release asset's digest): refused before anything is staged, so the
+ * installed copy stays as it was. Wire code `digest_mismatch`.
+ */
+export class DigestMismatchError extends ProviderError {
+  constructor(provider: string) {
+    const source = providerDisplayName(provider);
+    super(provider, `The download didn't match the file ${source} published, so nothing was changed. Try again later`, "digest_mismatch");
+    this.name = "DigestMismatchError";
+  }
+}
+
 export class InstallError extends Error {
   constructor(message: string, public addonId?: string) {
     super(message);

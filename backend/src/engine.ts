@@ -37,6 +37,14 @@ import { WowUpHubProvider } from "./wow/providers/wowup-hub/WowUpHubProvider";
 import { TukUiAddonProvider } from "./wow/providers/tukui/TukUiAddonProvider";
 import { CurseForgeProvider } from "./wow/providers/curseforge/CurseForgeProvider";
 import { GitHubProvider } from "./wow/providers/github/GitHubProvider";
+import { ForeverWowCraftProvider } from "./wow/fwc/ForeverWowCraftProvider";
+import { ForeverWowCraft } from "./wow/fwc/ForeverWowCraft";
+import { ForeverWowCraftHelper } from "./wow/fwc/Helper";
+import { FWC_PLANS_FOLDER, PlansLibrary } from "./wow/fwc/plansLibrary";
+import { Site } from "./wow/fwc/site";
+import { DEFAULT_FWC_PIPE, Pipe } from "./wow/fwc/pipe";
+import { systemClock } from "./wow/utils/clock";
+import { PROVIDER_ID } from "./api/providers";
 import { WowInterfaceProvider } from "./wow/providers/wowinterface/WowInterfaceProvider";
 import { ZipProvider } from "./wow/providers/zip/ZipProvider";
 import { ShortcutReadBack } from "./wow/install/ShortcutReadBack";
@@ -93,7 +101,21 @@ export interface EngineUrls {
   curseForge?: string;
   /** The raw base FUNDING.yml and SUPPORTERS.md are fetched from (About's default when unset). */
   about?: string;
+  /**
+   * The ForeverWowCraft site the routes come from (DEFAULT_FWC_SITE when
+   * unset). Set only by tests and device test runs, never by the UI.
+   */
+  fwcSite?: string;
+  /**
+   * The ForeverWowCraft pipe scans go to (DEFAULT_FWC_PIPE when unset). Set
+   * only by tests and device test runs, pointed at a mock pipe; never by the
+   * UI.
+   */
+  fwcPipe?: string;
 }
+
+/** The ForeverWowCraft site (upstream settings.SITE_URL). */
+export const DEFAULT_FWC_SITE = "https://foreverwowcraft.com";
 
 export interface EngineConfig {
   backendVersion: string;
@@ -167,6 +189,8 @@ export function configFromEnv(env: Record<string, string | undefined>, backendVe
       tukui: env.WOWDECK_TUKUI_URL,
       curseForge: env.WOWDECK_CF_URL,
       about: env.WOWDECK_ABOUT_URL,
+      fwcSite: env.WOWDECK_FWC_SITE_URL,
+      fwcPipe: env.WOWDECK_FWC_PIPE_URL,
     },
     bundledCurseForgeKey: env.WOWDECK_BUNDLED_CURSEFORGE_API_KEY?.trim() || undefined,
     pluginDir: env.WOWDECK_PLUGIN_DIR ?? null,
@@ -210,6 +234,14 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   );
   registry.register(curseForgeProvider);
   registry.register(new GitHubProvider(network, githubToken));
+  // WoWDeck's kept ForeverWowCraft files, per installation: the Plans library is made from them.
+  const fwcRoot = join(dataDir, "foreverwowcraft");
+  const plansLibrary = new PlansLibrary(fwcRoot, () => installationService.list());
+  // What WoWDeck names itself to ForeverWowCraft's pipe and site and to GitHub for its scanner.
+  const fwcUserAgent = `WoWDeck/${config.pluginVersion ?? backendVersion} (Steam Deck)`;
+  registry.register(
+    new ForeverWowCraftProvider(network, githubToken, () => store.settings.foreverWowCraftConsentAt !== null, fwcUserAgent, plansLibrary),
+  );
   registry.register(new WowInterfaceProvider(network));
   registry.register(new ZipProvider());
   registry.register(new FileProvider());
@@ -264,7 +296,37 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     join(dataDir, "inspect"),
   );
   const tsmData = new TradeSkillMasterData(tsmAuth, tsmProvider, installationService, dataDir, (change) => server.emit("tradeskillmaster.changed", change));
-  service.onFoldersChanged = (id, folders) => tsmData.foldersChanged(id, folders);
+  // ForeverWowCraft's helper part: the routes, while the source is on (GLOSSARY: Plans library).
+  const fwcSending = `WoWDeck ${config.pluginVersion ?? backendVersion} (Steam Deck)`;
+  const fwcOn = () => !!registry.usable(PROVIDER_ID.ForeverWowCraft);
+  const fwcHelper = new ForeverWowCraftHelper({
+    site: new Site(network, (urls.fwcSite ?? DEFAULT_FWC_SITE).replace(/\/+$/, ""), fwcUserAgent),
+    // The one pipe for every Forever installation: one identity, registered at the first upload.
+    pipe: new Pipe({
+      network,
+      base: (urls.fwcPipe ?? DEFAULT_FWC_PIPE).replace(/\/+$/, ""),
+      userAgent: fwcUserAgent,
+      helper: fwcSending,
+      identityFile: join(fwcRoot, "identity.json"),
+      sourceOn: fwcOn,
+      now,
+    }),
+    helper: fwcSending,
+    root: fwcRoot,
+    clock: systemClock,
+    now,
+    on: fwcOn,
+    installations: () => installationService.list(),
+    reachable: async (installation) => (await installationService.availabilityOf(installation)) === "available",
+    changed: () => server.emit("foreverwowcraft.changed", {}),
+    watch: { watchDirectory: config.ledgerWatch?.watchDirectory, gameRunning: config.ledgerWatch?.gameRunning },
+  });
+  registry.enabledListeners.add(() => fwcHelper.sync());
+  service.onFoldersChanged = (id, folders) => {
+    tsmData.foldersChanged(id, folders);
+    // A Plans library just installed gets the routes now, not at the next look.
+    if (folders.includes(FWC_PLANS_FOLDER)) fwcHelper.soon();
+  };
   const catalogue = new Catalogue(registry);
   const addonUpdates = new AddonUpdates(service, registry, store, {
     autoUpdated: (result) => server.emit("addons.autoUpdated", { result }),
@@ -505,6 +567,18 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     launch,
     shortcutReadBack,
     linkedGames,
+    fwc: new ForeverWowCraft({
+      store,
+      registry,
+      installations: installationService,
+      addons: service,
+      changed: () => server.emit("foreverwowcraft.changed", {}),
+      gameStatus: () => wtfService.gameStatus(),
+      backupWtf: (installation) => wtfService.createBackup(wtfJobTarget(installation.id), { kind: "auto" }),
+      routes: (installationId) => fwcHelper.routes(installationId),
+      scans: (installationId) => fwcHelper.scans(installationId),
+      identity: { has: () => fwcHelper.hasIdentity(), forget: () => fwcHelper.forgetIdentity() },
+    }),
     tsmAuth,
     tsmData,
     tsmLedger: new TradeSkillMasterLedgerReader({ gameRunning: config.ledgerWatch?.gameRunning, now }),
@@ -570,6 +644,10 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     // The frontend reads the linked games once the engine serves; later
     // scans tell it what changed.
     installationService.foundListeners.add(() => linkedGames.scanned());
+    // With ForeverWowCraft on, the helper looks at the site now and on its schedule,
+    // and watches every Forever installation's saved files, the ones found later too.
+    fwcHelper.sync();
+    installationService.foundListeners.add(() => fwcHelper.sync());
     // Heal what an interrupted backup or restore left behind, in every
     // installation just found whose folder can be reached: an unavailable
     // one's waits until its folder is back (wtfRecovery).

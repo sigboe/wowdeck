@@ -64,6 +64,8 @@ export interface NetworkResponse {
   status: number;
   ok: boolean;
   bytes: Uint8Array;
+  /** A response header by its lower-case name, or null. */
+  header(name: string): string | null;
   json<T>(): T;
 }
 
@@ -206,7 +208,7 @@ export class NetworkClient {
   async send(
     method: string,
     url: string,
-    options: RequestOptions & { body?: string } = {},
+    options: RequestOptions & { body?: string | Uint8Array } = {},
   ): Promise<NetworkResponse> {
     const res = await this.requestWithRetry(method, url, { ...options, returnErrors: true });
     const bytes = new Uint8Array(await res.arrayBuffer());
@@ -214,6 +216,7 @@ export class NetworkClient {
       status: res.status,
       ok: res.ok,
       bytes,
+      header: (name: string) => res.headers.get(name),
       json: <T>() => {
         try {
           return JSON.parse(new TextDecoder().decode(bytes)) as T;
@@ -295,7 +298,7 @@ export class NetworkClient {
   private async requestWithRetry(
     method: string,
     url: string,
-    options: RequestOptions & { body?: string; returnErrors?: boolean } = {},
+    options: RequestOptions & { body?: string | Uint8Array; returnErrors?: boolean } = {},
   ): Promise<Response> {
     const retries = options.retries ?? 2;
     const target = buildUrl(url, options.query);
@@ -352,9 +355,9 @@ export class NetworkClient {
 
   private async fetchWithTimeout(
     url: string,
-    options: RequestOptions & { body?: string },
+    options: RequestOptions & { body?: string | Uint8Array },
     method = "GET",
-    body?: string,
+    body?: string | Uint8Array,
   ): Promise<Response> {
     const controller = new AbortController();
     // A check request (checkRequests.ts) gets the check's timeout at most
@@ -415,9 +418,9 @@ export class NetworkClient {
    */
   private async fetchFollowingTrustedRedirects(
     initialUrl: string,
-    options: RequestOptions & { body?: string },
+    options: RequestOptions & { body?: string | Uint8Array },
     method: string,
-    body: string | undefined,
+    body: string | Uint8Array | undefined,
     signal: AbortSignal,
     reuse: boolean,
   ): Promise<Response> {

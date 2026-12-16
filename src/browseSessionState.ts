@@ -1,9 +1,13 @@
 import { resetDestinations } from "./browseDestinations";
 
-export type GetAddonsTab = "search" | "latest" | "popular" | "url" | "tsm";
+export type GetAddonsTab = "search" | "latest" | "popular" | "url" | "tsm" | "fwc";
 
-/** The four destinations in list order (Search, Latest, Popular, Manual Install). */
-export const BROWSE_TABS: GetAddonsTab[] = ["search", "latest", "popular", "url", "tsm"];
+/**
+ * The destinations in list order: Search, Latest, Popular, Manual Install,
+ * then the helpers' destinations (TradeSkillMaster, ForeverWowCraft), each
+ * listed only while its source is on (GetAddonsTab).
+ */
+export const BROWSE_TABS: GetAddonsTab[] = ["search", "latest", "popular", "url", "tsm", "fwc"];
 
 /**
  * Focus-memory view per destination (focusMemory.ts). The list destinations

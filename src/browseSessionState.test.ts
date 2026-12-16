@@ -80,7 +80,7 @@ describe("resetBrowseSessionState", () => {
 
 describe("browse session state machine", () => {
   test("the destinations are the Get Addons entries in list order", () => {
-    expect(BROWSE_TABS).toEqual(["search", "latest", "popular", "url", "tsm"]);
+    expect(BROWSE_TABS).toEqual(["search", "latest", "popular", "url", "tsm", "fwc"]);
   });
 
   test("entering Get Addons lands the focus zone on the nav bar", () => {

@@ -13,6 +13,7 @@ import { AddonProvider, type DiscoverList } from "../../src/wow/providers/addon-
 import { CurseForgeProvider } from "../../src/wow/providers/curseforge/CurseForgeProvider";
 import { FileProvider } from "../../src/wow/providers/file/FileProvider";
 import { GitHubProvider } from "../../src/wow/providers/github/GitHubProvider";
+import { ForeverWowCraftProvider } from "../../src/wow/fwc/ForeverWowCraftProvider";
 import { TukUiAddonProvider } from "../../src/wow/providers/tukui/TukUiAddonProvider";
 import { WowInterfaceProvider } from "../../src/wow/providers/wowinterface/WowInterfaceProvider";
 import { WowUpHubProvider } from "../../src/wow/providers/wowup-hub/WowUpHubProvider";
@@ -100,6 +101,21 @@ export const scenarios: ProviderScenario[] = [
     query: "https://github.com/BigWigsMods/BigWigs",
     addonId: "BigWigsMods/BigWigs",
     missingId: "BigWigsMods/no-such-addon-wowdeck-fixture",
+  },
+  {
+    // Hand-built from the scanner RPC test's synthetic releases, in the real
+    // repository's shape (the helper's zip, its installer and the scanner's
+    // zip side by side); recording replaces them with the real repository's.
+    // Install from URL still routes to GitHub (Catalogue.resolveUrlImport);
+    // asked directly, this source answers only for its own repository.
+    fixture: "github/foreverwowcraft",
+    make: (network, { githubToken }) =>
+      new ForeverWowCraftProvider(network, () => githubToken, () => true, "WoWDeck/0.0.0 (Steam Deck)"),
+    capabilities: ["urlImport", "getById", "getAll", "description", "changelog"],
+    query: "https://github.com/ForeverWowCraft/ForeverWowCraft-Helper",
+    addonId: "ForeverWowCraft/ForeverWowCraft-Helper",
+    missingId: "ForeverWowCraft/no-such-addon-wowdeck-fixture",
+    installation: foreverInstallation,
   },
   {
     fixture: "wowinterface",

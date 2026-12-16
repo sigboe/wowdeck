@@ -9,6 +9,7 @@ import type { AddonProviderType } from "../wow/types";
 /** The provider ids in use; providers, engine code and UI refer to these, never to string literals. */
 export const PROVIDER_ID = {
   TradeSkillMaster: "TradeSkillMaster",
+  ForeverWowCraft: "ForeverWowCraft",
   Curse: "Curse",
   File: "File",
   GitHub: "GitHub",
@@ -17,6 +18,12 @@ export const PROVIDER_ID = {
   WowUpHub: "WowUpHub",
   Zip: "Zip",
 } as const satisfies Record<string, AddonProviderType>;
+
+/**
+ * The ForeverWowCraftScanner addon's id with the ForeverWowCraft source: the
+ * GitHub repository it is released from, beside the helper application.
+ */
+export const FWC_SCANNER_ID = "ForeverWowCraft/ForeverWowCraft-Helper";
 
 const DISPLAY_NAMES: Record<string, string> = {
   [PROVIDER_ID.Curse]: "CurseForge",

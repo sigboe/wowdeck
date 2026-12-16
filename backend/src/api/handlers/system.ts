@@ -11,6 +11,7 @@ import type { CurseForgeAuthService } from "../../wow/providers/curseforge/Curse
 import type { ProviderRegistry } from "../../wow/providers/provider-registry";
 import type { StateStore } from "../../wow/storage/StateStore";
 import type { TradeSkillMasterData } from "../../wow/tsm/TradeSkillMasterData";
+import type { ForeverWowCraft } from "../../wow/fwc/ForeverWowCraft";
 import { PROTOCOL_VERSION, UPDATE_CHANNELS } from "../contracts";
 import { ValidationError } from "../../wow/errors";
 import { publicFields } from "../../wow/plugin/PrBuildList";
@@ -18,6 +19,7 @@ import { publicFields } from "../../wow/plugin/PrBuildList";
 /** What the status and diagnostics handlers use. */
 export interface SystemDeps {
   tsmData: Pick<TradeSkillMasterData, "diagnostics">;
+  fwc: Pick<ForeverWowCraft, "diagnostics">;
   store: Pick<StateStore, "settings">;
   registry: Pick<ProviderRegistry, "providerInfos">;
   installationService: Pick<InstallationService, "require" | "summaries">;
@@ -31,7 +33,7 @@ export interface SystemDeps {
   homeDir: string;
 }
 
-export function systemHandlers({ tsmData, store, registry, installationService, companionCoordinator, curseForgeAuth, recentErrors, backendVersion, pluginUpdate, updateStager, prBuilds, homeDir }: SystemDeps) {
+export function systemHandlers({ tsmData, fwc, store, registry, installationService, companionCoordinator, curseForgeAuth, recentErrors, backendVersion, pluginUpdate, updateStager, prBuilds, homeDir }: SystemDeps) {
   return {
     "system.getStatus": async () => ({
       backendVersion: backendVersion,
@@ -68,6 +70,7 @@ export function systemHandlers({ tsmData, store, registry, installationService, 
 
     "system.diagnostics": async () => ({
       tradeSkillMaster: tsmData?.diagnostics(),
+      foreverWowCraft: await fwc.diagnostics(),
       backendVersion: backendVersion,
       protocolVersion: PROTOCOL_VERSION,
       platform: `${process.platform}-${process.arch}`,

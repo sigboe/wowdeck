@@ -1,0 +1,148 @@
+{
+ "recordedAt": "2026-12-15",
+ "interactions": [
+  {
+   "method": "GET",
+   "url": "https://api.github.com/repos/ForeverWowCraft/ForeverWowCraft-Helper",
+   "status": 200,
+   "response": {
+    "id": 200001,
+    "name": "ForeverWowCraft-Helper",
+    "full_name": "ForeverWowCraft/ForeverWowCraft-Helper",
+    "html_url": "https://github.com/ForeverWowCraft/ForeverWowCraft-Helper",
+    "description": "Fixture: the helper and scanner repository's shape, synthetic content",
+    "owner": {
+     "login": "ForeverWowCraft",
+     "avatar_url": "https://avatars.githubusercontent.com/u/2?v=4"
+    }
+   }
+  },
+  {
+   "method": "GET",
+   "url": "https://api.github.com/repos/ForeverWowCraft/ForeverWowCraft-Helper/readme",
+   "status": 200,
+   "response": "# ForeverWowCraft Helper (fixture)\n\nSynthetic README for the replayed provider contract.\n"
+  },
+  {
+   "method": "GET",
+   "url": "https://api.github.com/repos/ForeverWowCraft/ForeverWowCraft-Helper/releases?per_page=30",
+   "status": 200,
+   "response": [
+    {
+     "url": "https://api.github.com/repos/ForeverWowCraft/ForeverWowCraft-Helper/releases/300012",
+     "html_url": "https://github.com/ForeverWowCraft/ForeverWowCraft-Helper/releases/tag/v1.8.12",
+     "id": 300012,
+     "tag_name": "v1.8.12",
+     "target_commitish": "main",
+     "name": "ForeverWowCraft Helper 1.8.12",
+     "draft": false,
+     "prerelease": false,
+     "created_at": "2026-12-08T12:00:00Z",
+     "published_at": "2026-12-08T12:00:00Z",
+     "assets": [
+      {
+       "url": "https://api.github.com/repos/ForeverWowCraft/ForeverWowCraft-Helper/releases/assets/400001",
+       "id": 400001,
+       "name": "ForeverWowCraft-Helper-1.8.12.zip",
+       "label": "",
+       "content_type": "application/zip",
+       "state": "uploaded",
+       "size": 204,
+       "digest": "sha256:1430f07d52994f7b0c056500c903d3bca918202c35cd7cc059afc8391e9234ee",
+       "download_count": 0,
+       "created_at": "2026-12-08T12:00:00Z",
+       "updated_at": "2026-12-08T12:00:00Z",
+       "browser_download_url": "https://github.com/ForeverWowCraft/ForeverWowCraft-Helper/releases/download/v1.8.12/ForeverWowCraft-Helper-1.8.12.zip"
+      },
+      {
+       "url": "https://api.github.com/repos/ForeverWowCraft/ForeverWowCraft-Helper/releases/assets/400002",
+       "id": 400002,
+       "name": "ForeverWowCraftScanner-1.8.12.zip",
+       "label": "",
+       "content_type": "application/zip",
+       "state": "uploaded",
+       "size": 1252,
+       "digest": "sha256:06337da8d531b1eb7275bb5b3ff3db7dc2b194c74bb675a7fe5b559d21541638",
+       "download_count": 0,
+       "created_at": "2026-12-08T12:00:00Z",
+       "updated_at": "2026-12-08T12:00:00Z",
+       "browser_download_url": "https://github.com/ForeverWowCraft/ForeverWowCraft-Helper/releases/download/v1.8.12/ForeverWowCraftScanner-1.8.12.zip"
+      },
+      {
+       "url": "https://api.github.com/repos/ForeverWowCraft/ForeverWowCraft-Helper/releases/assets/400003",
+       "id": 400003,
+       "name": "ForeverWowCraft-Helper.msi",
+       "label": "",
+       "content_type": "application/x-msi",
+       "state": "uploaded",
+       "size": 1,
+       "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+       "download_count": 0,
+       "created_at": "2026-12-08T12:00:00Z",
+       "updated_at": "2026-12-08T12:00:00Z",
+       "browser_download_url": "https://github.com/ForeverWowCraft/ForeverWowCraft-Helper/releases/download/v1.8.12/ForeverWowCraft-Helper.msi"
+      }
+     ],
+     "body": "Helper and scanner 1.8.12 (fixture)"
+    },
+    {
+     "url": "https://api.github.com/repos/ForeverWowCraft/ForeverWowCraft-Helper/releases/300011",
+     "html_url": "https://github.com/ForeverWowCraft/ForeverWowCraft-Helper/releases/tag/v1.8.11",
+     "id": 300011,
+     "tag_name": "v1.8.11",
+     "target_commitish": "main",
+     "name": "ForeverWowCraft Helper 1.8.11",
+     "draft": false,
+     "prerelease": false,
+     "created_at": "2026-12-01T12:00:00Z",
+     "published_at": "2026-12-01T12:00:00Z",
+     "assets": [
+      {
+       "url": "https://api.github.com/repos/ForeverWowCraft/ForeverWowCraft-Helper/releases/assets/400004",
+       "id": 400004,
+       "name": "ForeverWowCraft-Helper-1.8.11.zip",
+       "label": "",
+       "content_type": "application/zip",
+       "state": "uploaded",
+       "size": 204,
+       "digest": "sha256:a1bb2934b398a8da063cdd4216e9f76a6d80b499ae216607aa930ad3ad8eebc8",
+       "download_count": 0,
+       "created_at": "2026-12-01T12:00:00Z",
+       "updated_at": "2026-12-01T12:00:00Z",
+       "browser_download_url": "https://github.com/ForeverWowCraft/ForeverWowCraft-Helper/releases/download/v1.8.11/ForeverWowCraft-Helper-1.8.11.zip"
+      },
+      {
+       "url": "https://api.github.com/repos/ForeverWowCraft/ForeverWowCraft-Helper/releases/assets/400005",
+       "id": 400005,
+       "name": "ForeverWowCraftScanner-1.8.11.zip",
+       "label": "",
+       "content_type": "application/zip",
+       "state": "uploaded",
+       "size": 1251,
+       "digest": "sha256:d4722e95807249ddccf04ca85dd691525136053a8032d2d04986e1fb40d2710d",
+       "download_count": 0,
+       "created_at": "2026-12-01T12:00:00Z",
+       "updated_at": "2026-12-01T12:00:00Z",
+       "browser_download_url": "https://github.com/ForeverWowCraft/ForeverWowCraft-Helper/releases/download/v1.8.11/ForeverWowCraftScanner-1.8.11.zip"
+      },
+      {
+       "url": "https://api.github.com/repos/ForeverWowCraft/ForeverWowCraft-Helper/releases/assets/400006",
+       "id": 400006,
+       "name": "ForeverWowCraft-Helper.msi",
+       "label": "",
+       "content_type": "application/x-msi",
+       "state": "uploaded",
+       "size": 1,
+       "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+       "download_count": 0,
+       "created_at": "2026-12-01T12:00:00Z",
+       "updated_at": "2026-12-01T12:00:00Z",
+       "browser_download_url": "https://github.com/ForeverWowCraft/ForeverWowCraft-Helper/releases/download/v1.8.11/ForeverWowCraft-Helper.msi"
+      }
+     ],
+     "body": "Helper and scanner 1.8.11 (fixture)"
+    }
+   ]
+  }
+ ]
+}

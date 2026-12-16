@@ -146,7 +146,7 @@ const fake = createFakeEngine({
   },
   "providers.list": () => ({ providers: engineProviders }),
   "curseforge.authStatus": () => auth,
-  "tradeskillmaster.status": { state: "signedOut", account: null },
+  "tradeskillmaster.status": { state: "off", account: null },
 });
 connectEngine(fake);
 
@@ -306,14 +306,4 @@ describe("CurseForge's source row", () => {
     expect(modalRoot).toBeNull();
     expect(doc.activeElement).toBe(keyRow());
   });
-});
-
-test("revoked TSM account offers sign-in without claiming it stays signed in", async () => {
-  auth = builtIn;
-  engineProviders = [{ ...hub, id: "TradeSkillMaster", enabled: false }];
-  await sourcesStore.load();
-  await act(async () => root.render(<Sources />));
-  expect(doc.body.textContent).toContain("Sign in");
-  expect(doc.body.textContent).not.toContain("stays signed in");
-  expect(doc.body.textContent).not.toContain("X signs out");
 });

@@ -67,6 +67,7 @@ export const BROWSE_BAR_ITEMS: Record<GetAddonsTab, readonly BrowseBarItem[]> = 
   search: [],
   url: [],
   tsm: [],
+  fwc: [],
   latest: ["source"],
   popular: ["source", "category"],
 };
@@ -119,6 +120,38 @@ export function sourceOffNotice(providers: ProviderInfo[], providerId: string): 
   return `${providerDisplayName(providerId)} is turned off: this addon installs, but won't get updates until you turn it on.`;
 }
 
+/**
+ * The sources that are helpers: services that work with an account or a
+ * third-party site, not addon catalogs. Options lists their rows in the
+ * Helpers section instead of Addon sources. The one place that decides it.
+ */
+export const HELPER_PROVIDER_IDS: readonly string[] = [
+  PROVIDER_ID.TradeSkillMaster,
+  PROVIDER_ID.ForeverWowCraft,
+];
+
+/** The helpers' Get Addons destinations, each with the source it belongs to. */
+const HELPER_DESTINATIONS: Partial<Record<GetAddonsTab, string>> = {
+  tsm: PROVIDER_ID.TradeSkillMaster,
+  fwc: PROVIDER_ID.ForeverWowCraft,
+};
+
+/**
+ * Whether Get Addons lists a destination: a helper's destination only while
+ * its source is on, every other one always.
+ */
+export function destinationListed(
+  destination: GetAddonsTab,
+  providers: readonly { id: string; enabled: boolean }[],
+): boolean {
+  const source = HELPER_DESTINATIONS[destination];
+  return !source || providers.some((p) => p.id === source && p.enabled);
+}
+
+/** Whether Options lists this source in Helpers rather than Addon sources. */
+export const isHelperSource = (providerId: string): boolean =>
+  HELPER_PROVIDER_IDS.includes(providerId);
+
 /** Options' toggle description for a source that is off, when turning it on unlocks features. */
 export function sourceOffDescription(providerId: string): string | null {
   switch (providerId) {
@@ -126,6 +159,8 @@ export function sourceOffDescription(providerId: string): string | null {
       return "Turn on for the largest addon catalog, with categories";
     case PROVIDER_ID.WowUpHub:
       return "Turn on to search and browse addons published on GitHub";
+    case PROVIDER_ID.ForeverWowCraft:
+      return "Turn on for profession routes on World of Warcraft: Forever";
     default:
       return null;
   }
@@ -133,8 +168,8 @@ export function sourceOffDescription(providerId: string): string | null {
 
 /**
  * The Options jump's landing row (ADR 0002, story 17): the first of the
- * marked providers' rows, in the sources section's own order, that has a
- * toggle to press — a source without its API key shows a `>` key row
+ * marked providers' rows, in Options' own order (Addon sources, then
+ * Helpers, each in list order), that has a toggle to press — a source without its API key shows a `>` key row
  * instead, and "find the right toggle immediately" means a toggle that can
  * be pressed. Rows the section never shows (allowEdit false) are not
  * landing rows. Null when no marked row has such a toggle; the
@@ -145,10 +180,12 @@ export function firstFocusableMarkedSource(
   providers: readonly ProviderInfo[],
   marked: ReadonlySet<string>,
 ): ProviderInfo | null {
+  const lands = (p: ProviderInfo) =>
+    p.allowEdit && marked.has(p.id) && !(p.requiresApiKey && !p.configured);
   return (
-    providers.find(
-      (p) => p.allowEdit && marked.has(p.id) && !(p.requiresApiKey && !p.configured),
-    ) ?? null
+    providers.find((p) => !isHelperSource(p.id) && lands(p)) ??
+    providers.find((p) => isHelperSource(p.id) && lands(p)) ??
+    null
   );
 }
 
