@@ -5,6 +5,7 @@
 - [Pinned references](#pinned-references)
 - [Third-party code](#third-party-code)
 - [Toolchain](#toolchain)
+  - [Updating dependencies](#updating-dependencies)
 - [Common tasks](#common-tasks)
 - [Branches and worktrees](#branches-and-worktrees)
 - [Testing on a real Steam Deck](#testing-on-a-real-steam-deck)
@@ -22,7 +23,7 @@
 | WowUp reference       | `89a0981ad00290d40368bf2a9f60209a40198502` (v2.24.1) — untracked, `make wowup` |
 | Decky plugin template | `90d0780e882a17f5714fc6de044c645f22608290` (2026-04-10)       |
 | `@decky/ui`           | ^4.11.0                                                       |
-| `@decky/api`          | ^1.1.3                                                        |
+| `@decky/api`          | ~1.1.3                                                        |
 | Node.js (build)       | v22.23.3 (nixpkgs nodejs_22)                                  |
 | pnpm (build)          | 12.9.0 (nixpkgs)                                              |
 | Bun (engine build)    | 1.4.2 (nixpkgs)                                               |
@@ -76,6 +77,29 @@ targets out of it. They go here.
 there. With Nix, `nix develop` enters the shell, and `make` enters it on its
 own. Without Nix, install those packages from your distro and run
 `make USE_NIX=0 …`.
+
+### Updating dependencies
+
+Dependabot (`.github/dependabot.yml`) opens a PR into `next` each week for
+the frontend's packages, the engine's packages and the workflows' actions.
+Minor and patch bumps come grouped, one PR per ecosystem. A major bump
+gets its own PR, and a `@decky/ui` major needs a Deck test before it
+merges.
+
+Bun itself moves by hand, because `bun build --compile` puts the Bun
+runtime inside the engine binary that ships to players. Update three things
+together in one commit:
+
+1. `nix flake update`, which moves Bun with the rest of nixpkgs.
+2. Every `bun-version:` pin in `.github/workflows/`, to the version
+   `nix develop -c bun --version` prints. Release builds must match local
+   builds.
+3. `bun-types` in `package.json` and `@types/bun` in `backend/package.json`,
+   as `~<that version>`.
+
+Take a Bun release once nixpkgs carries it, not on its release day.
+Commit messages for dependency updates name the package and version and
+nothing else.
 
 ### Workflow skills
 
