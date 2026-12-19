@@ -3,9 +3,10 @@
 [![CI](https://github.com/sigboe/wowdeck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sigboe/wowdeck/actions/workflows/ci.yml) [![Beta](https://github.com/sigboe/wowdeck/actions/workflows/beta.yml/badge.svg?branch=next)](https://github.com/sigboe/wowdeck/actions/workflows/beta.yml) [![Latest release](https://img.shields.io/github/v/release/sigboe/wowdeck)](https://github.com/sigboe/wowdeck/releases/latest) [![License: GPL-3.0](https://img.shields.io/github/license/sigboe/wowdeck)](LICENSE)
 
 A [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin
-for World of Warcraft on a Steam Deck. It finds, installs and updates your
+for World of Warcraft on a Steam Deck or another Linux device running
+Steam. It finds, installs and updates your
 addons, and keeps TradeSkillMaster's auction prices up to date without
-TradeSkillMaster's desktop app. With no WoW on the Deck yet, it sets up
+TradeSkillMaster's desktop app. With no WoW installed yet, it sets up
 Battle.net and downloads the game for you. You do it all from Game Mode,
 in the Quick Access Menu, without a desktop addon manager or copying
 folders around.
@@ -16,8 +17,9 @@ folders around.
 
 ## Install
 
-You need a Steam Deck (SteamOS) with [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)
-installed. WoWDeck finds World of Warcraft under Steam/Proton, Lutris or
+You need Steam on Linux with [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader)
+installed. A Steam Deck works, and so does any other x86-64 or arm64
+Linux device where Decky runs. WoWDeck finds World of Warcraft under Steam/Proton, Lutris or
 `~/Applications`, on an SD card, or at a custom path. Without WoW,
 WoWDeck can [install it for you](#install-world-of-warcraft).
 
@@ -190,7 +192,8 @@ the top of Options with the **Update** button.
   Releases and WowInterface.
 - Installs straight from a CurseForge, GitHub or WowInterface URL, or
   from an https link to a .zip, .rar or .7z file. The system's 7-Zip or
-  unrar, which SteamOS ships, unpacks RAR and 7z files. Addons installed
+  unrar unpacks RAR and 7z files. SteamOS comes with them; on another
+  system, install 7-Zip or unrar if WoWDeck asks for it. Addons installed
   from such a link have no update source.
 - Browses the Popular and Latest lists of CurseForge and WowUp Hub, and
   CurseForge's categories.
@@ -238,7 +241,8 @@ the top of Options with the **Update** button.
   That release has no zip attached yet. Press <img src="docs/glyphs/button-x.svg" alt="(X)" height="16"> on the WoWDeck row
   to check again later, or update by hand as described above.
 - **Anything else.** Open an [issue](https://github.com/sigboe/wowdeck/issues)
-  and include the logs and your SteamOS and Decky versions.
+  and include the logs, your device, its operating system and your
+  Decky version.
 
 ## Privacy
 
