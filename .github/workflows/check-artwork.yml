@@ -36,7 +36,7 @@ jobs:
       # installed. Keep the version in step with ci.yml.
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.5.0
           no-cache: true
       # Exit 1 with an issue body means entries were listed; any other
       # failure (no body written) fails the run instead of opening an issue.

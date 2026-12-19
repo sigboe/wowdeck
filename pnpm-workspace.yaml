@@ -1,0 +1,5 @@
+# pnpm holds back packages younger than its minimum release age. bun-types
+# follows the Bun runtime (docs/development.md, "Updating dependencies"),
+# which can be newer than that; drop an entry once its version is old enough.
+minimumReleaseAgeExclude:
+  - bun-types@1.5.0
