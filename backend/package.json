@@ -8,11 +8,11 @@
     "typecheck": "tsc --noEmit",
     "test": "bun run build && bun test",
     "build": "bun run build:binaries",
-    "build:binaries": "mkdir -p out && bun build --compile --target=bun-linux-x64 src/main.ts --outfile out/wowdeck-x86_64 && bun build --compile --target=bun-linux-arm64 src/main.ts --outfile out/wowdeck-aarch64",
+    "build:binaries": "sh scripts/build-binaries.sh",
     "run:dev": "bun run src/main.ts"
   },
   "devDependencies": {
-    "@types/bun": "~1.4.5",
+    "@types/bun": "~1.5.0",
     "typescript": "^5.6.2"
   },
   "dependencies": {

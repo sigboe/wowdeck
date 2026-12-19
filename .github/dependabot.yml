@@ -1,7 +1,7 @@
 # Weekly version updates, grouped so each ecosystem opens one PR for its
 # minor and patch bumps. Major bumps arrive one PR each: they need their own
 # review and, for @decky/ui, a Deck test. Not covered here: the Bun runtime
-# (flake.lock and the bun-version pins in the workflows), which move
+# (flake.nix and the bun-version pins in the workflows), which move
 # together by hand; see docs/development.md "Updating dependencies".
 version: 2
 updates:
