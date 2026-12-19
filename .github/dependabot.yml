@@ -1,0 +1,52 @@
+# Weekly version updates, grouped so each ecosystem opens one PR for its
+# minor and patch bumps. Major bumps arrive one PR each: they need their own
+# review and, for @decky/ui, a Deck test. Not covered here: the Bun runtime
+# (flake.lock and the bun-version pins in the workflows), which move
+# together by hand; see docs/development.md "Updating dependencies".
+version: 2
+updates:
+  - package-ecosystem: npm # the frontend's pnpm-lock.yaml
+    directory: /
+    target-branch: next
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+    groups:
+      frontend:
+        update-types: [minor, patch]
+    ignore:
+      # Exact pins from the Decky plugin template; they move with @decky/ui.
+      - dependency-name: "@types/react"
+      - dependency-name: "@types/react-dom"
+      # 1.2 depends on @decky/ui 5; it moves with that major.
+      - dependency-name: "@decky/api"
+        update-types: [version-update:semver-minor]
+      # Follow the Bun runtime, which moves by hand.
+      - dependency-name: bun-types
+        update-types: [version-update:semver-minor]
+
+  - package-ecosystem: bun # the engine's bun.lock
+    directory: /backend
+    target-branch: next
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: deps
+    groups:
+      engine:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "@types/bun"
+        update-types: [version-update:semver-minor]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: next
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        update-types: [minor, patch]
