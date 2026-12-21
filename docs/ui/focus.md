@@ -7,7 +7,7 @@ Rules F1–F10 and the project's focus rules, the details-modal workaround, pagi
 ## Contents
 
 - [6. Focus, controller navigation, modals and forms](#6-focus-controller-navigation-modals-and-forms)
-- [6.1 Facts about `Focusable` (installed `@decky/ui` 4.12.1, OFFICIAL types)](#61-facts-about-focusable-installed-deckyui-4121-official-types)
+- [6.1 Facts about `Focusable` (installed `@decky/ui` 5.0.4, OFFICIAL types)](#61-facts-about-focusable-installed-deckyui-504-official-types)
 - [6.2 Rules — general [GENERAL]](#62-rules--general-general)
 - [6.3 Rules — project [PROJECT]](#63-rules--project-project)
 - [6.4 Details modal: carousel and scrolling (workaround, not a pattern)](#64-details-modal-carousel-and-scrolling-workaround-not-a-pattern)
@@ -55,7 +55,7 @@ check measured a 28 px gap after adding the wrapper. Inside the dialog body,
 actions are whole-row Fields and inputs use TextRow. Backup status and
 progress also sit in native Fields, so they keep the same row insets.
 
-## 6.1 Facts about `Focusable` (installed `@decky/ui` 4.12.1, OFFICIAL types)
+## 6.1 Facts about `Focusable` (installed `@decky/ui` 5.0.4, OFFICIAL types)
 
 - `flow-children?: string` — maps to SteamUI's layout enum
   (NONE/COLUMN/ROW/GRID/GEOMETRIC). Valid string values for this prop are
@@ -68,7 +68,7 @@ progress also sit in native Fields, so they keep the same row insets.
   `onMenuButton`, `onGamepadDirection`, `preferredFocus`,
   `navEntryPreferPosition`, and action-description props.
 - `NavEntryPositionPreferences` (FIRST/LAST/MAINTAIN_X/MAINTAIN_Y/PREFERRED_CHILD
-  = 0..4) **is exported by 4.12.1** from the FooterLegend module.
+  = 0..4) **is exported by 5.0.4** from the FooterLegend module.
 - A `ref` on Decky's `Focusable` may be silently `null` (LIVE, Details-text
   investigation). Put refs on plain DOM elements nested inside.
 - **Footer legend source (DEVICE, 2026-10-13).** Steam's footer bar (the
@@ -126,12 +126,12 @@ inspected via CDP, recorded in the commit): without `navEntryPreferPosition`,
 SteamUI falls back to the node's own remembered last-active child index.
 
   - `navEntry.ts` finds the enum via `findModuleExport` and degrades to a
-    no-op if not found. Since 4.12.1 exports `NavEntryPositionPreferences`,
+    no-op if not found. `@decky/ui` has exported `NavEntryPositionPreferences` since 4.12.1, so
     that lookup is *probably* replaceable by a direct import; the comment
     "The enum isn't exported by `@decky/ui`" in `navEntry.ts` is stale for the
     lockfile version. Do not change it opportunistically (backlog U-11) — it
-    must be tested on a device, and `^4.11.0` allows older versions where this
-    may not hold: UNVERIFIED.
+    must be tested on a device, because the types say nothing about the DFL
+    the loader on the device ships: UNVERIFIED.
 
 **F7 [PROJECT] MUST** use `flow-children="row"` for horizontal groups. All
 uses of `"horizontal"` were replaced in commit dd81038 (U-4 resolved). History:
@@ -148,7 +148,7 @@ too. Do not mass-edit (backlog U-4).
 **F8 [PROJECT] SHOULD** treat `onGamepadFocus` as the only reliable per-element
 focus hook (the focus-scroll watcher that used it was removed with S14). A `MutationObserver` on `gpfocus` was tried and never corrected
 anything live (header of the removed `focusScrollWatcher.ts`, git history). `gamepadFocusProp` returns
-an untyped spread because earlier typings did not declare the prop. In 4.12.1
+an untyped spread because earlier typings did not declare the prop. Since 4.12.1
 it **is** declared and a typed `onGamepadFocus={(e) => ...}` compiles (checked
 for this guide, [§3.3](general.md#33-compilable-examples-general) scratch file). The helper's own duck-typing for the event
 target is still necessary (G7).
