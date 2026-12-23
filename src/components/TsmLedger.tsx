@@ -26,6 +26,7 @@ import { rememberFocus } from "../focusMemory";
 import { openPanel } from "../openPanel";
 import { mainWindowHistory, watchExternalWebLeave } from "../steamDom/externalWebReturn";
 import { descriptionStyle } from "../steamTheme";
+import { fitLedgerColumns } from "../tsmLedgerColumns";
 import { ledgerParams } from "../tsmLedgerFilters";
 import { useTsmItemIcons, useTsmLedgerItems } from "../tsmReads";
 import { tsmView } from "../tsmView";
@@ -180,36 +181,72 @@ function HeaderLabel({
   );
 }
 
-/** The header cell's padding on each side: its text lines up with the rows'. */
-const HEADER_CELL_PADDING_PX = 6;
-
 /**
  * Each row is its own Steam Field, so each is its own grid. One set of
  * column widths for the header and every row of the page keeps them
  * aligned: Item takes what is left (its label above, a row's name on the
- * line over the figures); every other column is as wide as its widest cell
- * on one line. Measured from the cells' inline content,
- * which keeps its natural width whatever its column's width.
+ * line over the figures), and the figure columns share the same right
+ * edge. They fit the narrower of the two: a row's figures, which the icon
+ * narrows, and the header after its Item label. On a pane too narrow for
+ * every amount on one line, an amount wraps between its coins rather than
+ * the columns running past the pane and out from under their labels
+ * (owner, PR #493 review); when even that doesn't fit, the gaps narrow
+ * (fitLedgerColumns). Measured with the cells' content at its max-content
+ * and min-content width, then left to the tracks again.
  */
 function useColumnWidths(table: RefObject<HTMLDivElement | null>, deps: unknown[]) {
   useLayoutEffect(() => {
     const el = table.current;
     if (!el) return;
-    const widths = COLUMNS.map(() => 0);
-    for (const row of el.querySelectorAll(".wowdeck-ledger-items-columns")) {
-      const header = row.classList.contains("wowdeck-ledger-items-labels");
-      [...row.children].forEach((cell, index) => {
-        const content = cell.firstElementChild;
-        if (index === 0 || !content) return;
-        const width =
-          content.getBoundingClientRect().width + (header ? 2 * HEADER_CELL_PADDING_PX : 0);
-        widths[index] = Math.max(widths[index]!, Math.ceil(width));
-      });
-    }
-    el.style.setProperty(
-      "--wowdeck-ledger-items-tracks",
-      ["minmax(0, 1fr)", ...widths.slice(1).map((w) => `${w}px`)].join(" "),
-    );
+    const measure = () => {
+      const grids = [...el.querySelectorAll<HTMLElement>(".wowdeck-ledger-items-columns")];
+      const header = grids.find((g) => g.classList.contains("wowdeck-ledger-items-labels"));
+      const rows = grids.filter((g) => g !== header);
+      const widths = (mode: "max" | "min") => {
+        el.setAttribute("data-wowdeck-measure", mode);
+        const found = COLUMNS.map(() => 0);
+        for (const grid of grids) {
+          [...grid.children].forEach((cell, index) => {
+            const content = cell.firstElementChild;
+            if (!content) return;
+            const width = Math.ceil(content.getBoundingClientRect().width);
+            found[index] = Math.max(found[index]!, width);
+          });
+        }
+        return found;
+      };
+      const max = widths("max");
+      const min = widths("min");
+      el.removeAttribute("data-wowdeck-measure");
+      const available =
+        Math.min(
+          rows[0]?.clientWidth ?? Infinity,
+          header ? header.clientWidth - max[0]! : Infinity,
+        ) - 1;
+      if (!Number.isFinite(available)) return;
+      const { widths: figures, gap } = fitLedgerColumns(
+        COLUMNS.slice(1).map((_, i) => ({ min: min[i + 1]!, max: max[i + 1]! })),
+        available,
+        COLUMNS.length - 1,
+      );
+      el.style.setProperty(
+        "--wowdeck-ledger-items-tracks",
+        ["minmax(0, 1fr)", ...figures.map((w) => `${w}px`)].join(" "),
+      );
+      el.style.setProperty("--wowdeck-ledger-items-gap", `${gap}px`);
+    };
+    measure();
+    // The pane's width can change under the list (the QAM and the wide
+    // pane); only a new width measures again.
+    if (typeof ResizeObserver === "undefined") return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      measure();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
   }, deps);
 }
 

@@ -6,6 +6,10 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The Ledger's figures line up under their column names and stay on screen, wrapping long amounts when space runs short.
+
 ## [1.6.0] - 2026-12-16
 
 ### Added
