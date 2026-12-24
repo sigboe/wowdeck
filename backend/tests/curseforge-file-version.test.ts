@@ -9,6 +9,13 @@ describe("curseForgeFileVersion", () => {
     expect(curseForgeFileVersion("v4.11.23-127-g5966adf", day)).toBe("v4.11.23-127-g5966adf");
     expect(curseForgeFileVersion("Details.20261015.15339.172", day)).toBe("Details.20261015.15339.172");
     expect(curseForgeFileVersion("837", day)).toBe("837");
+    // a name that only starts like the addon's stays as it is
+    expect(curseForgeFileVersion("Chat 0.7.0 beta", day, "Chat")).toBe("Chat 0.7.0 beta");
+  });
+  test("the addon's name and then a version gives the version (#497)", () => {
+    expect(curseForgeFileVersion("Improved Forever: Chat 0.7.0", day, "Improved Forever: Chat")).toBe("0.7.0");
+    expect(curseForgeFileVersion("Improved Forever: Wheel v0.13.7", day, "improved forever: wheel")).toBe("0.13.7");
+    expect(curseForgeFileVersion("Improved Forever: Chat 0.7.0", day)).toBe("Improved Forever: Chat 0.7.0");
   });
   test("a file name gives its trailing version", () => {
     expect(curseForgeFileVersion("AtlasLootClassic-Continued-12488.zip", day)).toBe("12488");

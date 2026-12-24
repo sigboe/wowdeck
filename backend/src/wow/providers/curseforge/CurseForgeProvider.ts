@@ -578,8 +578,10 @@ export class CurseForgeProvider extends AddonProvider {
     // files[0]'s provider-formatted one, which routinely disagree even for
     // the same release: a permanent false update. See
     // docs/wow-client-identity.md and AddonInstaller's needsUpdate note.
+    // A leading "v" on either side is the same version (#497).
+    const bare = (version: string | undefined) => version?.trim().replace(/^v/i, "");
     return this.scanByTocId(installation, addonFolders, (addon, toc) =>
-      addon.files?.find((f) => f.version === toc.version),
+      addon.files?.find((f) => bare(f.version) === bare(toc.version)),
     );
   }
 
@@ -783,7 +785,7 @@ export class CurseForgeProvider extends AddonProvider {
     try {
       const searchResultFiles: AddonSearchResultFile[] = files.map((f) => ({
         channelType: channelForReleaseType(f.releaseType),
-        version: curseForgeFileVersion(f.displayName, f.fileDate),
+        version: curseForgeFileVersion(f.displayName, f.fileDate, addon.name),
         downloadUrl: f.downloadUrl ?? websiteDownloadUrl(addon.id, f.id),
         folders: f.modules.map((m) => m.name),
         gameVersion: f.gameVersions[0] ?? "",

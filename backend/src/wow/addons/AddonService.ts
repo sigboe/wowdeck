@@ -398,16 +398,29 @@ export class AddonService {
         const existing = current(found);
         const retainedFolders = (existing.installedFolderList ?? []).filter((name) => retainsFolder(match, name, matches));
         const installedFolderList = [...new Set([...folderNames, ...retainedFolders])];
+        const takesOver = takesOverRecord(match, existing.providerName, this.registry.all());
+        // The version on disk, read as the install read it; the group's own
+        // TOC when none of the record's folders is on disk.
+        const provider = this.registry.get(match.addon.providerName);
+        const groupVersion = toc?.version ? provider?.normalizeVersion(toc.version) ?? toc.version : undefined;
+        const diskVersion = this.#diskVersion(existing, installation, folderByName, provider) ?? groupVersion;
+        // Another tool changed the folders (#497): the stored release id no
+        // longer says what is on disk, the match's installed file does.
+        // Earlier scans stored the group's TOC version, which for a suite
+        // can differ from the install's: only both differing is a change.
+        const changedOnDisk = !takesOver && diskVersion !== undefined &&
+          diskVersion !== existing.installedVersion && (groupVersion ?? diskVersion) !== existing.installedVersion;
         change(existing.id, {
-          ...(takesOverRecord(match, existing.providerName, this.registry.all())
+          ...(takesOver
             ? { providerName: match.addon.providerName, externalId: match.addon.externalId,
                 installedExternalReleaseId: undefined, downloadUrl: match.latestFile.downloadUrl,
                 latestVersion: match.latestFile.version, externalLatestReleaseId: match.latestFile.externalId,
                 dependencies: match.latestFile.dependencies ?? [], installedArchiveHash: undefined }
             : {}),
+          ...(changedOnDisk ? { installedExternalReleaseId: match.installedFile?.externalId, installedArchiveHash: undefined } : {}),
           installedFolderList,
           installedFolders: installedFolderList.join(", "),
-          installedVersion: this.registry.get(match.addon.providerName)?.normalizeVersion?.(toc?.version ?? existing.installedVersion ?? "") ?? toc?.version ?? existing.installedVersion,
+          installedVersion: diskVersion ?? existing.installedVersion,
           name: match.addon.name || existing.name,
           author: match.addon.author ?? existing.author,
           thumbnailUrl: match.addon.thumbnailUrl ?? existing.thumbnailUrl,
@@ -451,17 +464,23 @@ export class AddonService {
    * versions). Undefined when nothing changed or no TOC names a version.
    */
   #tocVersionPatch(record: AddonRecord, installation: WowInstallation, folderByName: Map<string, AddonFolder>): AddonPatch | undefined {
-    const names = recordFolders(record);
-    const tocs = names.flatMap((name) => folderByName.get(name)?.tocs ?? []);
-    const version = addonToc(names[0] ?? "", tocs, installation.clientType)?.version;
-    if (!version) {
-      return undefined;
-    }
-    const installedVersion = this.registry.get(record.providerName ?? "")?.normalizeVersion(version) ?? version;
-    if (installedVersion === record.installedVersion) {
+    const installedVersion = this.#diskVersion(record, installation, folderByName, this.registry.get(record.providerName ?? ""));
+    if (installedVersion === undefined || installedVersion === record.installedVersion) {
       return undefined;
     }
     return { installedVersion, installedExternalReleaseId: undefined, installedArchiveHash: undefined, updatedAt: Date.now() };
+  }
+
+  /**
+   * The version the TOC of the record's folders names, read as an install
+   * reads it (readAddonToc: main folder first) and normalized as the
+   * provider does; undefined when no TOC on disk names one.
+   */
+  #diskVersion(record: AddonRecord, installation: WowInstallation, folderByName: Map<string, AddonFolder>, provider: AddonProvider | undefined): string | undefined {
+    const names = recordFolders(record);
+    const tocs = names.flatMap((name) => folderByName.get(name)?.tocs ?? []);
+    const version = addonToc(names[0] ?? "", tocs, installation.clientType)?.version;
+    return version ? provider?.normalizeVersion(version) ?? version : undefined;
   }
 
   #pickToc(installation: WowInstallation, folders: AddonFolder[]) {

@@ -658,6 +658,40 @@ describe("CurseForge provider", () => {
     expect(needsUpdate(matched)).toBe(false);
   });
 
+  // #497: Improved Forever: Chat's only file is "Improved Forever: Chat
+  // 0.7.0", the addon's name and then its version, and its TOC says 0.7.0.
+  test("a display name of the addon's name and a version reads as that version", async () => {
+    const addon = cfAddon({
+      id: 1812516,
+      name: "Improved Forever: Chat",
+      latestFiles: [cfFile({ id: 9667688, displayName: "Improved Forever: Chat 0.7.0", sortableGameVersions: [{ gameVersionTypeId: 67408, name: "Classic" }], modules: [{ foldername: "ImprovedForever_Chat", name: "ImprovedForever_Chat" }] })],
+    });
+    const { net } = fakeNet({ mods: [addon] });
+    const provider = new CurseForgeProvider(net, () => key);
+    const toc = { fileName: "ImprovedForever_Chat.toc", filePath: "/x/ImprovedForever_Chat.toc", interface: [11505], version: "0.7.0", curseProjectId: "1812516", dependencyList: [], optionalDependencyList: [] };
+    const folder = { name: "ImprovedForever_Chat", path: "/x/ImprovedForever_Chat", status: "", tocs: [toc] } as unknown as AddonFolder;
+
+    const match = (await provider.scan(era, [folder])).get("ImprovedForever_Chat")!;
+    expect(match.latestFile.version).toBe("0.7.0");
+    const matched = scannedAddonRecord(match, era, [folder], folder.tocs[0]);
+    expect(matched.installedExternalReleaseId).toBe("9667688");
+    const { needsUpdate } = await import("../src/wow/addons/addonStatus");
+    expect(needsUpdate(matched)).toBe(false);
+  });
+
+  test("a TOC version with a leading v finds the file without one", async () => {
+    const addon = cfAddon({
+      id: 4004,
+      name: "Prefixed",
+      latestFiles: [cfFile({ id: 800, displayName: "2.0.1", sortableGameVersions: [{ gameVersionTypeId: 67408, name: "Classic" }], modules: [{ foldername: "Prefixed", name: "Prefixed" }] })],
+    });
+    const { net } = fakeNet({ mods: [addon] });
+    const provider = new CurseForgeProvider(net, () => key);
+    const toc = { fileName: "Prefixed.toc", filePath: "/x/Prefixed.toc", interface: [11505], version: "v2.0.1", curseProjectId: "4004", dependencyList: [], optionalDependencyList: [] };
+    const folder = { name: "Prefixed", path: "/x/Prefixed", status: "", tocs: [toc] } as unknown as AddonFolder;
+    expect((await provider.scan(era, [folder])).get("Prefixed")?.installedFile?.externalId).toBe("800");
+  });
+
   // Seen on a Deck: Details has the id in Details.toc but not in the TOC the
   // era client loads. Its undefined id became NaN in the batch, CurseForge
   // answered 400 and no folder of the installation was matched.

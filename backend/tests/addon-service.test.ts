@@ -16,7 +16,7 @@ import { createStateStore } from "../src/wow/storage/StateStore";
 import { FaultInjectingFs, type StageFs } from "../src/wow/fs/StageFs";
 import { NetworkClient } from "../src/wow/net/network";
 import { DownloadService } from "../src/wow/downloads/DownloadService";
-import type { AddonSearchResult, WowAddon, WowInstallation } from "../src/wow/models";
+import type { AddonFolder, AddonSearchResult, WowAddon, WowInstallation } from "../src/wow/models";
 import type { Toc } from "../src/wow/toc/toc";
 import { AddonChannelType, AddonDependencyType, WowClientType, type AddonProviderType } from "../src/wow/types";
 import type { OperationResult, UpdateAllProgress } from "../src/api/contracts";
@@ -298,6 +298,31 @@ describe("AddonService lifecycle", () => {
     const listed = (await service.listAddons(installation)).find((a) => a.id === addon.id)!;
     expect(listed.version).toBe("1.0.5");
     expect(listed.updateAvailable).toBe(false);
+  });
+
+  test("a scan that matches a folder another tool updated takes the release on disk (#497)", async () => {
+    // A source that names its addons in the TOC and finds the release on
+    // disk by its version, as CurseForge does.
+    class TocIdProvider extends FakeProvider {
+      override tocId(toc: Toc): string | undefined {
+        return toc.curseProjectId;
+      }
+      override scan(installation: WowInstallation, folders: AddonFolder[]) {
+        return this.scanByTocId(installation, folders, (addon, toc) => addon.files?.find((f) => f.version === toc.version));
+      }
+    }
+    const f = localFixture("toc-id-stale", [{ id: "111", name: "AlphaAddon", version: "1.0.0", releaseId: "r1", folders: ["AlphaAddon"] }], undefined, (c) => new TocIdProvider(c));
+    const tocProvider = f.provider;
+    const { addon } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "111", installation: f.installation });
+    tocProvider.catalog[0]!.version = "1.0.5";
+    tocProvider.catalog[0]!.releaseId = "r5";
+    // another tool installs 1.0.5, whose TOC names the project
+    writeFileSync(join(f.addonsPath, "AlphaAddon", "AlphaAddon.toc"), "## Title: AlphaAddon\n## Version: 1.0.5\n## Interface: 110005\n## X-Curse-Project-ID: 111\n");
+    await f.updates.refresh(f.installation);
+    expect(stored(f, addon.id).installedExternalReleaseId).toBe("r5");
+    const row = await listed(f, addon.id);
+    expect(row.version).toBe("1.0.5");
+    expect(row.updateAvailable).toBe(false);
   });
 
   test("multi-folder suite installs all folders", async () => {
@@ -788,8 +813,8 @@ function stored(f: { service: AddonService; installation: WowInstallation }, id:
 }
 
 /** A service with its own provider, store and AddOns folder, for tests that must not share state. */
-function localFixture(name: string, catalog: CatalogEntry[], fs?: StageFs) {
-  const localProvider = new FakeProvider(catalog);
+function localFixture(name: string, catalog: CatalogEntry[], fs?: StageFs, makeProvider = (c: CatalogEntry[]) => new FakeProvider(c)) {
+  const localProvider = makeProvider(catalog);
   const localVersions: Record<string, string> = Object.fromEntries(catalog.map((c) => [c.id, c.version]));
   const registry = new ProviderRegistry();
   registry.register(localProvider);
