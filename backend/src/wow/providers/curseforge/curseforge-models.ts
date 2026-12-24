@@ -16,6 +16,8 @@ export interface CfSortableGameVersion {
 export interface CfModule {
   foldername: string;
   name: string;
+  /** The folder's fingerprint in this release (CurseFingerprintScanner). */
+  fingerprint?: number;
 }
 
 export interface CfFile {
@@ -121,4 +123,22 @@ export interface CfCategory {
 /** GET /v1/categories response. */
 export interface CfCategoriesResponse {
   data: CfCategory[];
+}
+
+/** One release whose modules a fingerprint names: `id` is the mod's. */
+export interface CfFingerprintMatch {
+  id: number;
+  file: CfFile;
+}
+
+/** POST /v1/fingerprints/{gameId} response; only the fields the scan reads. */
+export interface CfFingerprintMatchesResponse {
+  data: {
+    /** False while CurseForge's fingerprint index is rebuilding: no match can be trusted. */
+    isCacheBuilt: boolean;
+    /** Releases every module of which was asked. */
+    exactMatches: CfFingerprintMatch[];
+    /** Releases some of whose modules were asked. */
+    partialMatches?: CfFingerprintMatch[];
+  };
 }

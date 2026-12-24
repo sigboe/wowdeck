@@ -43,6 +43,7 @@ const FEATURED_KEEP_MS = 5 * 60_000;
 
 export class WowUpHubProvider extends AddonProvider {
   public readonly name = PROVIDER_ID.WowUpHub;
+  public override readonly scanFingerprint = "wowup";
   public readonly allowReinstall = true;
   public readonly allowChannelChange = true;
   public readonly allowEdit = true;

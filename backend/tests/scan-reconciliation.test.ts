@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { addonService } from "./helpers/addon-service";
 import { AddonUpdates } from "../src/wow/addons/AddonUpdates";
 import type { AddonRecord } from "../src/wow/addons/AddonRecords";
+import { needsUpdate } from "../src/wow/addons/addonStatus";
 import { AddonProvider, type ScanMatch } from "../src/wow/providers/addon-provider";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore, type StateStore } from "../src/wow/storage/StateStore";
@@ -276,5 +277,163 @@ describe("scan reconciliation", () => {
     await check(installation);
     const again = await service.listAddons(installation);
     expect(again.find((a) => a.name === "NoEvidenceAddon")?.providerId).toBeNull();
+  });
+});
+
+/**
+ * Tells the release on disk from the folder, as a fingerprint does (each
+ * TOC version is its own release, `rel-<version>`), while `identifies`
+ * holds; otherwise only which addon it is, as a TOC project id does.
+ * Its newest release is rel-2.0.0.
+ */
+class IdentifyingProvider extends AddonProvider {
+  identifies = true;
+
+  constructor() {
+    super();
+    this.name = "WowUpHub";
+    this.enabled = true;
+  }
+
+  override async scan(_installation: WowInstallation, folders: AddonFolder[]): Promise<Map<string, ScanMatch>> {
+    const release = (version: string) => ({
+      externalId: `rel-${version}`, channelType: 0, version, folders: ["OtherTool"], gameVersion: "", downloadUrl: "", releaseDate: "",
+    });
+    const folder = folders.find((f) => f.name === "OtherTool");
+    const latestFile = release("2.0.0");
+    const addon = { name: "OtherTool", author: "", externalId: "other", externalUrl: "", providerName: this.name, files: [latestFile] };
+    return new Map(folder ? [[folder.name, {
+      addon, latestFile, ...(this.identifies ? { installedFile: release(folder.tocs[0]!.version ?? "") } : {}),
+    }]] : []);
+  }
+}
+
+describe("the release on disk", () => {
+  const otherToolInstall = (): WowInstallation => {
+    const root = join(ROOT, "_retail_other_tool");
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(join(root, "Interface", "AddOns"), { recursive: true });
+    return { ...installation, id: "inst-other-tool", location: root };
+  };
+  const writeOtherTool = (install: WowInstallation, version: string) => {
+    const dir = join(install.location, "Interface", "AddOns", "OtherTool");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "OtherTool.toc"), `## Title: OtherTool\n## Version: ${version}\n## Interface: 110005\n`);
+  };
+  const stackFor = (install: WowInstallation, provider: AddonProvider) => {
+    const registry = new ProviderRegistry();
+    registry.register(provider);
+    const store = createStateStore(join(ROOT, `data-${install.id}`));
+    store.setInstallations([install]);
+    return stackOf(store, registry, "dl-other-tool");
+  };
+
+  test("a scan that identifies it replaces the record's, as after another tool's update (#497)", async () => {
+    const install = otherToolInstall();
+    writeOtherTool(install, "1.0.0");
+    const { check } = stackFor(install, new IdentifyingProvider());
+    const [before] = await check(install);
+    expect(before).toMatchObject({ installedExternalReleaseId: "rel-1.0.0", installedVersion: "1.0.0" });
+    expect(needsUpdate(before!)).toBe(true);
+
+    writeOtherTool(install, "2.0.0");
+    const [after] = await check(install);
+    expect(after).toMatchObject({ id: before!.id, installedExternalReleaseId: "rel-2.0.0", installedVersion: "2.0.0" });
+    expect(needsUpdate(after!)).toBe(false);
+  });
+
+  test("another source's release never replaces the record's (TradeSkillMaster, DEVICE 2026-12-24)", async () => {
+    const install = otherToolInstall();
+    writeOtherTool(install, "1.0.0");
+    const tukui = new ClaimingProvider("TukUI", { OtherTool: "tuk-other" });
+    const identifying = new IdentifyingProvider();
+    identifying.enabled = false;
+    const registry = new ProviderRegistry();
+    registry.register(tukui);
+    registry.register(identifying);
+    const store = createStateStore(join(ROOT, `data-${install.id}-other-source`));
+    store.setInstallations([install]);
+    const { check } = stackOf(store, registry, "dl-other-tool");
+    const [before] = await check(install);
+    expect(before).toMatchObject({ providerName: "TukUI", installedExternalReleaseId: "tuk-other" });
+
+    // TukUI can't scan now; the other source identifies the same folder.
+    tukui.enabled = false;
+    identifying.enabled = true;
+    const [after] = await check(install);
+    expect(after).toMatchObject({ id: before!.id, providerName: "TukUI", installedExternalReleaseId: "tuk-other" });
+  });
+
+  test("an addon the player ignores keeps its record, whatever its files say", async () => {
+    const install = otherToolInstall();
+    writeOtherTool(install, "1.0.0");
+    const registry = new ProviderRegistry();
+    registry.register(new IdentifyingProvider());
+    const store = createStateStore(join(ROOT, `data-${install.id}-ignored`));
+    store.setInstallations([install]);
+    const { service, check } = stackOf(store, registry, "dl-other-tool");
+    const [before] = await check(install);
+    await service.setIgnored(before!.id, true);
+
+    writeOtherTool(install, "2.0.0");
+    const [after] = await check(install);
+    expect(after).toMatchObject({ id: before!.id, isIgnored: true, installedExternalReleaseId: "rel-1.0.0", installedVersion: "1.0.0" });
+  });
+
+  test("a scan that only knows the addon keeps the release the record knew", async () => {
+    const install = otherToolInstall();
+    writeOtherTool(install, "1.0.0");
+    const provider = new IdentifyingProvider();
+    const { check } = stackFor(install, provider);
+    await check(install);
+
+    provider.identifies = false;
+    writeOtherTool(install, "1.5.0");
+    const [after] = await check(install);
+    expect(after).toMatchObject({ installedExternalReleaseId: "rel-1.0.0", installedVersion: "1.5.0" });
+  });
+});
+
+describe("folder fingerprints", () => {
+  /** Records which fingerprints its folders carried when it scanned. */
+  class RecordingProvider extends AddonProvider {
+    seen: string[][] = [];
+
+    constructor(public override name: "WowUpHub" | "Curse", public override readonly scanFingerprint?: "curseforge", public configured = true) {
+      super();
+      this.enabled = true;
+    }
+
+    override isConfigured(): boolean {
+      return this.configured;
+    }
+
+    override async scan(_installation: WowInstallation, folders: AddonFolder[]): Promise<Map<string, ScanMatch>> {
+      this.seen.push(folders.flatMap((f) => Object.keys(f.scanResults ?? {})));
+      return new Map();
+    }
+  }
+
+  test("are computed for the kind a usable provider matches by, and only then", async () => {
+    const root = join(ROOT, "_retail_fingerprints");
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(join(root, "Interface", "AddOns", "Hashed"), { recursive: true });
+    writeFileSync(join(root, "Interface", "AddOns", "Hashed", "Hashed.toc"), "## Interface: 110005\nHashed.lua\n");
+    writeFileSync(join(root, "Interface", "AddOns", "Hashed", "Hashed.lua"), "local a = 1\n");
+    const install: WowInstallation = { ...installation, id: "inst-fingerprints", location: root };
+    const curse = new RecordingProvider("Curse", "curseforge");
+    const other = new RecordingProvider("WowUpHub");
+    const registry = new ProviderRegistry();
+    registry.register(curse);
+    registry.register(other);
+    const store = createStateStore(join(ROOT, "data-fingerprints"));
+    store.setInstallations([install]);
+    const { service } = stackOf(store, registry, "dl-fingerprints");
+
+    await service.scanInstallation(install);
+    curse.configured = false;
+    await service.scanInstallation(install);
+    // Without its key CurseForge can't scan, so nothing is hashed for it.
+    expect(other.seen).toEqual([["curseforge"], []]);
   });
 });

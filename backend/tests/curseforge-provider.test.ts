@@ -12,7 +12,7 @@ import {
   CurseForgeProvider,
   gameVersionTypeIdFor,
 } from "../src/wow/providers/curseforge/CurseForgeProvider";
-import type { CfAddon, CfFile } from "../src/wow/providers/curseforge/curseforge-models";
+import type { CfAddon, CfFile, CfFingerprintMatchesResponse } from "../src/wow/providers/curseforge/curseforge-models";
 import { NetworkClient, NetworkError as NetworkErrorClass } from "../src/wow/net/network";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore } from "../src/wow/storage/StateStore";
@@ -79,6 +79,8 @@ function fakeNet(responses: {
   files?: Record<string, CfFile[]>;
   /** Throw instead of resolving for /mods/{id}/files, to test the fallback path. */
   filesError?: boolean;
+  /** POST /fingerprints/1's answer, or the error it fails with. */
+  fingerprints?: CfFingerprintMatchesResponse["data"] | Error;
 }): { net: NetworkClient; recorded: Recorded } {
   const recorded: Recorded = { gets: [], posts: [] };
   const net = {
@@ -106,6 +108,12 @@ function fakeNet(responses: {
       recorded.posts.push({ url: String(url), body: opts?.body });
       if (String(url).endsWith("/mods")) {
         return { data: responses.mods ?? [] } as T;
+      }
+      if (String(url).endsWith("/fingerprints/1") && responses.fingerprints) {
+        if (responses.fingerprints instanceof Error) {
+          throw responses.fingerprints;
+        }
+        return { data: responses.fingerprints } as T;
       }
       throw new Error(`unexpected POST ${url}`);
     },
@@ -616,46 +624,93 @@ describe("CurseForge provider", () => {
     }); // RF-08: shared record defaults
   });
 
-  // CurseForge matches by TOC project id only (no fingerprint, no
-  // exact-file evidence) — scan() must recover installedExternalReleaseId
-  // from the file whose version string equals what's actually in the TOC,
-  // not just assume files[0] is installed. Otherwise a freshly-matched
-  // unmanaged addon reports a permanent false update the instant it's
-  // scanned, even when the installed file genuinely is the latest.
-  test("scan match recovers installedExternalReleaseId when the TOC version is the latest file", async () => {
-    const addon = cfAddon({
-      id: 4001,
-      name: "UpToDateAddon",
-      latestFiles: [cfFile({ id: 500, displayName: "2.0.1", sortableGameVersions: [{ gameVersionTypeId: 67408, name: "Classic" }], modules: [{ foldername: "UpToDateAddon", name: "UpToDateAddon" }] })],
+  // A folder copied in by another tool (#497): DungeonJournal's TOC names
+  // no project id, and its release is named "DungeonJournal3.0.15.zip".
+  function fingerprintedFolder(name: string, fingerprint: number, curseProjectId?: string): AddonFolder {
+    return {
+      name,
+      path: `/x/${name}`,
+      status: "",
+      tocs: [{ fileName: `${name}.toc`, filePath: `/x/${name}/${name}.toc`, interface: [11505], version: "3.0.15", curseProjectId, dependencyList: [], optionalDependencyList: [] }],
+      scanResults: { curseforge: { source: "curseforge", fileCount: 3, fingerprint: String(fingerprint), fingerprintNum: fingerprint, folderName: name } },
+    } as unknown as AddonFolder;
+  }
+  const eraOnly = [{ gameVersionTypeId: 67408, name: "Classic" }];
+  const journal = (id: number, over: Partial<CfFile> = {}) =>
+    cfFile({ id, displayName: `DungeonJournal3.0.${id - 485}.zip`, sortableGameVersions: eraOnly, modules: [{ foldername: "DungeonJournal", name: "DungeonJournal", fingerprint: id * 10 }], ...over });
+
+  test("scan takes the release on disk from the folder's fingerprint", async () => {
+    const addon = cfAddon({ id: 1707971, name: "Dungeon Journal", latestFiles: [journal(501)] });
+    const { net, recorded } = fakeNet({
+      mods: [addon],
+      fingerprints: {
+        isCacheBuilt: true,
+        // The same files in a retail-only release are passed over on era.
+        exactMatches: [
+          { id: 1707971, file: journal(499, { sortableGameVersions: [{ gameVersionTypeId: 517, name: "Retail" }], modules: [{ foldername: "DungeonJournal", name: "DungeonJournal", fingerprint: 5000 }] }) },
+          { id: 1707971, file: journal(500) },
+        ],
+        partialMatches: [],
+      },
     });
-    const { net } = fakeNet({ mods: [addon] });
+    const provider = new CurseForgeProvider(net, () => key);
+    const folder = fingerprintedFolder("DungeonJournal", 5000);
+
+    const match = (await provider.scan(era, [folder])).get("DungeonJournal");
+    expect(recorded.posts).toEqual([
+      { url: "https://api.curseforge.com/v1/fingerprints/1", body: { fingerprints: [5000] } },
+      { url: "https://api.curseforge.com/v1/mods", body: { modIds: [1707971] } },
+    ]);
+    expect(match?.addon.externalId).toBe("1707971");
+    expect(match?.installedFile).toMatchObject({ externalId: "500", version: "3.0.15", folders: ["DungeonJournal"] });
+    expect(match?.latestFile).toMatchObject({ externalId: "501", version: "3.0.16" });
+    const record = scannedAddonRecord(match!, era, [folder], folder.tocs[0]);
+    expect(record).toMatchObject({ installedExternalReleaseId: "500", externalLatestReleaseId: "501", installedVersion: "3.0.15" });
+  });
+
+  test("scan's fingerprint match wins over the TOC's project id, and a partial match counts", async () => {
+    const addon = cfAddon({ id: 1707971, name: "Dungeon Journal", latestFiles: [journal(501)] });
+    const { net } = fakeNet({ mods: [addon], fingerprints: { isCacheBuilt: true, exactMatches: [], partialMatches: [{ id: 1707971, file: journal(501) }] } });
     const provider = new CurseForgeProvider(net, () => key);
 
-    const dir = join(ROOT, "UpToDateAddon");
-    mkdirSync(join(dir, "UpToDateAddon"), { recursive: true });
-    const folder: AddonFolder = {
-      name: "UpToDateAddon",
-      path: join(dir, "UpToDateAddon"),
-      tocs: [
-        {
-          fileName: "UpToDateAddon.toc",
-          filePath: join(dir, "UpToDateAddon", "UpToDateAddon.toc"),
-          interface: [11505],
-          title: "UpToDateAddon",
-          version: "2.0.1",
-          curseProjectId: "4001",
-          loadOnDemand: undefined,
-        },
-      ],
-      loadOnDemand: false,
-      fileStats: undefined,
-    } as unknown as AddonFolder;
+    const match = (await provider.scan(era, [fingerprintedFolder("DungeonJournal", 5010, "1707971")])).get("DungeonJournal");
+    expect(match?.installedFile?.externalId).toBe("501");
+  });
 
-    const matched = scannedAddonRecord((await provider.scan(era, [folder])).get("UpToDateAddon")!, era, [folder], folder.tocs[0]);
-    expect(matched.installedExternalReleaseId).toBe("500");
-    expect(matched.externalLatestReleaseId).toBe("500");
-    const { needsUpdate } = await import("../src/wow/addons/addonStatus");
-    expect(needsUpdate(matched)).toBe(false);
+  // LoreForever_Lang_ukUA ships the same files in Lore Forever - Ukrainian
+  // and in its Narration project (Nodman, #499): its TOC says which it is.
+  test("scan prefers the release of the folder's own project when two projects ship the same files", async () => {
+    const lang = (modId: number, fileId: number) => ({
+      id: modId,
+      file: cfFile({ id: fileId, sortableGameVersions: eraOnly, modules: [{ foldername: "LoreForever_Lang_ukUA", name: "LoreForever_Lang_ukUA", fingerprint: 2819136911 }] }),
+    });
+    const addon = cfAddon({ id: 1734020, name: "Lore Forever - Ukrainian", latestFiles: [lang(1734020, 10536021).file] });
+    const { net, recorded } = fakeNet({
+      mods: [addon],
+      fingerprints: { isCacheBuilt: true, exactMatches: [lang(1736067, 10547324), lang(1734020, 10536021)] },
+    });
+    const provider = new CurseForgeProvider(net, () => key);
+    const folder = fingerprintedFolder("LoreForever_Lang_ukUA", 2819136911, "1734020");
+    folder.tocs[0]!.loadOnDemand = "1"; // still says which project it is
+
+    const match = (await provider.scan(era, [folder])).get("LoreForever_Lang_ukUA");
+    expect(recorded.posts[1]?.body).toEqual({ modIds: [1734020] });
+    expect(match).toMatchObject({ addon: { externalId: "1734020" }, installedFile: { externalId: "10536021" } });
+  });
+
+  test.each<[string, CfFingerprintMatchesResponse["data"] | Error]>([
+    ["the request fails", new Error("HTTP 503")],
+    ["CurseForge's index is rebuilding", { isCacheBuilt: false, exactMatches: [{ id: 1707971, file: journal(500) }] }],
+    ["no release has the folder's files", { isCacheBuilt: true, exactMatches: [] }],
+  ])("when %s, scan matches by the TOC's project id with the release on disk unknown", async (_label, fingerprints) => {
+    const addon = cfAddon({ id: 1707971, name: "Dungeon Journal", latestFiles: [journal(501)] });
+    const { net } = fakeNet({ mods: [addon], fingerprints });
+    const provider = new CurseForgeProvider(net, () => key);
+    const folders = [fingerprintedFolder("DungeonJournal", 5000, "1707971"), fingerprintedFolder("NoProjectId", 6000)];
+
+    const matches = await provider.scan(era, folders);
+    expect([...matches.keys()]).toEqual(["DungeonJournal"]);
+    expect(matches.get("DungeonJournal")?.installedFile).toBeUndefined();
   });
 
   // Seen on a Deck: Details has the id in Details.toc but not in the TOC the

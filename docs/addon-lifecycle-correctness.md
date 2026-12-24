@@ -93,31 +93,22 @@ what's already installed" report. Only CurseForge is affected:
   The version-string comparison is the *only* signal available, by design,
   for both WowUp and us. Not a bug — a provider limitation, documented in
   `docs/wow-client-identity.md`.
-- **CurseForgeProvider** matches only by **TOC project id** (an addon-level
-  identifier) — CurseForge's Core API has no fingerprint endpoint we use
-  (see the provider's file header). `scan()` then had no evidence at all
-  about *which specific file* is actually installed, yet set
-  `latestVersion`/`externalLatestReleaseId` from `files[0]` (the newest
-  compatible file in the catalog) while `installedVersion` came from the
-  real TOC — the exact same string-mismatch trap as root cause 1, except
-  here there was no install-time fix available because `installedExternalReleaseId`
-  was never set *anywhere* for a scan-matched CurseForge addon.
+- **CurseForgeProvider** matched only by **TOC project id**, an
+  addon-level identifier. `scan()` had no evidence of *which file* was
+  installed, and guessed it: the file whose version label equalled the
+  TOC's version. CurseForge's labels are free text, so the guess missed
+  often, and every miss was a permanent false update.
 
-**Fix**: `CurseForgeProvider.createWowAddon()` now searches the addon's
-known `files[]` for one whose `version` string equals the installed TOC's
-declared version. A match is hard evidence of which release is actually on
-disk, so its id becomes `installedExternalReleaseId` — if that id happens
-to equal `files[0]`'s id (the latest), `needsUpdate()` correctly reports no
-update; if it's an older file, a real update is correctly reported. When no
-file's version matches at all (an unlisted/delisted/very old release), the
-field is left unset and the system honestly falls back to the string
-heuristic rather than guessing — consistent with the required invariant
-("provider association should require sufficiently strong identity
-evidence").
+**Fix** (#497, ADR 0028): CurseForge's scan fingerprints every folder, as
+WowUp and the CurseForge app do. The release whose module has the
+folder's fingerprint is the one on disk, and every scan writes its id over
+the record's, so an update made by another tool is seen too. A folder
+whose files match no release is still matched by its project id, with the
+release on disk unknown. The update check then falls back to the version
+strings.
 
-Classification: **our bug** (a gap in the CurseForge port specifically —
-WowUpHub already does this correctly via a different, stronger matching
-mechanism upstream doesn't give CurseForge).
+Classification: **our bug**. The CurseForge port lacked the fingerprint
+scan.
 
 ## Acceptance criteria mapping
 
