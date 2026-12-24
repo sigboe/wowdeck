@@ -8,6 +8,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ### Fixed
 
+- CurseForge releases named like DungeonJournal3.0.15 now show their whole version.
 - The Ledger's figures line up under their column names and stay on screen, wrapping long amounts when space runs short.
 
 ## [1.6.0] - 2026-12-16
