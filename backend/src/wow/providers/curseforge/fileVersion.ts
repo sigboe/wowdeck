@@ -7,9 +7,16 @@
  * version text and stays as it is ("12.1.15-3-gc539b0a", "Details.20261015…").
  * From a file name the trailing version is taken; when there is none, the
  * release day is the only honest label ("16 Oct release").
+ *
+ * The version starts after a separator; a dot right after a digit is part
+ * of the version, not one. With no separator, it may follow a letter, but
+ * only a dotted one: "DungeonJournal3.0.15" gives 3.0.15 (#497), while the
+ * 4 of "Bartender4" stays the name's.
  */
 const ARCHIVE = /\.(zip|rar|7z|tar\.gz)$/i;
-const TRAILING_VERSION = /(?:^|[^0-9A-Za-z])[vV]?(\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)$/;
+const SUFFIX = String.raw`(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?`;
+const AFTER_SEPARATOR = new RegExp(String.raw`(?:^|[^0-9A-Za-z.]|(?<!\d)\.)[vV]?(\d+(?:\.\d+)*${SUFFIX})$`);
+const AFTER_LETTER = new RegExp(String.raw`[A-Za-z](\d+(?:\.\d+)+${SUFFIX})$`);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function curseForgeFileVersion(displayName: string, fileDate: string): string {
@@ -17,9 +24,10 @@ export function curseForgeFileVersion(displayName: string, fileDate: string): st
   if (!ARCHIVE.test(name)) {
     return name;
   }
-  const match = TRAILING_VERSION.exec(name.replace(ARCHIVE, ""));
-  if (match?.[1]) {
-    return match[1];
+  const base = name.replace(ARCHIVE, "");
+  const version = AFTER_SEPARATOR.exec(base)?.[1] ?? AFTER_LETTER.exec(base)?.[1];
+  if (version) {
+    return version;
   }
   const date = new Date(fileDate);
   return Number.isNaN(date.getTime())

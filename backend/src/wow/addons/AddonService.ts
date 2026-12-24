@@ -27,6 +27,7 @@ import { isDirectory, joinWithin } from "../fs/safe-fs";
 import { getAddonsPath } from "../installation/InstallationDetector";
 import type { InstallationService } from "../installation/InstallationService";
 import { scanAddons } from "./AddonScanner";
+import { addonToc } from "../archives/addonFolders";
 import { computeWowUpFingerprints } from "./FingerprintScanner";
 import { AddonInstaller, AddonRemover } from "./AddonInstaller";
 import { AddonTransactions, TransactionFailure } from "./AddonTransaction";
@@ -381,11 +382,15 @@ export class AddonService {
       }
     }
 
+    const reconciled = new Set<string>();
     for (const [key, { folders: groupFolders, match }] of groups) {
       const folderNames = groupFolders.map((f) => f.name);
       const found =
         installed.find((r) => `${r.providerName}:${r.externalId}` === key) ??
         installed.find((r) => current(r).installedFolderList?.some((f) => folderNames.includes(f)));
+      if (found) {
+        reconciled.add(found.id);
+      }
 
       const toc = this.#pickToc(installation, groupFolders);
 
@@ -416,6 +421,17 @@ export class AddonService {
       }
     }
 
+    // No source matched these records' folders (a TOC with no project id,
+    // #497), so nothing above read their TOCs: when another tool changed
+    // the folders, the record would keep the old version, and the old
+    // release's id would offer an update to what is already on disk.
+    for (const record of installed.filter((r) => !reconciled.has(r.id))) {
+      const patch = this.#tocVersionPatch(current(record), installation, folderByName);
+      if (patch) {
+        change(record.id, patch);
+      }
+    }
+
     const present = new Set(folders.map((f) => f.name));
     for (const record of installed) {
       const patch = folderStatePatch(current(record), present);
@@ -425,6 +441,27 @@ export class AddonService {
     }
     records.patchMany([...pending].map(([id, patch]) => ({ id, patch })));
     records.createMany(created);
+  }
+
+  /**
+   * The record's version from its folders' TOC, as an install reads it
+   * (readAddonToc), when that differs from the stored one: the folders
+   * changed outside WoWDeck, so the release id and archive hash no longer
+   * say what is on disk and are dropped (needsUpdate then compares
+   * versions). Undefined when nothing changed or no TOC names a version.
+   */
+  #tocVersionPatch(record: AddonRecord, installation: WowInstallation, folderByName: Map<string, AddonFolder>): AddonPatch | undefined {
+    const names = recordFolders(record);
+    const tocs = names.flatMap((name) => folderByName.get(name)?.tocs ?? []);
+    const version = addonToc(names[0] ?? "", tocs, installation.clientType)?.version;
+    if (!version) {
+      return undefined;
+    }
+    const installedVersion = this.registry.get(record.providerName ?? "")?.normalizeVersion(version) ?? version;
+    if (installedVersion === record.installedVersion) {
+      return undefined;
+    }
+    return { installedVersion, installedExternalReleaseId: undefined, installedArchiveHash: undefined, updatedAt: Date.now() };
   }
 
   #pickToc(installation: WowInstallation, folders: AddonFolder[]) {

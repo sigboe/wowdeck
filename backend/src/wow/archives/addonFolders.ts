@@ -74,6 +74,15 @@ export async function readAddonToc(
       tocs.push(await parseTocFile(path));
     }
   }
-  const stub: AddonFolder = { name: folders[0] ?? "", path: "", status: "", tocs };
+  return addonToc(folders[0] ?? "", tocs, clientType);
+}
+
+/**
+ * The TOC that represents an addon's folders for a WoW client: readAddonToc's
+ * pick, from TOCs already read (a folder scan's). `tocs` are every folder's,
+ * main folder first.
+ */
+export function addonToc(mainFolder: string, tocs: Toc[], clientType: WowClientType): Toc | undefined {
+  const stub: AddonFolder = { name: mainFolder, path: "", status: "", tocs };
   return getTocForGameType2(stub, clientType) ?? tocs[0];
 }

@@ -14,9 +14,16 @@ describe("curseForgeFileVersion", () => {
     expect(curseForgeFileVersion("AtlasLootClassic-Continued-12488.zip", day)).toBe("12488");
     expect(curseForgeFileVersion("Peggle+ (Flight Minigames) 2.3.1.zip", day)).toBe("2.3.1");
     expect(curseForgeFileVersion("WoWTranslator_V2.09.zip", day)).toBe("2.09");
+    // #497: no separator between the name and the version
+    expect(curseForgeFileVersion("DungeonJournal3.0.15.zip", day)).toBe("3.0.15");
+    // a digit in the name stays the name's when a separator comes before the version
+    expect(curseForgeFileVersion("Bartender4-4.15.0.zip", day)).toBe("4.15.0");
+    expect(curseForgeFileVersion("Details.20261015.zip", day)).toBe("20261015");
   });
   test("a file name without a version gives the release day", () => {
     expect(curseForgeFileVersion("ControllerForever.zip", day)).toBe("16 Oct release");
     expect(curseForgeFileVersion("KicoreControllerFishingFix.zip", day)).toBe("16 Oct release");
+    // a digit at the end of the name is not a version
+    expect(curseForgeFileVersion("Bartender4.zip", day)).toBe("16 Oct release");
   });
 });

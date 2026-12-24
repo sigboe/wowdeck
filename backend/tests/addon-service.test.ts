@@ -284,6 +284,22 @@ describe("AddonService lifecycle", () => {
     expect(again.status).toBe("current");
   });
 
+  test("a scan reads the installed version from the TOC even when no source matches the folder (#497)", async () => {
+    const { addon } = await service.install({ intent: "install", providerId: "WowUpHub", externalId: "111", installation: installation });
+    const toc = join(installation.location, "Interface", "AddOns", "AlphaAddon", "AlphaAddon.toc");
+    // The source publishes 1.0.5 and another tool installs it; the TOC
+    // carries no project id, so the scan matches nothing.
+    provider.catalog[0]!.version = "1.0.5";
+    provider.catalog[0]!.releaseId = "r5";
+    writeFileSync(toc, readFileSync(toc, "utf-8").replace("1.0.0", "1.0.5"));
+    await updates.refresh(installation);
+    expect(stored({ service, installation }, addon.id).installedVersion).toBe("1.0.5");
+    // r1's id no longer says what is on disk: no update from 1.0.5 to 1.0.5
+    const listed = (await service.listAddons(installation)).find((a) => a.id === addon.id)!;
+    expect(listed.version).toBe("1.0.5");
+    expect(listed.updateAvailable).toBe(false);
+  });
+
   test("multi-folder suite installs all folders", async () => {
     const { addon } = await service.install({ intent: "install", providerId: "WowUpHub", externalId: "222", installation: installation });
     const addonsPath = join(installation.location, "Interface", "AddOns");
