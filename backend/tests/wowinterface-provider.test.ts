@@ -198,7 +198,7 @@ describe("WowInterfaceProvider.getAll — batch + missing ids", () => {
 });
 
 describe("WowInterfaceProvider.scan — X-WoWI-ID matching", () => {
-  test("scan matches a folder by TOC wowInterfaceId and sets installedExternalReleaseId from the checksum", async () => {
+  test("scan matches a folder by TOC wowInterfaceId and leaves the release on disk unknown", async () => {
     const net = fakeNet({ "filedetails/24449.json": [v4({ id: 24449, checksum: "abc123", version: "1.0" })] });
     const provider = new WowInterfaceProvider(net);
 
@@ -225,13 +225,16 @@ describe("WowInterfaceProvider.scan — X-WoWI-ID matching", () => {
     const match = (await provider.scan(retail, [folder])).get("JWRepBar");
     expect(match?.addon.providerName).toBe("WowInterface");
     expect(match?.addon.externalId).toBe("24449");
-    expect(match?.installedFile?.externalId).toBe("abc123");
+    // Only the newest file's checksum is served; nothing says it is the one on disk.
+    expect(match?.installedFile).toBeUndefined();
     expect(match?.latestFile.externalId).toBe("abc123");
     const record = scannedAddonRecord(match!, retail, [folder], folder.tocs[0]);
     expect(record).toMatchObject({ isIgnored: false, isLoadOnDemand: false, channelType: 0 }); // RF-08: shared record defaults
     // Compatibility comes entirely from the local TOC's own Interface tag
     // — WowInterface's API carries no per-flavor data at all.
     expect(record.gameVersion).toBe("110000");
+    expect(record.installedExternalReleaseId).toBeUndefined();
+    // The TOC's version is WowInterface's: no update.
     const { needsUpdate } = await import("../src/wow/addons/addonStatus");
     expect(needsUpdate(record)).toBe(false);
   });

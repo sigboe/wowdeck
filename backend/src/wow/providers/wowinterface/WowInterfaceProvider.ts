@@ -131,11 +131,13 @@ export class WowInterfaceProvider extends AddonProvider {
   }
 
   /**
-   * TOC-based matching (X-WoWI-ID), same as CurseForge's.
-   * WowInterface serves one file, taken to be the one installed.
+   * TOC-based matching (X-WoWI-ID). WowInterface serves only its newest
+   * file, and nothing on disk says which one was installed: a record keeps
+   * the release WoWDeck installed, and a folder found unmanaged compares
+   * its TOC version with WowInterface's, as upstream.
    */
   override scan(installation: WowInstallation, addonFolders: AddonFolder[]): Promise<Map<string, ScanMatch>> {
-    return this.scanByTocId(installation, addonFolders, (addon) => addon.files?.[0]);
+    return this.scanByTocId(installation, addonFolders);
   }
 
   override async getDescription(addonId: string): Promise<string | undefined> {

@@ -27,7 +27,7 @@ import { isDirectory, joinWithin } from "../fs/safe-fs";
 import { getAddonsPath } from "../installation/InstallationDetector";
 import type { InstallationService } from "../installation/InstallationService";
 import { scanAddons } from "./AddonScanner";
-import { computeWowUpFingerprints } from "./FingerprintScanner";
+import { computeFingerprints } from "./folderFingerprints";
 import { AddonInstaller, AddonRemover } from "./AddonInstaller";
 import { AddonTransactions, TransactionFailure } from "./AddonTransaction";
 import { AddonGate } from "./AddonGate";
@@ -300,11 +300,11 @@ export class AddonService {
     return this.#gate.change(installation.id, async (records, installation) => {
       await repairSharedFolders(records, installation);
       const folders = await scanAddons(installation);
-      await computeWowUpFingerprints(folders);
+      const available = this.registry.available();
+      await computeFingerprints(folders, available.flatMap((p) => p.scanFingerprint ?? []));
 
       // The first provider in SCAN_ORDER to match a folder claims it.
       const matches = new Map<string, ScanMatch>();
-      const available = this.registry.available();
       const owned = this.#ownedFolders();
       for (const provider of SCAN_ORDER.flatMap((name) => available.filter((p) => p.name === name))) {
         const unmatched = folders.filter((f) => !matches.has(f.name) && f.ignoreReason === undefined &&
@@ -393,12 +393,21 @@ export class AddonService {
         const existing = current(found);
         const retainedFolders = (existing.installedFolderList ?? []).filter((name) => retainsFolder(match, name, matches));
         const installedFolderList = [...new Set([...folderNames, ...retainedFolders])];
+        const takesOver = takesOverRecord(match, existing.providerName, this.registry.all());
         change(existing.id, {
-          ...(takesOverRecord(match, existing.providerName, this.registry.all())
+          ...(takesOver
             ? { providerName: match.addon.providerName, externalId: match.addon.externalId,
                 installedExternalReleaseId: undefined, downloadUrl: match.latestFile.downloadUrl,
                 latestVersion: match.latestFile.version, externalLatestReleaseId: match.latestFile.externalId,
                 dependencies: match.latestFile.dependencies ?? [], installedArchiveHash: undefined }
+            : {}),
+          // The files say which release is on disk: that replaces what
+          // the record knew, as when another tool updated the folders.
+          // Only the record's own source's: another source's release id
+          // means nothing to it (TradeSkillMaster's folder is a
+          // CurseForge release too).
+          ...(match.installedFile && (takesOver || match.addon.providerName === existing.providerName)
+            ? { installedExternalReleaseId: match.installedFile.externalId }
             : {}),
           installedFolderList,
           installedFolders: installedFolderList.join(", "),

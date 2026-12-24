@@ -8,6 +8,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ### Fixed
 
+- CurseForge addons copied in or updated by another tool are now recognized by their files, and no longer offer the release they already have.
 - CurseForge releases named like DungeonJournal3.0.15 now show their whole version.
 - The Ledger's figures line up under their column names and stay on screen, wrapping long amounts when space runs short.
 
