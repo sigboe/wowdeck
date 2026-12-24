@@ -29,6 +29,7 @@ import type { InstallationService } from "../installation/InstallationService";
 import { scanAddons } from "./AddonScanner";
 import { addonToc } from "../archives/addonFolders";
 import { computeWowUpFingerprints } from "./FingerprintScanner";
+import { computeCurseFingerprints } from "./CurseFingerprintScanner";
 import { AddonInstaller, AddonRemover } from "./AddonInstaller";
 import { AddonTransactions, TransactionFailure } from "./AddonTransaction";
 import { AddonGate } from "./AddonGate";
@@ -312,6 +313,11 @@ export class AddonService {
           !isDeveloperAddon(f, owned) &&
           !folderOwner(f.name, provider.name, available) &&
           !records.forInstallation(installation.id).some((r) => r.isIgnored && recordFolders(r).includes(f.name)));
+        if (provider.name === PROVIDER_ID.Curse && provider.isConfigured()) {
+          // Only CurseForge reads these, for the folders it can't match by
+          // their TOC's project id (#497).
+          await computeCurseFingerprints(unmatched.filter((f) => provider.folderTocId(installation, f) === undefined));
+        }
         try {
           const found = await asCheckRequests(this.checkRequestTimeoutMs, () => provider.scan(installation, unmatched));
           for (const [folderName, match] of found) {

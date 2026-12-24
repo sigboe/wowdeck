@@ -206,6 +206,18 @@ export abstract class AddonProvider {
   }
 
   /**
+   * The project id scanByTocId matches the folder by: the one in the TOC
+   * the client loads, when some TOC that is not load-on-demand names one.
+   */
+  public folderTocId(installation: WowInstallation, folder: AddonFolder): string | undefined {
+    if (!folder.tocs.some((toc) => !!this.tocId(toc) && toc.loadOnDemand !== "1")) {
+      return undefined;
+    }
+    const toc = getTocForGameType2(folder, installation.clientType);
+    return toc && this.tocId(toc);
+  }
+
+  /**
    * scan() by the project id in the folder's TOC (tocId): one getAll for
    * every id found. Load-on-demand TOCs don't count, as upstream.
    * `installedFile` picks the release on disk, if it can.
@@ -216,11 +228,8 @@ export abstract class AddonProvider {
     installedFile: (addon: AddonSearchResult, toc: Toc) => AddonSearchResultFile | undefined,
   ): Promise<Map<string, ScanMatch>> {
     const found = addonFolders.flatMap((folder) => {
-      if (!folder.tocs.some((toc) => !!this.tocId(toc) && toc.loadOnDemand !== "1")) {
-        return [];
-      }
+      const id = this.folderTocId(installation, folder);
       const toc = getTocForGameType2(folder, installation.clientType);
-      const id = toc && this.tocId(toc);
       return toc && id ? [{ folder, toc, id }] : [];
     });
     const matches = new Map<string, ScanMatch>();

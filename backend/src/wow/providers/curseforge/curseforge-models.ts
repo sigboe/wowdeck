@@ -16,6 +16,8 @@ export interface CfSortableGameVersion {
 export interface CfModule {
   foldername: string;
   name: string;
+  /** The folder's fingerprint as this release ships it (CurseFingerprintScanner). */
+  fingerprint?: number;
 }
 
 export interface CfFile {
@@ -121,4 +123,18 @@ export interface CfCategory {
 /** GET /v1/categories response. */
 export interface CfCategoriesResponse {
   data: CfCategory[];
+}
+
+/** One release a fingerprint names: `id` is the mod's. */
+export interface CfFingerprintMatch {
+  id: number;
+  file: CfFile;
+}
+
+/** POST /v1/fingerprints/{gameId}. */
+export interface CfFingerprintMatchesResponse {
+  data: {
+    exactMatches: CfFingerprintMatch[];
+    partialMatches?: CfFingerprintMatch[];
+  };
 }

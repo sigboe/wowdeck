@@ -6,6 +6,10 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- WoWDeck now recognizes CurseForge addons such as ForeverRecipes by their files, instead of listing them as installed manually.
+
 ### Fixed
 
 - The Ledger's figures line up under their column names and stay on screen, wrapping long amounts when space runs short.

@@ -20,6 +20,7 @@ import type { AddonFolder, AddonSearchResult, WowAddon, WowInstallation } from "
 import type { Toc } from "../src/wow/toc/toc";
 import { AddonChannelType, AddonDependencyType, WowClientType, type AddonProviderType } from "../src/wow/types";
 import type { OperationResult, UpdateAllProgress } from "../src/api/contracts";
+import { PROVIDER_ID } from "../src/api/providers";
 
 const roots: string[] = [];
 
@@ -323,6 +324,29 @@ describe("AddonService lifecycle", () => {
     const row = await listed(f, addon.id);
     expect(row.version).toBe("1.0.5");
     expect(row.updateAvailable).toBe(false);
+  });
+
+  test("CurseForge's scan gets the fingerprints of the folders no one matched before it (#497)", async () => {
+    class CurseLike extends FakeProvider {
+      override name: AddonProviderType = PROVIDER_ID.Curse;
+      seen: Record<string, number | undefined> = {};
+      override tocId(toc: Toc): string | undefined {
+        return toc.curseProjectId;
+      }
+      override scan(_installation: WowInstallation, folders: AddonFolder[]) {
+        this.seen = Object.fromEntries(folders.map((f) => [f.name, f.scanResults?.curseforge?.fingerprintNum]));
+        return Promise.resolve(new Map());
+      }
+    }
+    const f = localFixture("curse-fingerprints", [], undefined, (c) => new CurseLike(c));
+    for (const [folder, id] of [["ForeverRecipes", ""], ["Named", "## X-Curse-Project-ID: 77\n"]] as const) {
+      mkdirSync(join(f.addonsPath, folder));
+      writeFileSync(join(f.addonsPath, folder, `${folder}.toc`), `## Interface: 11508\n${id}Core.lua\n`);
+      writeFileSync(join(f.addonsPath, folder, "Core.lua"), "print(1)\n");
+    }
+    await f.service.scanInstallation(f.installation);
+    // the folder whose TOC names its project is matched by that id, unhashed
+    expect(f.provider.seen).toEqual({ ForeverRecipes: expect.any(Number), Named: undefined });
   });
 
   test("multi-folder suite installs all folders", async () => {
@@ -813,7 +837,12 @@ function stored(f: { service: AddonService; installation: WowInstallation }, id:
 }
 
 /** A service with its own provider, store and AddOns folder, for tests that must not share state. */
-function localFixture(name: string, catalog: CatalogEntry[], fs?: StageFs, makeProvider = (c: CatalogEntry[]) => new FakeProvider(c)) {
+function localFixture<P extends FakeProvider = FakeProvider>(
+  name: string,
+  catalog: CatalogEntry[],
+  fs?: StageFs,
+  makeProvider: (c: CatalogEntry[]) => P = (c) => new FakeProvider(c) as P,
+) {
   const localProvider = makeProvider(catalog);
   const localVersions: Record<string, string> = Object.fromEntries(catalog.map((c) => [c.id, c.version]));
   const registry = new ProviderRegistry();

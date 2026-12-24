@@ -12,7 +12,7 @@ import {
   CurseForgeProvider,
   gameVersionTypeIdFor,
 } from "../src/wow/providers/curseforge/CurseForgeProvider";
-import type { CfAddon, CfFile } from "../src/wow/providers/curseforge/curseforge-models";
+import type { CfAddon, CfFile, CfFingerprintMatchesResponse } from "../src/wow/providers/curseforge/curseforge-models";
 import { NetworkClient, NetworkError as NetworkErrorClass } from "../src/wow/net/network";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore } from "../src/wow/storage/StateStore";
@@ -79,6 +79,8 @@ function fakeNet(responses: {
   files?: Record<string, CfFile[]>;
   /** Throw instead of resolving for /mods/{id}/files, to test the fallback path. */
   filesError?: boolean;
+  /** POST /fingerprints/1's data, or "error" to fail it. */
+  fingerprints?: CfFingerprintMatchesResponse["data"] | "error";
 }): { net: NetworkClient; recorded: Recorded } {
   const recorded: Recorded = { gets: [], posts: [] };
   const net = {
@@ -106,6 +108,12 @@ function fakeNet(responses: {
       recorded.posts.push({ url: String(url), body: opts?.body });
       if (String(url).endsWith("/mods")) {
         return { data: responses.mods ?? [] } as T;
+      }
+      if (String(url).endsWith("/fingerprints/1") && responses.fingerprints) {
+        if (responses.fingerprints === "error") {
+          throw new Error("fingerprints down");
+        }
+        return { data: responses.fingerprints } as T;
       }
       throw new Error(`unexpected POST ${url}`);
     },
@@ -690,6 +698,65 @@ describe("CurseForge provider", () => {
     const toc = { fileName: "Prefixed.toc", filePath: "/x/Prefixed.toc", interface: [11505], version: "v2.0.1", curseProjectId: "4004", dependencyList: [], optionalDependencyList: [] };
     const folder = { name: "Prefixed", path: "/x/Prefixed", status: "", tocs: [toc] } as unknown as AddonFolder;
     expect((await provider.scan(era, [folder])).get("Prefixed")?.installedFile?.externalId).toBe("800");
+  });
+
+  describe("fingerprint scan (#497)", () => {
+    const forever: WowInstallation = { ...era, id: "forever", clientType: WowClientType.Forever, label: "_forever_" };
+    const foreverVersions = [{ gameVersionTypeId: 88568, name: "Forever" }];
+    const recipes = (id: number, displayName: string, fingerprint: number, sortableGameVersions = foreverVersions) =>
+      cfFile({ id, displayName, sortableGameVersions, modules: [{ foldername: "ForeverRecipes", name: "ForeverRecipes", fingerprint }] });
+    /** A folder with no project id in its TOC, fingerprinted as computeCurseFingerprints does. */
+    const folder = (name: string, fingerprintNum: number, curseProjectId?: string) => ({
+      name, path: `/x/${name}`, status: "",
+      tocs: [{ fileName: `${name}.toc`, filePath: `/x/${name}.toc`, interface: [11508], version: "2.15.4", dependencyList: [], optionalDependencyList: [], curseProjectId }],
+      scanResults: { curseforge: { source: "curseforge", fileCount: 1, fingerprint: String(fingerprintNum), fingerprintNum, folderName: name } },
+    }) as unknown as AddonFolder;
+
+    test("the release whose module has the folder's fingerprint is the one on disk", async () => {
+      const older = recipes(10524000, "forever-recipes-2.15.4.zip", 111);
+      const addon = cfAddon({ id: 1756274, name: "ForeverRecipes", latestFiles: [recipes(10524356, "forever-recipes-2.15.5.zip", 222)] });
+      const { net, recorded } = fakeNet({ mods: [addon], fingerprints: { exactMatches: [{ id: 1756274, file: older }] } });
+      const provider = new CurseForgeProvider(net, () => key);
+
+      const match = (await provider.scan(forever, [folder("ForeverRecipes", 111)])).get("ForeverRecipes")!;
+      expect(recorded.posts[0]).toEqual({ url: expect.stringContaining("/fingerprints/1"), body: { fingerprints: [111] } });
+      expect(match.addon.externalId).toBe("1756274");
+      expect(match.installedFile?.externalId).toBe("10524000");
+      expect(match.installedFile?.version).toBe("2.15.4");
+      expect(match.latestFile.externalId).toBe("10524356");
+      const record = scannedAddonRecord(match, forever, [folder("ForeverRecipes", 111)], undefined);
+      const { needsUpdate } = await import("../src/wow/addons/addonStatus");
+      expect(needsUpdate(record)).toBe(true);
+    });
+
+    test("an exact match from another client's file loses to a partial match", async () => {
+      const addon = cfAddon({ id: 1756274, name: "ForeverRecipes", latestFiles: [recipes(10524356, "forever-recipes-2.15.5.zip", 222)] });
+      const { net } = fakeNet({
+        mods: [addon],
+        fingerprints: {
+          exactMatches: [{ id: 99, file: recipes(5, "other.zip", 111, [{ gameVersionTypeId: 517, name: "Retail" }]) }],
+          partialMatches: [{ id: 1756274, file: recipes(10524356, "forever-recipes-2.15.5.zip", 111) }],
+        },
+      });
+      const provider = new CurseForgeProvider(net, () => key);
+      expect((await provider.scan(forever, [folder("ForeverRecipes", 111)])).get("ForeverRecipes")?.addon.externalId).toBe("1756274");
+    });
+
+    test("a folder the TOC's project id matched is not fingerprinted, and a failed fingerprint request keeps it", async () => {
+      const addon = cfAddon({ id: 4003, name: "Matched", latestFiles: [cfFile({ id: 700, sortableGameVersions: foreverVersions })] });
+      const { net, recorded } = fakeNet({ mods: [addon], fingerprints: "error" });
+      const provider = new CurseForgeProvider(net, () => key);
+      const matches = await provider.scan(forever, [folder("Matched", 333, "4003"), folder("ForeverRecipes", 111)]);
+      expect(recorded.posts.map((p) => p.body)).toEqual([{ modIds: [4003] }, { fingerprints: [111] }]);
+      expect([...matches.keys()]).toEqual(["Matched"]);
+    });
+
+    test("a fingerprint nobody has matches nothing and asks for no mods", async () => {
+      const { net, recorded } = fakeNet({ fingerprints: { exactMatches: [] } });
+      const provider = new CurseForgeProvider(net, () => key);
+      expect((await provider.scan(forever, [folder("Mine", 444)])).size).toBe(0);
+      expect(recorded.posts.map((p) => p.body)).toEqual([{ fingerprints: [444] }]);
+    });
   });
 
   // Seen on a Deck: Details has the id in Details.toc but not in the TOC the
