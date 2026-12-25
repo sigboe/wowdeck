@@ -10,7 +10,7 @@ import { WowInterfaceProvider, parseWowInterfaceQuery } from "../src/wow/provide
 import type { WowiFileDetailsV3, WowiFileDetailsV4 } from "../src/wow/providers/wowinterface/wowinterface-models";
 import { NetworkClient, NetworkError } from "../src/wow/net/network";
 import { WowClientType } from "../src/wow/types";
-import { scannedAddonRecord } from "../src/wow/addons/AddonService";
+import { scannedAddonRecord } from "../src/wow/addons/recordOwnership";
 import type { AddonFolder, WowInstallation } from "../src/wow/models";
 
 const ROOT = "/tmp/opencode/wowdeck-tests/wowinterface";

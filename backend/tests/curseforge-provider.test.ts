@@ -18,7 +18,7 @@ import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore } from "../src/wow/storage/StateStore";
 import { AddonChannelType, WowClientType } from "../src/wow/types";
 import type { AddonFolder, WowInstallation } from "../src/wow/models";
-import { scannedAddonRecord } from "../src/wow/addons/AddonService";
+import { scannedAddonRecord } from "../src/wow/addons/recordOwnership";
 
 const ROOT = "/tmp/opencode/wowdeck-tests/curseforge";
 

@@ -22,8 +22,9 @@ export interface GetAllResult {
 }
 
 /**
- * What a provider knows about one scanned folder. AddonService turns it into
- * an addon record (scannedAddonRecord); providers never build records.
+ * What a provider knows about one scanned folder. The scan's record
+ * ownership (recordOwnership.ts) lands it on a record or builds one
+ * (scannedAddonRecord); providers never build records.
  */
 export interface ScanMatch {
   addon: AddonSearchResult;
