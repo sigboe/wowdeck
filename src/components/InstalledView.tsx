@@ -3,14 +3,10 @@ import {
   DialogButton,
   Field,
   Focusable,
-  Menu,
-  MenuItem,
-  MenuSeparator,
   PanelSection,
   PanelSectionRow,
   Spinner,
   ToggleField,
-  showContextMenu,
 } from "@decky/ui";
 import { FaEllipsisH, FaFilter, FaSync } from "react-icons/fa";
 import type { Addon } from "../types";
@@ -25,7 +21,6 @@ import {
   isUnmanaged,
   rowQuickAction,
   sortAddons,
-  type AddonActionId,
 } from "../addonRow";
 import { checkProgressFacts, updateAllRow } from "../text";
 import { UpdateAllRow } from "./UpdateAllRow";
@@ -33,15 +28,9 @@ import { STEAM, descriptionStyle } from "../steamTheme";
 import { MY_ADDONS_FIRST_ROW, QAM_VIEW } from "../qamState";
 import { addonSession } from "../session";
 import { recoveryNeededFor } from "../addonSession";
-import { installedDetails } from "../installedDetails";
-import { installedActions, type InstalledActionsDeps } from "../resultActions";
 import { settingsStore } from "../settings";
 import { FocusSlot, focusTarget, useRefocusWhenLost, useRestoreFocus } from "./FocusSlot";
-import { openAddonDetailsModal } from "./AddonDetailsModal";
-import { openFoldersModal } from "./FoldersModal";
-import { confirmRemoveAddon } from "./confirmRemove";
-import { showChoiceMenu } from "./choiceMenu";
-import { openFindSourceModal } from "./FindSourceModal";
+import { runAddonAction, showAddonMenu } from "./addonMenu";
 import { openFilterAddonsModal } from "./FilterAddonsModal";
 import { channelTag } from "../releaseChannel";
 import { checkProgress } from "../checkProgress";
@@ -106,50 +95,6 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
   );
 
   const { actions } = addonSession;
-
-  // Details and the row's channel action share one view-model: what Details
-  // offers comes from the row's own action rules (addonRow), read live.
-  const detailsDeps: InstalledActionsDeps = {
-    actions,
-    showChannelMenu: (choices, current, pick) =>
-      showChoiceMenu("Release channel", choices, current, pick),
-  };
-
-  const openChannelMenu = (addon: Addon) => {
-    installedActions(addonSession.get(), addon, detailsDeps).channelMenu?.();
-  };
-
-  /** Reuses the Get Addons Details view; Install there means Update for an installed addon. */
-  const openDetails = (addon: Addon) => {
-    openAddonDetailsModal({
-      ...installedDetails(addon),
-      live: (state) => installedActions(state, addon, detailsDeps),
-    });
-  };
-
-  /** What runs a row action: the session by id, the view for what opens something first. */
-  const run = (addon: Addon, action: AddonActionId) => {
-    switch (action) {
-      case "details":
-        openDetails(addon);
-        return;
-      case "folders":
-        openFoldersModal(addon);
-        return;
-      case "channel":
-        openChannelMenu(addon);
-        return;
-      case "findSource":
-      case "changeSource":
-        openFindSourceModal(addon, (source) => void actions.useSource(addon, source));
-        return;
-      case "remove":
-        confirmRemoveAddon(addon, (removeLibraries) => void actions.remove(addon, removeLibraries));
-        return;
-      default:
-        addonSession.run(addon, action);
-    }
-  };
 
   return (
     <>
@@ -256,7 +201,6 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
               busy={!!busy[addon.id]}
               locked={locked}
               unverified={addonsUnverified}
-              onAction={(action) => run(addon, action)}
             />
           </PanelSectionRow>
         ))}
@@ -316,7 +260,6 @@ function AddonRow({
   busy,
   locked,
   unverified,
-  onAction,
 }: {
   addon: Addon;
   busy: boolean;
@@ -324,7 +267,6 @@ function AddonRow({
   locked: boolean;
   /** The engine's stored information, not checked against the folders. */
   unverified: boolean;
-  onAction: (action: AddonActionId) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   // Pause/Resume and the PAUSED tag only mean something with auto-update on.
@@ -337,21 +279,8 @@ function AddonRow({
   // A git checkout or Raider.IO client folder is listed for information only (no actions, no menu).
   const inert = isNeverTouched(addon);
 
-  const openMenu = (target?: EventTarget | null) => {
-    const actions = addonActions(addon, busy || locked, autoUpdate);
-    const destructiveAt = actions.findIndex((a) => a.tone === "destructive");
-    showContextMenu(
-      <Menu label={addon.name}>
-        {actions.map((a, i) => [
-          i === destructiveAt && i > 0 ? <MenuSeparator key={`sep-${a.id}`} /> : null,
-          <MenuItem key={a.id} tone={a.tone} disabled={a.disabled} onClick={() => onAction(a.id)}>
-            {a.label}
-          </MenuItem>,
-        ])}
-      </Menu>,
-      target ?? ref.current ?? window,
-    );
-  };
+  const openMenu = (target?: EventTarget | null) =>
+    showAddonMenu(addon, addonActions(addon, busy || locked, autoUpdate), target ?? ref.current);
 
   return (
     <Field
@@ -389,9 +318,11 @@ function AddonRow({
           {desc.flags && ` · ${desc.flags}`}
         </span>
       }
-      onClick={inert ? undefined : () => (addon.providerId ? onAction("details") : openMenu())}
+      onClick={
+        inert ? undefined : () => (addon.providerId ? runAddonAction(addon, "details") : openMenu())
+      }
       onOKActionDescription={inert ? undefined : addon.providerId ? "Details" : "Options"}
-      onSecondaryButton={quick && !busy ? () => onAction(quick.id) : undefined}
+      onSecondaryButton={quick && !busy ? () => runAddonAction(addon, quick.id) : undefined}
       onSecondaryActionDescription={quick?.label}
       onMenuButton={inert ? undefined : () => openMenu()}
       onMenuActionDescription={inert ? undefined : "Options"}

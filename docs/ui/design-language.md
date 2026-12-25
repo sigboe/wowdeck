@@ -502,8 +502,9 @@ What: where X installs, ≡ "Release channel" opens a menu of "Install Stable ·
 choice: a provider with channels (CurseForge, WowUp Hub) and a pre-release
 newer than the newest stable (many CurseForge addons list an old alpha
 behind a newer stable, which would offer one file three times), or an addon
-that already follows Beta/Alpha, so it can always go back; in My Addons the channel is an item of the
-row's Options menu ("Release channel: Beta"), which opens a second menu with
+that already follows Beta/Alpha, so it can always go back; for an installed
+addon, in My Addons and on its Get Addons result (#483), the channel is an
+item of the row's Options menu ("Release channel: Beta"), which opens a second menu with
 the current channel marked; picking another installs that channel's latest
 release at once, also an older one when going back to Stable (owner's
 acceptance condition, 2026-10-16: a channel switch that only changed future

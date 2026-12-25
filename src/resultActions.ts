@@ -6,7 +6,7 @@ import {
   type AddonSessionState,
 } from "./addonSession";
 import type { AddonActions } from "./addonActions";
-import { installedDetailOffers } from "./addonRow";
+import { addonActions, installedDetailOffers, type AddonAction } from "./addonRow";
 import { followChannelChoices, installChannelChoices, type ChannelChoice } from "./releaseChannel";
 
 /**
@@ -35,6 +35,16 @@ export interface ResultActionsDeps {
   requireInstallation?: () => boolean;
   /** Shows the Release channel menu; `pick` runs with the chosen channel. */
   showChannelMenu(choices: ChannelChoice[], pick: (channel: ReleaseChannel) => void): void;
+  /** Shows an installed addon's menu of actions, as its My Addons row does. */
+  showAddonMenu(addon: Addon, actions: AddonAction[], anchor?: EventTarget | null): void;
+  /** Automatic updates are on (WF-02): the menu then offers Pause or Resume. */
+  autoUpdate(): boolean;
+}
+
+/** What a result row's Menu button opens, and its name in the footer. */
+export interface RowMenu {
+  label: "Options" | "Release channel";
+  open(anchor?: EventTarget | null): void;
 }
 
 export interface InstalledActionsDeps {
@@ -124,7 +134,31 @@ export function resultActions(
             void deps.actions.install(result, channel);
         })
     : undefined;
-  return { ...view, onInstall, channelMenu };
+  return { ...view, onInstall, channelMenu, rowMenu: rowMenu(view, locked, channelMenu, deps) };
+}
+
+/**
+ * What a result row's Menu button opens (#483). An installed addon has its My
+ * Addons row's menu, also while it works or is locked: its changes are off
+ * then, but Details and Folders still open. Any other result picks a release
+ * channel to install from, when its provider has channels.
+ */
+function rowMenu(
+  { installed, pending }: { installed: Addon | null; pending: boolean },
+  locked: boolean,
+  channelMenu: (() => void) | undefined,
+  deps: Pick<ResultActionsDeps, "showAddonMenu" | "autoUpdate">,
+): RowMenu | undefined {
+  if (installed) {
+    // Built again when the menu opens: automatic updates may have changed since the render.
+    const actions = () => addonActions(installed, pending || locked, deps.autoUpdate());
+    return actions().length > 0
+      ? { label: "Options", open: (anchor) => deps.showAddonMenu(installed, actions(), anchor) }
+      : undefined;
+  }
+  return channelMenu && !pending
+    ? { label: "Release channel", open: () => channelMenu() }
+    : undefined;
 }
 
 export type ResultActions = ReturnType<typeof resultActions>;

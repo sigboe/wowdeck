@@ -6,6 +6,10 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- In Get Addons, Menu on an installed addon opens its My Addons actions, such as Remove, Folders and Change source.
+
 ### Fixed
 
 - CurseForge addons copied in or updated by another tool are now recognized by their files, and no longer offer the release they already have.

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { Addon, Installation, ReleaseChannel, SearchResult } from "./types";
 import { createFakeEngine, settle } from "./testSupport/fakeEngine";
 import { createAddonSession } from "./addonSession";
+import { addonActions, type AddonAction } from "./addonRow";
 import {
   installedActions,
   resultActions,
@@ -32,7 +33,7 @@ const installedRow = {
  * when the test says; the list holds the addon from the second read on.
  * Installation i1 is active once the test reads the installations.
  */
-function views() {
+function views({ installed = [installedRow], autoUpdate = false } = {}) {
   let answerInstall!: () => void;
   let reads = 0;
   const fake = createFakeEngine({
@@ -48,7 +49,11 @@ function views() {
     "installations.list": { installations: [{ id: "i1", selected: true } as Installation] },
     "installations.recoveryStatus": { installations: [], stateFile: { status: "readable" } },
     "installations.select": { installation: null },
-    "addons.list": () => ({ addons: reads++ ? [installedRow] : [] }),
+    "addons.remove": {
+      addonId: "a1",
+      operation: { operationId: "op", addonId: "a1", status: "removed", error: null },
+    },
+    "addons.list": () => ({ addons: reads++ ? installed : [] }),
   });
   /** The engine calls so far, as "method" or "method channel". */
   const log = () =>
@@ -63,15 +68,20 @@ function views() {
     autoUpdateOn: () => false,
   });
   const picks: ((c: ReleaseChannel) => void)[] = [];
+  const menus: { addon: string; actions: AddonAction[] }[] = [];
   const deps: ResultActionsDeps = {
     actions: session.actions,
     showChannelMenu: (_choices, pick) => picks.push(pick),
+    showAddonMenu: (addon, actions) => menus.push({ addon: addon.id, actions }),
+    autoUpdate: () => autoUpdate,
   };
   return {
     session,
     log,
     clearLog: () => (fake.calls.length = 0),
     picks,
+    menus,
+    deps,
     current: () => resultActions(session.get(), result, deps),
     answerInstall: () => answerInstall(),
   };
@@ -165,12 +175,123 @@ test("recovery pauses the shared Results and Details actions", async () => {
       showChannelMenu: () => {
         throw new Error("must not open");
       },
+      showAddonMenu: () => {
+        throw new Error("must not open");
+      },
+      autoUpdate: () => false,
     },
   );
   expect(actions.installLabel).toBeNull();
   expect(actions.channelMenu).toBeUndefined();
+  expect(actions.rowMenu).toBeUndefined();
   await actions.onInstall();
   expect(log()).toEqual([]);
+});
+
+describe("a Get Addons row's Menu button (#483)", () => {
+  /** A CurseForge addon with an update, a kept version and a channel to follow. */
+  const managed = {
+    ...installedRow,
+    updateAvailable: true,
+    availableVersion: "1.1",
+    previousVersion: "0.9",
+    canChangeChannel: true,
+    channel: "stable",
+  } as Addon;
+
+  /** The views with the addon on the list (the session's second read has it). */
+  async function withInstalled(options: Parameters<typeof views>[0] = {}) {
+    const v = views({ installed: [managed], ...options });
+    await v.session.reloadInstallations();
+    await v.session.reloadAddons();
+    await v.session.reloadAddons();
+    return v;
+  }
+
+  test("an installed result opens the menu of its My Addons row", async () => {
+    const { current, menus, picks } = await withInstalled({ autoUpdate: true });
+    expect(current().rowMenu!.label).toBe("Options");
+    current().rowMenu!.open();
+    expect(menus).toEqual([{ addon: "a1", actions: addonActions(managed, false, true) }]);
+    expect(menus[0]!.actions.map((a) => a.id)).toEqual([
+      "update",
+      "details",
+      "channel",
+      "rollback",
+      "pauseAuto",
+      "ignore",
+      "changeSource",
+      "folders",
+      "remove",
+    ]);
+    expect(picks).toEqual([]);
+  });
+
+  test("a result that isn't installed keeps the Release channel menu", async () => {
+    const { session, current, menus, picks } = views();
+    await session.reloadInstallations();
+    await session.reloadAddons();
+    expect(current().rowMenu!.label).toBe("Release channel");
+    current().rowMenu!.open();
+    expect(picks).toHaveLength(1);
+    expect(menus).toEqual([]);
+  });
+
+  test("a result that isn't installed and has no channels has no menu", async () => {
+    const { session, deps } = views();
+    await session.reloadInstallations();
+    await session.reloadAddons();
+    const plain = { ...result, channelReleases: [] } as unknown as SearchResult;
+    expect(resultActions(session.get(), plain, deps).rowMenu).toBeUndefined();
+  });
+
+  test("installing: no menu until the addon is there", async () => {
+    const { session, current, answerInstall } = views();
+    await session.reloadInstallations();
+    await session.reloadAddons();
+    const install = current().onInstall();
+    expect(current().rowMenu).toBeUndefined();
+    answerInstall();
+    await install;
+    expect(current().rowMenu!.label).toBe("Options");
+  });
+
+  test("while the addon works, and on a locked installation, the menu opens with its changes off", async () => {
+    const { session, deps, menus } = await withInstalled();
+    const enabled = () =>
+      menus
+        .pop()!
+        .actions.filter((a) => !a.disabled)
+        .map((a) => a.id);
+    resultActions({ ...session.get(), busy: { a1: true } }, result, deps).rowMenu!.open();
+    expect(enabled()).toEqual(["details", "folders"]);
+    resultActions(
+      { ...session.get(), recoveryRequired: { i1: true } },
+      result,
+      deps,
+    ).rowMenu!.open();
+    expect(enabled()).toEqual(["details", "folders"]);
+  });
+
+  test("a git checkout has no actions, so no menu", async () => {
+    const { current } = await withInstalled({
+      installed: [{ ...managed, ignoreReason: "git_repo" } as Addon],
+    });
+    expect(current().installed).not.toBeNull();
+    expect(current().rowMenu).toBeUndefined();
+  });
+
+  test("after Remove the result is back to not installed, and X installs it again", async () => {
+    const list = [managed];
+    const { session, current, log, clearLog } = await withInstalled({ installed: list });
+    list.length = 0;
+    await session.actions.remove(managed, false);
+    expect(current()).toMatchObject({ installed: null, tags: [], installLabel: "Install" });
+    expect(current().rowMenu!.label).toBe("Release channel");
+    clearLog();
+    void current().onInstall();
+    expect(log()).toEqual(["addons.install"]);
+  });
 });
 
 /** My Addons' Details, over the same fake session: X updates, Menu follows a channel. */

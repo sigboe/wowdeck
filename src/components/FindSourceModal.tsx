@@ -12,6 +12,7 @@ import {
 } from "@decky/ui";
 import type { Addon, SearchResult } from "../types";
 import { engine } from "../engineLink";
+import { holdBrowseSessionForModal } from "../browseSessionState";
 import { useLazyResource } from "../useLazyResource";
 import { searchOutcome } from "../search";
 import { STEAM } from "../steamTheme";
@@ -28,6 +29,7 @@ interface Props {
   addon: Addon;
   onPick: (source: SearchResult) => void;
   closeModal?: () => void;
+  releaseHold?: () => void;
 }
 
 /** The dialog's title: an unmanaged folder finds a source, a managed addon changes it (WF-12). */
@@ -46,7 +48,8 @@ function sourceTitle(addon: Addon): string {
  * control until then). Built from Steam's dialog components like the Restore
  * dialog.
  */
-function FindSourceModal({ addon, onPick, closeModal }: Props) {
+function FindSourceModal({ addon, onPick, closeModal, releaseHold }: Props) {
+  useEffect(() => releaseHold, []);
   const { value, loading, error } = useLazyResource(() =>
     engine.rpc(
       "addons.findSources",
@@ -146,10 +149,16 @@ function FindSourceModal({ addon, onPick, closeModal }: Props) {
   );
 }
 
-export function openFindSourceModal(addon: Addon, onPick: (source: SearchResult) => void): void {
+/** `holdBrowseSession`: opened from Get Addons, which stays open under it (PC-09). */
+export function openFindSourceModal(
+  addon: Addon,
+  onPick: (source: SearchResult) => void,
+  { holdBrowseSession = false }: { holdBrowseSession?: boolean } = {},
+): void {
   const close = () => modalResult.Close();
+  const releaseHold = holdBrowseSession ? holdBrowseSessionForModal() : undefined;
   const modalResult = showModal(
-    <FindSourceModal addon={addon} onPick={onPick} closeModal={close} />,
+    <FindSourceModal addon={addon} onPick={onPick} closeModal={close} releaseHold={releaseHold} />,
     window,
     { strTitle: sourceTitle(addon), bHideMainWindowForPopouts: false },
   );
