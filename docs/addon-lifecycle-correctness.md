@@ -136,19 +136,21 @@ Beyond the two concrete bugs above, audited the rest of
 `AddonService.reconcileRecords()` / `scanInstallation()` against the full
 matrix of ways installed/managed state could get corrupted:
 
-- **Duplicate scan / re-scan**: `reconcileRecords` upserts by
-  `providerName:externalId` (falling back to shared installed-folder
-  names), looking for an existing record before creating one — re-running
-  a scan cannot create a second record for the same match. Confirmed with
-  a regression test (`scan-reconciliation.test.ts`) rather than just
-  reading the code.
+- **Duplicate scan / re-scan**: the scan's record ownership
+  (`recordOwnership.ts`, called by `reconcileRecords`) gives a folder to
+  the records whose release on disk has it (ADR 0029). A match whose
+  release can't be graded looks for an existing record by
+  `providerName:externalId`, then by shared installed-folder names, before
+  it creates one. Re-running a scan cannot create a second
+  record for the same match. Confirmed with a regression test
+  (`scan-reconciliation.test.ts`) rather than just reading the code.
 - **Same addon claimable by multiple providers**: `scanInstallation` runs
   providers in `SCAN_ORDER` (upstream's: WowUp Hub, CurseForge, TukUI,
   WowInterface), not registration order. Each `scan()` returns matches and
   is given only the folders no earlier provider matched, and AddonService
   keeps the first match for a folder, so the first provider to claim a
   folder wins and none can double-claim it into a second record. Providers
-  don't build records; `scannedAddonRecord` does. Confirmed with a test
+  don't build records; `scannedAddonRecord` in `recordOwnership.ts` does. Confirmed with a test
   using two providers both able to claim the same folder, registered in
   either order.
 - **Unmanaged addon promoted by weak name similarity**: the only provider

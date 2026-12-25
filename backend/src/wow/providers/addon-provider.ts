@@ -7,7 +7,9 @@
  *   categories kept as optional overrides (getChangelog, getCategories);
  *   DownloadAuth retained for authenticated downloads. Capabilities are
  *   optional methods, their flags derived from them; URL import is its own
- *   method (resolveUrl) instead of a mode of searchByQuery.
+ *   method (resolveUrl) instead of a mode of searchByQuery. scan() takes
+ *   the provider's records and reports every addon that may own a folder
+ *   (ScanMatch.candidates, ADR 0029).
  * See docs/wowup-provenance.md.
  */
 
@@ -22,8 +24,9 @@ export interface GetAllResult {
 }
 
 /**
- * What a provider knows about one scanned folder. AddonService turns it into
- * an addon record (scannedAddonRecord); providers never build records.
+ * What a provider knows about one scanned folder. The scan's record
+ * ownership (recordOwnership.ts) lands it on a record or builds one
+ * (scannedAddonRecord); providers never build records.
  */
 export interface ScanMatch {
   addon: AddonSearchResult;
@@ -43,6 +46,30 @@ export interface ScanMatch {
    * a library, so it follows the library rules.
    */
   library?: boolean;
+  /**
+   * More releases of this addon that may be on disk, besides installedFile
+   * and addon.files: a record's stored release (CurseForge's
+   * `POST /v1/mods/files`). The scan's record ownership grades them all.
+   */
+  releases?: AddonSearchResultFile[];
+  /**
+   * The source's other addons that may own the folder: every addon whose
+   * release has the folder's fingerprint, the one its TOC names, the one of
+   * every record that lists it. The record ownership grades their releases
+   * against the disk alike with this match's (#500); the source never
+   * decides between them. This match is the one used when no release can be
+   * graded.
+   */
+  candidates?: ScanMatch[];
+}
+
+/** One of the provider's records whose folders the scan passes it (AddonProvider.scan). */
+export interface ScanRecord {
+  /** The provider's id for the record's addon. */
+  externalId: string;
+  /** The release the record knows is installed. */
+  installedExternalReleaseId?: string;
+  folders: readonly string[];
 }
 
 /** One scanned folder a provider has tied to one of its addons (scanMatches). */
@@ -210,9 +237,15 @@ export abstract class AddonProvider {
   /**
    * Match scanned addon folders against the provider catalog (by
    * fingerprint or TOC ids), keyed by folder name. The folders are the ones
-   * no provider earlier in the scan order has matched.
+   * no provider earlier in the scan order has matched; `records` are this
+   * provider's records, so a provider can report their releases too
+   * (ScanMatch.candidates).
    */
-  public scan(_installation: WowInstallation, _addonFolders: AddonFolder[]): Promise<Map<string, ScanMatch>> {
+  public scan(
+    _installation: WowInstallation,
+    _addonFolders: AddonFolder[],
+    _records: readonly ScanRecord[] = [],
+  ): Promise<Map<string, ScanMatch>> {
     return Promise.resolve(new Map());
   }
 

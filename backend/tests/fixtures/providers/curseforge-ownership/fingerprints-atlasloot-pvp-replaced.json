@@ -1,0 +1,415 @@
+{
+  "recordedAt": "2026-12-25",
+  "request": {
+    "method": "POST",
+    "url": "https://api.curseforge.com/v1/fingerprints/1",
+    "body": {
+      "fingerprints": [
+        1699985680,
+        1276617486,
+        587266452,
+        3193328560,
+        1729508335,
+        1371380321,
+        2308101256,
+        1702112751
+      ]
+    }
+  },
+  "response": {
+    "data": {
+      "isCacheBuilt": true,
+      "exactMatches": [],
+      "exactFingerprints": [],
+      "partialMatches": [
+        {
+          "id": 1644885,
+          "file": {
+            "id": 8618485,
+            "gameId": 1,
+            "modId": 1644885,
+            "isAvailable": true,
+            "displayName": "AtlasLootClassic-3.2.0-wgs2.zip",
+            "fileName": "AtlasLootClassic-3.2.0-wgs2.zip",
+            "releaseType": 1,
+            "fileStatus": 4,
+            "hashes": [
+              {
+                "value": "a344a0acb665f7f8244505d4ed5433c864667bbb",
+                "algo": 1
+              },
+              {
+                "value": "6f9f205135caed9e192934238e896614",
+                "algo": 2
+              }
+            ],
+            "fileDate": "2026-08-10T18:47:42.003Z",
+            "fileLength": 1225639,
+            "downloadCount": 18,
+            "fileSizeOnDisk": 4701768,
+            "downloadUrl": null,
+            "gameVersions": [
+              "1.15.9"
+            ],
+            "sortableGameVersions": [
+              {
+                "gameVersionName": "1.15.9",
+                "gameVersionPadded": "0000000001.0000000015.0000000009",
+                "gameVersion": "1.15.9",
+                "gameVersionReleaseDate": "2026-07-10T00:00:00Z",
+                "gameVersionTypeId": 67408
+              }
+            ],
+            "dependencies": [
+              {
+                "modId": 15552,
+                "relationType": 1
+              },
+              {
+                "modId": 14320,
+                "relationType": 1
+              }
+            ],
+            "alternateFileId": 0,
+            "isServerPack": false,
+            "fileFingerprint": 0,
+            "modules": [
+              {
+                "name": "AtlasLootClassic",
+                "fingerprint": 1699985680
+              },
+              {
+                "name": "AtlasLootClassic_Data",
+                "fingerprint": 1276617486
+              },
+              {
+                "name": "AtlasLootClassic_DungeonsAndRaids",
+                "fingerprint": 587266452
+              },
+              {
+                "name": "AtlasLootClassic_Crafting",
+                "fingerprint": 3193328560
+              },
+              {
+                "name": "AtlasLootClassic_Factions",
+                "fingerprint": 1729508335
+              },
+              {
+                "name": "AtlasLootClassic_PvP",
+                "fingerprint": 4192180503
+              },
+              {
+                "name": "AtlasLootClassic_Collections",
+                "fingerprint": 1371380321
+              },
+              {
+                "name": "AtlasLootClassic_Options",
+                "fingerprint": 2308101256
+              }
+            ]
+          },
+          "latestFiles": [
+            {
+              "id": 8618485,
+              "gameId": 1,
+              "modId": 1644885,
+              "isAvailable": true,
+              "displayName": "AtlasLootClassic-3.2.0-wgs2.zip",
+              "fileName": "AtlasLootClassic-3.2.0-wgs2.zip",
+              "releaseType": 1,
+              "fileStatus": 4,
+              "hashes": [
+                {
+                  "value": "a344a0acb665f7f8244505d4ed5433c864667bbb",
+                  "algo": 1
+                },
+                {
+                  "value": "6f9f205135caed9e192934238e896614",
+                  "algo": 2
+                }
+              ],
+              "fileDate": "2026-08-10T18:47:42.003Z",
+              "fileLength": 1225639,
+              "downloadCount": 17,
+              "fileSizeOnDisk": 4701768,
+              "downloadUrl": null,
+              "gameVersions": [
+                "1.15.9"
+              ],
+              "sortableGameVersions": [
+                {
+                  "gameVersionName": "1.15.9",
+                  "gameVersionPadded": "0000000001.0000000015.0000000009",
+                  "gameVersion": "1.15.9",
+                  "gameVersionReleaseDate": "2026-07-10T00:00:00Z",
+                  "gameVersionTypeId": 67408
+                }
+              ],
+              "dependencies": [
+                {
+                  "modId": 15552,
+                  "relationType": 1
+                },
+                {
+                  "modId": 14320,
+                  "relationType": 1
+                }
+              ],
+              "alternateFileId": 0,
+              "isServerPack": false,
+              "fileFingerprint": 0,
+              "modules": [
+                {
+                  "name": "AtlasLootClassic",
+                  "fingerprint": 1699985680
+                },
+                {
+                  "name": "AtlasLootClassic_Data",
+                  "fingerprint": 1276617486
+                },
+                {
+                  "name": "AtlasLootClassic_DungeonsAndRaids",
+                  "fingerprint": 587266452
+                },
+                {
+                  "name": "AtlasLootClassic_Crafting",
+                  "fingerprint": 3193328560
+                },
+                {
+                  "name": "AtlasLootClassic_Factions",
+                  "fingerprint": 1729508335
+                },
+                {
+                  "name": "AtlasLootClassic_PvP",
+                  "fingerprint": 4192180503
+                },
+                {
+                  "name": "AtlasLootClassic_Collections",
+                  "fingerprint": 1371380321
+                },
+                {
+                  "name": "AtlasLootClassic_Options",
+                  "fingerprint": 2308101256
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": 1706497,
+          "file": {
+            "id": 9014455,
+            "gameId": 1,
+            "modId": 1706497,
+            "isAvailable": true,
+            "displayName": "ForeverAtlas-1.0.53.zip",
+            "fileName": "ForeverAtlas-1.0.53.zip",
+            "releaseType": 1,
+            "fileStatus": 4,
+            "hashes": [
+              {
+                "value": "f139aab1d452eed31e0c6300f40e63af59a0d071",
+                "algo": 1
+              },
+              {
+                "value": "064f81bd00424d8c64342bbc45fa84f8",
+                "algo": 2
+              }
+            ],
+            "fileDate": "2026-09-30T00:23:14.82Z",
+            "fileLength": 2201227,
+            "downloadCount": 453,
+            "fileSizeOnDisk": 7314998,
+            "downloadUrl": null,
+            "gameVersions": [
+              "1.15.9",
+              "1.60.1"
+            ],
+            "sortableGameVersions": [
+              {
+                "gameVersionName": "1.15.9",
+                "gameVersionPadded": "0000000001.0000000015.0000000009",
+                "gameVersion": "1.15.9",
+                "gameVersionReleaseDate": "2026-07-10T00:00:00Z",
+                "gameVersionTypeId": 67408
+              },
+              {
+                "gameVersionName": "1.60.1",
+                "gameVersionPadded": "0000000001.0000000060.0000000001",
+                "gameVersion": "1.60.1",
+                "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+                "gameVersionTypeId": 88568
+              }
+            ],
+            "dependencies": [
+              {
+                "modId": 14320,
+                "relationType": 1
+              },
+              {
+                "modId": 15552,
+                "relationType": 1
+              }
+            ],
+            "alternateFileId": 0,
+            "isServerPack": false,
+            "fileFingerprint": 0,
+            "modules": [
+              {
+                "name": "AtlasLootClassic_PvP",
+                "fingerprint": 1702112751
+              },
+              {
+                "name": "AtlasLootClassic_DungeonsAndRaids",
+                "fingerprint": 3981793587
+              },
+              {
+                "name": "AtlasLootClassic",
+                "fingerprint": 3196632817
+              },
+              {
+                "name": "AtlasLootClassic_Factions",
+                "fingerprint": 91927302
+              },
+              {
+                "name": "AtlasLootClassic_Options",
+                "fingerprint": 3553179102
+              },
+              {
+                "name": "AtlasLootClassic_Data",
+                "fingerprint": 996338076
+              },
+              {
+                "name": "AtlasLootClassic_Crafting",
+                "fingerprint": 2351743440
+              },
+              {
+                "name": "AtlasLootClassic_Collections",
+                "fingerprint": 4084014902
+              }
+            ]
+          },
+          "latestFiles": [
+            {
+              "id": 9014455,
+              "gameId": 1,
+              "modId": 1706497,
+              "isAvailable": true,
+              "displayName": "ForeverAtlas-1.0.53.zip",
+              "fileName": "ForeverAtlas-1.0.53.zip",
+              "releaseType": 1,
+              "fileStatus": 4,
+              "hashes": [
+                {
+                  "value": "f139aab1d452eed31e0c6300f40e63af59a0d071",
+                  "algo": 1
+                },
+                {
+                  "value": "064f81bd00424d8c64342bbc45fa84f8",
+                  "algo": 2
+                }
+              ],
+              "fileDate": "2026-09-30T00:23:14.82Z",
+              "fileLength": 2201227,
+              "downloadCount": 453,
+              "fileSizeOnDisk": 7314998,
+              "downloadUrl": null,
+              "gameVersions": [
+                "1.15.9",
+                "1.60.1"
+              ],
+              "sortableGameVersions": [
+                {
+                  "gameVersionName": "1.15.9",
+                  "gameVersionPadded": "0000000001.0000000015.0000000009",
+                  "gameVersion": "1.15.9",
+                  "gameVersionReleaseDate": "2026-07-10T00:00:00Z",
+                  "gameVersionTypeId": 67408
+                },
+                {
+                  "gameVersionName": "1.60.1",
+                  "gameVersionPadded": "0000000001.0000000060.0000000001",
+                  "gameVersion": "1.60.1",
+                  "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+                  "gameVersionTypeId": 88568
+                }
+              ],
+              "dependencies": [
+                {
+                  "modId": 14320,
+                  "relationType": 1
+                },
+                {
+                  "modId": 15552,
+                  "relationType": 1
+                }
+              ],
+              "alternateFileId": 0,
+              "isServerPack": false,
+              "fileFingerprint": 0,
+              "modules": [
+                {
+                  "name": "AtlasLootClassic_PvP",
+                  "fingerprint": 1702112751
+                },
+                {
+                  "name": "AtlasLootClassic_DungeonsAndRaids",
+                  "fingerprint": 3981793587
+                },
+                {
+                  "name": "AtlasLootClassic",
+                  "fingerprint": 3196632817
+                },
+                {
+                  "name": "AtlasLootClassic_Factions",
+                  "fingerprint": 91927302
+                },
+                {
+                  "name": "AtlasLootClassic_Options",
+                  "fingerprint": 3553179102
+                },
+                {
+                  "name": "AtlasLootClassic_Data",
+                  "fingerprint": 996338076
+                },
+                {
+                  "name": "AtlasLootClassic_Crafting",
+                  "fingerprint": 2351743440
+                },
+                {
+                  "name": "AtlasLootClassic_Collections",
+                  "fingerprint": 4084014902
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "partialMatchFingerprints": {
+        "1644885": [
+          1699985680,
+          1276617486,
+          587266452,
+          3193328560,
+          1729508335,
+          1371380321,
+          2308101256
+        ],
+        "1706497": [
+          1702112751
+        ]
+      },
+      "installedFingerprints": [
+        1699985680,
+        1276617486,
+        587266452,
+        3193328560,
+        1729508335,
+        1371380321,
+        2308101256,
+        1702112751
+      ],
+      "unmatchedFingerprints": null
+    }
+  }
+}

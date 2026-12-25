@@ -5,9 +5,11 @@
  * Addons' refresh runs (AddonUpdates). AddonService.scanInstallation
  * runs providers in its SCAN_ORDER and hands each one only the folders no
  * earlier provider matched, so the first provider to claim a folder wins
- * whatever order providers were registered in. reconcileRecords then
- * upserts by `providerName:externalId`, so re-running a scan must never
- * create a second record for the same match.
+ * whatever order providers were registered in. ownershipChanges then
+ * finds the record by `providerName:externalId`, so re-running a scan must
+ * never create a second record for the same match. Which record owns which
+ * folder is tested at ownershipChanges' interface (record-ownership.test.ts);
+ * this file keeps the wiring: a scan in, the records written.
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -17,7 +19,8 @@ import { addonService } from "./helpers/addon-service";
 import { AddonUpdates } from "../src/wow/addons/AddonUpdates";
 import type { AddonRecord } from "../src/wow/addons/AddonRecords";
 import { needsUpdate } from "../src/wow/addons/addonStatus";
-import { AddonProvider, type ScanMatch } from "../src/wow/providers/addon-provider";
+import { AddonProvider, type ScanMatch, type ScanRecord } from "../src/wow/providers/addon-provider";
+import { readPrevious, rollbackDir } from "../src/wow/addons/RollbackCache";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore, type StateStore } from "../src/wow/storage/StateStore";
 import { NetworkClient } from "../src/wow/net/network";
@@ -27,16 +30,11 @@ import { WowClientType } from "../src/wow/types";
 
 const ROOT = "/tmp/opencode/wowdeck-tests/scan-reconciliation";
 
-/**
- * Matches every folder it is given whose TOC title is in `claims`, by exact
- * name. The matched release lists that folder plus `modules[title]`, like a
- * CurseForge file's modules.
- */
+/** Matches every folder it is given whose TOC title is in `claims`, by exact name. */
 class ClaimingProvider extends AddonProvider {
   constructor(
     public override name: "WowUpHub" | "TukUI",
     private claims: Record<string, string>, // title -> externalId
-    private modules: Record<string, string[]> = {}, // title -> the release's other folders
   ) {
     super();
     this.enabled = true;
@@ -54,7 +52,7 @@ class ClaimingProvider extends AddonProvider {
         externalId,
         channelType: 0,
         version: folder.tocs[0]!.version ?? "",
-        folders: [folder.name, ...(this.modules[title!] ?? [])],
+        folders: [folder.name],
         gameVersion: "",
         downloadUrl: "",
         releaseDate: "",
@@ -212,59 +210,6 @@ describe("scan reconciliation", () => {
     });
   });
 
-  test("a match claims the other folders its release lists (a TOC id only in the main folder)", async () => {
-    // DEVICE 2026-10-21: CurseForge matched Raider.IO by the project id in
-    // RaiderIO.toc only; its 15 RaiderIO_DB_* folders, part of the same
-    // release, were listed as unmanaged.
-    const root = join(ROOT, "_retail_modules");
-    rmSync(root, { recursive: true, force: true });
-    const addons = join(root, "Interface", "AddOns");
-    for (const [name, title] of [["Main", "Main"], ["Main_DB", "Main DB"], ["Main_Git", "Main Git"], ["Other", "Other"]]) {
-      mkdirSync(join(addons, name), { recursive: true });
-      writeFileSync(join(addons, name, `${name}.toc`), `## Title: ${title}\n## Version: 1.0.0\n## Interface: 110005\n`);
-    }
-    mkdirSync(join(addons, "Main_Git", ".git"), { recursive: true });
-    const install: WowInstallation = { ...installation, id: "inst-modules", location: root };
-    const registry = new ProviderRegistry();
-    // Main_Missing is in the release but not on disk; Other is claimed by its own match.
-    registry.register(
-      new ClaimingProvider("WowUpHub", { Main: "main", Other: "other" }, { Main: ["Main_DB", "Main_Git", "Main_Missing", "Other"] }),
-    );
-    const store = createStateStore(join(ROOT, "data-modules"));
-    store.setInstallations([install]);
-    const { service, check } = stackOf(store, registry, "dl-modules");
-
-    const records = await check(install);
-    const main = records.find((r) => r.externalId === "main")!;
-    expect(main.installedFolderList).toEqual(["Main", "Main_DB"]);
-    expect(records.find((r) => r.externalId === "other")!.installedFolderList).toEqual(["Other"]);
-    const listed = await service.listAddons(install);
-    expect(listed.filter((a) => a.providerId === null).map((a) => a.folderName)).toEqual(["Main_Git"]);
-  });
-
-  test("a release never claims a folder another addon's record owns", async () => {
-    const root = join(ROOT, "_retail_owned");
-    rmSync(root, { recursive: true, force: true });
-    const addons = join(root, "Interface", "AddOns");
-    for (const [name, title] of [["Main", "Main"], ["Lib", "Lib"]]) {
-      mkdirSync(join(addons, name), { recursive: true });
-      writeFileSync(join(addons, name, `${name}.toc`), `## Title: ${title}\n## Version: 1.0.0\n## Interface: 110005\n`);
-    }
-    const install: WowInstallation = { ...installation, id: "inst-owned", location: root };
-    const store = createStateStore(join(ROOT, "data-owned"));
-    store.setInstallations([install]);
-    const make = (claims: Record<string, string>, modules: Record<string, string[]> = {}) => {
-      const registry = new ProviderRegistry();
-      registry.register(new ClaimingProvider("WowUpHub", claims, modules));
-      return stackOf(store, registry, "dl-owned");
-    };
-    await make({ Lib: "lib" }).check(install); // Lib's own record
-    // Lib's provider no longer matches it, and Main's release also ships Lib.
-    const records = await make({ Main: "main" }, { Main: ["Lib"] }).check(install);
-    expect(records.find((r) => r.externalId === "main")!.installedFolderList).toEqual(["Main"]);
-    expect(records.find((r) => r.externalId === "lib")!.installedFolderList).toEqual(["Lib"]);
-  });
-
   test("unmanaged folders stay unmanaged across a re-scan (no silent promotion without evidence)", async () => {
     writeFolder("NoEvidenceAddon", "NoEvidenceAddon", "1.0.0");
     const { service, check } = makeService([["WowUpHub", {}]]); // claims nothing
@@ -282,13 +227,10 @@ describe("scan reconciliation", () => {
 
 /**
  * Tells the release on disk from the folder, as a fingerprint does (each
- * TOC version is its own release, `rel-<version>`), while `identifies`
- * holds; otherwise only which addon it is, as a TOC project id does.
- * Its newest release is rel-2.0.0.
+ * TOC version is its own release, `rel-<version>`). Its newest release is
+ * rel-2.0.0.
  */
 class IdentifyingProvider extends AddonProvider {
-  identifies = true;
-
   constructor() {
     super();
     this.name = "WowUpHub";
@@ -303,7 +245,7 @@ class IdentifyingProvider extends AddonProvider {
     const latestFile = release("2.0.0");
     const addon = { name: "OtherTool", author: "", externalId: "other", externalUrl: "", providerName: this.name, files: [latestFile] };
     return new Map(folder ? [[folder.name, {
-      addon, latestFile, ...(this.identifies ? { installedFile: release(folder.tocs[0]!.version ?? "") } : {}),
+      addon, latestFile, installedFile: release(folder.tocs[0]!.version ?? ""),
     }]] : []);
   }
 }
@@ -342,28 +284,6 @@ describe("the release on disk", () => {
     expect(needsUpdate(after!)).toBe(false);
   });
 
-  test("another source's release never replaces the record's (TradeSkillMaster, DEVICE 2026-12-24)", async () => {
-    const install = otherToolInstall();
-    writeOtherTool(install, "1.0.0");
-    const tukui = new ClaimingProvider("TukUI", { OtherTool: "tuk-other" });
-    const identifying = new IdentifyingProvider();
-    identifying.enabled = false;
-    const registry = new ProviderRegistry();
-    registry.register(tukui);
-    registry.register(identifying);
-    const store = createStateStore(join(ROOT, `data-${install.id}-other-source`));
-    store.setInstallations([install]);
-    const { check } = stackOf(store, registry, "dl-other-tool");
-    const [before] = await check(install);
-    expect(before).toMatchObject({ providerName: "TukUI", installedExternalReleaseId: "tuk-other" });
-
-    // TukUI can't scan now; the other source identifies the same folder.
-    tukui.enabled = false;
-    identifying.enabled = true;
-    const [after] = await check(install);
-    expect(after).toMatchObject({ id: before!.id, providerName: "TukUI", installedExternalReleaseId: "tuk-other" });
-  });
-
   test("an addon the player ignores keeps its record, whatever its files say", async () => {
     const install = otherToolInstall();
     writeOtherTool(install, "1.0.0");
@@ -378,19 +298,6 @@ describe("the release on disk", () => {
     writeOtherTool(install, "2.0.0");
     const [after] = await check(install);
     expect(after).toMatchObject({ id: before!.id, isIgnored: true, installedExternalReleaseId: "rel-1.0.0", installedVersion: "1.0.0" });
-  });
-
-  test("a scan that only knows the addon keeps the release the record knew", async () => {
-    const install = otherToolInstall();
-    writeOtherTool(install, "1.0.0");
-    const provider = new IdentifyingProvider();
-    const { check } = stackFor(install, provider);
-    await check(install);
-
-    provider.identifies = false;
-    writeOtherTool(install, "1.5.0");
-    const [after] = await check(install);
-    expect(after).toMatchObject({ installedExternalReleaseId: "rel-1.0.0", installedVersion: "1.5.0" });
   });
 });
 
@@ -435,5 +342,78 @@ describe("folder fingerprints", () => {
     await service.scanInstallation(install);
     // Without its key CurseForge can't scan, so nothing is hashed for it.
     expect(other.seen).toEqual([["curseforge"], []]);
+  });
+});
+
+describe("the releases on disk decide which records own a folder (#500)", () => {
+  /**
+   * Fingerprints by WowUp's kind. Each folder holds another addon's release
+   * than its record's (`onDisk`: folder -> addon); the provider reports the
+   * records' addons it is given too, their releases with other files.
+   */
+  class ReleasesProvider extends AddonProvider {
+    override readonly scanFingerprint = "wowup";
+    constructor(private onDisk: Record<string, string>) {
+      super();
+      this.name = "WowUpHub";
+      this.enabled = true;
+    }
+
+    override async scan(_i: WowInstallation, folders: AddonFolder[], records: readonly ScanRecord[] = []): Promise<Map<string, ScanMatch>> {
+      const release = (id: string, folder: string, fingerprint: string) => ({
+        externalId: `${id}-rel`, channelType: 0, version: "1.0", folders: [folder], folderFingerprints: { [folder]: fingerprint },
+        gameVersion: "", downloadUrl: "", releaseDate: "",
+      });
+      const match = (id: string, file: ReturnType<typeof release>, installed: boolean): ScanMatch => ({
+        addon: { name: id, author: "", externalId: id, externalUrl: "", providerName: this.name, files: [file] },
+        latestFile: file,
+        ...(installed ? { installedFile: file } : {}),
+      });
+      return new Map(folders.flatMap((folder): [string, ScanMatch][] => {
+        const id = this.onDisk[folder.name];
+        if (!id) {
+          return [];
+        }
+        const candidates = records.filter((r) => r.folders.includes(folder.name) && r.externalId !== id)
+          .map((r) => match(r.externalId, release(r.externalId, folder.name, "other files"), false));
+        return [[folder.name, { ...match(id, release(id, folder.name, folder.scanResults!.wowup!.fingerprint), true), candidates }]];
+      }));
+    }
+  }
+
+  test("a scan moves a record to the addon on disk and deletes one whose folders another record owns, dropping their kept copies", async () => {
+    const root = join(ROOT, "_retail_moves");
+    rmSync(root, { recursive: true, force: true });
+    const install: WowInstallation = { ...installation, id: "inst-moves", location: root };
+    for (const name of ["Replaced", "Taken"]) {
+      mkdirSync(join(root, "Interface", "AddOns", name), { recursive: true });
+      writeFileSync(join(root, "Interface", "AddOns", name, `${name}.toc`), `## Interface: 110005\n## Version: 1.0\n${name}.lua\n`);
+      writeFileSync(join(root, "Interface", "AddOns", name, `${name}.lua`), `-- ${name}\n`);
+    }
+    const registry = new ProviderRegistry();
+    registry.register(new ReleasesProvider({ Replaced: "B", Taken: "D" }));
+    const store = createStateStore(join(ROOT, "data-moves"));
+    store.setInstallations([install]);
+    const base = { installationId: install.id, channelType: 0, isIgnored: false, isLoadOnDemand: false, providerName: "WowUpHub" };
+    store.addons.createMany([
+      { ...base, id: "moves", name: "A", externalId: "A", installedFolderList: ["Replaced"], installedFolders: "Replaced", rollbackVersion: "0.9" },
+      { ...base, id: "goes", name: "C", externalId: "C", installedFolderList: ["Taken"], installedFolders: "Taken", rollbackVersion: "0.9" },
+      { ...base, id: "owner", name: "D", externalId: "D", installedFolderList: ["Taken"], installedFolders: "Taken" },
+    ]);
+    for (const id of ["moves", "goes"]) {
+      mkdirSync(join(rollbackDir(install, id), "Kept"), { recursive: true });
+      writeFileSync(join(rollbackDir(install, id), "meta.json"), JSON.stringify({ version: "0.9", releaseId: null, folders: ["Kept"], savedAt: 0 }));
+    }
+    const { service } = stackOf(store, registry, "dl-moves");
+
+    await service.scanInstallation(install);
+
+    const records = service.addonsFor(install.id);
+    expect(records.map((r) => [r.id, r.externalId, r.installedExternalReleaseId, r.rollbackVersion])).toEqual([
+      ["moves", "B", "B-rel", undefined],
+      ["owner", "D", "D-rel", undefined],
+    ]);
+    expect(await readPrevious(install, "moves")).toBeNull();
+    expect(await readPrevious(install, "goes")).toBeNull();
   });
 });

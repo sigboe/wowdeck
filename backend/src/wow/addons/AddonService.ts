@@ -12,10 +12,9 @@ import type { Addon, AddonOperation, InstallationRecoveryStatus, OperationResult
 import type { ArchiveMatch, ArchivePreview, RecoveryRetryResult, RecoveryVerifyResult } from "../../api/contracts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AddonFolder, AddonSearchResult, AddonSearchResultFile, WowAddon, WowInstallation } from "../models";
+import type { AddonFolder, AddonSearchResult, AddonSearchResultFile, WowInstallation } from "../models";
 import { newAddonRecord } from "../models";
 import { AddonChannelType, AddonDependencyType, type AddonProviderType } from "../types";
-import type { Toc } from "../toc/toc";
 import type { AddonProvider, ScanMatch } from "../providers/addon-provider";
 import type { SourceRequest } from "../catalogue/Catalogue";
 import { InstallError, InstallationUnavailableError, NotFoundError, ProviderError, RecoveryRequiredError, ValidationError } from "../errors";
@@ -45,8 +44,8 @@ import { conflictMessage, installsByArchive, type ArchiveTarget } from "./archiv
 import { getTocForGameType2 } from "../utils/toc";
 import { addonView, unmanagedFolders, type AddonView } from "./AddonView";
 import { PROVIDER_ID, providerDisplayName } from "../../api/providers";
-import { folderOwner, isDeveloperAddon, takesOverRecord } from "./folderOwnership";
-import { retainsFolder } from "../tsm/TradeSkillMasterFolders";
+import { folderOwner, isDeveloperAddon } from "./folderOwnership";
+import { ownershipChanges } from "./recordOwnership";
 import { needsUpdate, updateStatus } from "./addonStatus";
 import { traceSourceCall } from "./sourceCall";
 import { asCheckRequests, CHECK_REQUEST_TIMEOUT_MS } from "../net/checkRequests";
@@ -191,42 +190,6 @@ const SCAN_ORDER: readonly AddonProviderType[] = [
   PROVIDER_ID.WowInterface,
 ];
 
-/** A new record for an unmanaged addon a provider matched (folders: its matched folders). */
-export function scannedAddonRecord(
-  match: ScanMatch,
-  installation: WowInstallation,
-  folders: AddonFolder[],
-  toc: Toc | undefined,
-): WowAddon {
-  const { addon, latestFile, installedFile } = match;
-  const folderNames = folders.map((f) => f.name);
-  return newAddonRecord({
-    channelType: AddonChannelType.Stable,
-    installationId: installation.id,
-    providerName: addon.providerName,
-    externalId: addon.externalId,
-    externalUrl: addon.externalUrl,
-    name: addon.name,
-    author: addon.author,
-    thumbnailUrl: addon.thumbnailUrl,
-    summary: addon.summary,
-    downloadCount: addon.downloadCount,
-    gameVersion: toc?.interface.join(", "),
-    installedAt: folders[0]?.fileStats?.birthtimeMs,
-    installedFolderList: folderNames,
-    installedFolders: folderNames.join(", "),
-    installedVersion: toc?.version ?? installedFile?.version ?? "",
-    installedExternalReleaseId: installedFile?.externalId,
-    downloadUrl: latestFile.downloadUrl,
-    latestVersion: latestFile.version,
-    externalLatestReleaseId: latestFile.externalId,
-    dependencies: latestFile.dependencies ?? [],
-    releasedAt: latestFile.releaseDate ? new Date(latestFile.releaseDate).getTime() : undefined,
-    updatedAt: Date.now(),
-    ...(match.library ? { isDependency: true } : {}),
-  });
-}
-
 export class AddonService {
   /**
    * Called once per committed folder operation (an install of any intent,
@@ -311,8 +274,12 @@ export class AddonService {
           !isDeveloperAddon(f, owned) &&
           !folderOwner(f.name, provider.name, available) &&
           !records.forInstallation(installation.id).some((r) => r.isIgnored && recordFolders(r).includes(f.name)));
+        // The provider's records, so it can report their releases too (ScanMatch.candidates).
+        const providerRecords = records.forInstallation(installation.id)
+          .filter((r) => r.providerName === provider.name && !r.isIgnored && r.externalId)
+          .map((r) => ({ externalId: r.externalId!, installedExternalReleaseId: r.installedExternalReleaseId, folders: recordFolders(r) }));
         try {
-          const found = await asCheckRequests(this.checkRequestTimeoutMs, () => provider.scan(installation, unmatched));
+          const found = await asCheckRequests(this.checkRequestTimeoutMs, () => provider.scan(installation, unmatched, providerRecords));
           for (const [folderName, match] of found) {
             if (!matches.has(folderName)) {
               matches.set(folderName, match);
@@ -324,126 +291,35 @@ export class AddonService {
         }
       }
 
-      this.#reconcileRecords(records, installation, folders, matches);
+      await this.#reconcileRecords(records, installation, folders, matches);
       return this.addonsFor(installation.id);
     });
   }
 
-  /** Merge provider matches into persisted records. */
-  #reconcileRecords(
+  /**
+   * Write the record changes the scan's matches make (recordOwnership.ts).
+   * The records go first; a kept previous version that holds another
+   * addon's files is dropped after.
+   */
+  async #reconcileRecords(
     records: AddonRecords,
     installation: WowInstallation,
     folders: AddonFolder[],
     matches: Map<string, ScanMatch>,
-  ): void {
-    const installed = records.forInstallation(installation.id);
-    // Two groups can land on the same record (folder overlap): each sees the
-    // other's changes, and all of them are written once at the end.
-    const pending = new Map<string, AddonPatch>();
-    const current = (record: AddonRecord): AddonRecord => ({ ...record, ...pending.get(record.id) });
-    const change = (id: string, patch: AddonPatch) => pending.set(id, { ...pending.get(id), ...patch });
-    const created: WowAddon[] = [];
-
-    // group matched folders by provider+externalId
-    const groups = new Map<string, { folders: AddonFolder[]; match: ScanMatch }>();
-    for (const folder of folders) {
-      const match = matches.get(folder.name);
-      if (!match) {
-        continue;
-      }
-      const key = `${match.addon.providerName}:${match.addon.externalId}`;
-      const group = groups.get(key);
-      if (group) {
-        group.folders.push(folder);
-      } else {
-        groups.set(key, { folders: [folder], match });
-      }
+  ): Promise<void> {
+    const { patches, create, remove, dropPrevious: staleCopies } = ownershipChanges({
+      installation,
+      folders,
+      records: records.forInstallation(installation.id),
+      matches,
+      sources: this.registry.all(),
+    });
+    records.patchMany(patches);
+    records.createMany(create);
+    records.removeMany(remove);
+    for (const id of staleCopies) {
+      await dropPrevious(installation, id);
     }
-    // A provider may match only the folder carrying its id (a TOC project id
-    // sits in the main folder alone), while the release installs more: claim
-    // the other folders it lists that are on disk and matched by no one else
-    // (DEVICE 2026-10-21: Raider.IO's 15 RaiderIO_DB_* folders were listed as
-    // unmanaged). Ignored folders (git checkouts, Raider.IO client) and
-    // folders another addon's record owns stay out.
-    const folderByName = new Map(folders.map((f) => [f.name, f]));
-    const claimed = new Set(matches.keys());
-    for (const [key, group] of groups) {
-      const release = group.match.installedFile ?? group.match.latestFile;
-      for (const name of release.folders) {
-        const folder = folderByName.get(name);
-        const ownedByOther = installed.some(
-          (r) => `${r.providerName}:${r.externalId}` !== key && r.installedFolderList?.includes(name),
-        );
-        if (folder && !claimed.has(name) && !ownedByOther && folder.ignoreReason === undefined) {
-          claimed.add(name);
-          group.folders.push(folder);
-        }
-      }
-    }
-
-    for (const [key, { folders: groupFolders, match }] of groups) {
-      const folderNames = groupFolders.map((f) => f.name);
-      const found =
-        installed.find((r) => `${r.providerName}:${r.externalId}` === key) ??
-        installed.find((r) => current(r).installedFolderList?.some((f) => folderNames.includes(f)));
-
-      const toc = this.#pickToc(installation, groupFolders);
-
-      if (found) {
-        const existing = current(found);
-        const retainedFolders = (existing.installedFolderList ?? []).filter((name) => retainsFolder(match, name, matches));
-        const installedFolderList = [...new Set([...folderNames, ...retainedFolders])];
-        const takesOver = takesOverRecord(match, existing.providerName, this.registry.all());
-        change(existing.id, {
-          ...(takesOver
-            ? { providerName: match.addon.providerName, externalId: match.addon.externalId,
-                installedExternalReleaseId: undefined, downloadUrl: match.latestFile.downloadUrl,
-                latestVersion: match.latestFile.version, externalLatestReleaseId: match.latestFile.externalId,
-                dependencies: match.latestFile.dependencies ?? [], installedArchiveHash: undefined }
-            : {}),
-          // The files say which release is on disk: that replaces what
-          // the record knew, as when another tool updated the folders.
-          // Only the record's own source's: another source's release id
-          // means nothing to it (TradeSkillMaster's folder is a
-          // CurseForge release too).
-          ...(match.installedFile && (takesOver || match.addon.providerName === existing.providerName)
-            ? { installedExternalReleaseId: match.installedFile.externalId }
-            : {}),
-          installedFolderList,
-          installedFolders: installedFolderList.join(", "),
-          installedVersion: this.registry.get(match.addon.providerName)?.normalizeVersion?.(toc?.version ?? existing.installedVersion ?? "") ?? toc?.version ?? existing.installedVersion,
-          name: match.addon.name || existing.name,
-          author: match.addon.author ?? existing.author,
-          thumbnailUrl: match.addon.thumbnailUrl ?? existing.thumbnailUrl,
-          externalUrl: match.addon.externalUrl ?? existing.externalUrl,
-          updatedAt: Date.now(),
-        });
-      } else {
-        const record = scannedAddonRecord(match, installation, groupFolders, toc);
-        record.installedVersion = this.registry.get(match.addon.providerName)?.normalizeVersion?.(record.installedVersion ?? "") ?? record.installedVersion;
-        created.push(record);
-      }
-    }
-
-    const present = new Set(folders.map((f) => f.name));
-    for (const record of installed) {
-      const patch = folderStatePatch(current(record), present);
-      if (patch) {
-        change(record.id, patch);
-      }
-    }
-    records.patchMany([...pending].map(([id, patch]) => ({ id, patch })));
-    records.createMany(created);
-  }
-
-  #pickToc(installation: WowInstallation, folders: AddonFolder[]) {
-    for (const folder of folders) {
-      const toc = getTocForGameType2(folder, installation.clientType);
-      if (toc) {
-        return toc;
-      }
-    }
-    return undefined;
   }
 
   // ---- listing ----
@@ -1551,15 +1427,16 @@ export class AddonService {
       : undefined;
     const operationId = this.#nextOperationId();
     let cleanupWarning: string | undefined;
+    let removedFolders: string[] = [];
     try {
-      ({ cleanupWarning } = await this.#remover.remove(records, installation, { record: addon }));
+      ({ cleanupWarning, folders: removedFolders } = await this.#remover.remove(records, installation, { record: addon }));
     } catch (err) {
       if (err instanceof NotFoundError) {
         throw err;
       }
       return this.#fail(operationId, addonId, err);
     }
-    this.#foldersChanged(installation.id, recordFolders(addon));
+    this.#foldersChanged(installation.id, removedFolders);
     await dropPrevious(installation, addonId);
     const followUps = needs ? await this.#removeLeftUnneeded(records, installation, needs, addonId) : [];
     const removedIds = [addonId, ...followUps.flatMap((f) => (f.status === "removed" && f.addonId ? [f.addonId] : []))];
@@ -1606,15 +1483,16 @@ export class AddonService {
   async #removeLibrary(records: AddonRecords, installation: WowInstallation, library: AddonRecord): Promise<OperationResult> {
     const operationId = this.#nextOperationId();
     let cleanupWarning: string | undefined;
+    let removedFolders: string[] = [];
     try {
       // Refused by the transaction once an earlier library left the installation recovery required.
-      ({ cleanupWarning } = await this.#remover.remove(records, installation, { record: library }));
+      ({ cleanupWarning, folders: removedFolders } = await this.#remover.remove(records, installation, { record: library }));
     } catch (err) {
       console.error(`[addons] library ${library.id} not removed: ${err instanceof Error ? err.message : String(err)}`);
       return failedOperation(operationId, library.id, err);
     }
     // Committed: its kept previous version goes as with any removal.
-    this.#foldersChanged(installation.id, recordFolders(library));
+    this.#foldersChanged(installation.id, removedFolders);
     await dropPrevious(installation, library.id);
     return { operationId, addonId: library.id, status: "removed", error: null, ...(cleanupWarning && { cleanupWarning }) };
   }

@@ -4,11 +4,12 @@
  * usable, as TradeSkillMaster does for its two and ForeverWowCraft for its
  * scanner and Plans folders. A developer's copy of an owned folder is left
  * alone by every source, the owner included. A scan match of an owning
- * source takes the folder's record over from another source. The addon
- * service asks at its own checks; this only decides.
+ * source takes the folder's record over from another source
+ * (recordOwnership.ts). The addon service asks at its own checks; this only
+ * decides.
  */
 import type { AddonFolder } from "../models";
-import type { AddonProvider, ScanMatch } from "../providers/addon-provider";
+import type { AddonProvider } from "../providers/addon-provider";
 
 /**
  * The usable source that keeps `providerId` off this folder: the first one
@@ -42,17 +43,3 @@ export function isDeveloperAddon(folder: AddonFolder, ownedFolders: readonly str
   return ownedFolders.includes(folder.name) && isDeveloperCopy(folder);
 }
 
-/**
- * Whether an incoming scan match takes a record over from another source:
- * a match of a source that owns folders, replacing a record that isn't its
- * own. The record keeps its ID and the user's choices; its source, release
- * and archive identity become the match's.
- */
-export function takesOverRecord(
-  incoming: ScanMatch,
-  recordProvider: string | undefined,
-  providers: readonly Pick<AddonProvider, "name" | "ownedFolders">[],
-): boolean {
-  const name = incoming.addon.providerName;
-  return name !== recordProvider && providers.some((p) => p.name === name && p.ownedFolders.length > 0);
-}
