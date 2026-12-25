@@ -1,0 +1,262 @@
+{
+  "recordedAt": "2026-12-25",
+  "request": {
+    "method": "POST",
+    "url": "https://api.curseforge.com/v1/mods/files",
+    "body": {
+      "fileIds": [
+        10536021,
+        10547324,
+        9935216,
+        8618485
+      ]
+    }
+  },
+  "response": {
+    "data": [
+      {
+        "id": 10536021,
+        "gameId": 1,
+        "modId": 1734020,
+        "isAvailable": true,
+        "displayName": "Lore Forever Ukrainian 1.42.0.1",
+        "fileName": "LoreForever_Lang_ukUA-1.42.0.1.zip",
+        "releaseType": 1,
+        "fileStatus": 4,
+        "hashes": [
+          {
+            "value": "bc55dc44e97066adcd282a1750bdb8ad08e3aaad",
+            "algo": 1
+          },
+          {
+            "value": "8dd0629f69fa9ec801f298f158b50496",
+            "algo": 2
+          }
+        ],
+        "fileDate": "2026-12-22T22:07:11.7Z",
+        "fileLength": 10141534,
+        "downloadCount": 1108,
+        "fileSizeOnDisk": 35171019,
+        "downloadUrl": "https://edge.forgecdn.net/files/10536/21/LoreForever_Lang_ukUA-1.42.0.1.zip",
+        "gameVersions": [
+          "1.60.1"
+        ],
+        "sortableGameVersions": [
+          {
+            "gameVersionName": "1.60.1",
+            "gameVersionPadded": "0000000001.0000000060.0000000001",
+            "gameVersion": "1.60.1",
+            "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+            "gameVersionTypeId": 88568
+          }
+        ],
+        "dependencies": [
+          {
+            "modId": 1715510,
+            "relationType": 3
+          }
+        ],
+        "alternateFileId": 0,
+        "isServerPack": false,
+        "fileFingerprint": 0,
+        "modules": [
+          {
+            "name": "LoreForever_Lang_ukUA",
+            "fingerprint": 2819136911
+          }
+        ]
+      },
+      {
+        "id": 10547324,
+        "gameId": 1,
+        "modId": 1736067,
+        "isAvailable": true,
+        "displayName": "Lore Forever Ukrainian narration 1.42.0.2",
+        "fileName": "LoreForever_Voice_Default_ukUA-1.42.0.2.zip",
+        "releaseType": 1,
+        "fileStatus": 4,
+        "hashes": [
+          {
+            "value": "6443a546c85b8a622558e8674f45868520f179ee",
+            "algo": 1
+          },
+          {
+            "value": "54861bddcc8513643c47c52c81ef944e",
+            "algo": 2
+          }
+        ],
+        "fileDate": "2026-12-23T10:39:44.16Z",
+        "fileLength": 322886010,
+        "downloadCount": 956,
+        "fileSizeOnDisk": 356733642,
+        "downloadUrl": "https://edge.forgecdn.net/files/10547/324/LoreForever_Voice_Default_ukUA-1.42.0.2.zip",
+        "gameVersions": [
+          "1.60.1"
+        ],
+        "sortableGameVersions": [
+          {
+            "gameVersionName": "1.60.1",
+            "gameVersionPadded": "0000000001.0000000060.0000000001",
+            "gameVersion": "1.60.1",
+            "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+            "gameVersionTypeId": 88568
+          }
+        ],
+        "dependencies": [
+          {
+            "modId": 1715510,
+            "relationType": 3
+          },
+          {
+            "modId": 1734020,
+            "relationType": 3
+          }
+        ],
+        "alternateFileId": 0,
+        "isServerPack": false,
+        "fileFingerprint": 0,
+        "modules": [
+          {
+            "name": "LoreForever_Voice_Default_ukUA",
+            "fingerprint": 2486501717
+          },
+          {
+            "name": "LoreForever_Lang_ukUA",
+            "fingerprint": 2819136911
+          }
+        ]
+      },
+      {
+        "id": 9935216,
+        "gameId": 1,
+        "modId": 1803991,
+        "isAvailable": true,
+        "displayName": "ZBartender-2.7.1",
+        "fileName": "ZBartender-2.7.1.zip",
+        "releaseType": 1,
+        "fileStatus": 4,
+        "hashes": [
+          {
+            "value": "66e49ca64eab10667559707b78cbc0d56ee8f7c4",
+            "algo": 1
+          },
+          {
+            "value": "829c7ffd8132b72071d5e10c9f5f12e9",
+            "algo": 2
+          }
+        ],
+        "fileDate": "2026-11-30T18:53:44.887Z",
+        "fileLength": 211569,
+        "downloadCount": 4,
+        "fileSizeOnDisk": 755555,
+        "downloadUrl": null,
+        "gameVersions": [
+          "12.1.7"
+        ],
+        "sortableGameVersions": [
+          {
+            "gameVersionName": "12.1.7",
+            "gameVersionPadded": "0000000012.0000000001.0000000007",
+            "gameVersion": "12.1.7",
+            "gameVersionReleaseDate": "2026-10-16T00:00:00Z",
+            "gameVersionTypeId": 517
+          }
+        ],
+        "dependencies": [],
+        "alternateFileId": 0,
+        "isServerPack": false,
+        "fileFingerprint": 0,
+        "modules": [
+          {
+            "name": "ZBartender",
+            "fingerprint": 2409996912
+          }
+        ]
+      },
+      {
+        "id": 8618485,
+        "gameId": 1,
+        "modId": 1644885,
+        "isAvailable": true,
+        "displayName": "AtlasLootClassic-3.2.0-wgs2.zip",
+        "fileName": "AtlasLootClassic-3.2.0-wgs2.zip",
+        "releaseType": 1,
+        "fileStatus": 4,
+        "hashes": [
+          {
+            "value": "a344a0acb665f7f8244505d4ed5433c864667bbb",
+            "algo": 1
+          },
+          {
+            "value": "6f9f205135caed9e192934238e896614",
+            "algo": 2
+          }
+        ],
+        "fileDate": "2026-08-10T18:47:42.003Z",
+        "fileLength": 1225639,
+        "downloadCount": 18,
+        "fileSizeOnDisk": 4701768,
+        "downloadUrl": null,
+        "gameVersions": [
+          "1.15.9"
+        ],
+        "sortableGameVersions": [
+          {
+            "gameVersionName": "1.15.9",
+            "gameVersionPadded": "0000000001.0000000015.0000000009",
+            "gameVersion": "1.15.9",
+            "gameVersionReleaseDate": "2026-07-10T00:00:00Z",
+            "gameVersionTypeId": 67408
+          }
+        ],
+        "dependencies": [
+          {
+            "modId": 15552,
+            "relationType": 1
+          },
+          {
+            "modId": 14320,
+            "relationType": 1
+          }
+        ],
+        "alternateFileId": 0,
+        "isServerPack": false,
+        "fileFingerprint": 0,
+        "modules": [
+          {
+            "name": "AtlasLootClassic",
+            "fingerprint": 1699985680
+          },
+          {
+            "name": "AtlasLootClassic_Data",
+            "fingerprint": 1276617486
+          },
+          {
+            "name": "AtlasLootClassic_DungeonsAndRaids",
+            "fingerprint": 587266452
+          },
+          {
+            "name": "AtlasLootClassic_Crafting",
+            "fingerprint": 3193328560
+          },
+          {
+            "name": "AtlasLootClassic_Factions",
+            "fingerprint": 1729508335
+          },
+          {
+            "name": "AtlasLootClassic_PvP",
+            "fingerprint": 4192180503
+          },
+          {
+            "name": "AtlasLootClassic_Collections",
+            "fingerprint": 1371380321
+          },
+          {
+            "name": "AtlasLootClassic_Options",
+            "fingerprint": 2308101256
+          }
+        ]
+      }
+    ]
+  }
+}

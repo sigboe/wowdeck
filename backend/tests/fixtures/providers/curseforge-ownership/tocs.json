@@ -1,0 +1,145 @@
+{
+  "recordedAt": "2026-12-25",
+  "source": "Each release's main TOC per folder, read from its zip: the headers the scan reads. A folder's fingerprint is its module's in the release.",
+  "releases": {
+    "10536021": {
+      "LoreForever_Lang_ukUA": {
+        "interface": "16001",
+        "version": "1.42.0.1",
+        "loadOnDemand": "1",
+        "curseProjectId": "1734020"
+      }
+    },
+    "10547324": {
+      "LoreForever_Voice_Default_ukUA": {
+        "interface": "16001",
+        "version": "1.42.0.2",
+        "loadOnDemand": "1"
+      },
+      "LoreForever_Lang_ukUA": {
+        "interface": "16001",
+        "version": "1.42.0.1",
+        "loadOnDemand": "1",
+        "curseProjectId": "1734020"
+      }
+    },
+    "10585649": {
+      "LoreForever_Lang_ukUA": {
+        "interface": "16001",
+        "version": "1.43.0.1",
+        "loadOnDemand": "1",
+        "curseProjectId": "1734020"
+      }
+    },
+    "10586383": {
+      "LoreForever_Voice_Default_ukUA": {
+        "interface": "16001",
+        "version": "1.43.0.2",
+        "loadOnDemand": "1"
+      },
+      "LoreForever_Lang_ukUA": {
+        "interface": "16001",
+        "version": "1.43.0.1",
+        "loadOnDemand": "1",
+        "curseProjectId": "1734020"
+      }
+    },
+    "9935216": {
+      "ZBartender": {
+        "interface": "120000, 120001, 120105",
+        "version": "2.7.1"
+      }
+    },
+    "9960866": {
+      "ZBartender": {
+        "interface": "16001",
+        "version": "2.9.4-forever.1"
+      }
+    },
+    "8618485": {
+      "AtlasLootClassic_Data": {
+        "interface": "11509, 11508, 20504, 30403",
+        "version": "v3.2.0-wgs2",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic_DungeonsAndRaids": {
+        "interface": "11509, 11508, 20504, 30403",
+        "version": "v3.2.0-wgs2",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic_Crafting": {
+        "interface": "11509, 11508, 20504, 30403",
+        "version": "v3.2.0-wgs2",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic_Factions": {
+        "interface": "11509, 11508, 20504, 30403",
+        "version": "v3.2.0-wgs2",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic_PvP": {
+        "interface": "11509, 11508, 20504, 30403",
+        "version": "v3.2.0-wgs2",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic_Collections": {
+        "interface": "11509, 11508, 20504, 30403",
+        "version": "v3.2.0-wgs2",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic_Options": {
+        "interface": "11509, 11508, 20504, 30403",
+        "version": "v3.2.0-wgs2",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic": {
+        "interface": "11509, 11508, 20504, 30403",
+        "version": "v3.2.0-wgs2",
+        "loadOnDemand": "0",
+        "curseProjectId": "326516"
+      }
+    },
+    "9014455": {
+      "AtlasLootClassic_Data": {
+        "interface": "16001",
+        "version": "1.0.53",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic_DungeonsAndRaids": {
+        "interface": "16001",
+        "version": "1.0.53",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic_Crafting": {
+        "interface": "16001",
+        "version": "1.0.53",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic_Factions": {
+        "interface": "16001",
+        "version": "1.0.53",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic_PvP": {
+        "interface": "16001",
+        "version": "1.0.53",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic_Collections": {
+        "interface": "16001",
+        "version": "1.0.53",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic_Options": {
+        "interface": "16001",
+        "version": "1.0.53",
+        "loadOnDemand": "1"
+      },
+      "AtlasLootClassic": {
+        "interface": "16001",
+        "version": "1.0.53",
+        "loadOnDemand": "0"
+      }
+    }
+  }
+}

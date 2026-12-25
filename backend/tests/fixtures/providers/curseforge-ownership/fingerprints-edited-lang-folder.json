@@ -1,0 +1,25 @@
+{
+  "recordedAt": "2026-12-25",
+  "request": {
+    "method": "POST",
+    "url": "https://api.curseforge.com/v1/fingerprints/1",
+    "body": {
+      "fingerprints": [
+        2819136912
+      ]
+    }
+  },
+  "response": {
+    "data": {
+      "isCacheBuilt": true,
+      "exactMatches": [],
+      "exactFingerprints": [],
+      "partialMatches": [],
+      "partialMatchFingerprints": {},
+      "installedFingerprints": [
+        2819136912
+      ],
+      "unmatchedFingerprints": null
+    }
+  }
+}

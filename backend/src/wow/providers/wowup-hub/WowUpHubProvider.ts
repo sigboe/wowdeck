@@ -11,7 +11,9 @@
  *     shows both as one list), each kept for a few minutes to page in
  *   - lodash/uuid replaced with native equivalents
  *   - scan() consumes AddonFolder.scanResults.wowup fingerprints and
- *     returns matches; AddonService builds the records
+ *     returns matches, every release with a folder's fingerprint and the
+ *     records' addons among them (upstream keeps the first match);
+ *     recordOwnership.ts builds the records
  * See docs/wowup-provenance.md.
  */
 
@@ -26,6 +28,7 @@ import {
   type DiscoverPage,
   type GetAllResult,
   type ScanMatch,
+  type ScanRecord,
 } from "../addon-provider";
 import type {
   GetAddonsByFingerprintResponse,
@@ -60,7 +63,18 @@ export class WowUpHubProvider extends AddonProvider {
     super();
   }
 
-  public override async scan(installation: WowInstallation, addonFolders: AddonFolder[]): Promise<Map<string, ScanMatch>> {
+  /**
+   * Every release whose fingerprint is a folder's is reported for it, the
+   * one for this game type first, with the addons of this provider's
+   * records that list the folder and that the answer leaves out (their
+   * latest releases, one batch request). The scan's record ownership
+   * grades them all against the disk (#500).
+   */
+  public override async scan(
+    installation: WowInstallation,
+    addonFolders: AddonFolder[],
+    records: readonly ScanRecord[] = [],
+  ): Promise<Map<string, ScanMatch>> {
     const gameType = getWowGameType(installation.clientType);
     const matches = new Map<string, ScanMatch>();
 
@@ -75,6 +89,10 @@ export class WowUpHubProvider extends AddonProvider {
     }
 
     const response = await this.getAddonsByFingerprints(fingerprints);
+    const answered = new Set((response?.exactMatches ?? []).map((m) => String(m.id)));
+    const scanned = new Set(foldersWithFingerprints.map((f) => f.name));
+    const missing = [...new Set(records.filter((r) => !answered.has(r.externalId) && r.folders.some((f) => scanned.has(f))).map((r) => r.externalId))];
+    const recorded = await this.recordedAddons(installation, missing);
 
     for (const addonFolder of foldersWithFingerprints) {
       const fingerprint = addonFolder.scanResults!.wowup!.fingerprint;
@@ -94,12 +112,27 @@ export class WowUpHubProvider extends AddonProvider {
 
       const match = clientMatch && this.scanMatch(clientMatch, gameType);
       if (match) {
-        matches.set(addonFolder.name, match);
+        const candidates = [
+          ...fingerprintMatches.filter((m) => m !== clientMatch).flatMap((m) => this.scanMatch(m, gameType) ?? []),
+          ...recorded
+            .filter((sr) => records.some((r) => r.externalId === sr.externalId && r.folders.includes(addonFolder.name)))
+            .flatMap((addon) => (addon.files?.[0] ? [{ addon, latestFile: addon.files[0] }] : [])),
+        ].filter((c) => c.addon.externalId !== match.addon.externalId);
+        matches.set(addonFolder.name, candidates.length ? { ...match, candidates } : match);
       } else if (clientMatch) {
         console.error(`[Hub] matched release of ${addonFolder.name} has no usable version data`);
       }
     }
     return matches;
+  }
+
+  /**
+   * The records' addons, to grade their latest releases. A failed request
+   * fails the scan: without them a record's addon can't be graded, and the
+   * scan would write another addon's release into it.
+   */
+  private async recordedAddons(installation: WowInstallation, addonIds: string[]): Promise<AddonSearchResult[]> {
+    return addonIds.length ? (await this.getAll(installation, addonIds)).searchResults : [];
   }
 
   public override async getAll(installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
@@ -239,6 +272,9 @@ export class WowUpHubProvider extends AddonProvider {
       channelType: this.getAddonReleaseChannel(release),
       downloadUrl: release.download_url,
       folders: (release.addonFolders ?? []).map((af) => af.folder_name),
+      ...(release.addonFolders?.length
+        ? { folderFingerprints: Object.fromEntries(release.addonFolders.map((af) => [af.folder_name, af.fingerprint])) }
+        : {}),
       gameVersion: getGameVersion(matchingVersion?.interface),
       releaseDate: release.published_at,
       version: matchingVersion?.version || release.tag_name || "",

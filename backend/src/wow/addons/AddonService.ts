@@ -274,8 +274,12 @@ export class AddonService {
           !isDeveloperAddon(f, owned) &&
           !folderOwner(f.name, provider.name, available) &&
           !records.forInstallation(installation.id).some((r) => r.isIgnored && recordFolders(r).includes(f.name)));
+        // The provider's records, so it can report their releases too (ScanMatch.candidates).
+        const providerRecords = records.forInstallation(installation.id)
+          .filter((r) => r.providerName === provider.name && !r.isIgnored && r.externalId)
+          .map((r) => ({ externalId: r.externalId!, installedExternalReleaseId: r.installedExternalReleaseId, folders: recordFolders(r) }));
         try {
-          const found = await asCheckRequests(this.checkRequestTimeoutMs, () => provider.scan(installation, unmatched));
+          const found = await asCheckRequests(this.checkRequestTimeoutMs, () => provider.scan(installation, unmatched, providerRecords));
           for (const [folderName, match] of found) {
             if (!matches.has(folderName)) {
               matches.set(folderName, match);
@@ -287,19 +291,23 @@ export class AddonService {
         }
       }
 
-      this.#reconcileRecords(records, installation, folders, matches);
+      await this.#reconcileRecords(records, installation, folders, matches);
       return this.addonsFor(installation.id);
     });
   }
 
-  /** Write the record changes the scan's matches make (recordOwnership.ts). */
-  #reconcileRecords(
+  /**
+   * Write the record changes the scan's matches make (recordOwnership.ts).
+   * The records go first; a kept previous version that holds another
+   * addon's files is dropped after.
+   */
+  async #reconcileRecords(
     records: AddonRecords,
     installation: WowInstallation,
     folders: AddonFolder[],
     matches: Map<string, ScanMatch>,
-  ): void {
-    const { patches, create } = ownershipChanges({
+  ): Promise<void> {
+    const { patches, create, remove, dropPrevious: staleCopies } = ownershipChanges({
       installation,
       folders,
       records: records.forInstallation(installation.id),
@@ -308,6 +316,10 @@ export class AddonService {
     });
     records.patchMany(patches);
     records.createMany(create);
+    records.removeMany(remove);
+    for (const id of staleCopies) {
+      await dropPrevious(installation, id);
+    }
   }
 
   // ---- listing ----
@@ -1415,15 +1427,16 @@ export class AddonService {
       : undefined;
     const operationId = this.#nextOperationId();
     let cleanupWarning: string | undefined;
+    let removedFolders: string[] = [];
     try {
-      ({ cleanupWarning } = await this.#remover.remove(records, installation, { record: addon }));
+      ({ cleanupWarning, folders: removedFolders } = await this.#remover.remove(records, installation, { record: addon }));
     } catch (err) {
       if (err instanceof NotFoundError) {
         throw err;
       }
       return this.#fail(operationId, addonId, err);
     }
-    this.#foldersChanged(installation.id, recordFolders(addon));
+    this.#foldersChanged(installation.id, removedFolders);
     await dropPrevious(installation, addonId);
     const followUps = needs ? await this.#removeLeftUnneeded(records, installation, needs, addonId) : [];
     const removedIds = [addonId, ...followUps.flatMap((f) => (f.status === "removed" && f.addonId ? [f.addonId] : []))];
@@ -1470,15 +1483,16 @@ export class AddonService {
   async #removeLibrary(records: AddonRecords, installation: WowInstallation, library: AddonRecord): Promise<OperationResult> {
     const operationId = this.#nextOperationId();
     let cleanupWarning: string | undefined;
+    let removedFolders: string[] = [];
     try {
       // Refused by the transaction once an earlier library left the installation recovery required.
-      ({ cleanupWarning } = await this.#remover.remove(records, installation, { record: library }));
+      ({ cleanupWarning, folders: removedFolders } = await this.#remover.remove(records, installation, { record: library }));
     } catch (err) {
       console.error(`[addons] library ${library.id} not removed: ${err instanceof Error ? err.message : String(err)}`);
       return failedOperation(operationId, library.id, err);
     }
     // Committed: its kept previous version goes as with any removal.
-    this.#foldersChanged(installation.id, recordFolders(library));
+    this.#foldersChanged(installation.id, removedFolders);
     await dropPrevious(installation, library.id);
     return { operationId, addonId: library.id, status: "removed", error: null, ...(cleanupWarning && { cleanupWarning }) };
   }

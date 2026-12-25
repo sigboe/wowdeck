@@ -19,6 +19,7 @@ import { createStateStore } from "../src/wow/storage/StateStore";
 import { AddonChannelType, WowClientType } from "../src/wow/types";
 import type { AddonFolder, WowInstallation } from "../src/wow/models";
 import { scannedAddonRecord } from "../src/wow/addons/recordOwnership";
+import { recordedCurseForge, shippedFolder, shippedRelease } from "./helpers/recorded-curseforge";
 
 const ROOT = "/tmp/opencode/wowdeck-tests/curseforge";
 
@@ -678,24 +679,51 @@ describe("CurseForge provider", () => {
   });
 
   // LoreForever_Lang_ukUA ships the same files in Lore Forever - Ukrainian
-  // and in its Narration project (Nodman, #499): its TOC says which it is.
-  test("scan prefers the release of the folder's own project when two projects ship the same files", async () => {
-    const lang = (modId: number, fileId: number) => ({
-      id: modId,
-      file: cfFile({ id: fileId, sortableGameVersions: eraOnly, modules: [{ foldername: "LoreForever_Lang_ukUA", name: "LoreForever_Lang_ukUA", fingerprint: 2819136911 }] }),
-    });
-    const addon = cfAddon({ id: 1734020, name: "Lore Forever - Ukrainian", latestFiles: [lang(1734020, 10536021).file] });
-    const { net, recorded } = fakeNet({
-      mods: [addon],
-      fingerprints: { isCacheBuilt: true, exactMatches: [lang(1736067, 10547324), lang(1734020, 10536021)] },
-    });
-    const provider = new CurseForgeProvider(net, () => key);
-    const folder = fingerprintedFolder("LoreForever_Lang_ukUA", 2819136911, "1734020");
-    folder.tocs[0]!.loadOnDemand = "1"; // still says which project it is
+  // and in its Narration project (Nodman, #499). CurseForge's recorded
+  // answer for both folders lists only Narration (helpers/recorded-curseforge.ts).
+  describe("scan reports every project that may own a folder", () => {
+    const forever = { ...retail, clientType: WowClientType.Forever };
+    const ukrainian = { externalId: "1734020", installedExternalReleaseId: "10536021", folders: ["LoreForever_Lang_ukUA"] };
 
-    const match = (await provider.scan(era, [folder])).get("LoreForever_Lang_ukUA");
-    expect(recorded.posts[1]?.body).toEqual({ modIds: [1734020] });
-    expect(match).toMatchObject({ addon: { externalId: "1734020" }, installedFile: { externalId: "10536021" } });
+    test("a record's project the answer leaves out joins with its stored release: one request per endpoint", async () => {
+      const { provider, posts } = recordedCurseForge();
+      const matches = await provider.scan(forever, shippedRelease(10547324), [ukrainian]);
+
+      expect(posts.map((p) => p.url.replace("https://api.curseforge.com/v1", ""))).toEqual(["/fingerprints/1", "/mods", "/mods/files"]);
+      expect(posts[1]?.body).toEqual({ modIds: [1736067, 1734020] });
+      expect(posts[2]?.body).toEqual({ fileIds: [10536021] });
+      const lang = matches.get("LoreForever_Lang_ukUA");
+      expect(lang).toMatchObject({ addon: { externalId: "1736067" }, installedFile: { externalId: "10547324" } });
+      expect(lang?.candidates).toMatchObject([
+        { addon: { externalId: "1734020" }, releases: [{ externalId: "10536021", folderFingerprints: { LoreForever_Lang_ukUA: "2819136911" } }] },
+      ]);
+      expect(lang?.candidates?.[0]?.installedFile).toBeUndefined();
+    });
+
+    test("a project the answer lists needs no release fetched", async () => {
+      const { provider, posts } = recordedCurseForge();
+      const matches = await provider.scan(forever, [shippedFolder(10585649, "LoreForever_Lang_ukUA")], [ukrainian]);
+
+      expect(posts.map((p) => p.url.replace("https://api.curseforge.com/v1", ""))).toEqual(["/fingerprints/1", "/mods"]);
+      expect(matches.get("LoreForever_Lang_ukUA")).toMatchObject({ addon: { externalId: "1734020" }, installedFile: { externalId: "10585649" } });
+    });
+
+    test("the project a load-on-demand TOC names joins as a candidate, without a record", async () => {
+      const { provider, posts } = recordedCurseForge();
+      const matches = await provider.scan(forever, shippedRelease(10547324));
+
+      expect(posts.map((p) => p.url.replace("https://api.curseforge.com/v1", ""))).toEqual(["/fingerprints/1", "/mods"]);
+      expect(matches.get("LoreForever_Lang_ukUA")?.candidates).toMatchObject([{ addon: { externalId: "1734020" } }]);
+    });
+
+    test("a record's project with no release for this client is still reported, its releases for grading", async () => {
+      const { provider } = recordedCurseForge();
+      const matches = await provider.scan(forever, [shippedFolder(9960866, "ZBartender")], [
+        { externalId: "1803991", installedExternalReleaseId: "9935216", folders: ["ZBartender"] },
+      ]);
+      expect(matches.get("ZBartender")).toMatchObject({ addon: { externalId: "1804000" }, installedFile: { externalId: "9960866" } });
+      expect(matches.get("ZBartender")?.candidates).toMatchObject([{ addon: { externalId: "1803991" }, latestFile: { externalId: "9935216" } }]);
+    });
   });
 
   test.each<[string, CfFingerprintMatchesResponse["data"] | Error]>([

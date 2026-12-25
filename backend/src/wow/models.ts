@@ -160,6 +160,13 @@ export interface AddonSearchResultFile {
   channelType: AddonChannelType;
   version: string;
   folders: string[];
+  /**
+   * Each of the release's folders with its fingerprint, of the kind its
+   * source scans by (AddonProvider.scanFingerprint): CurseForge's modules,
+   * the Hub's addonFolders. The scan checks them against the folders on
+   * disk to tell whether the release is there (recordOwnership.ts).
+   */
+  folderFingerprints?: Record<string, string>;
   gameVersion: string;
   /** Every game version the file targets, when the provider lists them (CurseForge, TukUI). */
   gameVersions?: string[];

@@ -19,7 +19,8 @@ import { addonService } from "./helpers/addon-service";
 import { AddonUpdates } from "../src/wow/addons/AddonUpdates";
 import type { AddonRecord } from "../src/wow/addons/AddonRecords";
 import { needsUpdate } from "../src/wow/addons/addonStatus";
-import { AddonProvider, type ScanMatch } from "../src/wow/providers/addon-provider";
+import { AddonProvider, type ScanMatch, type ScanRecord } from "../src/wow/providers/addon-provider";
+import { readPrevious, rollbackDir } from "../src/wow/addons/RollbackCache";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore, type StateStore } from "../src/wow/storage/StateStore";
 import { NetworkClient } from "../src/wow/net/network";
@@ -341,5 +342,78 @@ describe("folder fingerprints", () => {
     await service.scanInstallation(install);
     // Without its key CurseForge can't scan, so nothing is hashed for it.
     expect(other.seen).toEqual([["curseforge"], []]);
+  });
+});
+
+describe("the releases on disk decide which records own a folder (#500)", () => {
+  /**
+   * Fingerprints by WowUp's kind. Each folder holds another addon's release
+   * than its record's (`onDisk`: folder -> addon); the provider reports the
+   * records' addons it is given too, their releases with other files.
+   */
+  class ReleasesProvider extends AddonProvider {
+    override readonly scanFingerprint = "wowup";
+    constructor(private onDisk: Record<string, string>) {
+      super();
+      this.name = "WowUpHub";
+      this.enabled = true;
+    }
+
+    override async scan(_i: WowInstallation, folders: AddonFolder[], records: readonly ScanRecord[] = []): Promise<Map<string, ScanMatch>> {
+      const release = (id: string, folder: string, fingerprint: string) => ({
+        externalId: `${id}-rel`, channelType: 0, version: "1.0", folders: [folder], folderFingerprints: { [folder]: fingerprint },
+        gameVersion: "", downloadUrl: "", releaseDate: "",
+      });
+      const match = (id: string, file: ReturnType<typeof release>, installed: boolean): ScanMatch => ({
+        addon: { name: id, author: "", externalId: id, externalUrl: "", providerName: this.name, files: [file] },
+        latestFile: file,
+        ...(installed ? { installedFile: file } : {}),
+      });
+      return new Map(folders.flatMap((folder): [string, ScanMatch][] => {
+        const id = this.onDisk[folder.name];
+        if (!id) {
+          return [];
+        }
+        const candidates = records.filter((r) => r.folders.includes(folder.name) && r.externalId !== id)
+          .map((r) => match(r.externalId, release(r.externalId, folder.name, "other files"), false));
+        return [[folder.name, { ...match(id, release(id, folder.name, folder.scanResults!.wowup!.fingerprint), true), candidates }]];
+      }));
+    }
+  }
+
+  test("a scan moves a record to the addon on disk and deletes one whose folders another record owns, dropping their kept copies", async () => {
+    const root = join(ROOT, "_retail_moves");
+    rmSync(root, { recursive: true, force: true });
+    const install: WowInstallation = { ...installation, id: "inst-moves", location: root };
+    for (const name of ["Replaced", "Taken"]) {
+      mkdirSync(join(root, "Interface", "AddOns", name), { recursive: true });
+      writeFileSync(join(root, "Interface", "AddOns", name, `${name}.toc`), `## Interface: 110005\n## Version: 1.0\n${name}.lua\n`);
+      writeFileSync(join(root, "Interface", "AddOns", name, `${name}.lua`), `-- ${name}\n`);
+    }
+    const registry = new ProviderRegistry();
+    registry.register(new ReleasesProvider({ Replaced: "B", Taken: "D" }));
+    const store = createStateStore(join(ROOT, "data-moves"));
+    store.setInstallations([install]);
+    const base = { installationId: install.id, channelType: 0, isIgnored: false, isLoadOnDemand: false, providerName: "WowUpHub" };
+    store.addons.createMany([
+      { ...base, id: "moves", name: "A", externalId: "A", installedFolderList: ["Replaced"], installedFolders: "Replaced", rollbackVersion: "0.9" },
+      { ...base, id: "goes", name: "C", externalId: "C", installedFolderList: ["Taken"], installedFolders: "Taken", rollbackVersion: "0.9" },
+      { ...base, id: "owner", name: "D", externalId: "D", installedFolderList: ["Taken"], installedFolders: "Taken" },
+    ]);
+    for (const id of ["moves", "goes"]) {
+      mkdirSync(join(rollbackDir(install, id), "Kept"), { recursive: true });
+      writeFileSync(join(rollbackDir(install, id), "meta.json"), JSON.stringify({ version: "0.9", releaseId: null, folders: ["Kept"], savedAt: 0 }));
+    }
+    const { service } = stackOf(store, registry, "dl-moves");
+
+    await service.scanInstallation(install);
+
+    const records = service.addonsFor(install.id);
+    expect(records.map((r) => [r.id, r.externalId, r.installedExternalReleaseId, r.rollbackVersion])).toEqual([
+      ["moves", "B", "B-rel", undefined],
+      ["owner", "D", "D-rel", undefined],
+    ]);
+    expect(await readPrevious(install, "moves")).toBeNull();
+    expect(await readPrevious(install, "goes")).toBeNull();
   });
 });

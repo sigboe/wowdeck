@@ -137,9 +137,11 @@ Beyond the two concrete bugs above, audited the rest of
 matrix of ways installed/managed state could get corrupted:
 
 - **Duplicate scan / re-scan**: the scan's record ownership
-  (`recordOwnership.ts`, called by `reconcileRecords`) looks for an existing
-  record by `providerName:externalId`, then by shared installed-folder
-  names, before it creates one. Re-running a scan cannot create a second
+  (`recordOwnership.ts`, called by `reconcileRecords`) gives a folder to
+  the records whose release on disk has it (ADR 0029). A match whose
+  release can't be graded looks for an existing record by
+  `providerName:externalId`, then by shared installed-folder names, before
+  it creates one. Re-running a scan cannot create a second
   record for the same match. Confirmed with a regression test
   (`scan-reconciliation.test.ts`) rather than just reading the code.
 - **Same addon claimable by multiple providers**: `scanInstallation` runs
