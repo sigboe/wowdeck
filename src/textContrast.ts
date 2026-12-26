@@ -190,11 +190,14 @@ function paint(parent: Paint, style: CSSStyleDeclaration, knownGradient: string)
 export function watchTextContrast(root: HTMLElement): () => void {
   const view = root.ownerDocument.defaultView;
   if (!view) return () => {};
-  // CSSOM may omit the explicit default "in srgb" when serializing. Use
-  // this document's normalization for the known-gradient comparison too.
-  const gradientStyle = root.ownerDocument.createElement("span").style;
-  gradientStyle.backgroundImage = DETAILS_CARD_GRADIENT;
-  const knownGradient = gradientStyle.backgroundImage;
+  // Engines rewrite the gradient when serializing it ("in srgb" dropped,
+  // "left top" as "0% 0%"), and a computed value can differ from an inline
+  // one. Backgrounds are read computed, so compute the reference too.
+  const probe = root.ownerDocument.createElement("span");
+  probe.style.backgroundImage = DETAILS_CARD_GRADIENT;
+  root.append(probe);
+  const knownGradient = view.getComputedStyle(probe).backgroundImage || probe.style.backgroundImage;
+  probe.remove();
   let wrappers: HTMLSpanElement[] = [];
   let stopped = false;
   const observer = new view.MutationObserver(refresh);
