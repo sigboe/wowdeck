@@ -109,6 +109,32 @@ jobs:
           path: backend/out/wowdeck-*
           retention-days: 7
 
+  # The arm64 engine (DroidDeck) is cross-compiled in the backend job. This
+  # job runs the integration tests against that same binary on an arm64
+  # machine, so a broken arm64 build fails a PR without a device.
+  engine-arm64:
+    name: Engine on arm64
+    needs: backend
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          # The test runner only; the engine under test comes from the
+          # backend job. Keep in step with the backend job's bun-version.
+          bun-version: 1.4.2
+          no-cache: ${{ inputs.version != '' }}
+      - run: bun install --frozen-lockfile
+        working-directory: backend
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-binary
+          path: backend/out
+      # Artifacts drop the executable bit.
+      - run: chmod +x backend/out/wowdeck-*
+      - run: bun test tests/integration
+        working-directory: backend
+
   package:
     name: Package plugin zip
     needs: [frontend, backend]

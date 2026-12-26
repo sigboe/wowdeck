@@ -11,8 +11,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ENGINE_BIN as BIN } from "../helpers/engineBinary";
 
-const BIN = join(import.meta.dir, "..", "..", "out", "wowdeck-x86_64");
 
 let root: string;
 let server: ReturnType<typeof Bun.serve>;
