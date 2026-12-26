@@ -110,8 +110,7 @@ export function addonsHandlers({ service, catalogue, installationService, addonU
 
     "addons.getChangelog": async (params) => {
       const installation = installationService.require(params.installationId);
-      const changelog = await catalogue.getChangelog(params.providerId, params.externalId, installation);
-      return { changelog };
+      return catalogue.getChangelog(params.providerId, params.externalId, installation);
     },
 
     "addons.updateSummary": async (params) => addonUpdates.updateSummary(params.refresh === true, params.manual === true),

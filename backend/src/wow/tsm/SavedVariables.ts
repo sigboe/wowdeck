@@ -221,6 +221,22 @@ function parse(bytes: Buffer, skip: ReadonlySet<string>): Record<string, LuaValu
  */
 const forgetLastInput = () => { /$/.test(""); };
 
+/**
+ * One Lua value written as data (a table literal, say, from an AppData.lua
+ * entry), read by the same restricted parser; undefined when it is not plain
+ * data. Never evaluated.
+ */
+export function parseLuaValue(text: string): LuaValue | undefined {
+  try {
+    const globals = parse(Buffer.from("value=" + text, "utf8"), new Set());
+    return Object.keys(globals).length === 1 ? globals.value : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    forgetLastInput();
+  }
+}
+
 /** WoW rewrites a file at logout or /reload; a changed version changes these. */
 interface Version { mtimeMs: number; ctimeMs: number; size: number; ino: number }
 interface Cached extends Version { result: SavedVariablesRead }

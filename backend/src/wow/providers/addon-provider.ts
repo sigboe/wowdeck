@@ -343,4 +343,12 @@ export abstract class AddonProvider {
   public getChangelog(_addonId: string, _installation: WowInstallation): Promise<string | undefined> {
     return Promise.resolve(undefined);
   }
+
+  /**
+   * Where the player reads an addon's release notes when getChangelog has
+   * none: an https page the Changelog's empty state offers. None by default.
+   */
+  public notesUrl(_addonId: string): string | undefined {
+    return undefined;
+  }
 }

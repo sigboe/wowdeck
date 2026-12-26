@@ -316,11 +316,11 @@ describe("addon details", () => {
     const catalogue = catalogueOf(curse, hub);
 
     expect(await catalogue.getDescription("Curse", "7")).toBe("<p>Hi</p>");
-    expect(await catalogue.getChangelog("Curse", "7", installation)).toBe("Fixed");
+    expect(await catalogue.getChangelog("Curse", "7", installation)).toEqual({ changelog: "Fixed" });
     expect(await catalogue.getCategories("Curse", installation)).toEqual([{ id: "1019", name: "Combat" }]);
 
     expect(await catalogue.getDescription("WowUpHub", "8")).toBeNull();
-    expect(await catalogue.getChangelog("WowUpHub", "8", installation)).toBeNull();
+    expect(await catalogue.getChangelog("WowUpHub", "8", installation)).toEqual({ changelog: null });
     expect(await catalogue.getCategories("WowUpHub", installation)).toBeNull();
 
     await expect(catalogue.getDescription("NoSuch", "1")).rejects.toThrow();

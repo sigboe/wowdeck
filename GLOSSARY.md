@@ -96,6 +96,16 @@ and shows the state of its auction data (while signed out it offers the way
 back to signing in instead), the Dashboard and the Ledger.
 _Avoid_: TSM page, TSM tab
 
+**TradeSkillMaster news**:
+The news items TradeSkillMaster sends with its auction data, each a title,
+a date, a short text and a link. WoWDeck writes them into the game, which
+shows them on TradeSkillMaster's TSM News tab, and shows the same items, those
+of the installation from the last 30 days, as plain text on the News page of
+TradeSkillMaster's Details. It comes with no dot or other alert, stays
+through restarts and while signed out, and is absent before the first sync.
+TradeSkillMaster's app message, sent beside it, is the game's to show.
+_Avoid_: TSM blog, TSM changelog, announcements
+
 **ForeverWowCraft**:
 A helper source for World of Warcraft: Forever. It installs the
 ForeverWowCraftScanner addon of the ForeverWowCraft community project. The
