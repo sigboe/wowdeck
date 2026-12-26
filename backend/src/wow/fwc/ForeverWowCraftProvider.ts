@@ -8,7 +8,7 @@
  * reading, the token, rate limits, the digest check and the install
  * transaction stay the shared GitHub code.
  */
-import { FWC_SCANNER_ID, PROVIDER_ID } from "../../api/providers";
+import { FWC_PLANS_ID, FWC_SCANNER_ID, PROVIDER_ID } from "../../api/providers";
 import { ValidationError } from "../errors";
 import type { AddonFolder, AddonSearchResult, WowInstallation } from "../models";
 import type { NetworkClient } from "../net/network";
@@ -20,9 +20,15 @@ import { AddonChannelType, AddonDependencyType, WowClientType, type AddonProvide
 import { PORTED_FROM } from "./plans";
 import { FWC_PLANS_FOLDER, FWC_SCANNER_FOLDER, type PlansLibrary } from "./plansLibrary";
 
-export { FWC_PLANS_FOLDER, FWC_SCANNER_FOLDER, FWC_SCANNER_ID };
-/** The Plans library's id with the ForeverWowCraft source: its folder's name. */
-export const FWC_PLANS_ID = FWC_PLANS_FOLDER;
+export { FWC_PLANS_FOLDER, FWC_PLANS_ID, FWC_SCANNER_FOLDER, FWC_SCANNER_ID };
+/** Details' Description of the Plans library (GLOSSARY: Plans library), which nobody publishes. */
+const PLANS_DESCRIPTION =
+  "ForeverWowCraftPlans is a library WoWDeck makes on your Deck for ForeverWowCraftScanner. The " +
+  "scanner needs it, so WoWDeck installs the two together.\n\n" +
+  "It holds what the scanner reads from ForeverWowCraft: routes and prices, how fresh each auction " +
+  "house's data is, and the lists of items to scan. WoWDeck fetches them and writes the library " +
+  "anew when they change. Nobody publishes it, so it has no releases and no changelog.";
+
 /** The generated library's one release: it never updates from the source. */
 const PLANS_RELEASE = "generated";
 
@@ -52,6 +58,8 @@ export class ForeverWowCraftProvider extends GitHubProvider {
   // A toggle in Options' Helpers section, unlike GitHub's.
   override allowEdit = true;
   override ownedFolders = [FWC_SCANNER_FOLDER, FWC_PLANS_FOLDER];
+  // The project writes no release notes: the Changelog still names each release.
+  protected override listsReleasesWithoutNotes = true;
 
   constructor(
     network: NetworkClient,
@@ -142,6 +150,16 @@ export class ForeverWowCraftProvider extends GitHubProvider {
 
   override getAll(installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
     return isForever(installation) ? super.getAll(installation, addonIds) : Promise.resolve({ searchResults: [], errors: [] });
+  }
+
+  /** The scanner's Description is the project's README; the Plans library's is WoWDeck's own. */
+  override getDescription(addonId: string): Promise<string | undefined> {
+    return addonId === FWC_PLANS_ID ? Promise.resolve(PLANS_DESCRIPTION) : super.getDescription(addonId);
+  }
+
+  /** The Plans library never has releases: Details shows no Changelog for it. */
+  override getChangelog(addonId: string, installation: WowInstallation): Promise<string | undefined> {
+    return addonId === FWC_PLANS_ID ? Promise.resolve(undefined) : super.getChangelog(addonId, installation);
   }
 
   /** The Plans library's archive, made from WoWDeck's kept files when it is installed. */

@@ -352,6 +352,9 @@ export class GitHubProvider extends AddonProvider {
     }
   }
 
+  /** The Changelog lists releases without notes too (composeChangelog's listWithoutNotes). */
+  protected listsReleasesWithoutNotes = false;
+
   /**
    * The matched release's own notes, followed by the releases just before
    * it (up to CHANGELOG_ENTRY_COUNT in total). The first entry is the exact
@@ -374,6 +377,8 @@ export class GitHubProvider extends AddonProvider {
         releaseDate: r.published_at ?? undefined,
         body: r.body,
       })),
+      CHANGELOG_ENTRY_COUNT,
+      { listWithoutNotes: this.listsReleasesWithoutNotes },
     );
   }
 

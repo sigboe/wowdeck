@@ -16,6 +16,20 @@ export interface ChangelogEntry {
 
 const NO_NOTES = "_No release notes provided._";
 
+export interface ComposeOptions {
+  /**
+   * Count a body that is only GitHub's generated `**Full Changelog**:
+   * <compare URL>` line as no notes, and when no release has notes, still
+   * list each one (heading and channel/date line) with no filler under it
+   * (the ForeverWowCraft scanner, whose project writes none). Real notes
+   * show as they always do.
+   */
+  listWithoutNotes?: boolean;
+}
+
+/** A body that is GitHub's generated compare line and nothing more. */
+const COMPARE_ONLY = /^\s*\*\*Full Changelog\*\*:\s*https:\/\/github\.com\/\S+\/compare\/\S+\s*$/;
+
 function channelLabel(channelType: AddonChannelType): string {
   switch (channelType) {
     case AddonChannelType.Beta:
@@ -46,17 +60,24 @@ export function dateLabel(releaseDate: string | undefined): string | undefined {
  * Entry titles come from third parties, so they are flattened to one line
  * and stripped of leading heading markers.
  */
-export function composeChangelog(entries: ChangelogEntry[], limit: number = CHANGELOG_ENTRY_COUNT): string {
-  const recent = entries.slice(0, Math.max(0, limit));
-  if (!recent.some((entry) => entry.body?.trim())) {
+export function composeChangelog(
+  entries: ChangelogEntry[],
+  limit: number = CHANGELOG_ENTRY_COUNT,
+  { listWithoutNotes = false }: ComposeOptions = {},
+): string {
+  const recent = entries
+    .slice(0, Math.max(0, limit))
+    .map((entry) => (listWithoutNotes && COMPARE_ONLY.test(entry.body ?? "") ? { ...entry, body: null } : entry));
+  const anyNotes = recent.some((entry) => entry.body?.trim());
+  if (!recent.length || (!listWithoutNotes && !anyNotes)) {
     return "";
   }
   return recent
     .map((entry) => {
       const title = entry.title.replace(/\s+/g, " ").replace(/^#+\s*/, "").trim() || "Untitled release";
       const meta = [channelLabel(entry.channelType), dateLabel(entry.releaseDate)].filter(Boolean).join(" · ");
-      const body = entry.body?.trim() || NO_NOTES;
-      return `## ${title}\n\n_${meta}_\n\n${body}`;
+      const body = entry.body?.trim() || (anyNotes ? NO_NOTES : "");
+      return [`## ${title}`, `_${meta}_`, body].filter(Boolean).join("\n\n");
     })
     .join("\n\n---\n\n");
 }
