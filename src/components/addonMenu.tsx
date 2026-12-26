@@ -1,0 +1,107 @@
+import { Menu, MenuItem, MenuSeparator, showContextMenu } from "@decky/ui";
+import type { Addon } from "../types";
+import type { AddonAction, AddonActionId } from "../addonRow";
+import { popupOpening } from "../browseSessionState";
+import { installedDetails } from "../installedDetails";
+import { installedActions, type InstalledActionsDeps } from "../resultActions";
+import { addonSession } from "../session";
+import { openAddonDetailsModal } from "./AddonDetailsModal";
+import { showChoiceMenu } from "./choiceMenu";
+import { confirmRemoveAddon } from "./confirmRemove";
+import { openFindSourceModal } from "./FindSourceModal";
+import { openFoldersModal } from "./FoldersModal";
+
+/** Where an installed addon's menu was opened from. */
+export interface AddonMenuOrigin {
+  /**
+   * Opened from Get Addons: menus and modals hide the QAM, and that hide must
+   * not end the browse session (PC-09), or focus can't return to the result.
+   */
+  fromBrowse?: boolean;
+}
+
+/** What Details and the channel item of an installed addon act on, read live from the session. */
+const installedDeps = ({ fromBrowse }: AddonMenuOrigin): InstalledActionsDeps => ({
+  actions: addonSession.actions,
+  showChannelMenu: (choices, current, pick) => {
+    if (fromBrowse) {
+      popupOpening();
+    }
+    showChoiceMenu("Release channel", choices, current, pick);
+  },
+});
+
+/**
+ * Run one action of an installed addon, from My Addons or Get Addons: the
+ * session by id, or what opens something first (Details, Folders, the channel
+ * menu, Find source, Remove's confirmation).
+ */
+export function runAddonAction(
+  addon: Addon,
+  action: AddonActionId,
+  origin: AddonMenuOrigin = {},
+): void {
+  const { actions } = addonSession;
+  const hold = { holdBrowseSession: origin.fromBrowse };
+  switch (action) {
+    case "details":
+      // The Get Addons Details view; Install there means Update for an installed addon.
+      openAddonDetailsModal({
+        ...installedDetails(addon),
+        live: (state) => installedActions(state, addon, installedDeps(origin)),
+      });
+      return;
+    case "folders":
+      openFoldersModal(addon, hold);
+      return;
+    case "channel":
+      installedActions(addonSession.get(), addon, installedDeps(origin)).channelMenu?.();
+      return;
+    case "findSource":
+    case "changeSource":
+      openFindSourceModal(addon, (source) => void actions.useSource(addon, source), hold);
+      return;
+    case "remove":
+      confirmRemoveAddon(
+        addon,
+        (removeLibraries) => void actions.remove(addon, removeLibraries),
+        hold,
+      );
+      return;
+    default:
+      addonSession.run(addon, action);
+  }
+}
+
+/**
+ * Steam's context menu with every action of an installed addon
+ * (`addonActions`): the Menu button of its My Addons row and of its Get
+ * Addons result (#483).
+ */
+export function showAddonMenu(
+  addon: Addon,
+  actions: AddonAction[],
+  anchor?: EventTarget | null,
+  origin: AddonMenuOrigin = {},
+): void {
+  const destructiveAt = actions.findIndex((a) => a.tone === "destructive");
+  if (origin.fromBrowse) {
+    popupOpening();
+  }
+  showContextMenu(
+    <Menu label={addon.name}>
+      {actions.map((a, i) => [
+        i === destructiveAt && i > 0 ? <MenuSeparator key={`sep-${a.id}`} /> : null,
+        <MenuItem
+          key={a.id}
+          tone={a.tone}
+          disabled={a.disabled}
+          onClick={() => runAddonAction(addon, a.id, origin)}
+        >
+          {a.label}
+        </MenuItem>,
+      ])}
+    </Menu>,
+    anchor ?? window,
+  );
+}
