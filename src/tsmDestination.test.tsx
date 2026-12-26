@@ -2969,3 +2969,85 @@ test("Export says Exporting… while it runs, ignores presses until it ends, and
     await view.close();
   }
 });
+
+test("Details on the Auction data view opens TradeSkillMaster's Details with the installation's news, installed or not (#510)", async () => {
+  const dom = new JSDOM('<div id="root"></div>');
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    getComputedStyle: dom.window.getComputedStyle,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  const newsRequests: unknown[] = [];
+  const news = [{ title: "TSM 4.16", text: "Out now", publishedAt: 1_798_000_000, link: null }];
+  fake.answers["tradeskillmaster.news"] = (params) => {
+    newsRequests.push(params);
+    return { news };
+  };
+  const list = fake.answers["addons.list"];
+  const root = createRoot(document.getElementById("root")!);
+  const details = () =>
+    modal!.props as unknown as {
+      result: { providerId: string; externalId: string };
+      news: unknown;
+      installationId: string;
+    };
+  const clickDetails = () =>
+    act(async () => {
+      [...document.querySelectorAll("button")].find((b) => b.textContent === "Details")!.click();
+    });
+  installed = false;
+  try {
+    await act(async () => root.render(<TsmAddon installationId="active" />));
+    await clickDetails();
+    expect(details()).toMatchObject({
+      result: {
+        providerId: "TradeSkillMaster",
+        externalId: "TradeSkillMaster",
+        name: "TradeSkillMaster",
+      },
+      news,
+      installationId: "active",
+    });
+    expect(newsRequests).toEqual([{ installationId: "active" }]);
+
+    // Installed: the installed addon's Details, in its installation.
+    await act(async () => {
+      modalRoot?.unmount();
+      root.unmount();
+    });
+    fake.answers["addons.list"] = {
+      addons: [
+        {
+          id: "tsm",
+          folderName: "TradeSkillMaster",
+          providerId: "TradeSkillMaster",
+          externalId: "TradeSkillMaster",
+          installationId: "active",
+          name: "TradeSkillMaster",
+          version: "4.15.10",
+          dependencies: [],
+        },
+      ],
+    } as never;
+    resetTsmReads();
+    const again = createRoot(document.getElementById("root")!);
+    await act(async () => again.render(<TsmAddon installationId="active" />));
+    await clickDetails();
+    expect(details()).toMatchObject({
+      result: { name: "TradeSkillMaster", latestVersion: "4.15.10" },
+      news,
+      installationId: "active",
+    });
+    await act(async () => again.unmount());
+  } finally {
+    fake.answers["addons.list"] = list;
+    delete fake.answers["tradeskillmaster.news"];
+    installed = true;
+    await act(async () => {
+      modalRoot?.unmount();
+      modalRoot = undefined;
+    });
+    dom.window.close();
+  }
+});

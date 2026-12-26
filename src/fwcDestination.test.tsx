@@ -393,6 +393,63 @@ describe("the Scanner view", () => {
   });
 });
 
+describe("Details on the Scanner view (#510)", () => {
+  const forever = (installed: Addon | null): ForeverWowCraftState => ({
+    consented: true,
+    client: "forever",
+    scanner: installed,
+    oldScanner: null,
+    routes: null,
+    scans: null,
+    identity: false,
+  });
+  const details = () =>
+    modal!.element.props as unknown as {
+      result: {
+        providerId: string;
+        externalId: string;
+        name: string;
+        latestVersion: string | null;
+      };
+      installationId: string;
+      news?: unknown;
+      withoutChangelog?: boolean;
+    };
+
+  test("opens the scanner's Details, not installed too, in the active installation", async () => {
+    await show("forever", forever(null));
+    await act(async () => button("Details")!.click());
+    await act(settle);
+    expect(details()).toMatchObject({
+      result: {
+        providerId: "ForeverWowCraft",
+        externalId: "ForeverWowCraft/ForeverWowCraft-Helper",
+        name: "ForeverWowCraftScanner",
+      },
+      installationId: "forever",
+    });
+    expect(details().news).toBeUndefined();
+    expect(details().withoutChangelog).toBeUndefined();
+  });
+
+  test("installed, it is the installed scanner's Details", async () => {
+    await show(
+      "forever",
+      forever(scanner({ externalId: "ForeverWowCraft/ForeverWowCraft-Helper", dependencies: [] })),
+    );
+    await act(async () => button("Details")!.click());
+    await act(settle);
+    expect(details()).toMatchObject({
+      result: {
+        providerId: "ForeverWowCraft",
+        name: "ForeverWowCraftScanner",
+        latestVersion: "1.8.11",
+      },
+      installationId: "forever",
+    });
+  });
+});
+
 describe("the offer to replace the scanner's old name", () => {
   const withOld: ForeverWowCraftState = {
     consented: true,

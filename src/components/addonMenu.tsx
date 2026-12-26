@@ -1,5 +1,6 @@
 import { Menu, MenuItem, MenuSeparator, showContextMenu } from "@decky/ui";
-import type { Addon } from "../types";
+import type { Addon, DetailsResult } from "../types";
+import { detailsExtras } from "../detailsExtras";
 import type { AddonAction, AddonActionId } from "../addonRow";
 import { popupOpening } from "../browseSessionState";
 import { installedDetails } from "../installedDetails";
@@ -32,6 +33,73 @@ const installedDeps = ({ fromBrowse }: AddonMenuOrigin): InstalledActionsDeps =>
 });
 
 /**
+ * Details of an installed addon, in its installation: the Get Addons
+ * Details view, where Install means Update. What the modal shows beyond the
+ * addon (TradeSkillMaster's news, no Changelog for the Plans library) is
+ * read first (detailsExtras).
+ */
+export function openInstalledDetails(addon: Addon, origin: AddonMenuOrigin = {}): void {
+  openAddonDetailsModal(
+    {
+      ...installedDetails(addon),
+      live: (state) => installedActions(state, addon, installedDeps(origin)),
+    },
+    detailsExtras(
+      { providerId: addon.providerId ?? "", externalId: addon.externalId ?? "" },
+      addon.installationId,
+    ),
+  );
+}
+
+/**
+ * Details from a destination view (the Auction data view, the Scanner
+ * view): the installed addon's when it is installed, else `result`, the
+ * addon as its source names it, with no actions (the view installs it).
+ */
+export function openDestinationDetails(
+  installed: Addon | null | undefined,
+  result: DetailsResult,
+  installationId: string,
+): void {
+  if (installed) {
+    openInstalledDetails(installed);
+    return;
+  }
+  openAddonDetailsModal(
+    {
+      result,
+      live: () => ({ installLabel: null, tags: [], pending: false, onInstall: async () => {} }),
+    },
+    detailsExtras(result, installationId),
+  );
+}
+
+/** The addon as Details shows it before it is installed: its source and name only. */
+export function sourceDetailsResult(
+  providerId: string,
+  externalId: string,
+  name: string,
+): DetailsResult {
+  return {
+    providerId,
+    externalId,
+    name,
+    author: null,
+    downloadCount: null,
+    summary: null,
+    thumbnailUrl: null,
+    websiteUrl: null,
+    latestVersion: null,
+    gameVersion: null,
+    gameVersions: null,
+    gameVersionClients: null,
+    releasedAt: null,
+    channel: null,
+    screenshots: [],
+  };
+}
+
+/**
  * Run one action of an installed addon, from My Addons or Get Addons: the
  * session by id, or what opens something first (Details, Folders, the channel
  * menu, Find source, Remove's confirmation).
@@ -45,11 +113,7 @@ export function runAddonAction(
   const hold = { holdBrowseSession: origin.fromBrowse };
   switch (action) {
     case "details":
-      // The Get Addons Details view; Install there means Update for an installed addon.
-      openAddonDetailsModal({
-        ...installedDetails(addon),
-        live: (state) => installedActions(state, addon, installedDeps(origin)),
-      });
+      openInstalledDetails(addon, origin);
       return;
     case "folders":
       openFoldersModal(addon, hold);

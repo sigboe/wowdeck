@@ -31,6 +31,8 @@ import { requestFocus } from "../focusMemory";
 import { openPanel } from "../openPanel";
 import { TsmAccount } from "./TsmAccount";
 import { formatWhen } from "../text";
+import { openDestinationDetails, sourceDetailsResult } from "./addonMenu";
+import { PROVIDER_ID } from "../../backend/src/api/providers";
 
 function UninstallConfirmation({
   installationId,
@@ -75,6 +77,8 @@ export function freshness(seconds: number | null, now: number): string {
 /** Focus-memory keys of the side-by-side addon and refresh buttons. */
 export const TSM_ADDON_ACTION = "addon-action";
 export const TSM_REFRESH = "refresh-data";
+/** Focus-memory key of the Details button, where closing Details returns (S36). */
+export const TSM_DETAILS = "details";
 
 /** How long Refresh shows "Refreshing…" when no new data arrives. */
 const REFRESH_WAIT_MS = 60_000;
@@ -257,6 +261,27 @@ export function TsmAddon({ installationId }: { installationId: string }) {
         <Field
           label={refreshing ? "Asking TradeSkillMaster for new data…" : freshness(latest, now)}
         />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        {/* TradeSkillMaster's Details, installed or not: its news, Description and Changelog (#510). */}
+        <FocusSlot view={browseFocusView("tsm")} id={TSM_DETAILS}>
+          <ButtonItem
+            layout="below"
+            onClick={() =>
+              openDestinationDetails(
+                installed?.addons.find((a) => a.folderName === "TradeSkillMaster"),
+                sourceDetailsResult(
+                  PROVIDER_ID.TradeSkillMaster,
+                  "TradeSkillMaster",
+                  "TradeSkillMaster",
+                ),
+                installationId,
+              )
+            }
+          >
+            Details
+          </ButtonItem>
+        </FocusSlot>
       </PanelSectionRow>
     </>
   );

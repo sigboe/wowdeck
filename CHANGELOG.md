@@ -10,6 +10,8 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 - In Get Addons, Menu on an installed addon opens its My Addons actions, such as Remove, Folders and Change source.
 - The arrow beside Play now glows until you first open it, so you can find Battle.net and the other ways to play.
+- TradeSkillMaster's Details now shows TradeSkillMaster's recent news, a description and the installed version's release notes. It opens from Auction data too.
+- The ForeverWowCraft scanner's Details now lists each release's version and date and opens from the Scanner view. The Plans library's Details now says what the library is.
 
 ### Changed
 
