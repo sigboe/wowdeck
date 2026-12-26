@@ -80,9 +80,15 @@ own. Without Nix, install those packages from your distro and run
 
 ### Updating dependencies
 
-Bun takes more care than the other packages, because
-`bun build --compile` puts the Bun runtime inside the engine binary that
-ships to players. Update three things together in one commit:
+Dependabot (`.github/dependabot.yml`) opens a PR into `next` each week for
+the frontend's packages, the engine's packages and the workflows' actions.
+Minor and patch bumps come grouped, one PR per ecosystem. A major bump
+gets its own PR, and a `@decky/ui` major needs a Deck test before it
+merges.
+
+Bun itself moves by hand, because `bun build --compile` puts the Bun
+runtime inside the engine binary that ships to players. Update three things
+together in one commit:
 
 1. `nix flake update`, which moves Bun with the rest of nixpkgs.
 2. Every `bun-version:` pin in `.github/workflows/`, to the version
