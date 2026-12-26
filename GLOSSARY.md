@@ -183,8 +183,8 @@ _Avoid_: accounting dashboard, overview, summary
 **Ledger**:
 The TradeSkillMaster destination's list of every item the player's
 characters bought or sold for the filters, with Sold, Earned, Bought, Spent
-and Net per item, and Export, which writes the records behind it. It is
-named after the addon's Ledger tab.
+and Net per item, most recently traded first, and Export, which writes the
+records behind it. It is named after the addon's Ledger tab.
 _Avoid_: All items, item list, accounting
 
 **Auction data**:

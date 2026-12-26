@@ -121,8 +121,8 @@ function ItemName({ item }: { item: TradeSkillMasterLedgerItem }) {
   );
 }
 
-type SortColumn = Exclude<TradeSkillMasterLedgerItemSort, "volume">;
-/** A column's sort; null is the usual order, earned plus spent, highest first. */
+type SortColumn = Exclude<TradeSkillMasterLedgerItemSort, "lastTraded">;
+/** A column's sort; null is the usual order, newest last trade first. */
 type ItemsSort = { column: SortColumn; descending: boolean } | null;
 
 /** The list's columns, in order (spec #323). */

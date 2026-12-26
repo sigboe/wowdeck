@@ -2254,6 +2254,14 @@ test("the Ledger sorts by its header: Up, Y and the D-pad reach it, A cycles a c
     expect(lastRequest()).toEqual({ offset: 0 });
     expect(arrows()).toEqual(["Item", "Sold", "Earned", "Bought", "Spent", "Net"]);
     expect(focused()).toBe(cell("Earned"));
+    // The third A on any column goes back to the usual order, newest last
+    // trade first, which the engine applies when no sort is asked for.
+    for (const label of ["Item", "Sold", "Earned", "Bought", "Spent", "Net"]) {
+      for (let press = 0; press < 3; press++) await choose(label);
+      expect([label, lastRequest()]).toEqual([label, { offset: 0 }]);
+      expect(arrows()).toEqual(["Item", "Sold", "Earned", "Bought", "Spent", "Net"]);
+      expect(focused()).toBe(cell(label));
+    }
     // Item starts A to Z; another column starts at its own first state.
     await choose("Item");
     expect(lastRequest()).toEqual({ offset: 0, sort: "name", descending: false });
