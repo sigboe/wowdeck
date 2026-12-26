@@ -157,7 +157,7 @@ export function createRecoveryStore(deps: RecoveryDeps): RecoveryStore {
     if (inFlight) return inFlight;
     store.patch({ checking: true });
     inFlight = (async () => {
-      let answer: Answer | null = null;
+      let answer: Answer | null;
       let listed = false;
       try {
         answer = await deps.bridge("recover_releases");
