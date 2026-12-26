@@ -9,6 +9,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 ### Added
 
 - In Get Addons, Menu on an installed addon opens its My Addons actions, such as Remove, Folders and Change source.
+- The arrow beside Play now glows until you first open it, so you can find Battle.net and the other ways to play.
 
 ### Fixed
 

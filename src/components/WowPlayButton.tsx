@@ -17,6 +17,7 @@ import {
   INSTALLING,
   launchControl,
   playButtonView,
+  playFromPulse,
 } from "../steamLaunch";
 import {
   launchIconKey,
@@ -33,6 +34,7 @@ import {
   type PlayButtonClasses,
 } from "../steamPlayButton";
 import { SteamChevronDown, SteamMenuCheck } from "../steamIcons";
+import { PLAY_FROM_ATTENTION, playFromPulseCss } from "../sharedStyles";
 import { pluginToast, toastError } from "../toast";
 import { steamLookup } from "../steamLookup";
 import { useResource } from "../useResource";
@@ -145,6 +147,19 @@ function useInstalling(appId: number, download: PlayDownload): boolean {
 }
 
 /**
+ * Remember the first "Play from…" press, by controller, touch or mouse:
+ * the pulse stops as the engine stores it, and for good.
+ */
+function notePlayFromOpened(): void {
+  if (settingsStore.get().settings.playFromMenuOpened) return;
+  // No toast: the player asked for the menu, not a save. A failed write
+  // only means the pulse shows again next time.
+  settingsStore.write({ playFromMenuOpened: true }).catch((error: unknown) => {
+    console.warn("[wowdeck] couldn't note the first Play from… press", error);
+  });
+}
+
+/**
  * This shortcut's launch state, read only on a linked page while Options'
  * "Play starts WoW" is on. Off, a button the patch couldn't
  * remount stops reading and draws Steam's own tree.
@@ -190,6 +205,7 @@ export function WowPlayButton({
   openMenu: (event: unknown, state: LaunchState) => void;
 }) {
   const installing = useInstalling(appId, download);
+  const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.get);
   const page = useLaunchState(appId).data;
   const data = page?.state ?? null;
   const css = steamPlayClasses();
@@ -234,6 +250,11 @@ export function WowPlayButton({
     }
   };
 
+  const openPlayFrom = (event: unknown) => {
+    openMenu(event, data);
+    notePlayFromOpened();
+  };
+
   const patched = patchPlayButton(tree, {
     classes: buttonClasses(css),
     ...playButtonView(data, { remote, steamEntryRunning, installing }),
@@ -246,13 +267,16 @@ export function WowPlayButton({
         className={`${css.StreamingSelector} ${css.ButtonChild}`}
         noFocusRing
         aria-label="Play from…"
-        onActivate={(event: unknown) => openMenu(event, data)}
-        onClick={(event: unknown) => openMenu(event, data)}
+        onActivate={openPlayFrom}
+        onClick={openPlayFrom}
       >
         <SteamChevronDown fallback={<FaChevronDown aria-hidden />} />
       </Focusable>
     ),
-    onChevron: (event) => openMenu(event, data),
+    onChevron: openPlayFrom,
+    ...(playFromPulse(settings, installing) && {
+      attention: { className: PLAY_FROM_ATTENTION, css: playFromPulseCss(css.StreamingSelector) },
+    }),
     onPlay:
       target.kind === "wow"
         ? (event) => {
