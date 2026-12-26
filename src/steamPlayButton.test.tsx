@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -330,4 +330,29 @@ test("the menu's local row becomes our rows while a remote row stays Steam's", (
 test("a menu without Steam's local row is left alone", () => {
   expect(replaceLocalPlayRow(<SteamMenu label="Play from…" />, () => [])).toBeUndefined();
   expect(replaceLocalPlayRow(undefined, () => [])).toBeUndefined();
+});
+
+describe("the Play from… chevron's attention mark (#484)", () => {
+  const MARK = "wowdeck-play-from-attention";
+  const attention = { className: MARK, css: `.${MARK} .StreamingSelector { color: gold; }` };
+  const containerClass = (tree: unknown) => propsOf(tree, "PlayButtonContainer")?.className ?? "";
+  const playMarkup = (tree: unknown) => html(propsOf(tree, "PlayButton")?.children);
+
+  test("marks the row around Steam's own chevron, and leaves Play as it was", () => {
+    const plain = patchPlayButton(steamTree({ clients: 2 }), patch());
+    const marked = patchPlayButton(steamTree({ clients: 2 }), patch({ attention }));
+
+    expect(containerClass(plain)).not.toContain(MARK);
+    expect(containerClass(marked).split(" ")).toContain(MARK);
+    expect(playMarkup(marked)).toBe(playMarkup(plain));
+    expect(propsOf(marked, "PlayButton")?.className).toBe(propsOf(plain, "PlayButton")?.className);
+    expect(html(marked)).toContain(`<style>${attention.css}</style>`);
+    expect(html(plain)).not.toContain("<style>");
+  });
+
+  test("marks the row around our chevron on a one-client page", () => {
+    const marked = patchPlayButton(steamTree(), patch({ attention }));
+    expect(html(marked)).toContain('data-ours="true"');
+    expect(containerClass(marked).split(" ")).toContain(MARK);
+  });
 });

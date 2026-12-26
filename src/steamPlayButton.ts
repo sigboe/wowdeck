@@ -40,6 +40,16 @@ export interface PlayButtonPatch {
   onPlay?: (event: unknown) => void;
   /** Play does nothing, Steam's own Play included: a client download runs (#414). */
   inert?: boolean;
+  /**
+   * Marks the chevron (#484): a class of ours on the row and the CSS that
+   * styles the chevron inside it, Steam's or ours (both are drawn with
+   * Steam's `StreamingSelector`). The row is the one element both cases
+   * share, and Steam's own classes stay as they are (S3). The CSS goes in
+   * the row as one keyed `<style>`: Steam's page never loads our
+   * stylesheet, and the element Steam's slot gets keeps its type, so
+   * adding or dropping the mark never remounts the button and its focus.
+   */
+  attention?: { className: string; css: string };
 }
 
 type Props = Record<string, unknown> & { className?: unknown; children?: unknown };
@@ -158,11 +168,12 @@ export function patchPlayButton(tree: unknown, patch: PlayButtonPatch): Element 
     );
   }
 
-  return cloneElement(
-    found.tree,
-    { className: withClass(found.tree.props.className, classes.showingStreaming) },
-    ...(children as ReactNode[]),
-  ) as Element;
+  let rowClass = withClass(found.tree.props.className, classes.showingStreaming);
+  if (patch.attention) {
+    rowClass = withClass(rowClass, patch.attention.className);
+    children.push(createElement("style", { key: "wowdeck-attention" }, patch.attention.css));
+  }
+  return cloneElement(found.tree, { className: rowClass }, ...(children as ReactNode[])) as Element;
 }
 
 /**

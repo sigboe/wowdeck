@@ -402,3 +402,30 @@ ${SCROLL_BUFFER_CSS}
 .wowdeck-markdown img { max-width: 100%; }
 .wowdeck-markdown iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; margin: 0.4em 0; }`;
 }
+
+/** The Play row's class that marks its chevron until "Play from…" is first opened (#484). */
+export const PLAY_FROM_ATTENTION = "wowdeck-play-from-attention";
+
+/**
+ * The chevron's pulse on Steam's Play row (#484), injected by the row
+ * itself (patchPlayButton's `attention`), which sits outside `.wowdeck-root`:
+ * a warm glow in Steam's warning amber, like the paint games use on a
+ * ledge you can climb. Only the chevron's glyph animates, by colour and a
+ * drop shadow, so nothing around it moves or changes size. Reduced motion
+ * gets the glow held steady instead. `selectorClass` is Steam's
+ * `StreamingSelector` value, which may hold more than one class name.
+ */
+export function playFromPulseCss(selectorClass: string): string {
+  const selector = selectorClass.trim().split(/\s+/).map(CSS.escape).join(".");
+  const glyph = `.${PLAY_FROM_ATTENTION} .${selector} svg`;
+  const glow = `filter: drop-shadow(0 0 4px ${STEAM.warning});`;
+  const lit = `color: ${STEAM.warning}; ${glow}`;
+  return [
+    `@keyframes wowdeck-play-from-pulse { 50% { ${lit} } }`,
+    `${glyph} { animation: wowdeck-play-from-pulse 1.6s ease-in-out infinite; }`,
+    // The held colour needs !important: two BasicUI rules give the glyph
+    // `color: inherit` at specificity (0,3,1), above ours (DEVICE, kaptan
+    // 2026-12-26). The animation beats them without it.
+    `@media (prefers-reduced-motion: reduce) { ${glyph} { animation: none; color: ${STEAM.warning} !important; ${glow} } }`,
+  ].join("\n");
+}

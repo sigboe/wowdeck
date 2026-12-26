@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { LaunchState } from "../backend/src/api/contracts";
 import { createEventRouter } from "./engineLink";
-import { createLaunchActions, launchControl, playButtonView } from "./steamLaunch";
+import { defaultSettings } from "../backend/src/wow/storage/settings";
+import { createLaunchActions, launchControl, playButtonView, playFromPulse } from "./steamLaunch";
 import { createFakeEngine } from "./testSupport/fakeEngine";
 
 const target = {
@@ -237,5 +238,26 @@ describe("Steam's Play button on a linked page", () => {
       steamLabels: true,
     });
     expect(playButtonView(ready, { ...installing, remote: true })).toEqual({ steamLabels: true });
+  });
+});
+
+describe("the Play from… chevron's pulse (#484)", () => {
+  const loaded = (over: Partial<ReturnType<typeof defaultSettings>> = {}) => ({
+    settings: { ...defaultSettings(), ...over },
+    loaded: true,
+  });
+
+  test("a fresh install pulses until the menu is first opened", () => {
+    expect(playFromPulse(loaded(), false)).toBe(true);
+    expect(playFromPulse(loaded({ playFromMenuOpened: true }), false)).toBe(false);
+  });
+
+  test("no pulse while the menu isn't offered or a client download runs", () => {
+    expect(playFromPulse(loaded({ steamLaunchMenu: false }), false)).toBe(false);
+    expect(playFromPulse(loaded(), true)).toBe(false);
+  });
+
+  test("no pulse before the settings have loaded: the stored choice isn't known yet", () => {
+    expect(playFromPulse({ settings: defaultSettings(), loaded: false }, false)).toBe(false);
   });
 });

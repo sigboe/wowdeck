@@ -3366,6 +3366,13 @@ export interface PluginSettings {
    * Steam update breaks the patch. `steamLaunchTargets` is kept while off.
    */
   steamLaunchMenu: boolean;
+  /**
+   * The player has opened Play's "Play from…" menu at least once (#484).
+   * Until then its chevron pulses on the linked game page, so the choice
+   * of Battle.net, Retail, Classic and Forever gets noticed. Set by the UI
+   * on the first press, never cleared.
+   */
+  playFromMenuOpened: boolean;
   /** My Addons hides libraries (addons installed only as another's dependency, WF-22). */
   hideLibraries: boolean;
   /** My Addons hides unmanaged addons (installed manually, never updated). */
