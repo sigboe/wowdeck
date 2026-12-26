@@ -10,7 +10,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { zipSync } from "fflate";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanUpFixtures, fwcFixture, USER_AGENT } from "./helpers/fwc";
+import { cleanUpFixtures, fwcFixture, RELEASES, USER_AGENT } from "./helpers/fwc";
+import { FWC_PLANS_FOLDER } from "../src/wow/fwc/plansLibrary";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const fixture = fwcFixture;
@@ -379,5 +380,39 @@ describe("the scanner under its old name, ForeverCraftScanner", () => {
       f.call("foreverwowcraft.replaceOldScanner", { installationId: f.forever.id }),
     ).rejects.toMatchObject({ code: "invalid_request" });
     expect(f.folders(f.forever, "ForeverCraftScanner/.git")).toBe(true);
+  });
+});
+
+describe("Details", () => {
+  /** The project's releases as GitHub lists them: only its generated compare link for a body. */
+  const compareOnly = RELEASES.map((r, i) => ({
+    ...r,
+    body: `**Full Changelog**: https://github.com/ForeverWowCraft/ForeverWowCraft-Helper/compare/v1.8.${10 + (RELEASES.length - 1 - i)}...${r.tag_name}`,
+  }));
+  const changelog = (f: ReturnType<typeof fixture>) =>
+    f.call("addons.getChangelog", { installationId: f.forever.id, providerId: "ForeverWowCraft", externalId: "ForeverWowCraft/ForeverWowCraft-Helper" });
+
+  test("the scanner's Changelog lists each recent release's version and date, with no compare links", async () => {
+    const f = fixture();
+    f.site.releases = compareOnly;
+    const { changelog: text } = await changelog(f);
+    expect(text).toBe("## v1.8.12\n\n_Release · 2026-12-08_\n\n---\n\n## v1.8.11\n\n_Release · 2026-12-01_");
+  });
+
+  test("a release with real notes shows them as before, beside the others", async () => {
+    const f = fixture();
+    const notes = "- Scans the new auction house\n\n**Full Changelog**: https://github.com/x/y/compare/a...b";
+    f.site.releases = [{ ...compareOnly[0]!, body: notes }, compareOnly[1]!];
+    const { changelog: text } = await changelog(f);
+    expect(text).toBe(
+      `## v1.8.12\n\n_Release · 2026-12-08_\n\n${notes}\n\n---\n\n## v1.8.11\n\n_Release · 2026-12-01_\n\n_No release notes provided._`,
+    );
+  });
+
+  test("the Plans library has a Description WoWDeck wrote", async () => {
+    const f = fixture();
+    const { description } = await f.call("addons.getDescription", { providerId: "ForeverWowCraft", externalId: FWC_PLANS_FOLDER });
+    expect(description).toContain("WoWDeck");
+    expect(description).toContain("ForeverWowCraftScanner");
   });
 });

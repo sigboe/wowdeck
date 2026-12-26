@@ -1540,6 +1540,28 @@ plus spent. This case replaces the order checked in LEDGER-316-1.
 as last under each filter, and ties, which fall back to earned plus spent.
 `src/tsmDestination.test.tsx` checks the third A on every column.
 
+### TradeSkillMaster and ForeverWowCraft Details (#510)
+
+TradeSkillMaster's Details gains a News page and its own Description and
+Changelog. The ForeverWowCraft scanner's Changelog names each release, and
+the Plans library gets a Description and no Changelog. The Auction data and
+Scanner views each get a Details button.
+
+| ID | Priority | Result | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| DETAILS-510-1 | P1 | Passed except signed out, which needs the owner to sign in again. DEVICE, kaptan, 2026-12-26, ac9795a, Forever installation with TradeSkillMaster 4.15.15. The real feed sent `news={}`, so three test items went into AppData.lua: 1 day old with HTML, entities and an https link, 5 days old with an http link, 40 days old. News came first from My Addons and from Auction data, newest first, as plain text, the 40-day item left out and Read the post only on the https item. AppHelper had no News page. A on the page opened the post in Steam's browser, and so did a click on Read the post | Signed in, let TradeSkillMaster sync auction data. Open Details from the installed TradeSkillMaster in My Addons, then from Details on the Auction data view. Sign out and open it again. Open AppHelper's Details | With news from the last 30 days, News is the first page: each item's title, date and text, newest first, with no HTML tags or `&#…;` codes, and a Read the post button for an item with a link. A on the page and the button open the post in Steam's browser. The same news signed out. AppHelper's Details has no News page. No dot or toast for news anywhere |
+| DETAILS-510-2 | P1 | Passed. DEVICE, kaptan, 2026-12-26, ac9795a. The Changelog showed the note and v4.15.15's notes. AppHelper's said "No changelog available." with Open tradeskillmaster.com, and A opened tradeskillmaster.com/news. With TradeSkillMaster uninstalled from the Auction data view, its Changelog said the same with the button. Reinstalling brought back 4.15.15 and AppHelper, and the sync ran again | With TradeSkillMaster installed, open its Changelog page, and AppHelper's. Remove TradeSkillMaster and open Details from the Auction data view | TradeSkillMaster's Changelog says it holds the installed version's notes and shows the addon's own release notes. AppHelper's Changelog, and TradeSkillMaster's once it is removed, says "No changelog available." and has an Open tradeskillmaster.com button. A opens tradeskillmaster.com/news in Steam's browser. Both Descriptions say what the addon is for |
+| DETAILS-510-3 | P1 | Passed. DEVICE, kaptan, 2026-12-26, ac9795a, scanner 1.8.12. The Changelog listed v1.8.12, v1.8.11 and v1.8.10 with channel and date and no compare links. The same with the scanner removed, before Install brought 1.8.12 back. The Plans library showed a Description and no Changelog page | On a Forever installation, open Details from the Scanner view, with the scanner installed and not. Open Details of ForeverWowCraftPlans in My Addons | The scanner's Description is the project's README; its Changelog lists recent releases by version, channel and date, with no "Full Changelog" compare links. The Plans library's Details has a Description and no Changelog page |
+| DETAILS-510-4 | P2 | Passed. DEVICE, kaptan, 2026-12-26, ac9795a. A opened Details from both buttons, L1/R1 paged, the D-pad scrolled a long Description, and B returned focus to the Details button on both views | From the Auction data view and the Scanner view, open Details with A on the Details button, page with L1/R1, scroll a long page with the D-pad, close with B | Details pages and scrolls as from My Addons. Closing returns focus to the Details button |
+
+`backend/tests/tsm-news-rpc.test.ts` checks the news filter, order, plain
+text and links. `backend/tests/tsm-details-rpc.test.ts` checks
+TradeSkillMaster's Descriptions and Changelog.
+`backend/tests/foreverwowcraft-scanner-rpc.test.ts` checks the scanner's
+Changelog and the Plans library's Description. `src/addonDetailsModal.test.tsx`
+checks the pages, and `src/tsmDestination.test.tsx` and
+`src/fwcDestination.test.tsx` check the Details buttons.
+
 ### Ledger item icons (#335)
 
 Each Ledger row shows the item's icon, read from the game's own files when

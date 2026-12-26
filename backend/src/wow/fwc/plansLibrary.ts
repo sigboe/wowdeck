@@ -24,11 +24,12 @@ import { writeFileAtomic } from "../fs/safe-fs";
 import { getAddonsPath } from "../installation/InstallationDetector";
 import type { WowInstallation } from "../models";
 import { PORTED_FROM } from "./plans";
+import { FWC_PLANS_ID } from "../../api/providers";
 
 /** The scanner's folder (ForeverWowCraftProvider re-exports it). */
 export const FWC_SCANNER_FOLDER = "ForeverWowCraftScanner";
 /** The Plans library's folder, and its id with the ForeverWowCraft source. */
-export const FWC_PLANS_FOLDER = "ForeverWowCraftPlans";
+export const FWC_PLANS_FOLDER = FWC_PLANS_ID;
 /** What WoWDeck writes into the Plans library, and keeps a copy of. */
 export const PLANS_FILES = ["Plans.lua", "Fresh.lua", "Queue.lua"] as const;
 /** The download address of a generated library: no network address, the installation's id after it. */

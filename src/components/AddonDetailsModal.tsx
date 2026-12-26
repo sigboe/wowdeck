@@ -46,10 +46,15 @@ import type { AddonSessionState } from "../addonSession";
 import type { DetailsActions } from "../resultActions";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { clearModalDimming, stripModalChrome } from "../steamDom/modalChrome";
+import { dayMonth } from "../text";
+import type { TradeSkillMasterNewsItem } from "../../backend/src/api/contracts";
+import type { DetailsExtras } from "../detailsExtras";
 
-type Section = "description" | "changelog" | "relationships" | "gallery";
+type Section = "news" | "description" | "changelog" | "relationships" | "gallery";
 
 const SECTIONS: { id: Section; label: string }[] = [
+  // TradeSkillMaster news, only when the opener read some (#510).
+  { id: "news", label: "News" },
   { id: "description", label: "Description" },
   { id: "changelog", label: "Changelog" },
   { id: "gallery", label: "Gallery" },
@@ -129,6 +134,16 @@ interface ModalProps {
   dependencies?: DependencyNote | null;
   /** The Relationships page's content; the page exists only when this has entries. */
   relationships?: Relationships | null;
+  /**
+   * TradeSkillMaster news (GLOSSARY), read by the opener before the modal
+   * opens, so the pages never change while it is open. The News page, first,
+   * exists only when this has items.
+   */
+  news?: TradeSkillMasterNewsItem[] | null;
+  /** No Changelog page: the addon never has releases (the Plans library). */
+  withoutChangelog?: boolean;
+  /** The installation Details is about (the Changelog's); the active one when absent. */
+  installationId?: string;
 }
 
 /**
@@ -247,8 +262,23 @@ export function AddonDetailsModal({
   bannerUrl,
   dependencies,
   relationships,
+  news,
+  withoutChangelog = false,
+  installationId,
 }: ModalProps) {
-  const [section, setSection] = useState<Section>("description");
+  // Carousel pages. Gallery exists only when the result has screenshots,
+  // News only with news; Description/Changelog can't be known to be empty in
+  // advance (lazy-fetched per provider), so they keep their empty-state text.
+  const relCount = relationshipCount(relationships);
+  const newsCount = news?.length ?? 0;
+  const pages = SECTIONS.filter(
+    (p) =>
+      (p.id !== "news" || newsCount > 0) &&
+      (p.id !== "changelog" || !withoutChangelog) &&
+      (p.id !== "gallery" || result.screenshots.length > 0) &&
+      (p.id !== "relationships" || relCount > 0),
+  );
+  const [section, setSection] = useState<Section>(pages[0]!.id);
   // The X action this modal is running (closing when it ends), and an action
   // on this addon pending anywhere (the session's).
   const [running, setRunning] = useState(false);
@@ -272,25 +302,18 @@ export function AddonDetailsModal({
     value: changelog,
     loading: cngLoading,
     error: cngError,
-  } = useLazyResource(() =>
-    engine
-      .rpc("addons.getChangelog", {
-        installationId: activeInstallationId(),
-        providerId: result.providerId,
-        externalId: result.externalId,
-      })
-      .then((r) => r.changelog),
+  } = useLazyResource(
+    withoutChangelog
+      ? null
+      : () =>
+          engine.rpc("addons.getChangelog", {
+            installationId: installationId ?? activeInstallationId(),
+            providerId: result.providerId,
+            externalId: result.externalId,
+          }),
   );
-
-  // Carousel pages. Gallery exists only when the result has screenshots;
-  // Description/Changelog can't be known to be empty in advance (lazy-fetched
-  // per provider), so they keep their empty-state text.
-  const relCount = relationshipCount(relationships);
-  const pages = SECTIONS.filter(
-    (p) =>
-      (p.id !== "gallery" || result.screenshots.length > 0) &&
-      (p.id !== "relationships" || relCount > 0),
-  );
+  // With no changelog, the page the source says to read release notes on.
+  const notesUrl = !changelog?.changelog ? (changelog?.notesUrl ?? null) : null;
 
   // Names for a provider's dependency ids, fetched once (the ids alone are
   // what the search result carries).
@@ -361,9 +384,9 @@ export function AddonDetailsModal({
       offDirectional();
     };
     // selectableIds' membership only ever depends on the fixed SECTIONS
-    // list plus this one result's screenshot and relationship counts, which
-    // never change for the lifetime of a single modal instance.
-  }, [result.screenshots.length, relCount]);
+    // list plus this one result's screenshot, relationship and news counts,
+    // which never change for the lifetime of a single modal instance.
+  }, [result.screenshots.length, relCount, newsCount, withoutChangelog]);
 
   useEffect(() => {
     stripModalChrome(stageRef.current);
@@ -410,6 +433,34 @@ export function AddonDetailsModal({
   };
 
   const viewLabel = `View on ${providerLabel(result.providerId)}`;
+
+  /** A link the engine gave (a news item's, a source's notes page) in Steam's browser. */
+  const openLink = (url: string) => {
+    Navigation.NavigateToExternalWeb(url);
+    closeModal?.();
+  };
+
+  // A on the News page: the post of the item at the screen's vertical
+  // centre (as Gallery's Enlarge), the nearest one with a link.
+  const openCentredPost = () => {
+    const page = pageEls.current.news;
+    if (!page) {
+      return;
+    }
+    const mid = window.innerHeight / 2;
+    let best: { link: string; dist: number } | null = null;
+    page.querySelectorAll<HTMLElement>("[data-news-link]").forEach((item) => {
+      const r = item.getBoundingClientRect();
+      const dist = mid < r.top ? r.top - mid : mid > r.bottom ? mid - r.bottom : 0;
+      if (!best || dist < best.dist) {
+        best = { link: item.dataset.newsLink!, dist };
+      }
+    });
+    if (best) {
+      openLink((best as { link: string }).link);
+    }
+  };
+  const newsHasLinks = !!news?.some((n) => n.link);
 
   // Carried by the page `Field`, the one focus target, so the
   // Y/X actions show in Steam's footer on every page.
@@ -476,6 +527,17 @@ export function AddonDetailsModal({
     }
   };
 
+  // The page's A action: Gallery enlarges, News opens a post, an empty
+  // Changelog opens the source's notes page.
+  const okAction =
+    section === "gallery"
+      ? { onOKActionDescription: "Enlarge", onOKButton: enlargeCentredImage }
+      : section === "news" && newsHasLinks
+        ? { onOKActionDescription: "Read the post", onOKButton: openCentredPost }
+        : section === "changelog" && notesUrl
+          ? { onOKActionDescription: linkLabel(notesUrl), onOKButton: () => openLink(notesUrl) }
+          : {};
+
   return (
     <ModalRoot onCancel={closeModal} closeModal={closeModal} bAllowFullSize>
       <style>{wowdeckSharedStyleCss() + DETAILS_STAGE_CSS}</style>
@@ -489,9 +551,7 @@ export function AddonDetailsModal({
         className="wowdeck-details-stage"
         {...legendProps}
         onGamepadDirection={onGamepadDirection as (evt: GamepadEvent) => void}
-        {...(section === "gallery"
-          ? { onOKActionDescription: "Enlarge", onOKButton: enlargeCentredImage }
-          : {})}
+        {...okAction}
       >
         <div
           ref={stageRef}
@@ -545,6 +605,7 @@ export function AddonDetailsModal({
                     </div>
                   </div>
                   <div className="wowdeck-details-body">
+                    {p.id === "news" && news && <NewsSection news={news} onLink={openLink} />}
                     {p.id === "description" && (
                       <DetailsText
                         loading={descLoading}
@@ -557,8 +618,9 @@ export function AddonDetailsModal({
                       <DetailsText
                         loading={cngLoading}
                         error={cngError}
-                        text={changelog}
+                        text={changelog?.changelog ?? null}
                         emptyLabel="No changelog available."
+                        emptyLink={notesUrl ? { url: notesUrl, onOpen: openLink } : undefined}
                       />
                     )}
                     {p.id === "relationships" && relationships && (
@@ -648,6 +710,69 @@ function RelationshipsSection({
   );
 }
 
+/** "Open tradeskillmaster.com": a link button's label, from the URL the engine gave. */
+function linkLabel(url: string): string {
+  try {
+    return `Open ${new URL(url).host.replace(/^www\./, "")}`;
+  } catch {
+    return "Open website";
+  }
+}
+
+/**
+ * A pointer-only link button inside a page: the page is the one focus
+ * target (S9), so its A action opens the same link from the controller.
+ */
+function PageLink({
+  url,
+  onOpen,
+  label,
+}: {
+  url: string;
+  onOpen: (url: string) => void;
+  label: string;
+}) {
+  return (
+    <DialogButton
+      focusable={false}
+      style={{ minWidth: 0, width: "auto", marginTop: "12px", padding: "8px 16px" }}
+      onClick={() => onOpen(url)}
+    >
+      {label}
+    </DialogButton>
+  );
+}
+
+/**
+ * The News page (#510): TradeSkillMaster's news items, newest first, each
+ * its title, date and text as plain text (never Markdown or HTML: the engine
+ * already removed TSM's markup), and a button for its post when it has an
+ * https link. Read-only, like the other pages.
+ */
+function NewsSection({
+  news,
+  onLink,
+}: {
+  news: TradeSkillMasterNewsItem[];
+  onLink: (url: string) => void;
+}) {
+  const now = new Date();
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+      {news.map((n, i) => (
+        <div key={`${n.publishedAt}:${i}`} data-news-link={n.link ?? undefined}>
+          <div style={{ fontSize: "19px", fontWeight: "bold" }}>{n.title}</div>
+          <div style={{ ...descriptionStyle, margin: "2px 0 8px" }}>
+            {dayMonth(new Date(n.publishedAt * 1000), now)}
+          </div>
+          <div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{n.text}</div>
+          {n.link && <PageLink url={n.link} onOpen={onLink} label="Read the post" />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * One section's text (description / changelog) in the three states anything
  * lazily fetched can be in (modal comment above; shared with the detail
@@ -658,11 +783,14 @@ function DetailsText({
   error,
   text,
   emptyLabel,
+  emptyLink,
 }: {
   loading: boolean;
   error: string | null;
   text: string | null;
   emptyLabel: string;
+  /** Where to read instead, offered in the empty state (the source's notes page). */
+  emptyLink?: { url: string; onOpen: (url: string) => void };
 }) {
   if (loading) {
     return <span style={{ ...descriptionStyle }}>Loading…</span>;
@@ -675,7 +803,20 @@ function DetailsText({
     );
   }
   if (!text) {
-    return <span style={{ ...descriptionStyle }}>{emptyLabel}</span>;
+    return (
+      <>
+        <span style={{ ...descriptionStyle }}>{emptyLabel}</span>
+        {emptyLink && (
+          <div>
+            <PageLink
+              url={emptyLink.url}
+              onOpen={emptyLink.onOpen}
+              label={linkLabel(emptyLink.url)}
+            />
+          </div>
+        )}
+      </>
+    );
   }
   // GitHub READMEs/release notes and WowInterface descriptions are real
   // Markdown — rendered here via renderMarkdownToSafeHtml (marked +
@@ -937,14 +1078,38 @@ export function resultDetails(
  * the QAM panel underneath (guide G4); the state that must survive lives in
  * module stores.
  */
-export function openAddonDetailsModal(props: OpenAddonDetailsModalProps): void {
-  const close = () => modalResult.Close();
-  // Taken before showModal: showing the modal hides the QAM, and that hide
-  // must find the hold already in place (PC-09).
+/** A Details still reading its extras: a second press meanwhile opens no second modal. */
+let readingExtras = false;
+
+export function openAddonDetailsModal(
+  props: OpenAddonDetailsModalProps,
+  /** More pages' content read first (detailsExtras); the modal opens once it is in. */
+  extras: DetailsExtras | Promise<DetailsExtras> = {},
+): void {
+  if (extras instanceof Promise && readingExtras) {
+    return;
+  }
+  let modalResult: { Close(): void } | undefined;
+  const close = () => modalResult?.Close();
+  // Taken before showModal, and before any read: showing the modal hides
+  // the QAM, and that hide must find the hold already in place (PC-09).
   const releaseHold = holdBrowseSessionForModal();
-  const element = <AddonDetailsModal {...props} closeModal={close} releaseHold={releaseHold} />;
-  const modalResult = showModal(element, window, {
-    strTitle: props.result.name,
-    bHideMainWindowForPopouts: false,
-  });
+  const show = (more: DetailsExtras) => {
+    const element = (
+      <AddonDetailsModal {...props} {...more} closeModal={close} releaseHold={releaseHold} />
+    );
+    modalResult = showModal(element, window, {
+      strTitle: props.result.name,
+      bHideMainWindowForPopouts: false,
+    });
+  };
+  if (extras instanceof Promise) {
+    readingExtras = true;
+    // No modal if the read fails: the hold goes with it.
+    void extras.then(show, releaseHold).finally(() => {
+      readingExtras = false;
+    });
+  } else {
+    show(extras);
+  }
 }

@@ -22,6 +22,7 @@ import type {
   ForeverWowCraftShared,
 } from "../../backend/src/api/contracts";
 import { formatWhen } from "../text";
+import { openDestinationDetails, sourceDetailsResult } from "./addonMenu";
 
 /** The scanner's folder before it was renamed on 29 Sep 2026. */
 const OLD_SCANNER = "ForeverCraftScanner";
@@ -31,6 +32,8 @@ const FWC_VIEW = browseFocusView("fwc");
 const FWC_REPLACE = "replace-old-scanner";
 /** Focus-memory key of the Install or Update button. */
 const FWC_ACTION = "scanner-action";
+/** Focus-memory key of the Details button, where closing Details returns (S36). */
+const FWC_DETAILS = "scanner-details";
 /** Focus-memory key of the scanner row, where focus goes once its button is gone. */
 const FWC_SCANNER = "scanner";
 
@@ -479,6 +482,27 @@ function Scanner({ installationId }: { installationId: string | null }) {
           </FocusSlot>
         </PanelSectionRow>
       )}
+      <PanelSectionRow>
+        {/* The scanner's Details, installed or not: the project's README and its releases (#510). */}
+        <FocusSlot view={FWC_VIEW} id={FWC_DETAILS}>
+          <ButtonItem
+            layout="below"
+            onClick={() =>
+              openDestinationDetails(
+                scanner,
+                sourceDetailsResult(
+                  PROVIDER_ID.ForeverWowCraft,
+                  FWC_SCANNER_ID,
+                  "ForeverWowCraftScanner",
+                ),
+                installationId,
+              )
+            }
+          >
+            Details
+          </ButtonItem>
+        </FocusSlot>
+      </PanelSectionRow>
       {workError && (
         <PanelSectionRow>
           <Field focusable {...focusTarget(FWC_VIEW, "work-error")} label={workError} />

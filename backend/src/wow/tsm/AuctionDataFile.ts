@@ -6,7 +6,8 @@
  * One TradeSkillMaster auction data file (AppData.lua), addressed by path.
  * Which installation and folder a path belongs to is the sync session's call.
  */
-import { readFileSync, renameSync, rmSync, writeFileSync } from "../fs/disk";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "../fs/disk";
+import { join } from "node:path";
 
 export interface AuctionEntry {
   tag: string;
@@ -25,6 +26,17 @@ export interface AuctionSnapshot {
   latest(key: string, tag?: string): number | null;
   /** Whether an entry with this tag and key is at least this new. */
   covers(tag: string, key: string, time: number): boolean;
+  /** The APP_INFO entry's Lua table (news, the app message), as written; null when there is none. */
+  appInfo: string | null;
+}
+
+/**
+ * The AppData.lua TradeSkillMaster reads in an AddOns folder: AppHelper's
+ * when its folder is there, else TradeSkillMaster's; null with neither.
+ */
+export function appDataPath(addOns: string): string | null {
+  const folder = ["TradeSkillMaster_AppHelper", "TradeSkillMaster"].find((name) => existsSync(join(addOns, name)));
+  return folder ? join(addOns, folder, "AppData.lua") : null;
 }
 
 export type ApplyResult = { ok: true } | { ok: false; step: "read" | "write" | "rename" };
@@ -117,6 +129,7 @@ function read(path: string): AuctionSnapshot {
           .map((e) => e.time),
       ) || null,
     covers: (tag, key, time) => covers(entries, tag, key, time),
+    appInfo: entries.find((e) => e.tag === "APP_INFO")?.data ?? null,
   };
 }
 

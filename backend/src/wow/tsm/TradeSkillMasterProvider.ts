@@ -7,7 +7,8 @@ import { AddonProvider, type ScanMatch, type GetAllResult } from "../providers/a
 import type { AddonFolder, AddonSearchResult, WowInstallation } from "../models";
 import { AddonChannelType, AddonDependencyType } from "../types";
 import type { Toc } from "../toc/toc";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { readFileSync, statSync } from "../fs/disk";
 import type { TradeSkillMasterAuth } from "./TradeSkillMasterAuth";
 import { tradeSkillMasterFolders } from "./TradeSkillMasterFolders";
 
@@ -18,6 +19,28 @@ interface Release {
   url: string;
 }
 const names = tradeSkillMasterFolders;
+
+/** TSM's own news and release posts, for the Changelog's empty state. WoWDeck never fetches it. */
+export const TSM_NEWS_URL = "https://tradeskillmaster.com/news";
+/** Above the installed ChangeLog.md: which version's notes they are. */
+export const INSTALLED_NOTE = "_Release notes of the installed version._";
+/** A ChangeLog.md larger than this isn't TSM's (it holds one version's notes, about 1 KB). */
+const CHANGELOG_LIMIT = 256 * 1024;
+
+/** Details' Description of each addon, written by WoWDeck: TSM's zips ship none. */
+const DESCRIPTIONS: Record<string, string> = {
+  TradeSkillMaster:
+    "TradeSkillMaster helps you make gold at the auction house. It prices items from auction data, " +
+    "posts and cancels your auctions, finds items worth buying, plans your crafting and records what " +
+    "you buy and sell.\n\n" +
+    "While you're signed in to TradeSkillMaster, WoWDeck brings it the auction data of the realms " +
+    "you follow, as TradeSkillMaster's desktop app does.",
+  TradeSkillMaster_AppHelper:
+    "TradeSkillMaster_AppHelper carries data from TradeSkillMaster's servers into the game: auction " +
+    "prices for the realms you follow, and TradeSkillMaster's news.\n\n" +
+    "TradeSkillMaster needs it, so WoWDeck installs the two together. It shows nothing in the game " +
+    "by itself.",
+};
 export class TradeSkillMasterProvider extends AddonProvider {
   override ownedFolders = tradeSkillMasterFolders;
   override allowReinstall = true;
@@ -129,6 +152,31 @@ export class TradeSkillMasterProvider extends AddonProvider {
     return matches;
   }
   override normalizeVersion(version: string): string { return version.replace(/^[vV]/, ""); }
+  override getDescription(addonId: string): Promise<string | undefined> {
+    return Promise.resolve(DESCRIPTIONS[addonId]);
+  }
+  /**
+   * The installed TradeSkillMaster's ChangeLog.md, read from disk (signed
+   * out and offline too): the installed version's notes, not a waiting
+   * update's. Text only, rendered as Markdown by the modal's sanitiser.
+   * AppHelper ships none.
+   */
+  override getChangelog(addonId: string, installation: WowInstallation): Promise<string | undefined> {
+    if (addonId !== "TradeSkillMaster") return Promise.resolve(undefined);
+    const path = join(installation.location, "Interface/AddOns/TradeSkillMaster/ChangeLog.md");
+    try {
+      const stat = statSync(path);
+      if (!stat.isFile() || stat.size > CHANGELOG_LIMIT) return Promise.resolve(undefined);
+      const text = readFileSync(path, "utf8");
+      // Said first, so the notes aren't taken for a waiting update's.
+      return Promise.resolve(text.trim() ? `${INSTALLED_NOTE}\n\n${text}` : undefined);
+    } catch {
+      return Promise.resolve(undefined); // Not installed, or out of reach.
+    }
+  }
+  override notesUrl(addonId: string): string | undefined {
+    return this.isValidAddonId(addonId) ? TSM_NEWS_URL : undefined;
+  }
   override permittedChannels(): AddonChannelType[] {
     return this.auth.status().channels?.includes("beta")
       ? [AddonChannelType.Stable, AddonChannelType.Beta]

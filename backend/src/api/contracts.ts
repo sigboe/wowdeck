@@ -905,6 +905,20 @@ export interface TradeSkillMasterAccount {
   allowance: number | null;
   follows: { realmId: number; name: string; region: string; gameVersion: string; auctionHouseType: string }[];
 }
+/**
+ * One item of TradeSkillMaster news (GLOSSARY): what TradeSkillMaster sent
+ * with its auction data, as the game's TSM News tab shows it.
+ */
+export interface TradeSkillMasterNewsItem {
+  /** One line. */
+  title: string;
+  /** Plain text: TSM's HTML with its markup removed and entities decoded. */
+  text: string;
+  /** When TSM published it, in epoch seconds. */
+  publishedAt: number;
+  /** The full post, when it is an https URL; else null. */
+  link: string | null;
+}
 export interface TradeSkillMasterDestination {
   tier: "free" | "gold" | "platinum";
   followedCount: number;
@@ -2309,6 +2323,14 @@ export interface MethodMap {
   "tradeskillmaster.setFollow": { params: { installationId: string; realmId: number; auctionHouseType: string; followed: boolean }; result: TradeSkillMasterDestination };
   "tradeskillmaster.destination": { params: { installationId: string }; result: TradeSkillMasterDestination };
   /**
+   * The installation's TradeSkillMaster news from the last 30 days (at the
+   * engine's clock), newest first, read from the APP_INFO entry of its
+   * AppData.lua. Signed out and after a restart alike; empty before the
+   * first sync, and for a missing, unreadable or malformed file. Never an
+   * error for the file's sake. TSM's app message is not read.
+   */
+  "tradeskillmaster.news": { params: { installationId: string }; result: { news: TradeSkillMasterNewsItem[] } };
+  /**
    * The Ledger of the installation's WoW account (`account`, or the
    * engine's pick) for a realm and character (absent: All) and a period
    * (absent: All). `plotWidth` is the gold graph's plot width in CSS px:
@@ -2882,7 +2904,12 @@ export interface MethodMap {
   };
   "addons.getChangelog": {
     params: { installationId: string; providerId: string; externalId: string };
-    result: { changelog: string | null };
+    /**
+     * `notesUrl`: with no changelog, where the source's release notes are
+     * read instead (a website), which the Changelog's empty state offers.
+     * Absent for most sources.
+     */
+    result: { changelog: string | null; notesUrl?: string };
   };
   "addons.getCategories": {
     params: { installationId: string; providerId: string };

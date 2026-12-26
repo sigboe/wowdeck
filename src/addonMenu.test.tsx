@@ -156,6 +156,19 @@ describe("Menu on an installed Get Addons result", () => {
     });
   }
 
+  test("Details of the Plans library has no Changelog page; another addon's has (#510)", async () => {
+    runAddonAction(
+      { ...addon, providerId: "ForeverWowCraft", externalId: "ForeverWowCraftPlans" } as Addon,
+      "details",
+    );
+    runAddonAction(addon, "details");
+    expect(modals.map((m) => (m.props as { withoutChangelog?: boolean }).withoutChangelog)).toEqual(
+      [true, undefined],
+    );
+    // Closing each releases its hold on the browse session.
+    for (const modal of modals) await (await mount(modal))();
+  });
+
   test("from My Addons no hold is taken", () => {
     showAddonMenu(addon, addonActions(addon, false));
     runAddonAction(addon, "folders");
