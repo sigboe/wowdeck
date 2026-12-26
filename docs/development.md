@@ -22,8 +22,8 @@
 | --------------------- | ------------------------------------------------------------- |
 | WowUp reference       | `89a0981ad00290d40368bf2a9f60209a40198502` (v2.24.1) — untracked, `make wowup` |
 | Decky plugin template | `90d0780e882a17f5714fc6de044c645f22608290` (2026-04-10)       |
-| `@decky/ui`           | ^4.11.0                                                       |
-| `@decky/api`          | ~1.1.3                                                        |
+| `@decky/ui`           | ^5.0.4                                                        |
+| `@decky/api`          | ^1.2.0                                                        |
 | Node.js (build)       | v22.24.0 (nixpkgs nodejs_22)                                  |
 | pnpm (build)          | 12.9.0 (nixpkgs)                                              |
 | Bun (engine build)    | 1.5.0 (`flake.nix` override of nixpkgs' bun)                  |

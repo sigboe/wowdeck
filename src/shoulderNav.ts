@@ -52,18 +52,11 @@ export interface ControllerInputMessage {
   pressed: boolean;
 }
 
-/** Steam's own controller-input bridge — minimal shape we rely on. */
-export interface SteamClientInput {
-  RegisterForControllerInputMessages: (
-    callback: (controllerIndex: number, buttonCode: number, pressed: boolean) => void,
-  ) => { unregister: () => void };
-}
-
-declare global {
-  interface Window {
-    SteamClient?: { Input?: SteamClientInput };
-  }
-}
+/** The one call of Steam's controller-input bridge we use (typed by `@decky/ui`). */
+export type SteamClientInput = Pick<
+  typeof window.SteamClient.Input,
+  "RegisterForControllerInputMessages"
+>;
 
 /**
  * Given the current index in a fixed-length section list, compute the
