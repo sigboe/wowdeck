@@ -19,9 +19,6 @@ updates:
       # Exact pins from the Decky plugin template; they move with @decky/ui.
       - dependency-name: "@types/react"
       - dependency-name: "@types/react-dom"
-      # 1.2 depends on @decky/ui 5; it moves with that major.
-      - dependency-name: "@decky/api"
-        update-types: [version-update:semver-minor]
       # Follow the Bun runtime, which moves by hand.
       - dependency-name: bun-types
         update-types: [version-update:semver-minor]
