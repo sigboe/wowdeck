@@ -999,10 +999,11 @@ export interface TradeSkillMasterLedgerParams {
 }
 
 /**
- * What the Ledger's item list sorts by: `volume` is earned plus spent, the list's usual
- * order; `name` is the name the list shows.
+ * What the Ledger's item list sorts by: `lastTraded` is the time of the
+ * item's latest sale or purchase in the selection, the list's usual order;
+ * `name` is the name the list shows.
  */
-export const TSM_LEDGER_ITEM_SORTS = ["volume", "name", "sold", "earned", "bought", "spent", "net"] as const;
+export const TSM_LEDGER_ITEM_SORTS = ["lastTraded", "name", "sold", "earned", "bought", "spent", "net"] as const;
 export type TradeSkillMasterLedgerItemSort = (typeof TSM_LEDGER_ITEM_SORTS)[number];
 
 export interface TradeSkillMasterLedgerItemsParams extends TradeSkillMasterLedgerParams {
@@ -1011,10 +1012,11 @@ export interface TradeSkillMasterLedgerItemsParams extends TradeSkillMasterLedge
   /** Start of the page, from the preceding page's nextOffset. Defaults to zero. */
   offset?: number;
   /**
-   * The order of the whole list, applied before paging. Absent: volume.
-   * Ties fall back to volume, highest first, then to the item string. A name
-   * sort compares names in English collation and puts items without a
-   * cached name after the named ones in either direction, by item ID.
+   * The order of the whole list, applied before paging. Absent or unknown:
+   * lastTraded, newest first. Ties fall back to volume (earned plus spent),
+   * highest first, then to the item string. A name sort compares names in
+   * English collation and puts items without a cached name after the named
+   * ones in either direction, by item ID.
    */
   sort?: TradeSkillMasterLedgerItemSort;
   /** Highest (Z) first. Absent: true, except for `name` (A to Z first). */
@@ -2317,7 +2319,7 @@ export interface MethodMap {
     params: TradeSkillMasterLedgerParams & { plotWidth?: number };
     result: TradeSkillMasterLedger;
   };
-  /** Items bought or sold for the Ledger selection, highest earned plus spent first. */
+  /** Items bought or sold for the Ledger selection, newest last trade first. */
   "tradeskillmaster.ledgerItems": {
     params: TradeSkillMasterLedgerItemsParams;
     result: TradeSkillMasterLedgerItemsPage;

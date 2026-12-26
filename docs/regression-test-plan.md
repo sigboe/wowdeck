@@ -1527,6 +1527,20 @@ Ledger, the shared empty states, the page kept across views, the Wowhead
 round trip landing once, the sort kept across views and filters, and the
 header's fade.
 
+### TradeSkillMaster Ledger: newest first (#490)
+
+The Ledger's usual order is now the latest trade first, where it was earned
+plus spent. This case replaces the order checked in LEDGER-316-1. Not run on
+a device yet.
+
+| ID | Priority | Result | Steps | Expected |
+| --- | --- | --- | --- | --- |
+| LEDGER-490-1 | P1 | | Open the Ledger for a realm and period with items traded on different days, one of them last bought rather than sold. Compare the first page with the addon's Sales and Purchases tabs in game. Press A three times on Earned, then three times on Item | The item sold or bought last comes first, and each item after it was traded earlier. A purchase moves an item up as a sale does; expired and cancelled auctions do not. After the third A the column has no arrow and the list is back in this order, on page 1 |
+
+`backend/tests/tsm-ledger-rpc.test.ts` checks the order, which trade counts
+as last under each filter, and ties, which fall back to earned plus spent.
+`src/tsmDestination.test.tsx` checks the third A on every column.
+
 ### Ledger item icons (#335)
 
 Each Ledger row shows the item's icon, read from the game's own files when

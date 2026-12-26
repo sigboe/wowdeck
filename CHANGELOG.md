@@ -11,6 +11,10 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - In Get Addons, Menu on an installed addon opens its My Addons actions, such as Remove, Folders and Change source.
 - The arrow beside Play now glows until you first open it, so you can find Battle.net and the other ways to play.
 
+### Changed
+
+- The Ledger now lists your most recently traded items first.
+
 ### Fixed
 
 - CurseForge addons copied in or updated by another tool are now recognized by their files, and no longer offer the release they already have.
