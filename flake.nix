@@ -77,7 +77,7 @@
               procps # deck-test tunnel diagnostics: ps names the holder and its remote host
               wakeonlan # deck-test skill: wakes the sleeping Steam Deck over its USB Ethernet adapter
             ];
-            # Read by backend/scripts/build-binaries.sh.
+            # Read by backend/scripts/build-binaries.ts.
             WOWDECK_BUN_X64_RUNTIME = "${bunRuntimeX64 pkgs}/bun";
           }
           // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isx86_64 {

@@ -94,13 +94,21 @@ ships to players. Update these together in one commit:
 3. `bun-types` in `package.json` and `@types/bun` in `backend/package.json`,
    as `~<that version>`.
 
-The engine is built with `--trim` (`backend/scripts/build-binaries.sh`),
-which leaves out the Bun and Node APIs it never calls. A call to an API
-that `--trim` removed fails only at run time, with `ERR_FEATURE_REMOVED`.
-Unit tests run on the full Bun and can't catch it. The integration tests
-run the built x86-64 engine, so after a Bun update run `make test`, check
-that both binaries in `backend/out` are still about 90 MB or less, and test
-on a Deck (x86-64) and on DroidDeck (arm64).
+`backend/scripts/build-binaries.ts` builds the engine with `--trim`. That
+drops Bun's command line, and `backend/scripts/trim.ts` lists the other
+parts of the runtime the engine doesn't use, such as the bundler, SQLite,
+WebAssembly and `Intl.Segmenter`. The JIT, `Intl` and every API the engine
+calls stay in. Calling a removed API fails only in the built binary, with
+`ERR_FEATURE_REMOVED`, so unit tests can't catch it. Two tests check the list:
+
+- `backend/tests/engine-trim.test.ts` reads every file in the engine
+  bundle and fails if one names a removed API. If you need such an API, take
+  its feature off the list.
+- The integration tests run the built x86-64 engine.
+
+After a Bun update, run `make test`, check that both binaries in
+`backend/out` are still under 82 MB (the Bun 1.4.2 size), and test on a
+Deck (x86-64) and on DroidDeck (arm64).
 
 Commit messages for dependency updates name the package and version and
 nothing else.

@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "bun run build && bun test",
     "build": "bun run build:binaries",
-    "build:binaries": "sh scripts/build-binaries.sh",
+    "build:binaries": "bun scripts/build-binaries.ts",
     "run:dev": "bun run src/main.ts"
   },
   "devDependencies": {

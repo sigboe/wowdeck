@@ -74,7 +74,7 @@ jobs:
         with:
           # Keep in step with the dev shell's bun (flake.nix): bun's
           # --compile output varies a lot between versions (1.4.2 was
-          # ~82 MB, 1.5.0 is ~155 MB untrimmed and ~90 MB with --trim),
+          # ~82 MB, 1.5.0 is ~155 MB untrimmed and ~73 MB as we trim it),
           # and release binaries must match what local builds produce.
           bun-version: 1.5.0
           no-cache: ${{ inputs.version != '' }}
