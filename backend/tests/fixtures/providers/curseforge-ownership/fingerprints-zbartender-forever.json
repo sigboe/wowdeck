@@ -1,0 +1,127 @@
+{
+  "recordedAt": "2026-12-25",
+  "request": {
+    "method": "POST",
+    "url": "https://api.curseforge.com/v1/fingerprints/1",
+    "body": {
+      "fingerprints": [
+        620451071
+      ]
+    }
+  },
+  "response": {
+    "data": {
+      "isCacheBuilt": true,
+      "exactMatches": [
+        {
+          "id": 1804000,
+          "file": {
+            "id": 9960866,
+            "gameId": 1,
+            "modId": 1804000,
+            "isAvailable": true,
+            "displayName": "ZBartender-2.9.4-forever.1",
+            "fileName": "ZBartender-2.9.4-forever.1.zip",
+            "releaseType": 1,
+            "fileStatus": 4,
+            "hashes": [
+              {
+                "value": "a59ff2fc6b416287f4cc5c4f61741f1ce863861e",
+                "algo": 1
+              },
+              {
+                "value": "65d352b0af5fc4aabaaf010a42f0d28f",
+                "algo": 2
+              }
+            ],
+            "fileDate": "2026-12-02T02:40:52.367Z",
+            "fileLength": 238320,
+            "downloadCount": 108,
+            "fileSizeOnDisk": 824732,
+            "downloadUrl": null,
+            "gameVersions": [
+              "1.60.1"
+            ],
+            "sortableGameVersions": [
+              {
+                "gameVersionName": "1.60.1",
+                "gameVersionPadded": "0000000001.0000000060.0000000001",
+                "gameVersion": "1.60.1",
+                "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+                "gameVersionTypeId": 88568
+              }
+            ],
+            "dependencies": [],
+            "alternateFileId": 0,
+            "isServerPack": false,
+            "fileFingerprint": 0,
+            "modules": [
+              {
+                "name": "ZBartender",
+                "fingerprint": 620451071
+              }
+            ]
+          },
+          "latestFiles": [
+            {
+              "id": 9960866,
+              "gameId": 1,
+              "modId": 1804000,
+              "isAvailable": true,
+              "displayName": "ZBartender-2.9.4-forever.1",
+              "fileName": "ZBartender-2.9.4-forever.1.zip",
+              "releaseType": 1,
+              "fileStatus": 4,
+              "hashes": [
+                {
+                  "value": "a59ff2fc6b416287f4cc5c4f61741f1ce863861e",
+                  "algo": 1
+                },
+                {
+                  "value": "65d352b0af5fc4aabaaf010a42f0d28f",
+                  "algo": 2
+                }
+              ],
+              "fileDate": "2026-12-02T02:40:52.367Z",
+              "fileLength": 238320,
+              "downloadCount": 108,
+              "fileSizeOnDisk": 824732,
+              "downloadUrl": null,
+              "gameVersions": [
+                "1.60.1"
+              ],
+              "sortableGameVersions": [
+                {
+                  "gameVersionName": "1.60.1",
+                  "gameVersionPadded": "0000000001.0000000060.0000000001",
+                  "gameVersion": "1.60.1",
+                  "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+                  "gameVersionTypeId": 88568
+                }
+              ],
+              "dependencies": [],
+              "alternateFileId": 0,
+              "isServerPack": false,
+              "fileFingerprint": 0,
+              "modules": [
+                {
+                  "name": "ZBartender",
+                  "fingerprint": 620451071
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "exactFingerprints": [
+        620451071
+      ],
+      "partialMatches": [],
+      "partialMatchFingerprints": {},
+      "installedFingerprints": [
+        620451071
+      ],
+      "unmatchedFingerprints": null
+    }
+  }
+}

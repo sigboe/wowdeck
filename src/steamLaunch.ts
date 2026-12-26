@@ -1,5 +1,6 @@
 import type { LaunchState } from "../backend/src/api/contracts";
 import type { EventRouter } from "./engineLink";
+import type { SettingsState } from "./settingsStore";
 import type { Rpc } from "./services/envelope";
 
 type RunGame = (
@@ -68,6 +69,18 @@ export function playButtonView(
   return state.target.kind === "battlenet"
     ? { steamLabels: true }
     : { steamLabels: false, playText: "Play" };
+}
+
+/**
+ * Play's "Play from…" chevron pulses until the player first opens the menu
+ * (#484): it is the only way to find Battle.net and the other clients.
+ * Never while the menu isn't offered, while a client download runs in the
+ * shortcut (Play reads "Installing…"), or before the settings load, when
+ * the stored first press isn't known yet.
+ */
+export function playFromPulse({ settings, loaded }: SettingsState, installing: boolean): boolean {
+  // steamLaunchMenuOn's check, restated: settings.ts wires the engine, which this module stays free of.
+  return loaded && settings.steamLaunchMenu && !settings.playFromMenuOpened && !installing;
 }
 
 export function createLaunchActions(

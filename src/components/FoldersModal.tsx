@@ -18,6 +18,7 @@ import { STEAM, descriptionStyle } from "../steamTheme";
 import { wowupModalStyleCss } from "../sharedStyles";
 import { ScrollBuffer } from "./ScrollBuffer";
 import type { Addon, AddonFolders } from "../types";
+import { holdBrowseSessionForModal } from "../browseSessionState";
 import { homePath } from "../installationDetails";
 import { NO_FILE_MANAGER_HINT, showRow } from "../addonFolders";
 import { errorText } from "../errors";
@@ -25,13 +26,22 @@ import { pluginToast, toastError } from "../toast";
 import { switchToRunningApp } from "../steamDom/runningApp";
 
 /**
- * The Folders dialog (WF-20; My Addons row menu): where an addon's files
+ * The Folders dialog (WF-20; an installed addon's menu): where an addon's files
  * are. Show opens them in a file manager that is already running (never
  * starts one) and, when that runs as a Steam app (Dolphin as a non-Steam
  * game, a nested desktop), switches to it; each folder row copies its path. Like InstallationDetailsModal
  * it is built from Steam's dialog components; B closes.
  */
-function FoldersModal({ addon, closeModal }: { addon: Addon; closeModal?: () => void }) {
+function FoldersModal({
+  addon,
+  closeModal,
+  releaseHold,
+}: {
+  addon: Addon;
+  closeModal?: () => void;
+  releaseHold?: () => void;
+}) {
+  useEffect(() => releaseHold, []);
   const close = () => closeModal?.();
   const [state, setState] = useState<{ value: AddonFolders | null; error: string | null }>({
     value: null,
@@ -150,10 +160,16 @@ function FoldersModal({ addon, closeModal }: { addon: Addon; closeModal?: () => 
   );
 }
 
-export function openFoldersModal(addon: Addon): void {
+/** `holdBrowseSession`: opened from Get Addons, which stays open under it (PC-09). */
+export function openFoldersModal(
+  addon: Addon,
+  { holdBrowseSession = false }: { holdBrowseSession?: boolean } = {},
+): void {
   const close = () => modalResult.Close();
-  const modalResult = showModal(<FoldersModal addon={addon} closeModal={close} />, window, {
-    strTitle: `${addon.name} folders`,
-    bHideMainWindowForPopouts: false,
-  });
+  const releaseHold = holdBrowseSession ? holdBrowseSessionForModal() : undefined;
+  const modalResult = showModal(
+    <FoldersModal addon={addon} closeModal={close} releaseHold={releaseHold} />,
+    window,
+    { strTitle: `${addon.name} folders`, bHideMainWindowForPopouts: false },
+  );
 }

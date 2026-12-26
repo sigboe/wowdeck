@@ -93,31 +93,22 @@ what's already installed" report. Only CurseForge is affected:
   The version-string comparison is the *only* signal available, by design,
   for both WowUp and us. Not a bug — a provider limitation, documented in
   `docs/wow-client-identity.md`.
-- **CurseForgeProvider** matches only by **TOC project id** (an addon-level
-  identifier) — CurseForge's Core API has no fingerprint endpoint we use
-  (see the provider's file header). `scan()` then had no evidence at all
-  about *which specific file* is actually installed, yet set
-  `latestVersion`/`externalLatestReleaseId` from `files[0]` (the newest
-  compatible file in the catalog) while `installedVersion` came from the
-  real TOC — the exact same string-mismatch trap as root cause 1, except
-  here there was no install-time fix available because `installedExternalReleaseId`
-  was never set *anywhere* for a scan-matched CurseForge addon.
+- **CurseForgeProvider** matched only by **TOC project id**, an
+  addon-level identifier. `scan()` had no evidence of *which file* was
+  installed, and guessed it: the file whose version label equalled the
+  TOC's version. CurseForge's labels are free text, so the guess missed
+  often, and every miss was a permanent false update.
 
-**Fix**: `CurseForgeProvider.createWowAddon()` now searches the addon's
-known `files[]` for one whose `version` string equals the installed TOC's
-declared version. A match is hard evidence of which release is actually on
-disk, so its id becomes `installedExternalReleaseId` — if that id happens
-to equal `files[0]`'s id (the latest), `needsUpdate()` correctly reports no
-update; if it's an older file, a real update is correctly reported. When no
-file's version matches at all (an unlisted/delisted/very old release), the
-field is left unset and the system honestly falls back to the string
-heuristic rather than guessing — consistent with the required invariant
-("provider association should require sufficiently strong identity
-evidence").
+**Fix** (#497, ADR 0028): CurseForge's scan fingerprints every folder, as
+WowUp and the CurseForge app do. The release whose module has the
+folder's fingerprint is the one on disk, and every scan writes its id over
+the record's, so an update made by another tool is seen too. A folder
+whose files match no release is still matched by its project id, with the
+release on disk unknown. The update check then falls back to the version
+strings.
 
-Classification: **our bug** (a gap in the CurseForge port specifically —
-WowUpHub already does this correctly via a different, stronger matching
-mechanism upstream doesn't give CurseForge).
+Classification: **our bug**. The CurseForge port lacked the fingerprint
+scan.
 
 ## Acceptance criteria mapping
 
@@ -145,19 +136,21 @@ Beyond the two concrete bugs above, audited the rest of
 `AddonService.reconcileRecords()` / `scanInstallation()` against the full
 matrix of ways installed/managed state could get corrupted:
 
-- **Duplicate scan / re-scan**: `reconcileRecords` upserts by
-  `providerName:externalId` (falling back to shared installed-folder
-  names), looking for an existing record before creating one — re-running
-  a scan cannot create a second record for the same match. Confirmed with
-  a regression test (`scan-reconciliation.test.ts`) rather than just
-  reading the code.
+- **Duplicate scan / re-scan**: the scan's record ownership
+  (`recordOwnership.ts`, called by `reconcileRecords`) gives a folder to
+  the records whose release on disk has it (ADR 0029). A match whose
+  release can't be graded looks for an existing record by
+  `providerName:externalId`, then by shared installed-folder names, before
+  it creates one. Re-running a scan cannot create a second
+  record for the same match. Confirmed with a regression test
+  (`scan-reconciliation.test.ts`) rather than just reading the code.
 - **Same addon claimable by multiple providers**: `scanInstallation` runs
   providers in `SCAN_ORDER` (upstream's: WowUp Hub, CurseForge, TukUI,
   WowInterface), not registration order. Each `scan()` returns matches and
   is given only the folders no earlier provider matched, and AddonService
   keeps the first match for a folder, so the first provider to claim a
   folder wins and none can double-claim it into a second record. Providers
-  don't build records; `scannedAddonRecord` does. Confirmed with a test
+  don't build records; `scannedAddonRecord` in `recordOwnership.ts` does. Confirmed with a test
   using two providers both able to claim the same folder, registered in
   either order.
 - **Unmanaged addon promoted by weak name similarity**: the only provider

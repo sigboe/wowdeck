@@ -1,14 +1,16 @@
 /**
  * Depends on: Steam's `window.SteamUIStore` keeping `RunningApps`,
  * `SetRunningApp(appid)` and `NavigateToRunningApp()` (what its own game
- * switcher does; read on the Deck 2026-10-22).
+ * switcher does; read on the Deck 2026-10-22). `NavigateToRunningApp` takes
+ * `replaceHistoryEntry` per the `@decky/ui` 5 types; `false` keeps the
+ * history entry, as the old call without it (undefined) did.
  * Fails as: returns false and nothing changes; the caller says where to look.
  */
 
 interface RunningAppReach {
   RunningApps?: Array<{ appid?: unknown }> | null;
   SetRunningApp?: (appid: number) => void;
-  NavigateToRunningApp?: () => void;
+  NavigateToRunningApp?: (replaceHistoryEntry: boolean) => void;
 }
 
 /**
@@ -27,7 +29,7 @@ export function switchToRunningApp(appId: number): boolean {
       return false;
     }
     store.SetRunningApp(appId);
-    store.NavigateToRunningApp();
+    store.NavigateToRunningApp(false);
     return true;
   } catch (err) {
     console.warn("wowdeck: can't switch to the running app", err);

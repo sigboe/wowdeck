@@ -72,7 +72,12 @@ const result = {
 
 /** The Details modal as Get Addons opens it: following the session through `live`. */
 function details() {
-  const deps = { actions: session.actions, showChannelMenu: () => {} };
+  const deps = {
+    actions: session.actions,
+    showChannelMenu: () => {},
+    showAddonMenu: () => {},
+    autoUpdate: () => false,
+  };
   const live = (state: ReturnType<typeof session.get>) => resultActions(state, result, deps);
   return renderToStaticMarkup(<AddonDetailsModal result={result as never} live={live} />);
 }

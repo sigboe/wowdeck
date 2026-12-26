@@ -1,0 +1,1086 @@
+{
+  "recordedAt": "2026-12-25",
+  "request": {
+    "method": "POST",
+    "url": "https://api.curseforge.com/v1/mods",
+    "body": {
+      "modIds": [
+        1734020,
+        1736067,
+        1803991,
+        1804000,
+        1644885,
+        1706497
+      ]
+    }
+  },
+  "response": {
+    "data": [
+      {
+        "screenshots": [],
+        "id": 1734020,
+        "gameId": 1,
+        "name": "Lore Forever - Ukrainian",
+        "slug": "lore-forever-ukrainian",
+        "links": {
+          "websiteUrl": "https://www.curseforge.com/wow/addons/lore-forever-ukrainian",
+          "wikiUrl": null,
+          "issuesUrl": null,
+          "sourceUrl": null
+        },
+        "summary": "Ukrainian interface and lore translations for Lore Forever, by UALL / Pekelnyj. Український переклад інтерфейсу та історій.",
+        "status": 4,
+        "downloadCount": 67918,
+        "favoriteCount": 32,
+        "isFeatured": false,
+        "primaryCategoryId": 1013,
+        "categories": [
+          {
+            "id": 1013,
+            "gameId": 1,
+            "name": "Quests & Leveling",
+            "slug": "quests-leveling",
+            "url": "https://www.curseforge.com/wow/addons/quests-leveling",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/449/636135209685443713.png",
+            "dateModified": "2016-10-31T19:29:28.543Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1060,
+            "gameId": 1,
+            "name": "Roleplay",
+            "slug": "roleplay",
+            "url": "https://www.curseforge.com/wow/addons/roleplay",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/460/636135209752247453.png",
+            "dateModified": "2016-10-31T19:29:35.24Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          }
+        ],
+        "classId": 1,
+        "authors": [
+          {
+            "id": 144782241,
+            "name": "mikeliudev",
+            "url": "https://www.curseforge.com/members/mikeliudev",
+            "avatarUrl": "https://lh3.googleusercontent.com/a/ACg8ocIc4aPw4DCjdsOPR52yhbFfIHdIme1hlwTPq6d6aZtgcqxHuHRw=s96-c",
+            "userTierInfo": {
+              "tierLevel": 3,
+              "downloadsThreshold": 1000000
+            }
+          }
+        ],
+        "logo": {
+          "id": 2102648,
+          "modId": 1734020,
+          "title": "639270865228784442.png",
+          "description": "",
+          "thumbnailUrl": "https://media.forgecdn.net/avatars/thumbnails/2102/648/256/256/639270865228784442.png",
+          "url": "https://media.forgecdn.net/avatars/2102/648/639270865228784442.png"
+        },
+        "mainFileId": 10585649,
+        "latestFiles": [
+          {
+            "id": 10585649,
+            "gameId": 1,
+            "modId": 1734020,
+            "isAvailable": true,
+            "displayName": "Lore Forever Ukrainian 1.43.0.1",
+            "fileName": "LoreForever_Lang_ukUA-1.43.0.1.zip",
+            "releaseType": 1,
+            "fileStatus": 4,
+            "hashes": [
+              {
+                "value": "cae08fcdc1e0d80252f27ba7147600455678f316",
+                "algo": 1
+              },
+              {
+                "value": "7894b6b5094551deea60732e02523e95",
+                "algo": 2
+              }
+            ],
+            "fileDate": "2026-12-24T20:32:08.98Z",
+            "fileLength": 10141557,
+            "downloadCount": 925,
+            "fileSizeOnDisk": 35171126,
+            "downloadUrl": "https://edge.forgecdn.net/files/10585/649/LoreForever_Lang_ukUA-1.43.0.1.zip",
+            "gameVersions": [
+              "1.60.1"
+            ],
+            "sortableGameVersions": [
+              {
+                "gameVersionName": "1.60.1",
+                "gameVersionPadded": "0000000001.0000000060.0000000001",
+                "gameVersion": "1.60.1",
+                "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+                "gameVersionTypeId": 88568
+              }
+            ],
+            "dependencies": [
+              {
+                "modId": 1715510,
+                "relationType": 3
+              }
+            ],
+            "alternateFileId": 0,
+            "isServerPack": false,
+            "fileFingerprint": 0,
+            "modules": [
+              {
+                "name": "LoreForever_Lang_ukUA",
+                "fingerprint": 3920304331
+              }
+            ]
+          }
+        ],
+        "latestFilesIndexes": [
+          {
+            "gameVersion": "1.60.1",
+            "fileId": 10585649,
+            "filename": "LoreForever_Lang_ukUA-1.43.0.1.zip",
+            "releaseType": 1,
+            "gameVersionTypeId": 88568
+          }
+        ],
+        "latestEarlyAccessFilesIndexes": [],
+        "dateCreated": "2026-10-11T06:33:30Z",
+        "dateModified": "2026-12-24T20:43:14.087Z",
+        "dateReleased": "2026-12-24T20:32:08.98Z",
+        "allowModDistribution": true,
+        "gamePopularityRank": 1045,
+        "isAvailable": true,
+        "hasCommentsEnabled": true,
+        "licenseType": "Custom License",
+        "thumbsUpCount": 0,
+        "featuredProjectTag": 0
+      },
+      {
+        "screenshots": [],
+        "id": 1736067,
+        "gameId": 1,
+        "name": "Lore Forever - Ukrainian Narration",
+        "slug": "lore-forever-ukrainian-narration",
+        "links": {
+          "websiteUrl": "https://www.curseforge.com/wow/addons/lore-forever-ukrainian-narration",
+          "wikiUrl": null,
+          "issuesUrl": null,
+          "sourceUrl": null
+        },
+        "summary": "Pekelnyj / UALL's Ukrainian narration for Lore Forever: zone, dungeon, boss and character stories read aloud in Ukrainian.",
+        "status": 4,
+        "downloadCount": 65894,
+        "favoriteCount": 28,
+        "isFeatured": false,
+        "primaryCategoryId": 1003,
+        "categories": [
+          {
+            "id": 1013,
+            "gameId": 1,
+            "name": "Quests & Leveling",
+            "slug": "quests-leveling",
+            "url": "https://www.curseforge.com/wow/addons/quests-leveling",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/449/636135209685443713.png",
+            "dateModified": "2016-10-31T19:29:28.543Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1003,
+            "gameId": 1,
+            "name": "Audio & Video",
+            "slug": "audio-video",
+            "url": "https://www.curseforge.com/wow/addons/audio-video",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/439/636135209629718340.png",
+            "dateModified": "2016-10-31T19:29:22.973Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1060,
+            "gameId": 1,
+            "name": "Roleplay",
+            "slug": "roleplay",
+            "url": "https://www.curseforge.com/wow/addons/roleplay",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/460/636135209752247453.png",
+            "dateModified": "2016-10-31T19:29:35.24Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          }
+        ],
+        "classId": 1,
+        "authors": [
+          {
+            "id": 144782241,
+            "name": "mikeliudev",
+            "url": "https://www.curseforge.com/members/mikeliudev",
+            "avatarUrl": "https://lh3.googleusercontent.com/a/ACg8ocIc4aPw4DCjdsOPR52yhbFfIHdIme1hlwTPq6d6aZtgcqxHuHRw=s96-c",
+            "userTierInfo": {
+              "tierLevel": 3,
+              "downloadsThreshold": 1000000
+            }
+          }
+        ],
+        "logo": {
+          "id": 2105708,
+          "modId": 1736067,
+          "title": "639271918191015667.png",
+          "description": "",
+          "thumbnailUrl": "https://media.forgecdn.net/avatars/thumbnails/2105/708/256/256/639271918191015667.png",
+          "url": "https://media.forgecdn.net/avatars/2105/708/639271918191015667.png"
+        },
+        "mainFileId": 10586383,
+        "latestFiles": [
+          {
+            "id": 10586383,
+            "gameId": 1,
+            "modId": 1736067,
+            "isAvailable": true,
+            "displayName": "Lore Forever Ukrainian narration 1.43.0.2",
+            "fileName": "LoreForever_Voice_Default_ukUA-1.43.0.2.zip",
+            "releaseType": 1,
+            "fileStatus": 4,
+            "hashes": [
+              {
+                "value": "7ee5041a0045f9d0598169062e177f2ebd9f3502",
+                "algo": 1
+              },
+              {
+                "value": "922f0dea8f6804379f428e4ce0aa1fe6",
+                "algo": 2
+              }
+            ],
+            "fileDate": "2026-12-24T21:17:51.52Z",
+            "fileLength": 322886026,
+            "downloadCount": 847,
+            "fileSizeOnDisk": 356733749,
+            "downloadUrl": "https://edge.forgecdn.net/files/10586/383/LoreForever_Voice_Default_ukUA-1.43.0.2.zip",
+            "gameVersions": [
+              "1.60.1"
+            ],
+            "sortableGameVersions": [
+              {
+                "gameVersionName": "1.60.1",
+                "gameVersionPadded": "0000000001.0000000060.0000000001",
+                "gameVersion": "1.60.1",
+                "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+                "gameVersionTypeId": 88568
+              }
+            ],
+            "dependencies": [
+              {
+                "modId": 1734020,
+                "relationType": 3
+              },
+              {
+                "modId": 1715510,
+                "relationType": 3
+              }
+            ],
+            "alternateFileId": 0,
+            "isServerPack": false,
+            "fileFingerprint": 0,
+            "modules": [
+              {
+                "name": "LoreForever_Voice_Default_ukUA",
+                "fingerprint": 1105216633
+              },
+              {
+                "name": "LoreForever_Lang_ukUA",
+                "fingerprint": 3920304331
+              }
+            ]
+          }
+        ],
+        "latestFilesIndexes": [
+          {
+            "gameVersion": "1.60.1",
+            "fileId": 10586383,
+            "filename": "LoreForever_Voice_Default_ukUA-1.43.0.2.zip",
+            "releaseType": 1,
+            "gameVersionTypeId": 88568
+          }
+        ],
+        "latestEarlyAccessFilesIndexes": [],
+        "dateCreated": "2026-10-11T07:35:44.877Z",
+        "dateModified": "2026-12-24T21:56:00.533Z",
+        "dateReleased": "2026-12-24T21:17:51.52Z",
+        "allowModDistribution": true,
+        "gamePopularityRank": 1075,
+        "isAvailable": true,
+        "hasCommentsEnabled": false,
+        "licenseType": "Custom License",
+        "thumbsUpCount": 0,
+        "featuredProjectTag": 0
+      },
+      {
+        "screenshots": [],
+        "id": 1803991,
+        "gameId": 1,
+        "name": "Zbartender",
+        "slug": "zbartender",
+        "links": {
+          "websiteUrl": "https://www.curseforge.com/wow/addons/zbartender",
+          "wikiUrl": null,
+          "issuesUrl": null,
+          "sourceUrl": null
+        },
+        "summary": "Customize your WoW interface with movable, scalable action bars and adjustable Blizzard frames. ZBartender offers flexible layouts, keybindings, fading, and multi-monitor positioning. Open settings with /zbar.",
+        "status": 4,
+        "downloadCount": 62,
+        "favoriteCount": 0,
+        "isFeatured": false,
+        "primaryCategoryId": 1018,
+        "categories": [
+          {
+            "id": 1009,
+            "gameId": 1,
+            "name": "Bags & Inventory",
+            "slug": "bags-inventory",
+            "url": "https://www.curseforge.com/wow/addons/bags-inventory",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/445/636135209663914354.png",
+            "dateModified": "2016-10-31T19:29:26.39Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1018,
+            "gameId": 1,
+            "name": "Action Bars",
+            "slug": "action-bars",
+            "url": "https://www.curseforge.com/wow/addons/action-bars",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/454/636135209718137182.png",
+            "dateModified": "2016-10-31T19:29:31.813Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1017,
+            "gameId": 1,
+            "name": "Miscellaneous",
+            "slug": "miscellaneous",
+            "url": "https://www.curseforge.com/wow/addons/miscellaneous",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/453/636135209712202362.png",
+            "dateModified": "2016-10-31T19:29:31.22Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1055,
+            "gameId": 1,
+            "name": "Tooltip",
+            "slug": "tooltip",
+            "url": "https://www.curseforge.com/wow/addons/tooltip",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/459/636135209747227110.png",
+            "dateModified": "2016-10-31T19:29:34.723Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1039,
+            "gameId": 1,
+            "name": "HUDs",
+            "slug": "huds",
+            "url": "https://www.curseforge.com/wow/addons/unit-frames/huds",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/487/636135209915788476.png",
+            "dateModified": "2016-10-31T19:29:51.593Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1016
+          }
+        ],
+        "classId": 1,
+        "authors": [
+          {
+            "id": 123310492,
+            "name": "ZTV",
+            "url": "https://www.curseforge.com/members/ztv",
+            "avatarUrl": "https://media.forgecdn.net/avatars/2146/686/639284897503586531.png",
+            "userTierInfo": {
+              "tierLevel": 0,
+              "downloadsThreshold": 0
+            }
+          }
+        ],
+        "logo": {
+          "id": 2204187,
+          "modId": 1803991,
+          "title": "639302232555396274.png",
+          "description": "",
+          "thumbnailUrl": "https://media.forgecdn.net/avatars/thumbnails/2204/187/256/256/639302232555396274.png",
+          "url": "https://media.forgecdn.net/avatars/2204/187/639302232555396274.png"
+        },
+        "mainFileId": 9935216,
+        "latestFiles": [
+          {
+            "id": 9935216,
+            "gameId": 1,
+            "modId": 1803991,
+            "isAvailable": true,
+            "displayName": "ZBartender-2.7.1",
+            "fileName": "ZBartender-2.7.1.zip",
+            "releaseType": 1,
+            "fileStatus": 4,
+            "hashes": [
+              {
+                "value": "66e49ca64eab10667559707b78cbc0d56ee8f7c4",
+                "algo": 1
+              },
+              {
+                "value": "829c7ffd8132b72071d5e10c9f5f12e9",
+                "algo": 2
+              }
+            ],
+            "fileDate": "2026-11-30T18:53:44.887Z",
+            "fileLength": 211569,
+            "downloadCount": 4,
+            "fileSizeOnDisk": 755555,
+            "downloadUrl": null,
+            "gameVersions": [
+              "12.1.7"
+            ],
+            "sortableGameVersions": [
+              {
+                "gameVersionName": "12.1.7",
+                "gameVersionPadded": "0000000012.0000000001.0000000007",
+                "gameVersion": "12.1.7",
+                "gameVersionReleaseDate": "2026-10-16T00:00:00Z",
+                "gameVersionTypeId": 517
+              }
+            ],
+            "dependencies": [],
+            "alternateFileId": 0,
+            "isServerPack": false,
+            "fileFingerprint": 0,
+            "modules": [
+              {
+                "name": "ZBartender",
+                "fingerprint": 2409996912
+              }
+            ]
+          }
+        ],
+        "latestFilesIndexes": [
+          {
+            "gameVersion": "12.1.7",
+            "fileId": 9935216,
+            "filename": "ZBartender-2.7.1.zip",
+            "releaseType": 1,
+            "gameVersionTypeId": 517
+          }
+        ],
+        "latestEarlyAccessFilesIndexes": [],
+        "dateCreated": "2026-11-14T12:32:34.037Z",
+        "dateModified": "2026-11-30T18:58:06.037Z",
+        "dateReleased": "2026-11-30T18:53:44.887Z",
+        "allowModDistribution": false,
+        "gamePopularityRank": 31818,
+        "isAvailable": true,
+        "hasCommentsEnabled": true,
+        "licenseType": "All Rights Reserved",
+        "thumbsUpCount": 0,
+        "featuredProjectTag": 0
+      },
+      {
+        "screenshots": [
+          {
+            "id": 2233917,
+            "modId": 1804000,
+            "title": "Zbartender Bags.png",
+            "description": "Zbartender Bags.png",
+            "thumbnailUrl": "https://media.forgecdn.net/attachments/thumbnails/2233/917/310/172/zbartender-bags-png.png",
+            "url": "https://media.forgecdn.net/attachments/2233/917/zbartender-bags-png.png"
+          }
+        ],
+        "id": 1804000,
+        "gameId": 1,
+        "name": "Zbartender Forever",
+        "slug": "zbartender-forever",
+        "links": {
+          "websiteUrl": "https://www.curseforge.com/wow/addons/zbartender-forever",
+          "wikiUrl": null,
+          "issuesUrl": null,
+          "sourceUrl": null
+        },
+        "summary": "Customize your WoW interface with movable, scalable action bars and adjustable Blizzard frames. ZBartender offers flexible layouts, keybindings, fading, and multi-monitor positioning. Open settings with /zbar.",
+        "status": 4,
+        "downloadCount": 1390,
+        "favoriteCount": 1,
+        "isFeatured": false,
+        "primaryCategoryId": 1018,
+        "categories": [
+          {
+            "id": 1018,
+            "gameId": 1,
+            "name": "Action Bars",
+            "slug": "action-bars",
+            "url": "https://www.curseforge.com/wow/addons/action-bars",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/454/636135209718137182.png",
+            "dateModified": "2016-10-31T19:29:31.813Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1009,
+            "gameId": 1,
+            "name": "Bags & Inventory",
+            "slug": "bags-inventory",
+            "url": "https://www.curseforge.com/wow/addons/bags-inventory",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/445/636135209663914354.png",
+            "dateModified": "2016-10-31T19:29:26.39Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1017,
+            "gameId": 1,
+            "name": "Miscellaneous",
+            "slug": "miscellaneous",
+            "url": "https://www.curseforge.com/wow/addons/miscellaneous",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/453/636135209712202362.png",
+            "dateModified": "2016-10-31T19:29:31.22Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1039,
+            "gameId": 1,
+            "name": "HUDs",
+            "slug": "huds",
+            "url": "https://www.curseforge.com/wow/addons/unit-frames/huds",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/487/636135209915788476.png",
+            "dateModified": "2016-10-31T19:29:51.593Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1016
+          },
+          {
+            "id": 1055,
+            "gameId": 1,
+            "name": "Tooltip",
+            "slug": "tooltip",
+            "url": "https://www.curseforge.com/wow/addons/tooltip",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/459/636135209747227110.png",
+            "dateModified": "2016-10-31T19:29:34.723Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          }
+        ],
+        "classId": 1,
+        "authors": [
+          {
+            "id": 123310492,
+            "name": "ZTV",
+            "url": "https://www.curseforge.com/members/ztv",
+            "avatarUrl": "https://media.forgecdn.net/avatars/2146/686/639284897503586531.png",
+            "userTierInfo": {
+              "tierLevel": 0,
+              "downloadsThreshold": 0
+            }
+          }
+        ],
+        "logo": {
+          "id": 2204198,
+          "modId": 1804000,
+          "title": "639302236017890176.png",
+          "description": "",
+          "thumbnailUrl": "https://media.forgecdn.net/avatars/thumbnails/2204/198/256/256/639302236017890176.png",
+          "url": "https://media.forgecdn.net/avatars/2204/198/639302236017890176.png"
+        },
+        "mainFileId": 9960866,
+        "latestFiles": [
+          {
+            "id": 9960866,
+            "gameId": 1,
+            "modId": 1804000,
+            "isAvailable": true,
+            "displayName": "ZBartender-2.9.4-forever.1",
+            "fileName": "ZBartender-2.9.4-forever.1.zip",
+            "releaseType": 1,
+            "fileStatus": 4,
+            "hashes": [
+              {
+                "value": "a59ff2fc6b416287f4cc5c4f61741f1ce863861e",
+                "algo": 1
+              },
+              {
+                "value": "65d352b0af5fc4aabaaf010a42f0d28f",
+                "algo": 2
+              }
+            ],
+            "fileDate": "2026-12-02T02:40:52.367Z",
+            "fileLength": 238320,
+            "downloadCount": 108,
+            "fileSizeOnDisk": 824732,
+            "downloadUrl": null,
+            "gameVersions": [
+              "1.60.1"
+            ],
+            "sortableGameVersions": [
+              {
+                "gameVersionName": "1.60.1",
+                "gameVersionPadded": "0000000001.0000000060.0000000001",
+                "gameVersion": "1.60.1",
+                "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+                "gameVersionTypeId": 88568
+              }
+            ],
+            "dependencies": [],
+            "alternateFileId": 0,
+            "isServerPack": false,
+            "fileFingerprint": 0,
+            "modules": [
+              {
+                "name": "ZBartender",
+                "fingerprint": 620451071
+              }
+            ]
+          }
+        ],
+        "latestFilesIndexes": [
+          {
+            "gameVersion": "1.60.1",
+            "fileId": 9960866,
+            "filename": "ZBartender-2.9.4-forever.1.zip",
+            "releaseType": 1,
+            "gameVersionTypeId": 88568
+          }
+        ],
+        "latestEarlyAccessFilesIndexes": [],
+        "dateCreated": "2026-11-15T08:03:28.967Z",
+        "dateModified": "2026-12-02T02:45:07.46Z",
+        "dateReleased": "2026-12-02T02:40:52.367Z",
+        "allowModDistribution": false,
+        "gamePopularityRank": 7909,
+        "isAvailable": true,
+        "hasCommentsEnabled": true,
+        "licenseType": "All Rights Reserved",
+        "thumbsUpCount": 0,
+        "featuredProjectTag": 0
+      },
+      {
+        "screenshots": [],
+        "id": 1644885,
+        "gameId": 1,
+        "name": "wowgearsets atlasloot",
+        "slug": "wowgearsets-atlasloot",
+        "links": {
+          "websiteUrl": "https://www.curseforge.com/wow/addons/wowgearsets-atlasloot",
+          "wikiUrl": null,
+          "issuesUrl": null,
+          "sourceUrl": null
+        },
+        "summary": "Keeping atlas loot updating to continue working in hardcore and tbc",
+        "status": 4,
+        "downloadCount": 208,
+        "favoriteCount": 0,
+        "isFeatured": false,
+        "primaryCategoryId": 1009,
+        "categories": [
+          {
+            "id": 1009,
+            "gameId": 1,
+            "name": "Bags & Inventory",
+            "slug": "bags-inventory",
+            "url": "https://www.curseforge.com/wow/addons/bags-inventory",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/445/636135209663914354.png",
+            "dateModified": "2016-10-31T19:29:26.39Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          }
+        ],
+        "classId": 1,
+        "authors": [
+          {
+            "id": 120848698,
+            "name": "user_2vd3pqj937oxjd9t",
+            "url": "https://www.curseforge.com/members/user_2vd3pqj937oxjd9t",
+            "avatarUrl": "https://static-cdn.jtvnw.net/jtv_user_pictures/xarth/404_user_70x70.png",
+            "userTierInfo": {
+              "tierLevel": 0,
+              "downloadsThreshold": 0
+            }
+          }
+        ],
+        "logo": {
+          "id": 1972438,
+          "modId": 1644885,
+          "title": "639218251362963244.png",
+          "description": "",
+          "thumbnailUrl": "https://media.forgecdn.net/avatars/thumbnails/1972/438/256/256/639218251362963244.png",
+          "url": "https://media.forgecdn.net/avatars/1972/438/639218251362963244.png"
+        },
+        "mainFileId": 8618485,
+        "latestFiles": [
+          {
+            "id": 8618485,
+            "gameId": 1,
+            "modId": 1644885,
+            "isAvailable": true,
+            "displayName": "AtlasLootClassic-3.2.0-wgs2.zip",
+            "fileName": "AtlasLootClassic-3.2.0-wgs2.zip",
+            "releaseType": 1,
+            "fileStatus": 4,
+            "hashes": [
+              {
+                "value": "a344a0acb665f7f8244505d4ed5433c864667bbb",
+                "algo": 1
+              },
+              {
+                "value": "6f9f205135caed9e192934238e896614",
+                "algo": 2
+              }
+            ],
+            "fileDate": "2026-08-10T18:47:42.003Z",
+            "fileLength": 1225639,
+            "downloadCount": 17,
+            "fileSizeOnDisk": 4701768,
+            "downloadUrl": null,
+            "gameVersions": [
+              "1.15.9"
+            ],
+            "sortableGameVersions": [
+              {
+                "gameVersionName": "1.15.9",
+                "gameVersionPadded": "0000000001.0000000015.0000000009",
+                "gameVersion": "1.15.9",
+                "gameVersionReleaseDate": "2026-07-10T00:00:00Z",
+                "gameVersionTypeId": 67408
+              }
+            ],
+            "dependencies": [
+              {
+                "modId": 15552,
+                "relationType": 1
+              },
+              {
+                "modId": 14320,
+                "relationType": 1
+              }
+            ],
+            "alternateFileId": 0,
+            "isServerPack": false,
+            "fileFingerprint": 0,
+            "modules": [
+              {
+                "name": "AtlasLootClassic",
+                "fingerprint": 1699985680
+              },
+              {
+                "name": "AtlasLootClassic_Data",
+                "fingerprint": 1276617486
+              },
+              {
+                "name": "AtlasLootClassic_DungeonsAndRaids",
+                "fingerprint": 587266452
+              },
+              {
+                "name": "AtlasLootClassic_Crafting",
+                "fingerprint": 3193328560
+              },
+              {
+                "name": "AtlasLootClassic_Factions",
+                "fingerprint": 1729508335
+              },
+              {
+                "name": "AtlasLootClassic_PvP",
+                "fingerprint": 4192180503
+              },
+              {
+                "name": "AtlasLootClassic_Collections",
+                "fingerprint": 1371380321
+              },
+              {
+                "name": "AtlasLootClassic_Options",
+                "fingerprint": 2308101256
+              }
+            ]
+          }
+        ],
+        "latestFilesIndexes": [
+          {
+            "gameVersion": "1.15.9",
+            "fileId": 8618485,
+            "filename": "AtlasLootClassic-3.2.0-wgs2.zip",
+            "releaseType": 1,
+            "gameVersionTypeId": 67408
+          }
+        ],
+        "latestEarlyAccessFilesIndexes": [],
+        "dateCreated": "2026-08-10T06:27:55.343Z",
+        "dateModified": "2026-08-10T19:05:08.027Z",
+        "dateReleased": "2026-08-10T18:47:42.003Z",
+        "allowModDistribution": false,
+        "gamePopularityRank": 999999,
+        "isAvailable": true,
+        "hasCommentsEnabled": false,
+        "licenseType": "All Rights Reserved",
+        "thumbsUpCount": 0,
+        "featuredProjectTag": 0
+      },
+      {
+        "screenshots": [
+          {
+            "id": 1965927,
+            "modId": 1706497,
+            "title": "Screenshot 2026-09-21 171147.png",
+            "description": "Screenshot 2026-09-21 171147.png",
+            "thumbnailUrl": "https://media.forgecdn.net/attachments/thumbnails/1965/927/310/172/screenshot-2026-09-21-171147-png.png",
+            "url": "https://media.forgecdn.net/attachments/1965/927/screenshot-2026-09-21-171147-png.png"
+          },
+          {
+            "id": 1965928,
+            "modId": 1706497,
+            "title": "Screenshot 2026-09-21 172925.png",
+            "description": "Screenshot 2026-09-21 172925.png",
+            "thumbnailUrl": "https://media.forgecdn.net/attachments/thumbnails/1965/928/310/172/screenshot-2026-09-21-172925-png.png",
+            "url": "https://media.forgecdn.net/attachments/1965/928/screenshot-2026-09-21-172925-png.png"
+          },
+          {
+            "id": 1965930,
+            "modId": 1706497,
+            "title": "Screenshot 2026-09-21 173038.png",
+            "description": "Screenshot 2026-09-21 173038.png",
+            "thumbnailUrl": "https://media.forgecdn.net/attachments/thumbnails/1965/930/310/172/screenshot-2026-09-21-173038-png.png",
+            "url": "https://media.forgecdn.net/attachments/1965/930/screenshot-2026-09-21-173038-png.png"
+          }
+        ],
+        "id": 1706497,
+        "gameId": 1,
+        "name": "Forever Atlas",
+        "slug": "forever-atlas",
+        "links": {
+          "websiteUrl": "https://www.curseforge.com/wow/addons/forever-atlas",
+          "wikiUrl": null,
+          "issuesUrl": null,
+          "sourceUrl": null
+        },
+        "summary": "Forever Atlas brings AtlasLoot-style loot browsing, dungeon maps, professions, factions, PvP, collections, and WoW Forever-specific data into one reference addon",
+        "status": 4,
+        "downloadCount": 12695,
+        "favoriteCount": 17,
+        "isFeatured": false,
+        "primaryCategoryId": 1014,
+        "categories": [
+          {
+            "id": 1014,
+            "gameId": 1,
+            "name": "Boss Encounters",
+            "slug": "boss-encounters",
+            "url": "https://www.curseforge.com/wow/addons/boss-encounters",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/450/636135209695287536.png",
+            "dateModified": "2016-10-31T19:29:29.53Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1011,
+            "gameId": 1,
+            "name": "Map & Minimap",
+            "slug": "map-minimap",
+            "url": "https://www.curseforge.com/wow/addons/map-minimap",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/447/636135209673867865.png",
+            "dateModified": "2016-10-31T19:29:27.403Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1015,
+            "gameId": 1,
+            "name": "Professions",
+            "slug": "professions",
+            "url": "https://www.curseforge.com/wow/addons/professions",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/451/636135209701693840.png",
+            "dateModified": "2016-10-31T19:29:30.187Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1010,
+            "gameId": 1,
+            "name": "Libraries",
+            "slug": "libraries",
+            "url": "https://www.curseforge.com/wow/addons/libraries",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/446/636135209667351870.png",
+            "dateModified": "2016-10-31T19:29:26.75Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          },
+          {
+            "id": 1055,
+            "gameId": 1,
+            "name": "Tooltip",
+            "slug": "tooltip",
+            "url": "https://www.curseforge.com/wow/addons/tooltip",
+            "iconUrl": "https://media.forgecdn.net/avatars/54/459/636135209747227110.png",
+            "dateModified": "2016-10-31T19:29:34.723Z",
+            "isClass": false,
+            "classId": 1,
+            "parentCategoryId": 1
+          }
+        ],
+        "classId": 1,
+        "authors": [
+          {
+            "id": 144632429,
+            "name": "Talexander977",
+            "url": "https://www.curseforge.com/members/talexander977",
+            "avatarUrl": "https://lh3.googleusercontent.com/a/ACg8ocJ3xt5N5k4aL4lOeqaSCtkL9ISyXqPAA0laUiqHNpycWaEYHg=s96-c",
+            "userTierInfo": {
+              "tierLevel": 0,
+              "downloadsThreshold": 0
+            }
+          }
+        ],
+        "logo": {
+          "id": 2062776,
+          "modId": 1706497,
+          "title": "639256332403858865.png",
+          "description": "",
+          "thumbnailUrl": "https://media.forgecdn.net/avatars/thumbnails/2062/776/256/256/639256332403858865.png",
+          "url": "https://media.forgecdn.net/avatars/2062/776/639256332403858865.png"
+        },
+        "mainFileId": 9014455,
+        "latestFiles": [
+          {
+            "id": 9014455,
+            "gameId": 1,
+            "modId": 1706497,
+            "isAvailable": true,
+            "displayName": "ForeverAtlas-1.0.53.zip",
+            "fileName": "ForeverAtlas-1.0.53.zip",
+            "releaseType": 1,
+            "fileStatus": 4,
+            "hashes": [
+              {
+                "value": "f139aab1d452eed31e0c6300f40e63af59a0d071",
+                "algo": 1
+              },
+              {
+                "value": "064f81bd00424d8c64342bbc45fa84f8",
+                "algo": 2
+              }
+            ],
+            "fileDate": "2026-09-30T00:23:14.82Z",
+            "fileLength": 2201227,
+            "downloadCount": 453,
+            "fileSizeOnDisk": 7314998,
+            "downloadUrl": null,
+            "gameVersions": [
+              "1.15.9",
+              "1.60.1"
+            ],
+            "sortableGameVersions": [
+              {
+                "gameVersionName": "1.15.9",
+                "gameVersionPadded": "0000000001.0000000015.0000000009",
+                "gameVersion": "1.15.9",
+                "gameVersionReleaseDate": "2026-07-10T00:00:00Z",
+                "gameVersionTypeId": 67408
+              },
+              {
+                "gameVersionName": "1.60.1",
+                "gameVersionPadded": "0000000001.0000000060.0000000001",
+                "gameVersion": "1.60.1",
+                "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+                "gameVersionTypeId": 88568
+              }
+            ],
+            "dependencies": [
+              {
+                "modId": 14320,
+                "relationType": 1
+              },
+              {
+                "modId": 15552,
+                "relationType": 1
+              }
+            ],
+            "alternateFileId": 0,
+            "isServerPack": false,
+            "fileFingerprint": 0,
+            "modules": [
+              {
+                "name": "AtlasLootClassic_PvP",
+                "fingerprint": 1702112751
+              },
+              {
+                "name": "AtlasLootClassic_DungeonsAndRaids",
+                "fingerprint": 3981793587
+              },
+              {
+                "name": "AtlasLootClassic",
+                "fingerprint": 3196632817
+              },
+              {
+                "name": "AtlasLootClassic_Factions",
+                "fingerprint": 91927302
+              },
+              {
+                "name": "AtlasLootClassic_Options",
+                "fingerprint": 3553179102
+              },
+              {
+                "name": "AtlasLootClassic_Data",
+                "fingerprint": 996338076
+              },
+              {
+                "name": "AtlasLootClassic_Crafting",
+                "fingerprint": 2351743440
+              },
+              {
+                "name": "AtlasLootClassic_Collections",
+                "fingerprint": 4084014902
+              }
+            ]
+          }
+        ],
+        "latestFilesIndexes": [
+          {
+            "gameVersion": "1.15.9",
+            "fileId": 9014455,
+            "filename": "ForeverAtlas-1.0.53.zip",
+            "releaseType": 1,
+            "gameVersionTypeId": 67408
+          },
+          {
+            "gameVersion": "1.60.1",
+            "fileId": 9014455,
+            "filename": "ForeverAtlas-1.0.53.zip",
+            "releaseType": 1,
+            "gameVersionTypeId": 88568
+          }
+        ],
+        "latestEarlyAccessFilesIndexes": [],
+        "dateCreated": "2026-09-23T06:30:58.31Z",
+        "dateModified": "2026-09-30T00:27:22.417Z",
+        "dateReleased": "2026-09-30T00:23:14.82Z",
+        "allowModDistribution": false,
+        "gamePopularityRank": 1378,
+        "isAvailable": true,
+        "hasCommentsEnabled": true,
+        "licenseType": "GNU General Public License version 2 (GPLv2)",
+        "thumbsUpCount": 0,
+        "featuredProjectTag": 0
+      }
+    ]
+  }
+}

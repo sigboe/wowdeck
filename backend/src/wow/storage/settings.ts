@@ -269,6 +269,8 @@ const RULES: Rules = {
   steamAutoCheck: toggle(true),
   steamBadge: toggle(true),
   steamLaunchMenu: toggle(true),
+  // Off until the first "Play from…" press, which stops the chevron's pulse for good.
+  playFromMenuOpened: toggle(false),
   hideLibraries: toggle(false),
   hideUnmanaged: toggle(false),
   keepPreviousVersions: toggle(true),

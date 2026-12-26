@@ -6,8 +6,17 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- In Get Addons, Menu on an installed addon opens its My Addons actions, such as Remove, Folders and Change source.
+- The arrow beside Play now glows until you first open it, so you can find Battle.net and the other ways to play.
+
 ### Fixed
 
+- CurseForge addons copied in or updated by another tool are now recognized by their files, and no longer offer the release they already have.
+- An addon whose folder another addon's release replaced now shows as that addon, instead of offering to put the old one back.
+- Removing an addon keeps the folders another installed addon still uses.
+- CurseForge releases named like DungeonJournal3.0.15 now show their whole version.
 - The Ledger's figures line up under their column names and stay on screen, wrapping long amounts when space runs short.
 
 ## [1.6.0] - 2026-12-16

@@ -79,9 +79,9 @@ tools/deck-ui/deck down          # restore autoUpdate, close owned tunnel
   Menu exist only on the pad. On an installed-addon row **Menu** opens the
   Options menu and X runs the quick action (Update, Find online source); Y
   does nothing there. Other controls give X and Y their own actions — Get
-  Addons rows: X = Install, Menu = release channel; details modal: X =
-  Install, Y = View on provider. Presses on our plugin's controls are fine;
-  Steam's and other plugins' controls get navigation only.
+  Addons rows: X = Install, Menu = release channel (installed: Options);
+  details modal: X = Install, Y = View on provider. Presses on our plugin's
+  controls are fine; Steam's and other plugins' controls get navigation only.
 - Start an investigation with `diagnose`; it returns bounded UI, engine,
   selected-installation and error summaries. `methods-check` runs locally.
   For reproduction-scoped logs, run `log-mark; <trigger>; log-wait <regex>

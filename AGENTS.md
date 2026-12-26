@@ -160,6 +160,12 @@ GitHub Issues for finished work (`/to-spec`, `/to-tickets`, `/triage`);
 ticket say `Refs #<n>`; closing it is part of "Finishing an `/implement`
 run" above. Details in `docs/agents/issue-tracker.md`.
 
+### PR screenshots
+
+A PR that changes what a player sees carries screenshots of it. Read
+`docs/agents/pr-screenshots.md` before writing such a PR's body, and before
+uploading any image to GitHub.
+
 ### Triage labels
 
 The five default labels, on GitHub only. See `docs/agents/triage-labels.md`.

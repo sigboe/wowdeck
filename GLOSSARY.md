@@ -770,6 +770,13 @@ _Avoid_: import, restore, re-add
 A folder containing at least one `.toc` file directly inside it. Its TOC's
 presence alone does not establish compatibility with a particular WoW client.
 
+**Present release**:
+A source's release whose every folder is in AddOns with the fingerprint the
+release lists for it. The release of an addon's record is the one present on
+disk. When only some of its folders match, the release is **partly present**.
+A folder with the right name but other files doesn't count (ADR 0029).
+_Avoid_: "installed version", which is the TOC's version string.
+
 **Release archive**:
 One addon release's archive file, downloaded or copied in from a picked
 file, held from then until it is disposed of. The preview and the install

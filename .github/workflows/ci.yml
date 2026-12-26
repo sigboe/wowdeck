@@ -47,7 +47,7 @@ jobs:
       # version in step with the backend job's nix-locked bun.
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.5.0
           no-cache: ${{ inputs.version != '' }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint
@@ -72,11 +72,11 @@ jobs:
         run: make wowup
       - uses: oven-sh/setup-bun@v2
         with:
-          # Keep in step with the nix-locked bun (flake.lock): bun's
-          # --compile output varies a lot between versions (1.4.2 is
-          # ~82 MB; current "latest" is ~109 MB), and release binaries
-          # must match what local builds produce.
-          bun-version: 1.4.2
+          # Keep in step with the dev shell's bun (flake.nix): bun's
+          # --compile output varies a lot between versions (1.4.2 was
+          # ~82 MB, 1.5.0 is ~155 MB untrimmed and ~73 MB as we trim it),
+          # and release binaries must match what local builds produce.
+          bun-version: 1.5.0
           no-cache: ${{ inputs.version != '' }}
       - run: bun install --frozen-lockfile
         working-directory: backend
@@ -108,6 +108,32 @@ jobs:
           # One engine per architecture (tools/package.py ENGINES).
           path: backend/out/wowdeck-*
           retention-days: 7
+
+  # The arm64 engine (DroidDeck) is cross-compiled in the backend job. This
+  # job runs the integration tests against that same binary on an arm64
+  # machine, so a broken arm64 build fails a PR without a device.
+  engine-arm64:
+    name: Engine on arm64
+    needs: backend
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          # The test runner only; the engine under test comes from the
+          # backend job. Keep in step with the backend job's bun-version.
+          bun-version: 1.5.0
+          no-cache: ${{ inputs.version != '' }}
+      - run: bun install --frozen-lockfile
+        working-directory: backend
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-binary
+          path: backend/out
+      # Artifacts drop the executable bit.
+      - run: chmod +x backend/out/wowdeck-*
+      - run: bun test tests/integration
+        working-directory: backend
 
   package:
     name: Package plugin zip
@@ -165,7 +191,7 @@ jobs:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.5.0
       - run: |
           set -euo pipefail
           python3 tools/version.py check

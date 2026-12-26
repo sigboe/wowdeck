@@ -116,4 +116,4 @@ export function createSteamLookup(ui: DeckyLookupApi) {
 export type SteamLookup = ReturnType<typeof createSteamLookup>;
 
 /** The lookups against the loaded Decky. */
-export const steamLookup: SteamLookup = createSteamLookup(deckyUi as unknown as DeckyLookupApi);
+export const steamLookup: SteamLookup = createSteamLookup(deckyUi);

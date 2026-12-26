@@ -18,9 +18,13 @@
  * Deviations (documented):
  * - The API key is user-supplied at runtime (upstream embeds it at build
  *   time in the WowUp.CF flavor); the key is never logged.
- * - Fingerprints scan (murmur2, /v1/fingerprints/432) is not ported yet;
- *   scan() matches TOC X-Curse-Project-ID instead (the toc-id half of
- *   upstream's matching strategy).
+ * - scan() asks /v1/fingerprints/1 (WoW's game id, as the CurseForge app
+ *   asks; upstream asks /v1/fingerprints), and a folder whose files match
+ *   no release is still matched by its TOC's X-Curse-Project-ID, with the
+ *   release on disk unknown (upstream leaves it unmanaged).
+ * - scan() reports every project that may own a folder with its releases,
+ *   and the scan's record ownership grades them against the disk (ADR
+ *   0029); upstream keeps the first exact, then partial, match.
  * - files[] is ordered stable-first (channel asc, then file id desc) so
  *   the engine's files[0] convention equals upstream's
  *   getLatestFile(Stable).
@@ -47,6 +51,7 @@ import type {
   DownloadAuth,
   GetAllResult,
   ScanMatch,
+  ScanRecord,
 } from "../addon-provider";
 import { AddonChannelType, AddonDependencyType, WowClientType } from "../../types";
 import { ProviderError } from "../../errors";
@@ -58,6 +63,9 @@ import type {
   CfChangelogResponse,
   CfDescriptionResponse,
   CfFile,
+  CfFingerprintMatch,
+  CfFingerprintMatchesResponse,
+  CfGetFilesByIdResponse,
   CfGetFilesResponse,
   CfGetModResponse,
   CfGetModsResponse,
@@ -153,6 +161,12 @@ const CURSEFORGE_CLIENT_TYPES: Record<number, GameVersionClient> = {
   81212: "titan_reforged",
   88568: "forever",
 };
+
+/** The release's folders with their fingerprints (AddonSearchResultFile.folderFingerprints), when CurseForge lists them. */
+function folderFingerprints(file: CfFile): Pick<AddonSearchResultFile, "folderFingerprints"> {
+  const listed = (file.modules ?? []).filter((m) => m.fingerprint !== undefined);
+  return listed.length ? { folderFingerprints: Object.fromEntries(listed.map((m) => [m.name, String(m.fingerprint)])) } : {};
+}
 
 /**
  * Pair a file's versions with the clients CurseForge identified. The live
@@ -541,11 +555,7 @@ export class CurseForgeProvider extends AddonProvider {
   }
 
   private async getAllInner(_installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
-    const response = await this.network.postJson<CfGetModsResponse>(`${this.baseUrl}/mods`, {
-      headers: this.requireHeaders(),
-      trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
-      body: { modIds: addonIds.map((id) => parseInt(id, 10)) },
-    });
+    const response = { data: await this.modsById(addonIds) };
     const searchResults: AddonSearchResult[] = [];
     const errors: Error[] = [];
     for (const addon of response?.data ?? []) {
@@ -566,21 +576,159 @@ export class CurseForgeProvider extends AddonProvider {
     return { searchResults, errors };
   }
 
-  override async scan(installation: WowInstallation, addonFolders: AddonFolder[]): Promise<Map<string, ScanMatch>> {
+  override readonly scanFingerprint = "curseforge";
+
+  /**
+   * As upstream and the CurseForge app: a folder's fingerprint names the
+   * release on disk, whoever put it there. This reports every project that
+   * may own a folder, with its releases, and never picks between them: the
+   * scan's record ownership grades the releases against the disk (#500).
+   * The candidates are every project in the fingerprint answer, exact and
+   * partial, the project the folder's TOC names, and the project of every
+   * record that lists the folder. A folder whose files match no release
+   * (edited, or packaged elsewhere) is still the addon its TOC's project id
+   * names.
+   */
+  override async scan(
+    installation: WowInstallation,
+    addonFolders: AddonFolder[],
+    records: readonly ScanRecord[] = [],
+  ): Promise<Map<string, ScanMatch>> {
+    const matches = new Map<string, ScanMatch>();
     if (!this.isConfigured()) {
-      return new Map();
+      return matches;
     }
-    // A TOC project id says which addon, not which release. Best-effort
-    // recover the release: if the TOC's version string is one of the addon's
-    // known files, that file's id IS solid evidence of what's installed.
-    // Without it installedExternalReleaseId stays unset forever and
-    // needsUpdate() falls back to comparing the TOC's version string with
-    // files[0]'s provider-formatted one, which routinely disagree even for
-    // the same release: a permanent false update. See
-    // docs/wow-client-identity.md and AddonInstaller's needsUpdate note.
-    return this.scanByTocId(installation, addonFolders, (addon, toc) =>
-      addon.files?.find((f) => f.version === toc.version),
+    const answer = await this.fingerprintAnswer(addonFolders);
+    const byTocId = new Map(this.tocIdClaims(installation, addonFolders).map((claim) => [claim.folder.name, claim.id]));
+    const folders = addonFolders.flatMap((folder) => {
+      const fingerprint = folder.scanResults?.curseforge?.fingerprintNum;
+      const hasModule = (m: CfFingerprintMatch) =>
+        fingerprint !== undefined && !!m.file?.modules?.some((module) => module.fingerprint === fingerprint);
+      // Load-on-demand TOCs count here: they still name the folder's project.
+      const named = [...new Set(folder.tocs.flatMap((toc) => this.tocId(toc) ?? []))].filter((id) => this.isValidAddonId(id));
+      const first = (list: CfFingerprintMatch[]) => [
+        ...list.filter((m) => named.includes(String(m.id))),
+        ...list.filter((m) => !named.includes(String(m.id))),
+      ];
+      // An exact match from a file for this client first, then a partial one (upstream's rule).
+      const answered = [
+        ...first(answer.exactMatches.filter((m) => hasModule(m) && this.isCfFileCompatible(m.file, installation.clientType))),
+        ...first(answer.partialMatches.filter(hasModule)),
+      ];
+      const tocId = byTocId.get(folder.name);
+      const recorded = fingerprint === undefined ? [] : records.filter((r) => r.folders.includes(folder.name)).map((r) => r.externalId);
+      // The match used when no release can be graded: the folder's own
+      // files, then its TOC's project id, then a record's. A
+      // load-on-demand TOC's project only joins as a candidate.
+      const ids = [...new Set([...answered.map((m) => String(m.id)), ...(tocId ? [tocId] : []), ...recorded])];
+      if (!ids.length) {
+        return [];
+      }
+      const candidates = [...new Set([...ids, ...(fingerprint === undefined ? [] : named)])];
+      return [{ folder, answered, candidates }];
+    });
+    if (!folders.length) {
+      return matches;
+    }
+
+    const ids = [...new Set(folders.flatMap((f) => f.candidates))];
+    const addons = await this.withAuthReporting(() => this.modsById(ids));
+    // A candidate the fingerprint answer doesn't list: its records' stored
+    // releases, one request for all of them.
+    const answeredIds = new Set([...answer.exactMatches, ...answer.partialMatches].map((m) => String(m.id)));
+    const stored = await this.filesById(
+      records.filter((r) => !answeredIds.has(r.externalId) && ids.includes(r.externalId)).flatMap((r) => r.installedExternalReleaseId ?? []),
     );
+
+    for (const { folder, answered, candidates } of folders) {
+      const reported = candidates.flatMap((id): ScanMatch[] => {
+        const mod = addons.find((a) => String(a.id) === id);
+        const compatible = mod ? this.getLatestFiles(mod, installation.clientType) : [];
+        // A record's addon with no release for this client is still graded
+        // (Zbartender for Retail, its folder replaced by Zbartender Forever's).
+        const listed = compatible.length || !records.some((r) => r.externalId === id)
+          ? compatible
+          : [...(mod?.latestFiles ?? [])].sort((a, b) => b.id - a.id);
+        const addon = mod && listed.length ? this.toSearchResult(mod, listed) : undefined;
+        const latestFile = addon?.files?.[0];
+        if (!mod || !addon || !latestFile) {
+          return [];
+        }
+        const identified = answered.find((m) => String(m.id) === id);
+        // Whether a release is on disk doesn't depend on the client it's for.
+        const releases = [...stored.filter((f) => String(f.modId) === id), ...mod.latestFiles.filter((f) => !listed.includes(f))]
+          .map((f) => this.toFile(mod.id, f));
+        return [{
+          addon,
+          latestFile,
+          ...(identified ? { installedFile: this.toFile(identified.id, identified.file) } : {}),
+          ...(releases.length ? { releases } : {}),
+        }];
+      });
+      const [match, ...others] = reported;
+      if (match) {
+        matches.set(folder.name, others.length ? { ...match, candidates: others } : match);
+      }
+    }
+    return matches;
+  }
+
+  /**
+   * CurseForge's answer for the folders' fingerprints. Empty when the
+   * request fails or CurseForge's index is rebuilding; the project ids
+   * still match.
+   */
+  private async fingerprintAnswer(folders: AddonFolder[]): Promise<{ exactMatches: CfFingerprintMatch[]; partialMatches: CfFingerprintMatch[] }> {
+    const none = { exactMatches: [], partialMatches: [] };
+    const fingerprints = [...new Set(folders.flatMap((folder) => folder.scanResults?.curseforge?.fingerprintNum ?? []))];
+    if (!fingerprints.length) {
+      return none;
+    }
+    let data: CfFingerprintMatchesResponse["data"] | undefined;
+    try {
+      const response = await this.withAuthReporting(() =>
+        this.network.postJson<CfFingerprintMatchesResponse>(`${this.baseUrl}/fingerprints/1`, {
+          headers: this.requireHeaders(),
+          trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
+          body: { fingerprints },
+        }),
+      );
+      data = response?.data;
+    } catch (err) {
+      console.error(`[curseforge] fingerprint match failed: ${String(err)}`);
+      return none;
+    }
+    if (!data || data.isCacheBuilt === false) {
+      console.error("[curseforge] fingerprint index not built; matching by project id only");
+      return none;
+    }
+    return { exactMatches: data.exactMatches ?? [], partialMatches: data.partialMatches ?? [] };
+  }
+
+  /** The mods with these ids (`POST /v1/mods`), every latest file kept. */
+  private async modsById(ids: string[]): Promise<CfAddon[]> {
+    const response = await this.network.postJson<CfGetModsResponse>(`${this.baseUrl}/mods`, {
+      headers: this.requireHeaders(),
+      trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
+      body: { modIds: ids.map((id) => parseInt(id, 10)) },
+    });
+    return response?.data ?? [];
+  }
+
+  /** The files with these ids (`POST /v1/mods/files`); nothing to ask, no request. */
+  private async filesById(fileIds: string[]): Promise<CfFile[]> {
+    const ids = [...new Set(fileIds)].filter((id) => /^\d+$/.test(id)).map((id) => parseInt(id, 10));
+    if (!ids.length) {
+      return [];
+    }
+    const response = await this.withAuthReporting(() =>
+      this.network.postJson<CfGetFilesByIdResponse>(`${this.baseUrl}/mods/files`, {
+        headers: this.requireHeaders(),
+        trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
+        body: { fileIds: ids },
+      }),
+    );
+    return (response?.data ?? []).filter((f) => f.modId !== undefined);
   }
 
   override tocId(toc: Toc): string | undefined {
@@ -779,31 +927,37 @@ export class CurseForgeProvider extends AddonProvider {
 
   // ---- mapping ----
 
+  /** One CurseForge file as a release of mod `modId`. */
+  private toFile(modId: number, f: CfFile): AddonSearchResultFile {
+    return {
+      channelType: channelForReleaseType(f.releaseType),
+      version: curseForgeFileVersion(f.displayName, f.fileDate),
+      downloadUrl: f.downloadUrl ?? websiteDownloadUrl(modId, f.id),
+      folders: f.modules.map((m) => m.name),
+      ...folderFingerprints(f),
+      gameVersion: f.gameVersions[0] ?? "",
+      // The full per-file list (CurseForge wire field): a multi-flavor
+      // release targets retail and classic versions at once.
+      gameVersions: f.gameVersions.length > 1 ? f.gameVersions : undefined,
+      // Which client each listed version belongs to, from CurseForge's
+      // own type ids — never guessed from the version number.
+      gameVersionClients: gameVersionClients(f),
+      releaseDate: f.fileDate,
+      // CurseForge relationType: 1 embedded library, 2 optional, 3
+      // required (4 tool, 5 incompatible, 6 include are not kept). Only
+      // required ones are installed along (AddonService); the others are
+      // shown on the Details Relationships page (WF-11).
+      dependencies: (f.dependencies ?? []).flatMap((d) => {
+        const type = CF_RELATION[d.relationType];
+        return type ? [{ externalAddonId: String(d.modId), type }] : [];
+      }),
+      externalId: String(f.id),
+    };
+  }
+
   private toSearchResult(addon: CfAddon, files: CfFile[]): AddonSearchResult | undefined {
     try {
-      const searchResultFiles: AddonSearchResultFile[] = files.map((f) => ({
-        channelType: channelForReleaseType(f.releaseType),
-        version: curseForgeFileVersion(f.displayName, f.fileDate),
-        downloadUrl: f.downloadUrl ?? websiteDownloadUrl(addon.id, f.id),
-        folders: f.modules.map((m) => m.name),
-        gameVersion: f.gameVersions[0] ?? "",
-        // The full per-file list (CurseForge wire field): a multi-flavor
-        // release targets retail and classic versions at once.
-        gameVersions: f.gameVersions.length > 1 ? f.gameVersions : undefined,
-        // Which client each listed version belongs to, from CurseForge's
-        // own type ids — never guessed from the version number.
-        gameVersionClients: gameVersionClients(f),
-        releaseDate: f.fileDate,
-        // CurseForge relationType: 1 embedded library, 2 optional, 3
-        // required (4 tool, 5 incompatible, 6 include are not kept). Only
-        // required ones are installed along (AddonService); the others are
-        // shown on the Details Relationships page (WF-11).
-        dependencies: (f.dependencies ?? []).flatMap((d) => {
-          const type = CF_RELATION[d.relationType];
-          return type ? [{ externalAddonId: String(d.modId), type }] : [];
-        }),
-        externalId: String(f.id),
-      }));
+      const searchResultFiles: AddonSearchResultFile[] = files.map((f) => this.toFile(addon.id, f));
       // stable first, then newest file id — so files[0] equals upstream's
       // getLatestFile(Stable) which the engine's update flow expects
       searchResultFiles.sort(

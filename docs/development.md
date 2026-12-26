@@ -22,11 +22,11 @@
 | --------------------- | ------------------------------------------------------------- |
 | WowUp reference       | `89a0981ad00290d40368bf2a9f60209a40198502` (v2.24.1) — untracked, `make wowup` |
 | Decky plugin template | `90d0780e882a17f5714fc6de044c645f22608290` (2026-04-10)       |
-| `@decky/ui`           | ^4.11.0                                                       |
-| `@decky/api`          | ~1.1.3                                                        |
-| Node.js (build)       | v22.23.3 (nixpkgs nodejs_22)                                  |
+| `@decky/ui`           | ^5.0.4                                                        |
+| `@decky/api`          | ^1.2.0                                                        |
+| Node.js (build)       | v22.24.0 (nixpkgs nodejs_22)                                  |
 | pnpm (build)          | 12.9.0 (nixpkgs)                                              |
-| Bun (engine build)    | 1.4.2 (nixpkgs)                                               |
+| Bun (engine build)    | 1.5.0 (`flake.nix` override of nixpkgs' bun)                  |
 | Python (host)         | 3.14.7                                                        |
 | Python (SteamOS)      | 3.13.5 — `main.py` must stay 3.11+ compatible                  |
 
@@ -87,17 +87,35 @@ gets its own PR, and a `@decky/ui` major needs a Deck test before it
 merges.
 
 Bun itself moves by hand, because `bun build --compile` puts the Bun
-runtime inside the engine binary that ships to players. Update three things
+runtime inside the engine binary that ships to players. Update these
 together in one commit:
 
-1. `nix flake update`, which moves Bun with the rest of nixpkgs.
+1. The Bun version and zip hashes in `flake.nix`: `bunFor`, the dev
+   shell's Bun, and `bunRuntimeX64`, the runtime the x86-64 engine is built
+   from. Bun's release lists the hashes in `SHASUMS256.txt`. Once nixpkgs'
+   own `bun` has the version, drop `bunFor` and use `bun` again.
 2. Every `bun-version:` pin in `.github/workflows/`, to the version
    `nix develop -c bun --version` prints. Release builds must match local
    builds.
 3. `bun-types` in `package.json` and `@types/bun` in `backend/package.json`,
    as `~<that version>`.
 
-Take a Bun release once nixpkgs carries it, not on its release day.
+`backend/scripts/build-binaries.ts` builds the engine with `--trim`. That
+drops Bun's command line, and `backend/scripts/trim.ts` lists the other
+parts of the runtime the engine doesn't use, such as the bundler, SQLite,
+WebAssembly and `Intl.Segmenter`. The JIT, `Intl` and every API the engine
+calls stay in. Calling a removed API fails only in the built binary, with
+`ERR_FEATURE_REMOVED`, so unit tests can't catch it. Two tests check the list:
+
+- `backend/tests/engine-trim.test.ts` reads every file in the engine
+  bundle and fails if one names a removed API. If you need such an API, take
+  its feature off the list.
+- The integration tests run the built x86-64 engine.
+
+After a Bun update, run `make test`, check that both binaries in
+`backend/out` are still under 82 MB (the Bun 1.4.2 size), and test on a
+Deck (x86-64) and on DroidDeck (arm64).
+
 Commit messages for dependency updates name the package and version and
 nothing else.
 

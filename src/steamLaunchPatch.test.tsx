@@ -787,3 +787,52 @@ describe("Play while an adopted card is getting ready (#422)", () => {
     expect(playText()).toBe("Play");
   });
 });
+
+describe("the Play from… chevron's pulse (#484)", () => {
+  const row = () => doc().querySelector("#root .PlayButtonContainer")!;
+  const pulsing = () => row().classList.contains("wowdeck-play-from-attention");
+  const pulseCss = () => doc().querySelector("#root style")?.textContent ?? "";
+
+  test("a fresh install pulses the chevron until the first press, and then never again", async () => {
+    patch.install();
+    await showPage();
+    await attach();
+    expect(pulsing()).toBe(true);
+    expect(pulseCss()).toContain(".wowdeck-play-from-attention .StreamingSelector");
+
+    await openMenu();
+    expect(shownMenu).not.toBeNull();
+    expect(fake.paramsOf("settings.set")).toEqual([{ settings: { playFromMenuOpened: true } }]);
+    await act(async () =>
+      fake
+        .next("settings.set")
+        .resolve({ settings: { ...settingsStore.get().settings, playFromMenuOpened: true } }),
+    );
+    expect(pulsing()).toBe(false);
+    expect(toasts).toEqual([]);
+
+    await openMenu();
+    expect(fake.paramsOf("settings.set")).toHaveLength(1);
+    expect(pulsing()).toBe(false);
+  });
+
+  test("a failed note of the first press stays silent, and the pulse shows again", async () => {
+    patch.install();
+    await showPage();
+    await attach();
+    await openMenu();
+    await act(async () => fake.next("settings.set").reject("engine_restarting"));
+    expect(toasts).toEqual([]);
+    expect(pulsing()).toBe(true);
+  });
+
+  test("a player who opened the menu before sees no pulse", async () => {
+    await saveSetting(settingsStore, fake, { playFromMenuOpened: true });
+    patch.install();
+    await showPage();
+    await attach();
+    expect(row().className).toContain("ShowingStreaming");
+    expect(pulsing()).toBe(false);
+    expect(pulseCss()).toBe("");
+  });
+});
