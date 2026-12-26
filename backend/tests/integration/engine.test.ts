@@ -12,8 +12,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { zipSync } from "fflate";
+import { ENGINE_BIN as BIN } from "../helpers/engineBinary";
 
-const BIN = join(import.meta.dir, "..", "..", "out", "wowdeck-x86_64");
 const ROOT = "/tmp/opencode/wowdeck-tests/integration";
 
 interface Release {
