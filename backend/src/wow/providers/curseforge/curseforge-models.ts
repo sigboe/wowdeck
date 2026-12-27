@@ -16,10 +16,14 @@ export interface CfSortableGameVersion {
 export interface CfModule {
   foldername: string;
   name: string;
+  /** The folder's fingerprint in this release (CurseFingerprintScanner). */
+  fingerprint?: number;
 }
 
 export interface CfFile {
   id: number;
+  /** The file's mod; set on `POST /v1/mods/files` answers. */
+  modId?: number;
   displayName: string;
   /**
    * Null when the mod author (or the API key making the request) isn't
@@ -100,6 +104,11 @@ export interface CfPagination {
   totalCount: number;
 }
 
+/** `POST /v1/mods/files`: the files asked for by id, in no set order. */
+export interface CfGetFilesByIdResponse {
+  data: CfFile[];
+}
+
 /** GET /v1/mods/{id}/files response — the authoritative, uncached file list. */
 export interface CfGetFilesResponse {
   data: CfFile[];
@@ -121,4 +130,22 @@ export interface CfCategory {
 /** GET /v1/categories response. */
 export interface CfCategoriesResponse {
   data: CfCategory[];
+}
+
+/** One release whose modules a fingerprint names: `id` is the mod's. */
+export interface CfFingerprintMatch {
+  id: number;
+  file: CfFile;
+}
+
+/** POST /v1/fingerprints/{gameId} response; only the fields the scan reads. */
+export interface CfFingerprintMatchesResponse {
+  data: {
+    /** False while CurseForge's fingerprint index is rebuilding: no match can be trusted. */
+    isCacheBuilt: boolean;
+    /** Releases every module of which was asked. */
+    exactMatches: CfFingerprintMatch[];
+    /** Releases some of whose modules were asked. */
+    partialMatches?: CfFingerprintMatch[];
+  };
 }

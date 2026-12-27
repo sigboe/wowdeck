@@ -20,7 +20,7 @@ const found = new Map<string, Lookup>();
 
 function steamComponent(marker: string, also: string): Lookup {
   if (!found.has(marker)) {
-    let component: Lookup = null;
+    let component: Lookup;
     try {
       component =
         (steamLookup.findExport((e: unknown) => {

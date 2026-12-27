@@ -36,12 +36,14 @@ import { hasMore } from "../loadMore";
 import { activeInstallationId, addonSession } from "../session";
 import { resultActions, type ResultActionsDeps } from "../resultActions";
 import { resultKey, recoveryNeededFor } from "../addonSession";
+import { settingsStore } from "../settings";
 import { STEAM, descriptionStyle } from "../steamTheme";
 import { AddonResultRow } from "./AddonResultRow";
 import { ZeroCapabilityScreen } from "./ZeroCapabilityScreen";
 import { FocusSlot, focusTarget } from "./FocusSlot";
 import { revealRemembered } from "../focusMemory";
 import { openAddonDetailsModal, resultDetails } from "./AddonDetailsModal";
+import { showAddonMenu } from "./addonMenu";
 import { showChoiceMenu } from "./choiceMenu";
 import { requireInstallation } from "./requireInstallation";
 import { hideOnScreenKeyboard } from "../steamDom/virtualKeyboard";
@@ -81,8 +83,8 @@ export function Status({ text, tone }: { text: string; tone?: "error" | "warning
 }
 
 /**
- * Opening the Release channel menu for a result. The menu hides the QAM
- * window; that is not a close.
+ * Opening a result's menus: Release channel, or an installed addon's own
+ * actions. A menu hides the QAM window; that is not a close.
  */
 const resultDeps = (onFindInstallations: () => void): ResultActionsDeps => ({
   requireInstallation: () => requireInstallation(onFindInstallations),
@@ -91,6 +93,9 @@ const resultDeps = (onFindInstallations: () => void): ResultActionsDeps => ({
     popupOpening();
     showChoiceMenu("Release channel", choices, undefined, pick);
   },
+  showAddonMenu: (addon, actions, anchor) =>
+    showAddonMenu(addon, actions, anchor, { fromBrowse: true }),
+  autoUpdate: () => settingsStore.get().settings.autoUpdate,
 });
 
 /** Details for a result, following the session's state while it is open. */
@@ -118,7 +123,7 @@ export function ResultList({
     <>
       {results.map((r) => {
         const key = resultKey(r);
-        const { pending, tags, installLabel, onInstall, channelMenu } = resultActions(
+        const { pending, tags, installLabel, onInstall, rowMenu } = resultActions(
           state,
           r,
           resultDeps(onFindInstallations),
@@ -132,7 +137,7 @@ export function ResultList({
               tags={tags}
               installLabel={installLabel}
               onInstall={() => void onInstall()}
-              onChannelMenu={channelMenu && (() => channelMenu())}
+              menu={rowMenu}
               onDetails={() => openResultDetails(r, onFindInstallations)}
             />
           </PanelSectionRow>

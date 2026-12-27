@@ -185,6 +185,15 @@ class VersionFileTests(unittest.TestCase):
                 version.stamp_build(candidate)
         self.assertEqual(version.check(), "0.3.0")
 
+    def test_stamp_next_beta_follows_the_trees_stable_version(self) -> None:
+        self.write({rel: "1.6.9" for rel in version.VERSIONED_FILES})
+        self.assertEqual(version.main(["stamp", "next-beta"]), 0)
+        self.assertEqual(version.check(), "1.6.10-beta.1")
+        # Already stamped: refuse, never stack one beta on another.
+        with self.assertRaises(SystemExit):
+            version.stamp_build("next-beta")
+        self.assertEqual(version.check(), "1.6.10-beta.1")
+
     def test_stamp_is_a_command(self) -> None:
         self.write({rel: "0.3.0" for rel in version.VERSIONED_FILES})
         self.assertEqual(version.main(["stamp", "0.3.1-beta.2"]), 0)

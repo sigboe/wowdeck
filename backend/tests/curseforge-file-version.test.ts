@@ -15,7 +15,13 @@ describe("curseForgeFileVersion", () => {
     expect(curseForgeFileVersion("Peggle+ (Flight Minigames) 2.3.1.zip", day)).toBe("2.3.1");
     expect(curseForgeFileVersion("WoWTranslator_V2.09.zip", day)).toBe("2.09");
   });
+  // #497: a version run into the name, and one after a name ending in a digit.
+  test("a dot after a digit is inside the version", () => {
+    expect(curseForgeFileVersion("DungeonJournal3.0.15.zip", day)).toBe("3.0.15");
+    expect(curseForgeFileVersion("Bartender4-4.15.0.zip", day)).toBe("4.15.0");
+  });
   test("a file name without a version gives the release day", () => {
+    expect(curseForgeFileVersion("Bartender4.zip", day)).toBe("16 Oct release");
     expect(curseForgeFileVersion("ControllerForever.zip", day)).toBe("16 Oct release");
     expect(curseForgeFileVersion("KicoreControllerFishingFix.zip", day)).toBe("16 Oct release");
   });

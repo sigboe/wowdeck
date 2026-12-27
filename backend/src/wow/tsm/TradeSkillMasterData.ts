@@ -3,16 +3,17 @@
  * and tsm/core/services/auction.py, plus account API in docs/api.md, commit 1908e34930f742a3a9ce754faf4e1839431fff3a.
  * See docs/tsm-provenance.md and THIRD_PARTY_NOTICES.md.
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "../fs/disk";
+import { readFileSync, renameSync, writeFileSync } from "../fs/disk";
 import { join } from "node:path";
 import { gunzipSync } from "fflate";
-import type { TradeSkillMasterAccount, TradeSkillMasterDestination } from "../../api/contracts";
+import type { TradeSkillMasterAccount, TradeSkillMasterDestination, TradeSkillMasterNewsItem } from "../../api/contracts";
+import { newsItems } from "./News";
 import type { InstallationService } from "../installation/InstallationService";
 import type { WowInstallation } from "../models";
 import type { TradeSkillMasterAuth } from "./TradeSkillMasterAuth";
 import type { TradeSkillMasterProvider } from "./TradeSkillMasterProvider";
 import { tradeSkillMasterFolders } from "./TradeSkillMasterFolders";
-import { appInfoEntry, auctionDataFile, auctionDataTags, covers, type AuctionDataFile, type AuctionEntry } from "./AuctionDataFile";
+import { appDataPath, appInfoEntry, auctionDataFile, auctionDataTags, covers, type AuctionDataFile, type AuctionEntry } from "./AuctionDataFile";
 
 import { discoverCharacters, matchesFlavor, regionKey, realmKey, realmFolders } from "./CharacterDiscovery";
 
@@ -338,22 +339,7 @@ export class TradeSkillMasterData {
   private async paths(): Promise<string[]> {
     return (await this.reachable())
       .filter((i) => Object.keys(realmFolders).some((v) => matchesFlavor(i, v)))
-      .flatMap((i) => {
-        const root = join(i.location, "Interface/AddOns");
-        if (
-          !["TradeSkillMaster_AppHelper", "TradeSkillMaster"].some((n) => existsSync(join(root, n)))
-        )
-          return [];
-        return [
-          join(
-            root,
-            existsSync(join(root, "TradeSkillMaster_AppHelper"))
-              ? "TradeSkillMaster_AppHelper"
-              : "TradeSkillMaster",
-            "AppData.lua",
-          ),
-        ];
-      });
+      .flatMap((i) => appDataPath(join(i.location, "Interface/AddOns")) ?? []);
   }
   private async load(token: string, generation: number, required = false, notify = true): Promise<void> {
     const endpoints = this.auth.apiEndpoints;
@@ -590,6 +576,22 @@ export class TradeSkillMasterData {
     }
     this.schedule();
     this.changed({});
+  }
+  /**
+   * The installation's TradeSkillMaster news (tradeskillmaster.news): from
+   * the AppData.lua the auction data is written to, at this clock's now.
+   * The file is the only store, so news outlives restarts and sign-out. A
+   * file that can't be read gives none.
+   */
+  news(installation: WowInstallation): TradeSkillMasterNewsItem[] {
+    const path = appDataPath(join(installation.location, "Interface/AddOns"));
+    let appInfo: string | null = null;
+    try {
+      appInfo = path ? this.files.read(path).appInfo : null;
+    } catch {
+      /* Unreadable or out of reach: no news, never an error. */
+    }
+    return newsItems(appInfo, this.now());
   }
   async destination(installationId: string): Promise<TradeSkillMasterDestination> {
     await this.ready;

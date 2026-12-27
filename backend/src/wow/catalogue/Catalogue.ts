@@ -155,8 +155,16 @@ export class Catalogue {
     return (await this.#require(providerId).getDescription(externalId)) || null;
   }
 
-  async getChangelog(providerId: string, externalId: string, installation: WowInstallation): Promise<string | null> {
-    return (await this.#require(providerId).getChangelog(externalId, installation)) || null;
+  /** The changelog, or with none, where the source's release notes are read instead (AddonProvider.notesUrl). */
+  async getChangelog(
+    providerId: string,
+    externalId: string,
+    installation: WowInstallation,
+  ): Promise<{ changelog: string | null; notesUrl?: string }> {
+    const provider = this.#require(providerId);
+    const changelog = (await provider.getChangelog(externalId, installation)) || null;
+    const notesUrl = changelog === null ? provider.notesUrl(externalId) : undefined;
+    return notesUrl ? { changelog, notesUrl } : { changelog };
   }
 
   async getCategories(providerId: string, installation: WowInstallation): Promise<ProviderCategory[] | null> {

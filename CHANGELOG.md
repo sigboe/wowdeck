@@ -6,6 +6,25 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-27
+
+### Added
+
+- In Get Addons, Menu on an installed addon has the same options as in My Addons.
+- Details for TradeSkillMaster and ForeverWowCraft shows their latest news and releases.
+- The arrow beside Play glows until you first open it.
+
+### Changed
+
+- Addon screenshots are larger and sit in one row.
+- The Ledger lists your latest trades first.
+
+### Fixed
+
+- WoWDeck now recognizes CurseForge addons that another tool installed or updated.
+- Removing an addon no longer breaks another one that shares its folders.
+- The Ledger's columns line up and fit on screen.
+
 ## [1.6.0] - 2026-12-16
 
 ### Added
@@ -279,7 +298,8 @@ First release.
 - Back up and restore your WoW settings.
 - Import and export addon lists that WowUp understands.
 
-[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/sigboe/wowdeck/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/sigboe/wowdeck/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/sigboe/wowdeck/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/sigboe/wowdeck/compare/v1.5.0...v1.5.1

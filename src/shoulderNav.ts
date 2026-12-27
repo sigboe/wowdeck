@@ -25,7 +25,7 @@
 export const STEAM_BUTTON_LB = 30;
 export const STEAM_BUTTON_RB = 31;
 /**
- * D-pad Left/Right (gallery viewer). Captured live the same way as
+ * D-pad Left/Right (Details pages and the Gallery's images). Captured live the same way as
  * LB/RB: registered a capture listener via
  * SteamClient.Input.RegisterForControllerInputMessages, pressed each
  * direction, and read the resulting buttonCode back. The left analog
@@ -52,18 +52,11 @@ export interface ControllerInputMessage {
   pressed: boolean;
 }
 
-/** Steam's own controller-input bridge — minimal shape we rely on. */
-export interface SteamClientInput {
-  RegisterForControllerInputMessages: (
-    callback: (controllerIndex: number, buttonCode: number, pressed: boolean) => void,
-  ) => { unregister: () => void };
-}
-
-declare global {
-  interface Window {
-    SteamClient?: { Input?: SteamClientInput };
-  }
-}
+/** The one call of Steam's controller-input bridge we use (typed by `@decky/ui`). */
+export type SteamClientInput = Pick<
+  typeof window.SteamClient.Input,
+  "RegisterForControllerInputMessages"
+>;
 
 /**
  * Given the current index in a fixed-length section list, compute the
@@ -146,10 +139,8 @@ export function registerShoulderNav(onLb: () => void, onRb: () => void): () => v
 /**
  * Subscribe to D-pad/left-stick Left/Right presses — same
  * edge-triggered, press-only semantics as registerShoulderNav. Used by
- * the gallery image viewer so Left/Right
- * move between images regardless of which focusable element (if any)
- * currently has focus, matching the Previous/Next buttons' own action
- * rather than only moving focus between them.
+ * the Details modal, whose page is its one focus target, to turn pages and
+ * step the Gallery's images (src/gallery.ts) without moving focus.
  */
 export function registerDirectionalNav(onLeft: () => void, onRight: () => void): () => void {
   const input = window.SteamClient?.Input;

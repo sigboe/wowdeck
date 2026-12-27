@@ -25,6 +25,9 @@ export const PROVIDER_ID = {
  */
 export const FWC_SCANNER_ID = "ForeverWowCraft/ForeverWowCraft-Helper";
 
+/** The Plans library's id with the ForeverWowCraft source, and its folder's name. */
+export const FWC_PLANS_ID = "ForeverWowCraftPlans";
+
 const DISPLAY_NAMES: Record<string, string> = {
   [PROVIDER_ID.Curse]: "CurseForge",
   [PROVIDER_ID.File]: "Local file",

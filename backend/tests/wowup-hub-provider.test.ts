@@ -138,6 +138,31 @@ describe("WowUpHubProvider", () => {
     expect(match?.latestFile.externalId).toBe(String(release.id));
   });
 
+  test("scan reports every release with the folder's fingerprint, and a record's addon the answer leaves out (#500)", async () => {
+    const [first, second, recordedAddon] = structuredClone(searchResponse.addons.slice(0, 3));
+    for (const rep of [first!, second!]) {
+      rep.matched_release = rep.releases![0]!;
+      rep.matched_release.addonFolders = [{ id: 1, folder_name: "Shared", fingerprint: "fp-shared" }];
+    }
+    const scanClient = fakeNetwork({
+      [`${BASE}/addons/fingerprint`]: { exactMatches: [first, second] },
+      [`${BASE}/addons/batch/retail`]: { addons: [recordedAddon] },
+    });
+    const hub = new WowUpHubProvider(BASE, WEB, scanClient);
+    const folder = {
+      name: "Shared", path: "/wow/_retail_/Interface/AddOns/Shared", status: "", tocs: [],
+      scanResults: { wowup: { source: "wowup" as const, fileCount: 1, fingerprint: "fp-shared", fingerprintNum: 0, folderName: "Shared" } },
+    };
+
+    const match = (await hub.scan(retailInstall, [folder], [{ externalId: String(recordedAddon!.id), folders: ["Shared"] }])).get("Shared");
+    expect(match?.addon.externalId).toBe(String(first!.id));
+    expect(match?.installedFile?.folderFingerprints).toEqual({ Shared: "fp-shared" });
+    expect(match?.candidates?.map((c) => [c.addon.externalId, c.installedFile?.externalId])).toEqual([
+      [String(second!.id), String(second!.matched_release!.id)],
+      [String(recordedAddon!.id), undefined],
+    ]);
+  });
+
   for (const install of [foreverInstallation, { ...foreverInstallation, clientType: WowClientType.ClassicBeta }]) {
     test(`${WowClientType[install.clientType]} asks the hub for its Forever lists`, async () => {
       const network = new ReplayNetwork(await loadCassette("wowup-hub-forever"));

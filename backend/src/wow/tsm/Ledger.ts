@@ -65,10 +65,8 @@ function sortItems(
       return direction * byText(a.name, b.name);
     }).map(({ item }) => item);
   }
-  if (sort === "volume" && descending) return items;
-  const value = sort === "volume" ? (item: ItemTotals[number]) => item.earned + item.spent : (item: ItemTotals[number]) => item[sort];
   // Array sort is stable: equal values keep the volume order.
-  return [...items].sort((a, b) => direction * (value(a) - value(b)));
+  return [...items].sort((a, b) => direction * (a[sort] - b[sort]));
 }
 
 function itemPage(
@@ -80,7 +78,7 @@ function itemPage(
   let bytes = 2; // array brackets
   let index = offset;
   for (; index < items.length && rows.length < ITEM_PAGE_ROWS; index++) {
-    const item = items[index]!;
+    const { lastTraded: _, ...item } = items[index]!;
     const name = (itemInfo && ledgerItemName(itemInfo, item.itemString)) ?? item.itemString;
     let row: TradeSkillMasterLedgerItem = {
       ...item,
@@ -225,10 +223,10 @@ export class TradeSkillMasterLedgerReader {
 
   ledgerItems(installation: WowInstallation, params: TradeSkillMasterLedgerItemsParams): TradeSkillMasterLedgerItemsPage {
     const { account, exact = false, realm, character, period, offset = 0 } = params;
-    const sort = (TSM_LEDGER_ITEM_SORTS as readonly string[]).includes(params.sort ?? "")
-      ? params.sort!
-      : "volume";
-    const descending = typeof params.descending === "boolean" ? params.descending : sort !== "name";
+    // An unknown sort is the usual order, in its usual direction.
+    const known = (TSM_LEDGER_ITEM_SORTS as readonly string[]).includes(params.sort ?? "");
+    const sort = known ? params.sort! : "lastTraded";
+    const descending = known && typeof params.descending === "boolean" ? params.descending : sort !== "name";
     const found = accounts(installation);
     const asked = found.find((a) => a.name === account);
     if (found.length === 0 || (exact && !asked)) return { rows: [], nextOffset: null };

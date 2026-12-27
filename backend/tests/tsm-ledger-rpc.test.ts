@@ -13,7 +13,7 @@ import { listZipEntries, readZipEntryText } from "../src/wow/wtf/ZipReader";
 import { writeZipFiles } from "../src/wow/wtf/ZipWriter";
 import type { WowInstallation } from "../src/wow/models";
 import { WowClientType } from "../src/wow/types";
-import type { GameRunning } from "../src/api/contracts";
+import type { GameRunning, TradeSkillMasterLedgerItemSort } from "../src/api/contracts";
 import { subset } from "./helpers/subset";
 import { blp, writeCascFixture } from "./helpers/cascFixture";
 import { GameTextures } from "../src/wow/textures/GameTextures";
@@ -410,7 +410,7 @@ function figuresFixture(main: Record<string, string> = mainDb(), clientType = Wo
   };
 }
 
-test("the item RPC shares the summary's filters and counts only bought and sold items by volume", async () => {
+test("the item RPC shares the summary's filters and counts only bought and sold items, newest last trade first", async () => {
   const call = figuresFixture({
     ...mainDb(),
     "r@Silvermoon@internalData@csvBuys": csv(TRADE, [
@@ -429,9 +429,12 @@ test("the item RPC shares the summary's filters and counts only bought and sold 
   const row = (itemString: string, earned: number, spent: number, sold: number, bought: number) => ({
     itemString, name: itemString, sold, earned, bought, spent, net: earned - spent, quality: null, texture: null,
   });
+  // Last trades: i:1 a sale an hour ago, i:9 a sale half a day ago, i:6 a
+  // purchase a day ago, i:2 both two days ago, i:5 a purchase five days ago
+  // and i:3 a sale ten days ago; i:3's expired auction a day ago counts not.
   expect(await items()).toEqual([
     row("i:1", 2550, 2000, 22, 10), row("i:9", 1000, 0, 1, 0), row("i:6", 0, 800, 0, 1), row("i:2", 300, 130, 10, 4),
-    row("i:3", 100, 0, 4, 0), row("i:5", 0, 70, 0, 1),
+    row("i:5", 0, 70, 0, 1), row("i:3", 100, 0, 4, 0),
   ]);
   expect((await call()).itemCount).toBe(6);
   const filters = { realm: "Silvermoon", character: "Hero - Silvermoon", period: "1W" };
@@ -460,9 +463,9 @@ test("All items sorts the whole list by any column in either direction, ties by 
   }) + names, NOW);
   const order = async (params: object) =>
     (await call(params, "tradeskillmaster.ledgerItems")).result.rows.map((row: { itemString: string }) => letters.get(row.itemString)).join("");
+  // Every trade has the same time: the usual order falls back to volume.
   expect(await order({})).toBe("CBAFED");
-  const expected: Record<string, [string, string]> = {
-    volume: ["CBAFED", "AFEDBC"],
+  const expected: Record<Exclude<TradeSkillMasterLedgerItemSort, "lastTraded">, [string, string]> = {
     sold: ["ADBFCE", "CEBFDA"],
     earned: ["BAFDCE", "CEBAFD"],
     bought: ["CBEAFD", "AFDEBC"],
@@ -478,6 +481,40 @@ test("All items sorts the whole list by any column in either direction, ties by 
   // A column's first state: A to Z for names, highest first for the rest.
   expect(await order({ sort: "name" })).toBe("BFACDE");
   expect(await order({ sort: "net" })).toBe("AFDBEC");
+});
+
+test("the last trade the usual order uses is the latest one the filters include, ties by volume", async () => {
+  const { write, call } = fixture(() => NOW * 1000 + 999);
+  const trade = (item: string, price: number, player: string, time: number) => `${item},1,1,${price},Bob,${player},${time},Auction`;
+  // By volume alone the order would be i:11, i:13, i:14, i:12.
+  write(account("MAIN"), saved({
+    ...empty,
+    "r@Silvermoon@internalData@csvSales": csv(TRADE, [
+      trade("i:11", 1000, "Hero", NOW - 5 * DAY),
+      trade("i:11", 1000, "Alt", NOW - 3600),
+      trade("i:12", 10, "Hero", NOW - 2 * DAY),
+      trade("i:14", 20, "Hero", NOW - 2 * DAY),
+      // Saved with a clock ahead of the engine's: past the end of every period.
+      trade("i:13", 1, "Hero", NOW + 600),
+    ]),
+    "r@Silvermoon@internalData@csvBuys": csv(TRADE, [trade("i:13", 100, "Hero", NOW - 3 * DAY)]),
+    "r@Argent Dawn@internalData@csvSales": csv(TRADE, [trade("i:12", 10, "Hero", NOW - 60)]),
+  }), NOW);
+  const order = async (params: object) =>
+    (await call({ account: "MAIN", ...params }, "tradeskillmaster.ledgerItems")).result.rows.map((row: { itemString: string }) => row.itemString);
+  expect(await order({})).toEqual(["i:13", "i:12", "i:11", "i:14"]);
+  expect(await order({ sort: "lastTraded", descending: false })).toEqual(["i:14", "i:11", "i:12", "i:13"]);
+  // Volume is no sort any more: asking for it gets the usual order, newest first.
+  // @ts-expect-error volume is not a TradeSkillMasterLedgerItemSort
+  const volume: TradeSkillMasterLedgerItemSort = "volume";
+  expect(await order({ sort: volume, descending: false })).toEqual(["i:13", "i:12", "i:11", "i:14"]);
+  // Argent Dawn's sale of i:12 is outside Silvermoon.
+  expect(await order({ realm: "Silvermoon" })).toEqual(["i:13", "i:11", "i:14", "i:12"]);
+  // Alt's sale of i:11 is outside Hero; i:14 and i:12 tie on time, i:14 has the volume.
+  const hero = { realm: "Silvermoon", character: "Hero - Silvermoon" };
+  expect(await order(hero)).toEqual(["i:13", "i:14", "i:12", "i:11"]);
+  // The week leaves out i:13's later sale: its purchase is its last trade.
+  expect(await order({ ...hero, period: "1W" })).toEqual(["i:14", "i:12", "i:13", "i:11"]);
 });
 
 test("a four-realm Ledger fits the Python bridge's JSONL limit", async () => {

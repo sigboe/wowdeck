@@ -79,9 +79,9 @@ const ARCHIVE = realpathSync(`${import.meta.dir}/../fixtures/archives/addon.7z`)
 
 export const scenarios: ProviderScenario[] = [
   {
-    // Authentication only in #174; catalogue capabilities arrive separately.
+    // The catalogue comes over the session's socket; Details' text is WoWDeck's own and the installed addon's (#510).
     make: () => new TradeSkillMasterProvider(new TradeSkillMasterAuth("/unused", new ProviderRegistry())),
-    capabilities: ["getById", "getAll"],
+    capabilities: ["getById", "getAll", "description", "changelog"],
     sessionRequired: true,
     addonId: "TradeSkillMaster",
   },

@@ -90,7 +90,8 @@ never suggest the next ticket while one is dangling.
 ## Changelog
 
 `CHANGELOG.md` is the players' release notes. Before editing it, read
-`docs/changelog.md`. Add the line in the commit that makes the change
+`docs/changelog.md`. Write each line as one short sentence, about 15 words
+at most. Add the line in the commit that makes the change
 visible. One feature gets one line, however many tickets build it: a later
 ticket of the same feature edits that line instead of adding one. A line
 describes a change from the newest stable release: a fix to something that
@@ -159,6 +160,12 @@ GitHub Issues for finished work (`/to-spec`, `/to-tickets`, `/triage`);
 `.scratch/` (git-ignored) for drafts that outlive a session. Commits for a
 ticket say `Refs #<n>`; closing it is part of "Finishing an `/implement`
 run" above. Details in `docs/agents/issue-tracker.md`.
+
+### PR screenshots
+
+A PR that changes what a player sees carries screenshots of it. Read
+`docs/agents/pr-screenshots.md` before writing such a PR's body, and before
+uploading any image to GitHub.
 
 ### Triage labels
 

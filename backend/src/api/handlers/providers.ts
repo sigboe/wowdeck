@@ -21,7 +21,7 @@ export interface ProvidersDeps {
   curseForgeAuth: Pick<CurseForgeAuthService, "recheck" | "snapshot">;
   curseForgeProvider: Pick<CurseForgeProvider, "testApiKey">;
   tsmAuth: Pick<TradeSkillMasterAuth, "begin" | "cancel" | "signOut" | "status">;
-  tsmData: Pick<TradeSkillMasterData, "account" | "cleanupPreview" | "destination" | "refresh" | "setFollow" | "unfollow" | "wake">;
+  tsmData: Pick<TradeSkillMasterData, "account" | "cleanupPreview" | "destination" | "news" | "refresh" | "setFollow" | "unfollow" | "wake">;
   /** The Ledger: the addon's own records, read from WoW's saved files. */
   tsmLedger: Pick<TradeSkillMasterLedgerReader, "itemTextures" | "ledger" | "ledgerExport" | "ledgerItems">;
   /** Icons read from the game's files. */
@@ -52,6 +52,8 @@ export function providersHandlers({ store, registry, curseForgeAuth, curseForgeP
     "tradeskillmaster.setFollow": async (params) =>
       tsmData.setFollow((await reachable(params.installationId)).id, params.realmId, params.auctionHouseType, params.followed),
     "tradeskillmaster.destination": async (params) => tsmData.destination((await reachable(params.installationId)).id),
+    // An installation out of reach has no file to read: no news, not an error.
+    "tradeskillmaster.news": async (params) => ({ news: tsmData.news(installationService.require(params.installationId)) }),
     "tradeskillmaster.ledger": async (params) => tsmLedger.ledger(await reachable(params.installationId), params.account, {
       realm: params.realm,
       character: params.character,

@@ -1,6 +1,6 @@
 {
   "name": "wowdeck-backend",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Standalone WoW addon management engine for the WoWDeck Addon Manager Decky plugin",
   "type": "module",
   "private": true,
@@ -8,15 +8,15 @@
     "typecheck": "tsc --noEmit",
     "test": "bun run build && bun test",
     "build": "bun run build:binaries",
-    "build:binaries": "mkdir -p out && bun build --compile --target=bun-linux-x64 src/main.ts --outfile out/wowdeck-x86_64 && bun build --compile --target=bun-linux-arm64 src/main.ts --outfile out/wowdeck-aarch64",
+    "build:binaries": "bun scripts/build-binaries.ts",
     "run:dev": "bun run src/main.ts"
   },
   "devDependencies": {
-    "typescript": "^5.6.2",
-    "@types/bun": "^1.2.0"
+    "@types/bun": "~1.5.0",
+    "typescript": "^5.6.2"
   },
   "dependencies": {
     "cbor2": "^2.4.2",
-    "fflate": "^0.8.3"
+    "fflate": "^0.8.4"
   }
 }

@@ -277,6 +277,51 @@ describe("a completed removal (scenario 1)", () => {
   });
 });
 
+describe("a folder two records share (#500)", () => {
+  /** A second addon whose release has SuiteLib too, as Lore Forever's two projects share their language folder. */
+  function sharer(f: Fixture, mainId: string, folders: string[]): string {
+    f.store.addons.create({
+      ...f.store.addons.require(mainId),
+      id: "sharer",
+      name: "Sharer",
+      externalId: "702",
+      installedFolderList: folders,
+      installedFolders: folders.join(", "),
+    });
+    return "sharer";
+  }
+
+  test("removing one record leaves the folder the other owns on disk", async () => {
+    const f = fixture("shared");
+    const id = await f.installSuite();
+    const other = sharer(f, id, ["SuiteLib"]);
+
+    expect(await f.service.removeAddon(id)).toMatchObject({ status: "removed", error: null });
+
+    expect(existsSync(join(f.addonsPath, "Suite"))).toBe(false);
+    expect(readFileSync(join(f.addonsPath, "SuiteLib", "core.lua"), "utf-8")).toBe("-- SuiteLib 1.0\n");
+    const reopened = stored(f);
+    expect(reopened.get(id)).toBeUndefined();
+    expect(reopened.get(other)).toBeDefined();
+    expect(reopened.commitsFor(f.installation.id)).toEqual([
+      expect.objectContaining({ operation: "remove", addonId: id, folders: ["Suite"] }),
+    ]);
+  });
+
+  test("a record whose every folder another record owns goes, and its folders stay", async () => {
+    const f = fixture("shared-all");
+    const id = await f.installSuite();
+    const other = sharer(f, id, FOLDERS);
+    const before = tree(f.addonsPath);
+
+    expect(await f.service.removeAddon(other)).toMatchObject({ status: "removed", error: null });
+
+    expect(tree(f.addonsPath)).toEqual(before);
+    expect(stored(f).get(other)).toBeUndefined();
+    expect(stored(f).get(id)).toBeDefined();
+  });
+});
+
 describe("a removal that fails before commit (scenario 2)", () => {
   const cases: [string, FsStage, number][] = [
     ["moving the first folder aside", "folder.backup", 0],

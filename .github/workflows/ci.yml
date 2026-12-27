@@ -22,6 +22,14 @@ on:
 # branch's scope, which runs on `next` restore. A beta must not build from
 # such an entry. Runs that publish nothing keep their caches. See
 # docs/adr/0010-pr-builds-on-pages.md.
+
+# The version every job stamps before it builds: the beta's own, or for a PR
+# not into `main` a stand-in, so the PR runs the steps the beta after its merge
+# runs. Empty (no stamp) for `main` and its PRs, which build the committed
+# version. Stamp on `env.STAMP`; `inputs.version` only decides the caches.
+env:
+  STAMP: ${{ inputs.version || (github.event_name == 'pull_request' && github.base_ref != 'main' && 'next-beta') || '' }}
+
 jobs:
   frontend:
     name: Frontend
@@ -31,10 +39,8 @@ jobs:
       # A beta build carries its own version: the engine bundles
       # backend/package.json's at build time and the zip ships package.json
       # and plugin.json, so every job stamps before it builds.
-      - if: inputs.version != ''
-        run: python3 tools/version.py stamp "$VERSION"
-        env:
-          VERSION: ${{ inputs.version }}
+      - if: env.STAMP != ''
+        run: python3 tools/version.py stamp "$STAMP"
       - uses: pnpm/action-setup@v4
         with:
           version: 9
@@ -47,7 +53,7 @@ jobs:
       # version in step with the backend job's nix-locked bun.
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.5.0
           no-cache: ${{ inputs.version != '' }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm run lint
@@ -72,11 +78,11 @@ jobs:
         run: make wowup
       - uses: oven-sh/setup-bun@v2
         with:
-          # Keep in step with the nix-locked bun (flake.lock): bun's
-          # --compile output varies a lot between versions (1.4.2 is
-          # ~82 MB; current "latest" is ~109 MB), and release binaries
-          # must match what local builds produce.
-          bun-version: 1.4.2
+          # Keep in step with the dev shell's bun (flake.nix): bun's
+          # --compile output varies a lot between versions (1.4.2 was
+          # ~82 MB, 1.5.0 is ~155 MB untrimmed and ~73 MB as we trim it),
+          # and release binaries must match what local builds produce.
+          bun-version: 1.5.0
           no-cache: ${{ inputs.version != '' }}
       - run: bun install --frozen-lockfile
         working-directory: backend
@@ -91,15 +97,20 @@ jobs:
       # These release helpers need no frontend dependencies. The frontend
       # job runs all tools tests, including the jsdom-backed Deck runner.
       - run: bun test ./tools/beta-release.test.ts ./tools/pr-build.test.ts ./tools/release-check.test.ts ./tools/release-notes.test.ts
-      # The tests run the engine at its committed version: they mock that
-      # version as the latest stable release, which a beta version can never
-      # be. A beta build then stamps its version and rebuilds the engine
-      # it ships, which differs from the tested one only in that string.
-      - if: inputs.version != ''
-        run: python3 tools/version.py stamp "$VERSION"
-        env:
-          VERSION: ${{ inputs.version }}
-      - if: inputs.version != ''
+      # The integration tests run the engine at its committed version: they
+      # mock that version as the latest stable release, which a beta version
+      # can never be. So the arm64 job's engine is uploaded before the stamp.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-arm64-unstamped
+          path: backend/out/wowdeck-aarch64
+          if-no-files-found: error
+          retention-days: 1
+      # A beta build then stamps its version and rebuilds the engines it
+      # ships, which differ from the tested ones only in that string.
+      - if: env.STAMP != ''
+        run: python3 tools/version.py stamp "$STAMP"
+      - if: env.STAMP != ''
         run: bun run build
         working-directory: backend
       - uses: actions/upload-artifact@v4
@@ -109,16 +120,41 @@ jobs:
           path: backend/out/wowdeck-*
           retention-days: 7
 
+  # The arm64 engine (DroidDeck) is cross-compiled in the backend job. This
+  # job runs the integration tests against that binary on an arm64 machine,
+  # so a broken arm64 build fails a PR without a device. In a beta build it
+  # is the engine from before the version stamp, as in the backend job.
+  engine-arm64:
+    name: Engine on arm64
+    needs: backend
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          # The test runner only; the engine under test comes from the
+          # backend job. Keep in step with the backend job's bun-version.
+          bun-version: 1.5.0
+          no-cache: ${{ inputs.version != '' }}
+      - run: bun install --frozen-lockfile
+        working-directory: backend
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-arm64-unstamped
+          path: backend/out
+      # Artifacts drop the executable bit.
+      - run: chmod +x backend/out/wowdeck-aarch64
+      - run: bun test tests/integration
+        working-directory: backend
+
   package:
     name: Package plugin zip
     needs: [frontend, backend]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - if: inputs.version != ''
-        run: python3 tools/version.py stamp "$VERSION"
-        env:
-          VERSION: ${{ inputs.version }}
+      - if: env.STAMP != ''
+        run: python3 tools/version.py stamp "$STAMP"
       - uses: actions/download-artifact@v4
         with:
           name: frontend-dist
@@ -165,7 +201,7 @@ jobs:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.5.0
       - run: |
           set -euo pipefail
           python3 tools/version.py check

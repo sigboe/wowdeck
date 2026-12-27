@@ -279,23 +279,34 @@ ${WIZARD_CHOICE_CSS}.wowdeck-tab {
 .wowdeck-dashboard-note { color: #b8bcbf; font-size: 12px; line-height: 16px; }
 /* Item | Sold | Earned | Bought | Spent | Net. The list measures one set of
    tracks for the header and its rows (--wowdeck-ledger-items-tracks): Item
-   takes what is left, the rest fit their widest cell on one line. A row's
-   Item track is empty: its name sits on the line above. */
+   takes what is left, the rest fit their widest cell on one line when the
+   pane has the room, and an amount wraps between its coins when it hasn't.
+   A row's Item track is empty: its name sits on the line above. 16 px
+   between columns (--wowdeck-ledger-items-gap, never under 8 px) keeps one
+   column's amount from reading as part of the next one's ("6g -4g 91s",
+   PR #493 review). While data-wowdeck-measure
+   is set, each cell's content takes its one-line or narrowest width. */
 .wowdeck-ledger-items-columns {
   display: grid;
   grid-template-columns: var(--wowdeck-ledger-items-tracks, minmax(0, 1fr) repeat(5, max-content));
-  gap: 12px; width: 100%; font-variant-numeric: tabular-nums;
+  column-gap: var(--wowdeck-ledger-items-gap, 16px); row-gap: 0; width: 100%; font-variant-numeric: tabular-nums;
 }
 .wowdeck-ledger-items-columns > :first-child { min-width: 0; overflow-wrap: anywhere; }
-.wowdeck-ledger-items-columns > :not(:first-child) { text-align: right; white-space: nowrap; }
+.wowdeck-ledger-items-columns > :not(:first-child) { min-width: 0; text-align: right; }
+.wowdeck-ledger-items[data-wowdeck-measure] .wowdeck-ledger-items-columns > * > * { display: inline-block; }
+.wowdeck-ledger-items[data-wowdeck-measure="max"] .wowdeck-ledger-items-columns > * > * { width: max-content; }
+.wowdeck-ledger-items[data-wowdeck-measure="min"] .wowdeck-ledger-items-columns > * > * { width: min-content; }
 /* A rarity colour under 4.5:1 on Steam's focus highlight (#3d4450) turns
    white on the focused row (spec #323). */
 .gpfocus .wowdeck-ledger-items-name-focus, .Focusable:focus .wowdeck-ledger-items-name-focus { color: ${STEAM.header} !important; }
 /* A column header: a focus stop that sorts, white with dark text when
    focused as Steam's tab pills are (S15), its text kept clear of the
-   highlight's edges (S27). */
+   highlight's edges (S27). Its side padding sits in the gaps and past the
+   row's ends (-6 px margins), so the label's text spans exactly its column
+   and lines up with the values under it. */
 .wowdeck-ledger-items-sort {
   padding-top: 6px; padding-bottom: 6px; padding-left: 6px; padding-right: 6px;
+  margin-left: -6px; margin-right: -6px;
   border-radius: 4px; white-space: nowrap; cursor: pointer;
   transition: background-color .1s ease, color .1s ease;
 }
@@ -320,13 +331,13 @@ ${WIZARD_CHOICE_CSS}.wowdeck-tab {
 }
 .wowdeck-ledger-items-head[data-wowdeck-scrolled]::after { opacity: 1; }
 /* The column labels in the Dashboard's caption style. In the QAM a row's
-   text starts at its PanelSectionRow's edge, so the labels row reaches 6 px
-   past it on both sides, each cell's own 6 px padding: the labels then line
-   up with the values. A 6 px inset put every label 12 px inside its column
-   (DEVICE 2026-11-26, LEDGER-PILL-3). */
+   text starts at its PanelSectionRow's edge, and so does the labels row:
+   each label's pill reaches 6 px past its column (.wowdeck-ledger-items-sort),
+   so the labels line up with the values. A 6 px inset put every label
+   12 px inside its column (DEVICE 2026-11-26, LEDGER-PILL-3). */
 .wowdeck-ledger-items-labels {
   color: #b8bcbf; font-size: 12px; line-height: 16px; text-transform: uppercase; letter-spacing: .5px;
-  box-sizing: border-box; width: calc(100% + 12px); margin: 0 -6px; padding: 0 0 6px;
+  box-sizing: border-box; width: 100%; padding: 0 0 6px;
 }
 /* An item row: the icon slot (no room when the page has no icons) beside
    its two lines. The name, which wraps only between words unless a word is
@@ -390,4 +401,31 @@ ${SCROLL_BUFFER_CSS}
 }
 .wowdeck-markdown img { max-width: 100%; }
 .wowdeck-markdown iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; margin: 0.4em 0; }`;
+}
+
+/** The Play row's class that marks its chevron until "Play from…" is first opened (#484). */
+export const PLAY_FROM_ATTENTION = "wowdeck-play-from-attention";
+
+/**
+ * The chevron's pulse on Steam's Play row (#484), injected by the row
+ * itself (patchPlayButton's `attention`), which sits outside `.wowdeck-root`:
+ * a warm glow in Steam's warning amber, like the paint games use on a
+ * ledge you can climb. Only the chevron's glyph animates, by colour and a
+ * drop shadow, so nothing around it moves or changes size. Reduced motion
+ * gets the glow held steady instead. `selectorClass` is Steam's
+ * `StreamingSelector` value, which may hold more than one class name.
+ */
+export function playFromPulseCss(selectorClass: string): string {
+  const selector = selectorClass.trim().split(/\s+/).map(CSS.escape).join(".");
+  const glyph = `.${PLAY_FROM_ATTENTION} .${selector} svg`;
+  const glow = `filter: drop-shadow(0 0 4px ${STEAM.warning});`;
+  const lit = `color: ${STEAM.warning}; ${glow}`;
+  return [
+    `@keyframes wowdeck-play-from-pulse { 50% { ${lit} } }`,
+    `${glyph} { animation: wowdeck-play-from-pulse 1.6s ease-in-out infinite; }`,
+    // The held colour needs !important: two BasicUI rules give the glyph
+    // `color: inherit` at specificity (0,3,1), above ours (DEVICE, kaptan
+    // 2026-12-26). The animation beats them without it.
+    `@media (prefers-reduced-motion: reduce) { ${glyph} { animation: none; color: ${STEAM.warning} !important; ${glow} } }`,
+  ].join("\n");
 }

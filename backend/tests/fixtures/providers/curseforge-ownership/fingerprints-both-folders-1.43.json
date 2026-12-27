@@ -1,0 +1,156 @@
+{
+  "recordedAt": "2026-12-25",
+  "request": {
+    "method": "POST",
+    "url": "https://api.curseforge.com/v1/fingerprints/1",
+    "body": {
+      "fingerprints": [
+        3920304331,
+        1105216633
+      ]
+    }
+  },
+  "response": {
+    "data": {
+      "isCacheBuilt": true,
+      "exactMatches": [
+        {
+          "id": 1736067,
+          "file": {
+            "id": 10586383,
+            "gameId": 1,
+            "modId": 1736067,
+            "isAvailable": true,
+            "displayName": "Lore Forever Ukrainian narration 1.43.0.2",
+            "fileName": "LoreForever_Voice_Default_ukUA-1.43.0.2.zip",
+            "releaseType": 1,
+            "fileStatus": 4,
+            "hashes": [
+              {
+                "value": "7ee5041a0045f9d0598169062e177f2ebd9f3502",
+                "algo": 1
+              },
+              {
+                "value": "922f0dea8f6804379f428e4ce0aa1fe6",
+                "algo": 2
+              }
+            ],
+            "fileDate": "2026-12-24T21:17:51.52Z",
+            "fileLength": 322886026,
+            "downloadCount": 923,
+            "fileSizeOnDisk": 356733749,
+            "downloadUrl": "https://edge.forgecdn.net/files/10586/383/LoreForever_Voice_Default_ukUA-1.43.0.2.zip",
+            "gameVersions": [
+              "1.60.1"
+            ],
+            "sortableGameVersions": [
+              {
+                "gameVersionName": "1.60.1",
+                "gameVersionPadded": "0000000001.0000000060.0000000001",
+                "gameVersion": "1.60.1",
+                "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+                "gameVersionTypeId": 88568
+              }
+            ],
+            "dependencies": [
+              {
+                "modId": 1734020,
+                "relationType": 3
+              },
+              {
+                "modId": 1715510,
+                "relationType": 3
+              }
+            ],
+            "alternateFileId": 0,
+            "isServerPack": false,
+            "fileFingerprint": 0,
+            "modules": [
+              {
+                "name": "LoreForever_Voice_Default_ukUA",
+                "fingerprint": 1105216633
+              },
+              {
+                "name": "LoreForever_Lang_ukUA",
+                "fingerprint": 3920304331
+              }
+            ]
+          },
+          "latestFiles": [
+            {
+              "id": 10586383,
+              "gameId": 1,
+              "modId": 1736067,
+              "isAvailable": true,
+              "displayName": "Lore Forever Ukrainian narration 1.43.0.2",
+              "fileName": "LoreForever_Voice_Default_ukUA-1.43.0.2.zip",
+              "releaseType": 1,
+              "fileStatus": 4,
+              "hashes": [
+                {
+                  "value": "7ee5041a0045f9d0598169062e177f2ebd9f3502",
+                  "algo": 1
+                },
+                {
+                  "value": "922f0dea8f6804379f428e4ce0aa1fe6",
+                  "algo": 2
+                }
+              ],
+              "fileDate": "2026-12-24T21:17:51.52Z",
+              "fileLength": 322886026,
+              "downloadCount": 847,
+              "fileSizeOnDisk": 356733749,
+              "downloadUrl": "https://edge.forgecdn.net/files/10586/383/LoreForever_Voice_Default_ukUA-1.43.0.2.zip",
+              "gameVersions": [
+                "1.60.1"
+              ],
+              "sortableGameVersions": [
+                {
+                  "gameVersionName": "1.60.1",
+                  "gameVersionPadded": "0000000001.0000000060.0000000001",
+                  "gameVersion": "1.60.1",
+                  "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+                  "gameVersionTypeId": 88568
+                }
+              ],
+              "dependencies": [
+                {
+                  "modId": 1734020,
+                  "relationType": 3
+                },
+                {
+                  "modId": 1715510,
+                  "relationType": 3
+                }
+              ],
+              "alternateFileId": 0,
+              "isServerPack": false,
+              "fileFingerprint": 0,
+              "modules": [
+                {
+                  "name": "LoreForever_Voice_Default_ukUA",
+                  "fingerprint": 1105216633
+                },
+                {
+                  "name": "LoreForever_Lang_ukUA",
+                  "fingerprint": 3920304331
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "exactFingerprints": [
+        1105216633,
+        3920304331
+      ],
+      "partialMatches": [],
+      "partialMatchFingerprints": {},
+      "installedFingerprints": [
+        3920304331,
+        1105216633
+      ],
+      "unmatchedFingerprints": null
+    }
+  }
+}

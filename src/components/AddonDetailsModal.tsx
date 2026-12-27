@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   DialogButton,
   Field,
-  Focusable,
   GamepadButton,
   ModalRoot,
   Navigation,
@@ -10,8 +9,7 @@ import {
   type GamepadEvent,
 } from "@decky/ui";
 import { canScroll } from "../scrollEdge";
-import { FaChevronLeft, FaChevronRight } from "react-icons/fa";
-import type { DetailsResult, SearchResult, SearchResultScreenshot } from "../types";
+import type { DetailsResult, SearchResult } from "../types";
 import { engine } from "../engineLink";
 import { useLazyResource } from "../useLazyResource";
 import { dependencyNote, headerFacts, type DependencyNote } from "../detailsHeader";
@@ -32,24 +30,31 @@ import {
   DETAILS_CARD_COLOURS,
   DETAILS_CARD_GRADIENT,
 } from "../steamTheme";
-import {
-  nextSelectableId,
-  registerDirectionalNav,
-  registerShoulderNav,
-  swipeDirection,
-} from "../shoulderNav";
+import { registerDirectionalNav, registerShoulderNav, swipeDirection } from "../shoulderNav";
 import { registerDirectScroll, scrollTweenTarget } from "../valveScroll";
-import { nextGalleryIndex } from "../gallery";
+import { GALLERY, moveSideways, moveVertically, turnPage, type DetailsPlace } from "../gallery";
+import {
+  detailsGalleryCss,
+  GalleryFullScreen,
+  GalleryRow,
+  type GalleryLoads,
+} from "./DetailsGallery";
+import { playMoveSound } from "../steamDom/navSound";
 import { holdBrowseSessionForModal } from "../browseSessionState";
 import { activeInstallationId, addonSession } from "../session";
 import type { AddonSessionState } from "../addonSession";
 import type { DetailsActions } from "../resultActions";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { clearModalDimming, stripModalChrome } from "../steamDom/modalChrome";
+import { dayMonth } from "../text";
+import type { TradeSkillMasterNewsItem } from "../../backend/src/api/contracts";
+import type { DetailsExtras } from "../detailsExtras";
 
-type Section = "description" | "changelog" | "relationships" | "gallery";
+type Section = "news" | "description" | "changelog" | "relationships" | "gallery";
 
 const SECTIONS: { id: Section; label: string }[] = [
+  // TradeSkillMaster news, only when the opener read some (#510).
+  { id: "news", label: "News" },
   { id: "description", label: "Description" },
   { id: "changelog", label: "Changelog" },
   { id: "gallery", label: "Gallery" },
@@ -92,7 +97,7 @@ const DETAILS_STAGE_CSS = `
   background-color: ${DETAILS_CARD_COLOURS[0]};
   background-image: ${DETAILS_CARD_GRADIENT};
 }
-.wowdeck-details-card.on { outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 2px; }
+.wowdeck-details-card.ring { outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 2px; }
 .wowdeck-details-header {
   padding: 16px 24px 12px;
   box-shadow: rgba(0, 0, 0, 0.2) 0 0 15px;
@@ -129,6 +134,16 @@ interface ModalProps {
   dependencies?: DependencyNote | null;
   /** The Relationships page's content; the page exists only when this has entries. */
   relationships?: Relationships | null;
+  /**
+   * TradeSkillMaster news (GLOSSARY), read by the opener before the modal
+   * opens, so the pages never change while it is open. The News page, first,
+   * exists only when this has items.
+   */
+  news?: TradeSkillMasterNewsItem[] | null;
+  /** No Changelog page: the addon never has releases (the Plans library). */
+  withoutChangelog?: boolean;
+  /** The installation Details is about (the Changelog's); the active one when absent. */
+  installationId?: string;
 }
 
 /**
@@ -218,7 +233,8 @@ function AddonDetailsIdentity({
  * docs/ui/device-notes.md): a header (icon, name, tag line),
  * then one "page" at a time — Description, Changelog, Gallery — each with
  * its title as the headline. LB/RB and D-pad/stick Left/Right switch pages
- * (clamped, disabled pages skipped). The actions live on the controller
+ * (clamped, disabled pages skipped); on the Gallery, Down enters its images,
+ * where Left/Right step them (src/gallery.ts). The actions live on the controller
  * buttons: Y = View on <provider>, X = Install, Menu = Release channel
  * (providers with channels), B = close.
  *
@@ -247,8 +263,38 @@ export function AddonDetailsModal({
   bannerUrl,
   dependencies,
   relationships,
+  news,
+  withoutChangelog = false,
+  installationId,
 }: ModalProps) {
-  const [section, setSection] = useState<Section>("description");
+  // Carousel pages. Gallery exists only when the result has screenshots,
+  // News only with news; Description/Changelog can't be known to be empty in
+  // advance (lazy-fetched per provider), so they keep their empty-state text.
+  const relCount = relationshipCount(relationships);
+  const newsCount = news?.length ?? 0;
+  const pages = SECTIONS.filter(
+    (p) =>
+      (p.id !== "news" || newsCount > 0) &&
+      (p.id !== "changelog" || !withoutChangelog) &&
+      (p.id !== GALLERY || result.screenshots.length > 0) &&
+      (p.id !== "relationships" || relCount > 0),
+  );
+  // The page on show, what has focus on it and the Gallery's selected image. The
+  // ref mirrors the state for the raw-input handlers, registered once, and
+  // takes each change at once, so two presses in one frame both count.
+  const [place, setPlaceState] = useState<DetailsPlace<Section>>({
+    page: pages[0]!.id,
+    focus: "card",
+    image: 0,
+  });
+  const placeRef = useRef(place);
+  const setPlace = (next: DetailsPlace<Section>) => {
+    placeRef.current = next;
+    setPlaceState(next);
+  };
+  const section = place.page;
+  const fullScreen = place.focus === "fullScreen";
+  const shotCount = result.screenshots.length;
   // The X action this modal is running (closing when it ends), and an action
   // on this addon pending anywhere (the session's).
   const [running, setRunning] = useState(false);
@@ -272,25 +318,18 @@ export function AddonDetailsModal({
     value: changelog,
     loading: cngLoading,
     error: cngError,
-  } = useLazyResource(() =>
-    engine
-      .rpc("addons.getChangelog", {
-        installationId: activeInstallationId(),
-        providerId: result.providerId,
-        externalId: result.externalId,
-      })
-      .then((r) => r.changelog),
+  } = useLazyResource(
+    withoutChangelog
+      ? null
+      : () =>
+          engine.rpc("addons.getChangelog", {
+            installationId: installationId ?? activeInstallationId(),
+            providerId: result.providerId,
+            externalId: result.externalId,
+          }),
   );
-
-  // Carousel pages. Gallery exists only when the result has screenshots;
-  // Description/Changelog can't be known to be empty in advance (lazy-fetched
-  // per provider), so they keep their empty-state text.
-  const relCount = relationshipCount(relationships);
-  const pages = SECTIONS.filter(
-    (p) =>
-      (p.id !== "gallery" || result.screenshots.length > 0) &&
-      (p.id !== "relationships" || relCount > 0),
-  );
+  // With no changelog, the page the source says to read release notes on.
+  const notesUrl = !changelog?.changelog ? (changelog?.notesUrl ?? null) : null;
 
   // Names for a provider's dependency ids, fetched once (the ids alone are
   // what the search result carries).
@@ -309,61 +348,121 @@ export function AddonDetailsModal({
   const selectableIds = pages.map((p) => p.id);
   const activeIndex = Math.max(0, selectableIds.indexOf(section));
 
-  // LB/RB and D-pad/stick Left/Right page through the sections, reusing
+  // Images whose full image failed (an error tile in the row and in full
+  // screen), and a retry count per image: a retry clears the mark and reloads.
+  const [failed, setFailed] = useState<ReadonlySet<number>>(() => new Set());
+  const [retries, setRetries] = useState<Record<number, number>>({});
+  const loads: GalleryLoads = {
+    failed,
+    retries,
+    fail: (i) => setFailed((f) => new Set(f).add(i)),
+  };
+  const retryImage = (i: number) => {
+    setFailed((f) => {
+      const next = new Set(f);
+      next.delete(i);
+      return next;
+    });
+    setRetries((r) => ({ ...r, [i]: (r[i] ?? 0) + 1 }));
+  };
+
+  /**
+   * Moves to `next`, with Steam's move sound when focus moved within the
+   * page (into, along or out of the Gallery's images); Steam sounds A and B.
+   */
+  const go = (next: DetailsPlace<Section>) => {
+    const prev = placeRef.current;
+    if (next === prev) {
+      return;
+    }
+    if (
+      next.page === prev.page &&
+      (next.focus === "fullScreen") === (prev.focus === "fullScreen")
+    ) {
+      playMoveSound();
+    }
+    setPlace(next);
+  };
+  /** D-pad Left/Right: turn the page from its card, step the image in the Gallery's images. */
+  const sideways = (direction: -1 | 1) =>
+    go(moveSideways(placeRef.current, direction, selectableIds, shotCount));
+  const openFullScreen = () => go({ ...placeRef.current, focus: "fullScreen" });
+  /** B: back to the same image in the row, also when A on the card opened it. */
+  const closeFullScreen = () => go({ ...placeRef.current, focus: "images" });
+  /**
+   * A tap in the row: the selected tile does what A does, another tile is
+   * selected. The row peeking in beside another page only shows the Gallery.
+   */
+  const tapTile = (i: number) => {
+    const p = placeRef.current;
+    if (p.page !== GALLERY || i !== p.image) {
+      go({ page: GALLERY, focus: "images", image: i });
+    } else if (failed.has(i)) {
+      retryImage(i);
+    } else {
+      openFullScreen();
+    }
+  };
+
+  // LB/RB turn the page and D-pad/stick Left/Right move sideways, reusing
   // the plugin's raw-input helpers and their clamp-not-wrap convention.
   // No conflict with the top-level TopNav handler: opening this modal
   // unmounts the whole QAM panel underneath it (see openAddonDetailsModal),
   // which tears down that registration for as long as this one is open.
-  // `galleryOpenRef` is the one thing that *does* need an explicit guard —
-  // the enlarged Gallery image viewer is a second modal stacked *on top*
-  // of this one without unmounting it, and it owns LB/RB/Left/Right while
-  // it is up.
-  const galleryOpenRef = useRef(false);
+  // The Gallery's full screen is part of this modal, so these handlers own
+  // it too: LB/RB do nothing there (turnPage) and Left/Right stop at the ends.
   const stageRef = useRef<HTMLDivElement>(null);
   const pageEls = useRef<Partial<Record<Section, HTMLDivElement | null>>>({});
   // Touch paging (PC-06): the track moves by transform, not by scrolling, so a
   // sideways swipe is read from the touch itself and turns the page the same
-  // way L1/R1 do (same transition). One finger only.
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  // way L1/R1 do (same transition). One that starts on the Gallery's row steps
+  // its images instead. One finger only.
+  const touchStart = useRef<{ x: number; y: number; onRow: boolean } | null>(null);
   const onTouchStart = (e: React.TouchEvent) => {
     const t = e.touches[0];
-    touchStart.current = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY } : null;
+    const onRow = !!(e.target as Element).closest(".wowdeck-gallery-row");
+    touchStart.current = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY, onRow } : null;
   };
   const onTouchEnd = (e: React.TouchEvent) => {
     const start = touchStart.current;
     const t = e.changedTouches[0];
     touchStart.current = null;
-    if (!start || !t || galleryOpenRef.current) {
+    if (!start || !t) {
       return;
     }
     const direction = swipeDirection(t.clientX - start.x, t.clientY - start.y);
-    if (direction !== 0) {
-      setSection((prev) => nextSelectableId(prev, direction, selectableIds));
+    if (direction === 0) {
+      return;
+    }
+    const p = placeRef.current;
+    if (p.focus === "fullScreen") {
+      sideways(direction);
+    } else if (start.onRow && p.page === GALLERY) {
+      const from = p.focus === "images" ? p : { ...p, focus: "images" as const };
+      go(moveSideways(from, direction, selectableIds, shotCount));
+    } else {
+      go(turnPage(p, direction, selectableIds));
     }
   };
   useEffect(() => {
-    const move = (direction: -1 | 1) => {
-      if (galleryOpenRef.current) {
-        return;
-      }
-      setSection((prev) => nextSelectableId(prev, direction, selectableIds));
-    };
+    const shoulder = (direction: -1 | 1) =>
+      go(turnPage(placeRef.current, direction, selectableIds));
     const offShoulder = registerShoulderNav(
-      () => move(-1),
-      () => move(1),
+      () => shoulder(-1),
+      () => shoulder(1),
     );
     const offDirectional = registerDirectionalNav(
-      () => move(-1),
-      () => move(1),
+      () => sideways(-1),
+      () => sideways(1),
     );
     return () => {
       offShoulder();
       offDirectional();
     };
     // selectableIds' membership only ever depends on the fixed SECTIONS
-    // list plus this one result's screenshot and relationship counts, which
-    // never change for the lifetime of a single modal instance.
-  }, [result.screenshots.length, relCount]);
+    // list plus this one result's screenshot, relationship and news counts,
+    // which never change for the lifetime of a single modal instance.
+  }, [result.screenshots.length, relCount, newsCount, withoutChangelog]);
 
   useEffect(() => {
     stripModalChrome(stageRef.current);
@@ -381,9 +480,10 @@ export function AddonDetailsModal({
   // 300–500 ms sine tween, held after 400 ms then every 50 ms, each repeat
   // retargeting from the running tween's target at linear timing — so a held
   // D-pad glides at constant speed (the gallery included).
+  // Full screen doesn't scroll the page behind it.
   useEffect(() => {
-    return registerDirectScroll(() => pageEls.current[section] ?? null);
-  }, [section]);
+    return registerDirectScroll(() => (fullScreen ? null : (pageEls.current[section] ?? null)));
+  }, [section, fullScreen]);
 
   const install = async () => {
     if (installing) {
@@ -411,6 +511,34 @@ export function AddonDetailsModal({
 
   const viewLabel = `View on ${providerLabel(result.providerId)}`;
 
+  /** A link the engine gave (a news item's, a source's notes page) in Steam's browser. */
+  const openLink = (url: string) => {
+    Navigation.NavigateToExternalWeb(url);
+    closeModal?.();
+  };
+
+  // A on the News page: the post of the item at the screen's vertical
+  // centre, the nearest one with a link.
+  const openCentredPost = () => {
+    const page = pageEls.current.news;
+    if (!page) {
+      return;
+    }
+    const mid = window.innerHeight / 2;
+    let best: { link: string; dist: number } | null = null;
+    page.querySelectorAll<HTMLElement>("[data-news-link]").forEach((item) => {
+      const r = item.getBoundingClientRect();
+      const dist = mid < r.top ? r.top - mid : mid > r.bottom ? mid - r.bottom : 0;
+      if (!best || dist < best.dist) {
+        best = { link: item.dataset.newsLink!, dist };
+      }
+    });
+    if (best) {
+      openLink((best as { link: string }).link);
+    }
+  };
+  const newsHasLinks = !!news?.some((n) => n.link);
+
   // Carried by the page `Field`, the one focus target, so the
   // Y/X actions show in Steam's footer on every page.
   const legendProps = {
@@ -429,18 +557,30 @@ export function AddonDetailsModal({
   // The page is one focus target, so Steam treats every D-pad press as a
   // failed move and rings its "can't move" bell, even while we scroll. Like
   // Steam's own ScrollPanel: return true (handled, no sound) while the page
-  // can still scroll or page that way; false at the edge, so Steam's
-  // navigation runs, finds nothing and rings once (guide S29). Held presses at
+  // can still scroll, page or step the Gallery that way, or enter or leave its
+  // images; false at the edge, so Steam's navigation runs, finds nothing and
+  // rings once (guide S29). Held presses at
   // an edge are swallowed: one bell per press. Scrolling and paging themselves
   // stay with the direct-scroll and directional handlers above. The Up/Down
   // test reads the scroll TWEEN's target, not the live scrollTop (which lags
   // behind the running animation): at the target's edge a press must ring at
-  // once, not after the last tween settles (§3.1's target trick).
+  // once, not after the last tween settles (§3.1's target trick). Left/Right
+  // read the rendered `place`, the state before this press, as the page
+  // answer always has (D-3b): the raw handlers move `placeRef` but haven't
+  // re-rendered yet.
   const onGamepadDirection = (evt: GamepadEvent): boolean => {
     const { button, is_repeat } = evt.detail;
     let canMove: boolean;
     if (button === GamepadButton.DIR_UP || button === GamepadButton.DIR_DOWN) {
-      const page = pageEls.current[section];
+      // Into or out of the Gallery's images, on a fresh press only: a held
+      // one just scrolls. The press scrolls the page too, as on every page.
+      const next = moveVertically(placeRef.current, button === GamepadButton.DIR_UP ? -1 : 1);
+      if (next !== placeRef.current && !is_repeat) {
+        go(next);
+        return true;
+      }
+      // Full screen never scrolls: Up/Down only ring.
+      const page = fullScreen ? null : pageEls.current[section];
       canMove =
         !!page &&
         canScroll(button === GamepadButton.DIR_UP ? "up" : "down", {
@@ -449,36 +589,35 @@ export function AddonDetailsModal({
           clientHeight: page.clientHeight,
         });
     } else if (button === GamepadButton.DIR_LEFT || button === GamepadButton.DIR_RIGHT) {
-      const next = activeIndex + (button === GamepadButton.DIR_LEFT ? -1 : 1);
-      canMove = next >= 0 && next < selectableIds.length;
+      const direction = button === GamepadButton.DIR_LEFT ? -1 : 1;
+      canMove = moveSideways(place, direction, selectableIds, shotCount) !== place;
     } else {
       return false;
     }
     return canMove || !!is_repeat;
   };
 
-  const enlargeCentredImage = () => {
-    const page = pageEls.current.gallery;
-    if (!page) {
-      return;
-    }
-    const mid = window.innerHeight / 2;
-    let best: { index: number; dist: number } | null = null;
-    page.querySelectorAll<HTMLElement>("[data-gallery-index]").forEach((img) => {
-      const r = img.getBoundingClientRect();
-      const dist = mid < r.top ? r.top - mid : mid > r.bottom ? mid - r.bottom : 0;
-      if (!best || dist < best.dist) {
-        best = { index: Number(img.dataset.galleryIndex), dist };
-      }
-    });
-    if (best) {
-      openGalleryViewer(result.screenshots, (best as { index: number }).index, galleryOpenRef);
-    }
-  };
+  // The page's A action: the Gallery opens full screen (Retry on a failed
+  // image, nothing else in full screen), News opens a post, an empty
+  // Changelog opens the source's notes page.
+  const okAction =
+    section === GALLERY
+      ? failed.has(place.image)
+        ? { onOKActionDescription: "Retry", onOKButton: () => retryImage(place.image) }
+        : fullScreen
+          ? // No A entry in the footer, as on Valve's store tiles (DEVICE: without
+            // a description Steam names A "Select").
+            { onOKActionDescription: "" }
+          : { onOKActionDescription: "Full screen", onOKButton: openFullScreen }
+      : section === "news" && newsHasLinks
+        ? { onOKActionDescription: "Read the post", onOKButton: openCentredPost }
+        : section === "changelog" && notesUrl
+          ? { onOKActionDescription: linkLabel(notesUrl), onOKButton: () => openLink(notesUrl) }
+          : {};
 
   return (
     <ModalRoot onCancel={closeModal} closeModal={closeModal} bAllowFullSize>
-      <style>{wowdeckSharedStyleCss() + DETAILS_STAGE_CSS}</style>
+      <style>{wowdeckSharedStyleCss() + DETAILS_STAGE_CSS + detailsGalleryCss(STAGE_TOP_PX)}</style>
       <Field
         focusable
         highlightOnFocus={false}
@@ -488,10 +627,13 @@ export function AddonDetailsModal({
         childrenContainerWidth="max"
         className="wowdeck-details-stage"
         {...legendProps}
-        onGamepadDirection={onGamepadDirection as (evt: GamepadEvent) => void}
-        {...(section === "gallery"
-          ? { onOKActionDescription: "Enlarge", onOKButton: enlargeCentredImage }
+        // B in full screen goes back to the row; the Field takes it before
+        // ModalRoot, which would close Details (as the Install WoW wizard's Back).
+        {...(fullScreen
+          ? { onCancelButton: closeFullScreen, onCancelActionDescription: "Back" }
           : {})}
+        onGamepadDirection={onGamepadDirection as (evt: GamepadEvent) => void}
+        {...okAction}
       >
         <div
           ref={stageRef}
@@ -513,7 +655,13 @@ export function AddonDetailsModal({
                 className="wowdeck-details-page"
               >
                 <div
-                  className={p.id === section ? "wowdeck-details-card on" : "wowdeck-details-card"}
+                  className={
+                    p.id !== section
+                      ? "wowdeck-details-card"
+                      : place.focus === "card"
+                        ? "wowdeck-details-card on ring"
+                        : "wowdeck-details-card on"
+                  }
                 >
                   {bannerUrl && p.id === "description" && (
                     <img
@@ -545,6 +693,7 @@ export function AddonDetailsModal({
                     </div>
                   </div>
                   <div className="wowdeck-details-body">
+                    {p.id === "news" && news && <NewsSection news={news} onLink={openLink} />}
                     {p.id === "description" && (
                       <DetailsText
                         loading={descLoading}
@@ -557,8 +706,9 @@ export function AddonDetailsModal({
                       <DetailsText
                         loading={cngLoading}
                         error={cngError}
-                        text={changelog}
+                        text={changelog?.changelog ?? null}
                         emptyLabel="No changelog available."
+                        emptyLink={notesUrl ? { url: notesUrl, onOpen: openLink } : undefined}
                       />
                     )}
                     {p.id === "relationships" && relationships && (
@@ -568,10 +718,13 @@ export function AddonDetailsModal({
                         error={relError}
                       />
                     )}
-                    {p.id === "gallery" && (
-                      <GallerySection
+                    {p.id === GALLERY && (
+                      <GalleryRow
                         screenshots={result.screenshots}
-                        galleryOpenRef={galleryOpenRef}
+                        selected={place.image}
+                        focused={section === GALLERY && place.focus === "images"}
+                        loads={loads}
+                        onTapTile={tapTile}
                       />
                     )}
                   </div>
@@ -584,6 +737,13 @@ export function AddonDetailsModal({
               <span key={p.id} className={p.id === section ? "on" : undefined} />
             ))}
           </div>
+          {fullScreen && section === GALLERY && (
+            <GalleryFullScreen
+              screenshots={result.screenshots}
+              selected={place.image}
+              loads={loads}
+            />
+          )}
         </div>
       </Field>
     </ModalRoot>
@@ -648,6 +808,69 @@ function RelationshipsSection({
   );
 }
 
+/** "Open tradeskillmaster.com": a link button's label, from the URL the engine gave. */
+function linkLabel(url: string): string {
+  try {
+    return `Open ${new URL(url).host.replace(/^www\./, "")}`;
+  } catch {
+    return "Open website";
+  }
+}
+
+/**
+ * A pointer-only link button inside a page: the page is the one focus
+ * target (S9), so its A action opens the same link from the controller.
+ */
+function PageLink({
+  url,
+  onOpen,
+  label,
+}: {
+  url: string;
+  onOpen: (url: string) => void;
+  label: string;
+}) {
+  return (
+    <DialogButton
+      focusable={false}
+      style={{ minWidth: 0, width: "auto", marginTop: "12px", padding: "8px 16px" }}
+      onClick={() => onOpen(url)}
+    >
+      {label}
+    </DialogButton>
+  );
+}
+
+/**
+ * The News page (#510): TradeSkillMaster's news items, newest first, each
+ * its title, date and text as plain text (never Markdown or HTML: the engine
+ * already removed TSM's markup), and a button for its post when it has an
+ * https link. Read-only, like the other pages.
+ */
+function NewsSection({
+  news,
+  onLink,
+}: {
+  news: TradeSkillMasterNewsItem[];
+  onLink: (url: string) => void;
+}) {
+  const now = new Date();
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+      {news.map((n, i) => (
+        <div key={`${n.publishedAt}:${i}`} data-news-link={n.link ?? undefined}>
+          <div style={{ fontSize: "19px", fontWeight: "bold" }}>{n.title}</div>
+          <div style={{ ...descriptionStyle, margin: "2px 0 8px" }}>
+            {dayMonth(new Date(n.publishedAt * 1000), now)}
+          </div>
+          <div style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{n.text}</div>
+          {n.link && <PageLink url={n.link} onOpen={onLink} label="Read the post" />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /**
  * One section's text (description / changelog) in the three states anything
  * lazily fetched can be in (modal comment above; shared with the detail
@@ -658,11 +881,14 @@ function DetailsText({
   error,
   text,
   emptyLabel,
+  emptyLink,
 }: {
   loading: boolean;
   error: string | null;
   text: string | null;
   emptyLabel: string;
+  /** Where to read instead, offered in the empty state (the source's notes page). */
+  emptyLink?: { url: string; onOpen: (url: string) => void };
 }) {
   if (loading) {
     return <span style={{ ...descriptionStyle }}>Loading…</span>;
@@ -675,7 +901,20 @@ function DetailsText({
     );
   }
   if (!text) {
-    return <span style={{ ...descriptionStyle }}>{emptyLabel}</span>;
+    return (
+      <>
+        <span style={{ ...descriptionStyle }}>{emptyLabel}</span>
+        {emptyLink && (
+          <div>
+            <PageLink
+              url={emptyLink.url}
+              onOpen={emptyLink.onOpen}
+              label={linkLabel(emptyLink.url)}
+            />
+          </div>
+        )}
+      </>
+    );
   }
   // GitHub READMEs/release notes and WowInterface descriptions are real
   // Markdown — rendered here via renderMarkdownToSafeHtml (marked +
@@ -687,224 +926,6 @@ function DetailsText({
   // news view has the same limit, so there is deliberately no gamepad
   // links row. No scroll container here: the whole modal page scrolls.
   return <SafeMarkdown markdown={text} />;
-}
-
-/**
- * The section's screenshot stack (shared with the detail pane's body, UI-02
- * ticket 03): images at natural size capped at the column width, A enlarges
- * the image at the screen's vertical centre (data-gallery-index), a pointer
- * press enlarges the one pressed.
- */
-function GallerySection({
-  screenshots,
-  galleryOpenRef,
-}: {
-  screenshots: SearchResult["screenshots"];
-  galleryOpenRef: React.MutableRefObject<boolean>;
-}) {
-  if (!screenshots.length) {
-    return <span style={{ ...descriptionStyle }}>No gallery images available.</span>;
-  }
-  // A vertical stack, images at natural size capped at the column width. Like every page it scrolls with
-  // Up/Down on the page itself (the page `Field` is the only focus target,
-  // so Steam never scrolls to a focused image); A enlarges the image at the
-  // screen's vertical centre (`data-gallery-index`), a pointer press
-  // enlarges the one pressed.
-  return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "8px",
-      }}
-    >
-      {screenshots.map((s, i) => (
-        <div key={`${s.url}:${i}`}>
-          {i > 0 && (
-            <hr
-              style={{
-                border: "none",
-                borderTop: "1px solid rgba(255,255,255,0.15)",
-                margin: "12px 0",
-              }}
-            />
-          )}
-          <img
-            data-gallery-index={i}
-            src={s.thumbnailUrl ?? s.url}
-            alt={s.title ?? ""}
-            style={{
-              // Natural size, capped at the column width: never scaled up.
-              maxWidth: "100%",
-              width: "auto",
-              height: "auto",
-              borderRadius: "4px",
-              display: "block",
-              cursor: "pointer",
-            }}
-            onClick={() => openGalleryViewer(screenshots, i, galleryOpenRef)}
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = "none";
-            }}
-          />
-          {s.title && (
-            <div
-              style={{
-                marginTop: "6px",
-                fontSize: STEAM_FONT.small,
-                color: STEAM.textMuted,
-                overflowWrap: "anywhere",
-              }}
-            >
-              {s.title}
-            </div>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/**
- * Enlarged image viewer: a second showModal stacked on top of the
- * Details modal. Verified on the Steam Deck before committing to this
- * architecture over a single-modal-state fallback — nested modals keep
- * focus, B-button close, and scroll all working correctly; the
- * underlying Details modal is untouched and intact (and still mounted,
- * unlike the QAM panel when the *Details* modal itself opens) once this
- * one closes.
- */
-function GalleryViewerContent({
-  screenshots,
-  startIndex,
-  onOpenChange,
-}: {
-  screenshots: SearchResultScreenshot[];
-  startIndex: number;
-  /**
-   * Tells the (still-mounted) Details modal underneath whether this
-   * viewer is up, so its own LB/RB handler can ignore presses while the
-   * user is actually looking at a gallery image.
-   * Mount/unmount-driven (not tied to any dismissal-path-specific
-   * callback) so it's correct however this modal closes — explicit
-   * Close(), B-button, or backdrop.
-   */
-  onOpenChange: (open: boolean) => void;
-}) {
-  useEffect(() => {
-    onOpenChange(true);
-    return () => onOpenChange(false);
-  }, [onOpenChange]);
-
-  const [index, setIndex] = useState(startIndex);
-  const [loadError, setLoadError] = useState(false);
-  const current = screenshots[index]!;
-
-  const go = (delta: number) => {
-    setLoadError(false);
-    setIndex((i) => nextGalleryIndex(i, delta, screenshots.length));
-  };
-
-  // D-pad/left-stick Left/Right also step through images, not just the
-  // on-screen chevron buttons — registered
-  // only while this viewer is mounted, same lifecycle-scoping as
-  // registerShoulderNav elsewhere in the plugin. Uses the functional
-  // setState form directly (not the outer `go`) so the effect never
-  // needs to re-run just because `index` changed.
-  const count = screenshots.length;
-  useEffect(() => {
-    if (count <= 1) {
-      return;
-    }
-    const step = (delta: number) => {
-      setLoadError(false);
-      setIndex((i) => nextGalleryIndex(i, delta, count));
-    };
-    return registerDirectionalNav(
-      () => step(-1),
-      () => step(1),
-    );
-  }, [count]);
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "12px" }}>
-      <div
-        style={{
-          width: "100%",
-          height: "60vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        {loadError ? (
-          <span style={{ color: STEAM.danger }}>Couldn't load this image.</span>
-        ) : (
-          // Only the current image is ever given a real src — prev/next
-          // images aren't preloaded, so opening the gallery never fetches
-          // more than one full-resolution image at a time.
-          <img
-            src={current.url}
-            alt={current.title ?? ""}
-            style={{ maxWidth: "100%", maxHeight: "60vh", objectFit: "contain" }}
-            onError={() => setLoadError(true)}
-          />
-        )}
-      </div>
-      {screenshots.length > 1 && (
-        <Focusable
-          flow-children="row"
-          style={{ display: "flex", gap: "8px", justifyContent: "center", alignItems: "center" }}
-        >
-          <DialogButton
-            aria-label="Previous image"
-            style={{ minWidth: 0, width: "auto", padding: "10px 16px" }}
-            onClick={() => go(-1)}
-            onOKActionDescription="Previous image"
-          >
-            <FaChevronLeft />
-          </DialogButton>
-          <span style={{ ...descriptionStyle, padding: "0 8px" }}>
-            {index + 1} / {screenshots.length}
-          </span>
-          <DialogButton
-            aria-label="Next image"
-            style={{ minWidth: 0, width: "auto", padding: "10px 16px" }}
-            onClick={() => go(1)}
-            onOKActionDescription="Next image"
-          >
-            <FaChevronRight />
-          </DialogButton>
-        </Focusable>
-      )}
-    </div>
-  );
-}
-
-function openGalleryViewer(
-  screenshots: SearchResultScreenshot[],
-  startIndex: number,
-  galleryOpenRef: React.MutableRefObject<boolean>,
-): void {
-  const close = () => modalResult.Close();
-  const element = (
-    <ModalRoot onCancel={close} closeModal={close}>
-      <div className="wowdeck-root">
-        <style>{wowdeckSharedStyleCss() + DETAILS_STAGE_CSS}</style>
-        <GalleryViewerContent
-          screenshots={screenshots}
-          startIndex={startIndex}
-          onOpenChange={(open) => {
-            galleryOpenRef.current = open;
-          }}
-        />
-      </div>
-    </ModalRoot>
-  );
-  const modalResult = showModal(element, window, {
-    strTitle: "Gallery",
-    bHideMainWindowForPopouts: false,
-  });
 }
 
 /** What a caller gives: the modal wires its own closing and session hold. */
@@ -937,14 +958,38 @@ export function resultDetails(
  * the QAM panel underneath (guide G4); the state that must survive lives in
  * module stores.
  */
-export function openAddonDetailsModal(props: OpenAddonDetailsModalProps): void {
-  const close = () => modalResult.Close();
-  // Taken before showModal: showing the modal hides the QAM, and that hide
-  // must find the hold already in place (PC-09).
+/** A Details still reading its extras: a second press meanwhile opens no second modal. */
+let readingExtras = false;
+
+export function openAddonDetailsModal(
+  props: OpenAddonDetailsModalProps,
+  /** More pages' content read first (detailsExtras); the modal opens once it is in. */
+  extras: DetailsExtras | Promise<DetailsExtras> = {},
+): void {
+  if (extras instanceof Promise && readingExtras) {
+    return;
+  }
+  let modalResult: { Close(): void } | undefined;
+  const close = () => modalResult?.Close();
+  // Taken before showModal, and before any read: showing the modal hides
+  // the QAM, and that hide must find the hold already in place (PC-09).
   const releaseHold = holdBrowseSessionForModal();
-  const element = <AddonDetailsModal {...props} closeModal={close} releaseHold={releaseHold} />;
-  const modalResult = showModal(element, window, {
-    strTitle: props.result.name,
-    bHideMainWindowForPopouts: false,
-  });
+  const show = (more: DetailsExtras) => {
+    const element = (
+      <AddonDetailsModal {...props} {...more} closeModal={close} releaseHold={releaseHold} />
+    );
+    modalResult = showModal(element, window, {
+      strTitle: props.result.name,
+      bHideMainWindowForPopouts: false,
+    });
+  };
+  if (extras instanceof Promise) {
+    readingExtras = true;
+    // No modal if the read fails: the hold goes with it.
+    void extras.then(show, releaseHold).finally(() => {
+      readingExtras = false;
+    });
+  } else {
+    show(extras);
+  }
 }

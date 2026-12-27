@@ -905,6 +905,20 @@ export interface TradeSkillMasterAccount {
   allowance: number | null;
   follows: { realmId: number; name: string; region: string; gameVersion: string; auctionHouseType: string }[];
 }
+/**
+ * One item of TradeSkillMaster news (GLOSSARY): what TradeSkillMaster sent
+ * with its auction data, as the game's TSM News tab shows it.
+ */
+export interface TradeSkillMasterNewsItem {
+  /** One line. */
+  title: string;
+  /** Plain text: TSM's HTML with its markup removed and entities decoded. */
+  text: string;
+  /** When TSM published it, in epoch seconds. */
+  publishedAt: number;
+  /** The full post, when it is an https URL; else null. */
+  link: string | null;
+}
 export interface TradeSkillMasterDestination {
   tier: "free" | "gold" | "platinum";
   followedCount: number;
@@ -999,10 +1013,11 @@ export interface TradeSkillMasterLedgerParams {
 }
 
 /**
- * What the Ledger's item list sorts by: `volume` is earned plus spent, the list's usual
- * order; `name` is the name the list shows.
+ * What the Ledger's item list sorts by: `lastTraded` is the time of the
+ * item's latest sale or purchase in the selection, the list's usual order;
+ * `name` is the name the list shows.
  */
-export const TSM_LEDGER_ITEM_SORTS = ["volume", "name", "sold", "earned", "bought", "spent", "net"] as const;
+export const TSM_LEDGER_ITEM_SORTS = ["lastTraded", "name", "sold", "earned", "bought", "spent", "net"] as const;
 export type TradeSkillMasterLedgerItemSort = (typeof TSM_LEDGER_ITEM_SORTS)[number];
 
 export interface TradeSkillMasterLedgerItemsParams extends TradeSkillMasterLedgerParams {
@@ -1011,10 +1026,11 @@ export interface TradeSkillMasterLedgerItemsParams extends TradeSkillMasterLedge
   /** Start of the page, from the preceding page's nextOffset. Defaults to zero. */
   offset?: number;
   /**
-   * The order of the whole list, applied before paging. Absent: volume.
-   * Ties fall back to volume, highest first, then to the item string. A name
-   * sort compares names in English collation and puts items without a
-   * cached name after the named ones in either direction, by item ID.
+   * The order of the whole list, applied before paging. Absent or unknown:
+   * lastTraded, newest first. Ties fall back to volume (earned plus spent),
+   * highest first, then to the item string. A name sort compares names in
+   * English collation and puts items without a cached name after the named
+   * ones in either direction, by item ID.
    */
   sort?: TradeSkillMasterLedgerItemSort;
   /** Highest (Z) first. Absent: true, except for `name` (A to Z first). */
@@ -2307,6 +2323,14 @@ export interface MethodMap {
   "tradeskillmaster.setFollow": { params: { installationId: string; realmId: number; auctionHouseType: string; followed: boolean }; result: TradeSkillMasterDestination };
   "tradeskillmaster.destination": { params: { installationId: string }; result: TradeSkillMasterDestination };
   /**
+   * The installation's TradeSkillMaster news from the last 30 days (at the
+   * engine's clock), newest first, read from the APP_INFO entry of its
+   * AppData.lua. Signed out and after a restart alike; empty before the
+   * first sync, and for a missing, unreadable or malformed file. Never an
+   * error for the file's sake. TSM's app message is not read.
+   */
+  "tradeskillmaster.news": { params: { installationId: string }; result: { news: TradeSkillMasterNewsItem[] } };
+  /**
    * The Ledger of the installation's WoW account (`account`, or the
    * engine's pick) for a realm and character (absent: All) and a period
    * (absent: All). `plotWidth` is the gold graph's plot width in CSS px:
@@ -2317,7 +2341,7 @@ export interface MethodMap {
     params: TradeSkillMasterLedgerParams & { plotWidth?: number };
     result: TradeSkillMasterLedger;
   };
-  /** Items bought or sold for the Ledger selection, highest earned plus spent first. */
+  /** Items bought or sold for the Ledger selection, newest last trade first. */
   "tradeskillmaster.ledgerItems": {
     params: TradeSkillMasterLedgerItemsParams;
     result: TradeSkillMasterLedgerItemsPage;
@@ -2880,7 +2904,12 @@ export interface MethodMap {
   };
   "addons.getChangelog": {
     params: { installationId: string; providerId: string; externalId: string };
-    result: { changelog: string | null };
+    /**
+     * `notesUrl`: with no changelog, where the source's release notes are
+     * read instead (a website), which the Changelog's empty state offers.
+     * Absent for most sources.
+     */
+    result: { changelog: string | null; notesUrl?: string };
   };
   "addons.getCategories": {
     params: { installationId: string; providerId: string };
@@ -3366,6 +3395,13 @@ export interface PluginSettings {
    * Steam update breaks the patch. `steamLaunchTargets` is kept while off.
    */
   steamLaunchMenu: boolean;
+  /**
+   * The player has opened Play's "Play from…" menu at least once (#484).
+   * Until then its chevron pulses on the linked game page, so the choice
+   * of Battle.net, Retail, Classic and Forever gets noticed. Set by the UI
+   * on the first press, never cleared.
+   */
+  playFromMenuOpened: boolean;
   /** My Addons hides libraries (addons installed only as another's dependency, WF-22). */
   hideLibraries: boolean;
   /** My Addons hides unmanaged addons (installed manually, never updated). */

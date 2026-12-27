@@ -96,6 +96,16 @@ and shows the state of its auction data (while signed out it offers the way
 back to signing in instead), the Dashboard and the Ledger.
 _Avoid_: TSM page, TSM tab
 
+**TradeSkillMaster news**:
+The news items TradeSkillMaster sends with its auction data, each a title,
+a date, a short text and a link. WoWDeck writes them into the game, which
+shows them on TradeSkillMaster's TSM News tab, and shows the same items, those
+of the installation from the last 30 days, as plain text on the News page of
+TradeSkillMaster's Details. It comes with no dot or other alert, stays
+through restarts and while signed out, and is absent before the first sync.
+TradeSkillMaster's app message, sent beside it, is the game's to show.
+_Avoid_: TSM blog, TSM changelog, announcements
+
 **ForeverWowCraft**:
 A helper source for World of Warcraft: Forever. It installs the
 ForeverWowCraftScanner addon of the ForeverWowCraft community project. The
@@ -183,8 +193,8 @@ _Avoid_: accounting dashboard, overview, summary
 **Ledger**:
 The TradeSkillMaster destination's list of every item the player's
 characters bought or sold for the filters, with Sold, Earned, Bought, Spent
-and Net per item, and Export, which writes the records behind it. It is
-named after the addon's Ledger tab.
+and Net per item, most recently traded first, and Export, which writes the
+records behind it. It is named after the addon's Ledger tab.
 _Avoid_: All items, item list, accounting
 
 **Auction data**:
@@ -406,6 +416,14 @@ The existing addon details dialog (identity header, description, changelog,
 screenshots, install controls). It is the only details surface in Get Addons;
 A on a result row opens it, X installs.
 _Avoid_: detail pane, details pane
+
+**Gallery**:
+The Details modal page that shows an addon's screenshots as one row of
+images, one selected at a time, modeled on the media row of Steam's store
+page in Game Mode. Its **full screen** shows the same images one at a time,
+filling the Details modal; it is not a separate dialog.
+_Avoid_: media section, carousel (that is the Details modal's pages),
+viewer, enlarged image
 
 **Focus memory**:
 The plugin restores where you were on each plugin tab. One exception: entering
@@ -769,6 +787,13 @@ _Avoid_: import, restore, re-add
 **Addon folder**:
 A folder containing at least one `.toc` file directly inside it. Its TOC's
 presence alone does not establish compatibility with a particular WoW client.
+
+**Present release**:
+A source's release whose every folder is in AddOns with the fingerprint the
+release lists for it. The release of an addon's record is the one present on
+disk. When only some of its folders match, the release is **partly present**.
+A folder with the right name but other files doesn't count (ADR 0029).
+_Avoid_: "installed version", which is the TOC's version string.
 
 **Release archive**:
 One addon release's archive file, downloaded or copied in from a picked

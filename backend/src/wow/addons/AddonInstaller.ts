@@ -284,9 +284,11 @@ export class AddonRemover {
   constructor(private transactions: AddonTransactions) {}
 
   /**
-   * Throws a NotFoundError for a record naming no folders, an InstallError
-   * (a TransactionFailure once the transaction has begun) when nothing was
-   * committed.
+   * A record's removal deletes only the folders no other record of the
+   * installation owns: two addons' releases can share a folder (#500), and
+   * the other record still needs it. Throws a NotFoundError for a record
+   * naming no folders, an InstallError (a TransactionFailure once the
+   * transaction has begun) when nothing was committed.
    */
   async remove(
     records: AddonRecords,
@@ -294,11 +296,15 @@ export class AddonRemover {
     target: { record: AddonRecord } | { unmanagedFolder: string },
   ): Promise<RemovalOutcome> {
     const record = "record" in target ? target.record : null;
-    const folders = "record" in target ? recordFolders(target.record).filter(Boolean) : [target.unmanagedFolder];
-    const addonId = record ? record.id : `unmanaged:${folders[0]}`;
-    if (folders.length === 0) {
+    const listed = "record" in target ? recordFolders(target.record).filter(Boolean) : [target.unmanagedFolder];
+    const addonId = record ? record.id : `unmanaged:${listed[0]}`;
+    if (listed.length === 0) {
       throw new NotFoundError("addon folders for", addonId);
     }
+    const shared = new Set(
+      records.forInstallation(installation.id).flatMap((r) => (r.id === record?.id ? [] : recordFolders(r))),
+    );
+    const folders = record ? listed.filter((folder) => !shared.has(folder)) : listed;
     const { transactionId, cleanupWarning } = await this.transactions.run(records, {
       installation,
       operation: "remove",

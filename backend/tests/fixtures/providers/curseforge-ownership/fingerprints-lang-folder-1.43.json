@@ -1,0 +1,137 @@
+{
+  "recordedAt": "2026-12-25",
+  "request": {
+    "method": "POST",
+    "url": "https://api.curseforge.com/v1/fingerprints/1",
+    "body": {
+      "fingerprints": [
+        3920304331
+      ]
+    }
+  },
+  "response": {
+    "data": {
+      "isCacheBuilt": true,
+      "exactMatches": [
+        {
+          "id": 1734020,
+          "file": {
+            "id": 10585649,
+            "gameId": 1,
+            "modId": 1734020,
+            "isAvailable": true,
+            "displayName": "Lore Forever Ukrainian 1.43.0.1",
+            "fileName": "LoreForever_Lang_ukUA-1.43.0.1.zip",
+            "releaseType": 1,
+            "fileStatus": 4,
+            "hashes": [
+              {
+                "value": "cae08fcdc1e0d80252f27ba7147600455678f316",
+                "algo": 1
+              },
+              {
+                "value": "7894b6b5094551deea60732e02523e95",
+                "algo": 2
+              }
+            ],
+            "fileDate": "2026-12-24T20:32:08.98Z",
+            "fileLength": 10141557,
+            "downloadCount": 996,
+            "fileSizeOnDisk": 35171126,
+            "downloadUrl": "https://edge.forgecdn.net/files/10585/649/LoreForever_Lang_ukUA-1.43.0.1.zip",
+            "gameVersions": [
+              "1.60.1"
+            ],
+            "sortableGameVersions": [
+              {
+                "gameVersionName": "1.60.1",
+                "gameVersionPadded": "0000000001.0000000060.0000000001",
+                "gameVersion": "1.60.1",
+                "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+                "gameVersionTypeId": 88568
+              }
+            ],
+            "dependencies": [
+              {
+                "modId": 1715510,
+                "relationType": 3
+              }
+            ],
+            "alternateFileId": 0,
+            "isServerPack": false,
+            "fileFingerprint": 0,
+            "modules": [
+              {
+                "name": "LoreForever_Lang_ukUA",
+                "fingerprint": 3920304331
+              }
+            ]
+          },
+          "latestFiles": [
+            {
+              "id": 10585649,
+              "gameId": 1,
+              "modId": 1734020,
+              "isAvailable": true,
+              "displayName": "Lore Forever Ukrainian 1.43.0.1",
+              "fileName": "LoreForever_Lang_ukUA-1.43.0.1.zip",
+              "releaseType": 1,
+              "fileStatus": 4,
+              "hashes": [
+                {
+                  "value": "cae08fcdc1e0d80252f27ba7147600455678f316",
+                  "algo": 1
+                },
+                {
+                  "value": "7894b6b5094551deea60732e02523e95",
+                  "algo": 2
+                }
+              ],
+              "fileDate": "2026-12-24T20:32:08.98Z",
+              "fileLength": 10141557,
+              "downloadCount": 925,
+              "fileSizeOnDisk": 35171126,
+              "downloadUrl": "https://edge.forgecdn.net/files/10585/649/LoreForever_Lang_ukUA-1.43.0.1.zip",
+              "gameVersions": [
+                "1.60.1"
+              ],
+              "sortableGameVersions": [
+                {
+                  "gameVersionName": "1.60.1",
+                  "gameVersionPadded": "0000000001.0000000060.0000000001",
+                  "gameVersion": "1.60.1",
+                  "gameVersionReleaseDate": "2026-09-16T00:00:00Z",
+                  "gameVersionTypeId": 88568
+                }
+              ],
+              "dependencies": [
+                {
+                  "modId": 1715510,
+                  "relationType": 3
+                }
+              ],
+              "alternateFileId": 0,
+              "isServerPack": false,
+              "fileFingerprint": 0,
+              "modules": [
+                {
+                  "name": "LoreForever_Lang_ukUA",
+                  "fingerprint": 3920304331
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "exactFingerprints": [
+        3920304331
+      ],
+      "partialMatches": [],
+      "partialMatchFingerprints": {},
+      "installedFingerprints": [
+        3920304331
+      ],
+      "unmatchedFingerprints": null
+    }
+  }
+}

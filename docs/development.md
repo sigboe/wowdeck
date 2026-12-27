@@ -5,6 +5,7 @@
 - [Pinned references](#pinned-references)
 - [Third-party code](#third-party-code)
 - [Toolchain](#toolchain)
+  - [Updating dependencies](#updating-dependencies)
 - [Common tasks](#common-tasks)
 - [Branches and worktrees](#branches-and-worktrees)
 - [Testing on a real Steam Deck](#testing-on-a-real-steam-deck)
@@ -21,11 +22,11 @@
 | --------------------- | ------------------------------------------------------------- |
 | WowUp reference       | `89a0981ad00290d40368bf2a9f60209a40198502` (v2.24.1) — untracked, `make wowup` |
 | Decky plugin template | `90d0780e882a17f5714fc6de044c645f22608290` (2026-04-10)       |
-| `@decky/ui`           | ^4.11.0                                                       |
-| `@decky/api`          | ^1.1.3                                                        |
-| Node.js (build)       | v22.23.3 (nixpkgs nodejs_22)                                  |
+| `@decky/ui`           | ^5.0.4                                                        |
+| `@decky/api`          | ^1.2.0                                                        |
+| Node.js (build)       | v22.24.0 (nixpkgs nodejs_22)                                  |
 | pnpm (build)          | 12.9.0 (nixpkgs)                                              |
-| Bun (engine build)    | 1.4.2 (nixpkgs)                                               |
+| Bun (engine build)    | 1.5.0 (`flake.nix` override of nixpkgs' bun)                  |
 | Python (host)         | 3.14.7                                                        |
 | Python (SteamOS)      | 3.13.5 — `main.py` must stay 3.11+ compatible                  |
 
@@ -76,6 +77,41 @@ targets out of it. They go here.
 there. With Nix, `nix develop` enters the shell, and `make` enters it on its
 own. Without Nix, install those packages from your distro and run
 `make USE_NIX=0 …`.
+
+### Updating dependencies
+
+Bun takes more care than the other packages, because
+`bun build --compile` puts the Bun runtime inside the engine binary that
+ships to players. Update these together in one commit:
+
+1. The Bun version and zip hashes in `flake.nix`: `bunFor`, the dev
+   shell's Bun, and `bunRuntimeX64`, the runtime the x86-64 engine is built
+   from. Bun's release lists the hashes in `SHASUMS256.txt`. Once nixpkgs'
+   own `bun` has the version, drop `bunFor` and use `bun` again.
+2. Every `bun-version:` pin in `.github/workflows/`, to the version
+   `nix develop -c bun --version` prints. Release builds must match local
+   builds.
+3. `bun-types` in `package.json` and `@types/bun` in `backend/package.json`,
+   as `~<that version>`.
+
+`backend/scripts/build-binaries.ts` builds the engine with `--trim`. That
+drops Bun's command line, and `backend/scripts/trim.ts` lists the other
+parts of the runtime the engine doesn't use, such as the bundler, SQLite,
+WebAssembly and `Intl.Segmenter`. The JIT, `Intl` and every API the engine
+calls stay in. Calling a removed API fails only in the built binary, with
+`ERR_FEATURE_REMOVED`, so unit tests can't catch it. Two tests check the list:
+
+- `backend/tests/engine-trim.test.ts` reads every file in the engine
+  bundle and fails if one names a removed API. If you need such an API, take
+  its feature off the list.
+- The integration tests run the built x86-64 engine.
+
+After a Bun update, run `make test`, check that both binaries in
+`backend/out` are still under 82 MB (the Bun 1.4.2 size), and test on a
+Deck (x86-64) and on DroidDeck (arm64).
+
+Commit messages for dependency updates name the package and version and
+nothing else.
 
 ### Workflow skills
 
@@ -168,7 +204,8 @@ sat in one unnoticed.
 
 1. Audit `CHANGELOG.md` against the newest stable release
    (`docs/changelog.md` "Checking the changelog"), drop lines for fixes to
-   features new in this release, then rename `[Unreleased]` to
+   features new in this release, shorten the section and get the owner's
+   approval of the wording, then rename `[Unreleased]` to
    `[X.Y.Z] - <date>`, put a fresh empty `[Unreleased]` above it and update
    the link references.
 2. Run `make version-set VERSION=X.Y.Z` and commit both.
@@ -219,6 +256,12 @@ the CI checkout only; it is never committed, so `next` keeps the last
 stable version and the release steps above are unchanged. The version and
 prune choices are `tools/beta-release.ts` (tests beside it); pruning only
 ever matches `v*-beta.*`, and `release.yml` ignores those tags.
+
+Every PR except one into `main` rehearses this. Its CI run stamps a
+stand-in version (`tools/version.py stamp next-beta`) at the same points as
+the beta run, so a change that only breaks a stamped build fails the PR.
+The integration tests need the committed version. The backend job therefore
+uploads the arm64 engine for the arm64 tests before it stamps.
 
 ### PR builds
 

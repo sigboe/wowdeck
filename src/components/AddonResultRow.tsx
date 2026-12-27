@@ -1,6 +1,8 @@
+import { useRef } from "react";
 import { Field, Spinner } from "@decky/ui";
 import { FaDownload, FaRegClock, FaStar } from "react-icons/fa";
 import type { SearchResult } from "../types";
+import type { RowMenu } from "../resultActions";
 import { providerLabel } from "../addonRow";
 import { formatDownloadCount, shortReleaseDate } from "../detailsHeader";
 import { descriptionStyle } from "../steamTheme";
@@ -14,8 +16,8 @@ interface Props {
   installLabel: string | null;
   onInstall: () => void;
   onDetails: () => void;
-  /** Opens the Release channel menu (providers with channels only). */
-  onChannelMenu?: () => void;
+  /** What Menu opens (resultActions' rowMenu); absent = Menu does nothing. */
+  menu?: RowMenu;
   /**
    * Focus-memory hooks (FocusSlot.focusTarget) for list tabs: the row keeps its
    * place per destination across pane visits. Omitted where place is not kept.
@@ -31,7 +33,8 @@ interface Props {
  * One addon result (Search, Latest, Popular, URL, Find online source) as a
  * Steam row (guide S14):
  * one focus stop, the thumbnail as the row icon, A opens Details, X installs,
- * Menu picks a release channel to install from (CurseForge, WowUp Hub).
+ * Menu picks a release channel to install from (CurseForge, WowUp Hub), or
+ * opens an installed addon's My Addons menu (#483).
  * There is no Install button: it could not be focused, duplicated X, and made
  * it unclear what A does. Touch and mouse install from Details. An installed
  * addon's status tags (as in My Addons) sit on their own line under the name,
@@ -51,9 +54,10 @@ export function AddonResultRow({
   installLabel,
   onInstall,
   onDetails,
-  onChannelMenu,
+  menu,
   memory,
 }: Props) {
+  const ref = useRef<HTMLDivElement | null>(null);
   const meta = [
     providerLabel(result.providerId),
     result.author ? `by ${result.author}` : "",
@@ -65,6 +69,10 @@ export function AddonResultRow({
     <Field
       focusable
       {...memory}
+      ref={(el: HTMLDivElement | null) => {
+        ref.current = el;
+        memory?.ref?.(el);
+      }}
       className="wowdeck-result-row"
       icon={
         result.thumbnailUrl ? (
@@ -101,8 +109,8 @@ export function AddonResultRow({
       onOKActionDescription="Details"
       onSecondaryButton={installing || !installLabel ? undefined : onInstall}
       onSecondaryActionDescription={installing || !installLabel ? undefined : installLabel}
-      onMenuButton={installing ? undefined : onChannelMenu}
-      onMenuActionDescription={installing || !onChannelMenu ? undefined : "Release channel"}
+      onMenuButton={menu && (() => menu.open(ref.current))}
+      onMenuActionDescription={menu?.label}
     >
       <ResultState result={result} installing={installing} />
     </Field>

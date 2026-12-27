@@ -90,7 +90,7 @@ function md5String(text: string): string {
   return hasher.digest("hex");
 }
 
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = [];
   let index = 0;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
@@ -106,7 +106,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
   return results;
 }
 
-async function readDirRecursive(dir: string): Promise<string[]> {
+export async function readDirRecursive(dir: string): Promise<string[]> {
   const files: string[] = [];
   const walk = async (current: string): Promise<void> => {
     for (const entry of await listDirectory(current)) {

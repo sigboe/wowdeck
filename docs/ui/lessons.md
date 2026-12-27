@@ -101,11 +101,17 @@ verification are those recorded by the committers, not re-observed.
   ref on a plain div. Later (news-style redesign): a carousel of per-page
   scrollers that escapes Steam's dialog box (6.4); Y/X live
   in Steam's footer legend through a `Field focusable` page (6.1); no link
-  buttons (U-18).
+  buttons (U-18). Later still (#512): the stacked Gallery viewer, its
+  chevrons, its "n / total" counter and `galleryOpenRef` went. The Gallery
+  became a row like Steam's store media row with its full screen as an
+  overlay inside Details, so a single owner handles the input and B goes
+  back through the page Field's `onCancelButton`.
 - **Type:** Mix of pattern (modal structure) and workarounds (raw input,
   scroller lookup).
 - **Lesson:** Own input explicitly when stacking layers; verify nested
-  modal focus live (it was).
+  modal focus live (it was). Better still, show the view inside the modal
+  instead of stacking a second one. Then one set of handlers owns the
+  input and no guard is needed.
 - **Avoid:** Assuming a focus wrapper provides scrolling; assuming the right
   stick emits input.
 - **Still resolved?** Yes for the current carousel design: no edge bell ([§6.4](focus.md#64-details-modal-carousel-and-scrolling-workaround-not-a-pattern)).
