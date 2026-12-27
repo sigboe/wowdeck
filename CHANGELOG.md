@@ -6,25 +6,24 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-27
+
 ### Added
 
-- In Get Addons, Menu on an installed addon opens its My Addons actions, such as Remove, Folders and Change source.
-- The arrow beside Play now glows until you first open it, so you can find Battle.net and the other ways to play.
-- TradeSkillMaster's Details now shows TradeSkillMaster's recent news, a description and the installed version's release notes. It opens from Auction data too.
-- The ForeverWowCraft scanner's Details now lists each release's version and date and opens from the Scanner view. The Plans library's Details now says what the library is.
+- In Get Addons, Menu on an installed addon has the same options as in My Addons.
+- Details for TradeSkillMaster and ForeverWowCraft shows their latest news and releases.
+- The arrow beside Play glows until you first open it.
 
 ### Changed
 
-- The Details Gallery shows screenshots as one row of large images, like Steam's store page, with a full screen view.
-- The Ledger now lists your most recently traded items first.
+- Addon screenshots are larger and sit in one row.
+- The Ledger lists your latest trades first.
 
 ### Fixed
 
-- CurseForge addons copied in or updated by another tool are now recognized by their files, and no longer offer the release they already have.
-- An addon whose folder another addon's release replaced now shows as that addon, instead of offering to put the old one back.
-- Removing an addon keeps the folders another installed addon still uses.
-- CurseForge releases named like DungeonJournal3.0.15 now show their whole version.
-- The Ledger's figures line up under their column names and stay on screen, wrapping long amounts when space runs short.
+- WoWDeck now recognizes CurseForge addons that another tool installed or updated.
+- Removing an addon no longer breaks another one that shares its folders.
+- The Ledger's columns line up and fit on screen.
 
 ## [1.6.0] - 2026-12-16
 
@@ -299,7 +298,8 @@ First release.
 - Back up and restore your WoW settings.
 - Import and export addon lists that WowUp understands.
 
-[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/sigboe/wowdeck/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/sigboe/wowdeck/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/sigboe/wowdeck/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/sigboe/wowdeck/compare/v1.5.0...v1.5.1
