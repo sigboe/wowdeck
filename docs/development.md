@@ -256,6 +256,12 @@ stable version and the release steps above are unchanged. The version and
 prune choices are `tools/beta-release.ts` (tests beside it); pruning only
 ever matches `v*-beta.*`, and `release.yml` ignores those tags.
 
+Every PR except one into `main` rehearses this. Its CI run stamps a
+stand-in version (`tools/version.py stamp next-beta`) at the same points as
+the beta run, so a change that only breaks a stamped build fails the PR.
+The integration tests need the committed version. The backend job therefore
+uploads the arm64 engine for the arm64 tests before it stamps.
+
 ### PR builds
 
 A maintainer who wants players to try an open pull request puts the
