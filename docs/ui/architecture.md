@@ -142,15 +142,17 @@ project moved URL import inline for exactly this reason (COMMIT 4de2067).
   close or a modal unmounts the panel. Raw input remains in the
   Details modal for paging and scrolling, with its own lifetime and ownership
   rules below.
-- Modals register their own handlers for their lifetime. The Details modal
-  uses `galleryOpenRef` so the Details LB/RB handler is inert while the
-  stacked Gallery viewer is open (mount/unmount-driven, so it is correct for
-  any dismissal path).
+- Modals register their own handlers for their lifetime. The Details modal's
+  Gallery full screen is an overlay inside that modal, not a stacked
+  `showModal`, so one set of handlers owns its input (`src/gallery.ts`
+  decides what LB/RB and Left/Right do there). #512 removed the old stacked
+  viewer and its `galleryOpenRef` guard.
 
 **P8 [PROJECT] MUST** unregister every raw-input registration on unmount
 (return the unregister function from `useEffect`) and, when stacking UI that
 shares an input, decide which layer owns it and encode that explicitly (as
-`galleryOpenRef` does).
+the old stacked Gallery viewer's `galleryOpenRef` did, before #512 moved
+full screen into the Details modal).
 
 ## 4.5 Async patterns that are working
 
