@@ -17,6 +17,7 @@ Usage:
     python3 tools/version.py set 1.0.0       # write it to all three
     python3 tools/version.py stamp 0.3.1-beta.57
                                              # a beta or PR build's version, CI only
+    python3 tools/version.py stamp next-beta # rehearse a beta: X.Y.(Z+1)-beta.1
 
 `make version-set` and `make version-check` wrap `set` and `check`.
 `check` also runs in the packaging tests and in the release
@@ -30,7 +31,9 @@ X.Y.Z-pr.N (rebuilt: X.Y.Z-pr.N.K): the beta workflow
 version into its checkout before building and never commits it, so `next`
 keeps claiming the last
 stable version and `set` plus a merge into `main` stay the only way a
-release is made (.github/workflows/release.yml).
+release is made (.github/workflows/release.yml). `stamp next-beta` works the
+version out from the tree. ci.yml uses it on every PR not into `main`, so a
+change that only breaks a stamped build fails the PR, not the next beta.
 """
 
 from __future__ import annotations
@@ -157,7 +160,16 @@ def set_version(version: str, root: Path | None = None) -> None:
 
 
 def stamp_build(version: str, root: Path | None = None) -> None:
-    """Write a beta or PR build's version into the checkout being built; never committed."""
+    """Write a beta or PR build's version into the checkout being built; never committed.
+
+    `next-beta` stands for the first beta after the tree's own stable version.
+    """
+    if version == "next-beta":
+        current = check(root)
+        if parse_version(current) != "stable":
+            raise VersionError(f"next-beta needs a stable version in the tree, not {current}")
+        major, minor, patch = current.split(".")
+        version = f"{major}.{minor}.{int(patch) + 1}-beta.1"
     if parse_version(version) not in ("beta", "pr"):
         raise VersionError(
             f"{version!r} is not a beta or PR build version (expected X.Y.Z-beta.N, X.Y.Z-pr.N or X.Y.Z-pr.N.K)"
