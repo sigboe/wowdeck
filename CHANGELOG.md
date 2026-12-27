@@ -15,6 +15,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ### Changed
 
+- The Details Gallery shows screenshots as one row of large images, like Steam's store page, with a full screen view.
 - The Ledger now lists your most recently traded items first.
 
 ### Fixed

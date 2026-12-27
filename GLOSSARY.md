@@ -417,6 +417,14 @@ screenshots, install controls). It is the only details surface in Get Addons;
 A on a result row opens it, X installs.
 _Avoid_: detail pane, details pane
 
+**Gallery**:
+The Details modal page that shows an addon's screenshots as one row of
+images, one selected at a time, modeled on the media row of Steam's store
+page in Game Mode. Its **full screen** shows the same images one at a time,
+filling the Details modal; it is not a separate dialog.
+_Avoid_: media section, carousel (that is the Details modal's pages),
+viewer, enlarged image
+
 **Focus memory**:
 The plugin restores where you were on each plugin tab. One exception: entering
 Get Addons always lands collapsed on the nav bar and never restores the

@@ -186,8 +186,7 @@ News (#510, 2026-12-26) sits first and exists only for TradeSkillMaster's
 Details when it has news from the last 30 days. The opener reads the news
 before the modal opens, so the pages never change while it is open. Each item is plain text with a
 pointer-only Read the post button; the page's A action ("Read the post")
-opens the post of the linked item nearest the screen's vertical centre, as
-Gallery's Enlarge picks its image. An empty Changelog whose source names a
+opens the post of the linked item nearest the screen's vertical centre. An empty Changelog whose source names a
 notes page (TradeSkillMaster) shows a pointer-only Open <host> button, and
 A on that page opens the same page. The Plans library's Details has no
 Changelog page.
@@ -226,7 +225,8 @@ the installation's game version as "CurseForge project 1285016").
   `scrollTop` 3096 while the active one was at 0).
 - **Input.** The right stick emitted nothing through
   `RegisterForControllerInputMessages` (LIVE). LB/RB and D-pad Left/Right switch
-  pages; D-pad Up/Down are captured raw. `registerDirectScroll`
+  pages, except that Left/Right step the images while the Gallery's images
+  have focus (below); D-pad Up/Down are captured raw. `registerDirectScroll`
   (`src/valveScroll.ts`) implements Valve's own gamepad-scroll regions
   (docs/valve-bpm-scrolling.md [§3.3](general.md#33-compilable-examples-general), sp.js module 50908): one press scrolls
   30 % of the page's viewport as a sine-eased tween of
@@ -248,13 +248,52 @@ the installation's game version as "CurseForge project 1285016").
   *target*, so a press at the edge rings at once even while the last tween is
   still settling.
 - **One focus target.** The page-wide `Field focusable` (6.1) is the only
-  focus target on every page, including the Gallery. Gallery images are plain
-  `<img>`s: when they were `Focusable`s, focus never reached them and the page
-  would not scroll. On the Gallery page the Field also carries
-  `onOKActionDescription="Enlarge"` / `onOKButton`, which opens the image
-  nearest the screen's vertical centre; a pointer press opens the pressed one.
-  Gallery images show at natural size capped at the column width (no upscaling),
-  with the screenshot `title` as a caption below and an `<hr>` between entries.
+  focus target on every page, including the Gallery. Gallery images are never
+  `Focusable`s (when they were, focus never reached them and the page would
+  not scroll). The modal tracks the selected image and full screen itself
+  (`src/gallery.ts`). The Gallery looks and moves like Valve's row, but its
+  focus handling is ours.
+- **Gallery (#512, 2026-12-27).** It copies the media row of Steam's store
+  page in Game Mode and its full-screen view, not the Media page's grid.
+  The row holds 16:9 tiles on black, each 85 % of the row wide with a 12 px
+  gap, and fits every image whole. While the images have focus, the selected
+  tile has Steam's focus ring. The row slides in about 180 ms, ease-out, to
+  centre the selected tile, but the first tile stays flush left and the last
+  flush right.
+  - What has focus decides what Left/Right do, as on Steam's store page, where
+    the media row sits in a vertical page. You arrive with focus on the card,
+    and Left/Right turn the page as on every other page. Down moves focus into
+    the images, where Left/Right step the selection and stop at both ends with
+    the bell. Up goes back to the card. The ring is on the card or on the
+    selected tile, never on both. `src/gallery.ts` holds this as `focus`.
+    The page `Field` is still the only target Steam knows about.
+  - Why (owner, 2026-12-27): the first build stepped the images as soon as the
+    page showed, so the D-pad had to walk every screenshot to reach the next
+    page. Microsoft's gamepad guide calls that a focus trap and makes such a
+    list one stop you enter. Scroll position can't decide it instead, because
+    the page barely scrolls and nothing would show the state.
+  - Entering, stepping and leaving play Steam's move sound (`BasicNav` through
+    `SteamUIStore.GamepadUIAudio`, `src/steamDom/navSound.ts`). A held Up or
+    Down only scrolls. LB/RB always turn the page, and the Gallery keeps its
+    selected image while other pages show. A opens full screen from the card
+    or the images. A tap on the selected tile does the same, and a tap on
+    another tile selects it. A swipe on the row steps the images, and a swipe
+    elsewhere on the card turns the page.
+  - Full screen is an overlay inside the modal that runs from below Steam's
+    top bar to the bottom of the screen, one image per screen width.
+    Left/Right and swipes step and stop at the ends. LB/RB, Up/Down and taps
+    do nothing. B, named "Back", returns to the same image in the row. The
+    page Field's `onCancelButton` takes that B before `ModalRoot` would close
+    the modal.
+  - Nothing wraps, and there is no counter, dots or arrows. A screenshot's
+    title shows in Valve's store badge on the selected tile once the
+    images have focus. It slides in and fades after 4.6 s. The selected tile
+    and its neighbours load the full image over the thumbnail, and the others
+    show only the thumbnail. A failed image stays in place as a "Couldn't load
+    this image." tile, in the row and in full screen, and A ("Retry") reloads
+    it.
+  - The owner tested and approved it on 2026-12-27. Regression row D-2 covers
+    it.
 - **Focus ring.** The visible "border" on Steam's news card is its focus ring,
   not a border: `outline: 2px solid rgba(255,255,255,0.6)` with
   `outline-offset: 2px` (2 px gray, 2 px gap). The card itself has `border: 0`.
@@ -269,7 +308,10 @@ the installation's game version as "CurseForge project 1285016").
   Up/Down step, because the single stage Field gives Steam's navigation nowhere
   to go. The stage now answers `onGamepadDirection` like Steam's ScrollPanel:
   silent while the page can scroll (or a neighbouring page exists for
-  Left/Right), one bell per press at the edge. Earlier failed attempts at the
+  Left/Right, or the Gallery's selection can step, or Up/Down enters or
+  leaves its images), one bell per press at
+  the edge. In the Gallery's full screen Left/Right ring at the first and
+  last image and Up/Down always ring. Earlier failed attempts at the
   bell (546068b sentinels, f3c06b1 wrapper removal) are superseded; do not
   reintroduce an inner scroll pane that leaves Up/Down to Steam's navigation.
 
@@ -310,8 +352,9 @@ needs a human on a controller to confirm.
 | Plugin top level | L1/R1 cycle My Addons ↔ Get Addons ↔ Options, clamped, not wrapped. Each press advances at most one tab even when Steam gamepad focus and DOM focus differ. Left/Right on the tab row moves between tabs. (Switching LIVE per commits c77955a, 4881005; the pill look is new, 2026-10-15) |
 | My Addons list (2026-10-15) | One focus stop per addon. A = Details (unmanaged: menu), X = Update when offered (unmanaged: Find online source, 2026-10-21), Menu = context menu (Update / Details / Ignore / Remove…), footer shows the labels; ⋯ opens the menu by touch. B closes the menu. |
 | Get Addons in the QAM (rev 2, 2026-10-19; device verification pending) | Collapsed: Install into above a vertical destination list (Search, Latest, Popular, From URL), focus on the plugin-tab nav bar, standard width. Focusing a destination widens the QAM and shows that destination's browse UI in the pane beside a ~240 px list; Right/A enters the pane; the pane holds Search, the lists, Popular's Category and From URL. A on a row = Details modal, X = Install, Menu = release channel. B/Left out of the pane collapses to the plugin-tab nav bar; L1/R1 leave and every re-entry lands collapsed. |
-| Details modal | LB/RB cycle Description/Changelog/Gallery (disabled Gallery skipped); Up/Down scroll text; Install and View-on-source reachable; B closes. Gallery thumbnail A opens viewer; viewer Left/Right changes image; B closes viewer only. (Viewer behavior LIVE per `AddonDetailsModal.tsx` comment.) |
-| Details modal, news-style carousel (DEVICE-verified by the owner, 2026-10-13; see 6.4) | LB/RB and D-pad Left/Right switch page, clamped, Gallery present only with screenshots, News (first) only with TradeSkillMaster news; Up/Down scroll the active page the way Valve's gamepad-scroll regions do (30 % viewport per press, 300–500 ms sine tween, 400→50 ms repeats retargeting linearly; `valveScroll.ts`); Y = View on <Provider> (only when `websiteUrl`), X = Install (disabled while installing), A = Enlarge on Gallery, Read the post on News, Open <host> on an empty Changelog with a notes page (#510), B closes; in the stacked Gallery viewer B closes only the viewer and LB/RB/Left/Right belong to the viewer (`galleryOpenRef`). Links and video are pointer-only (U-18). The footer legend does render for a `showModal` modal when the page is a `Field focusable` (6.1) |
+| Details modal | LB/RB switch between Description, Changelog and Gallery, clamped (disabled Gallery skipped); Up/Down scroll text; Install and View-on-source reachable; B closes. |
+| Details modal, Gallery (#512; approved by the owner, 2026-12-27, D-2) | Focus starts on the card, where Left/Right turn the page. Down enters the images, where Left/Right step and stop at the ends with the bell; Up goes back to the card. LB/RB turn the page from either, and the selected image is kept; A = Full screen, Retry on a failed image. Full screen: Left/Right step and stop at the ends with the bell, LB/RB and Up/Down do nothing, A only retries a failed image, B = Back to the same image; B again closes Details. Y and X keep their actions. |
+| Details modal, news-style carousel (DEVICE-verified by the owner, 2026-10-13; see 6.4) | LB/RB and D-pad Left/Right switch page, clamped, Gallery present only with screenshots, News (first) only with TradeSkillMaster news; Up/Down scroll the active page the way Valve's gamepad-scroll regions do (30 % viewport per press, 300–500 ms sine tween, 400→50 ms repeats retargeting linearly; `valveScroll.ts`); Y = View on <Provider> (only when `websiteUrl`), X = Install (disabled while installing), A = Full screen on Gallery (see the Gallery row), Read the post on News, Open <host> on an empty Changelog with a notes page (#510), B closes. Links and video are pointer-only (U-18). The footer legend does render for a `showModal` modal when the page is a `Field focusable` (6.1) |
 | Options | Steam settings rows, every control reachable by Up/Down. TextFields open the platform keyboard on activation. |
 | WoWDeck update, Options (#20; DEVICE-verified 2026-10-28, PU-25 to PU-27) | The floating panel's **Update** button: A = Update, X = Check again, Y = Release notes when the offer has notes. While a check runs, the button reads "Checking…" and is disabled. The WoWDeck row's **⋯** under Options › Updates: A = the update channel modal, X = Check again at any time, Y = Release notes while the panel offers an update with notes. That modal offers Update, as it does from the panel. While a check runs, the row's description reads "Checking…". Check again ends in one toast: "WoWDeck is up to date", "WoWDeck <version> is available" or "Couldn't check for updates". |
 | Manage backups (Settings backup; device verification pending) | Up/Down over the action rows (Back up now or Cancel, Import from file…, Copy settings from another version…) and then one focus stop per backup, newest first. A row that can't act is unfocusable; **Copy settings from another version…** is hidden, never disabled, when no other version has anything to copy (#12). With no backups listed, focus starts on the first action that can run (#12). Backup row: A = Restore (Details when it can't run), X = Delete; B closes. |
