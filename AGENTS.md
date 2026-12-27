@@ -90,7 +90,8 @@ never suggest the next ticket while one is dangling.
 ## Changelog
 
 `CHANGELOG.md` is the players' release notes. Before editing it, read
-`docs/changelog.md`. Add the line in the commit that makes the change
+`docs/changelog.md`. Write each line as one short sentence, about 15 words
+at most. Add the line in the commit that makes the change
 visible. One feature gets one line, however many tickets build it: a later
 ticket of the same feature edits that line instead of adding one. A line
 describes a change from the newest stable release: a fix to something that
