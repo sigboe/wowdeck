@@ -204,7 +204,8 @@ sat in one unnoticed.
 
 1. Audit `CHANGELOG.md` against the newest stable release
    (`docs/changelog.md` "Checking the changelog"), drop lines for fixes to
-   features new in this release, then rename `[Unreleased]` to
+   features new in this release, shorten the section and get the owner's
+   approval of the wording, then rename `[Unreleased]` to
    `[X.Y.Z] - <date>`, put a fresh empty `[Unreleased]` above it and update
    the link references.
 2. Run `make version-set VERSION=X.Y.Z` and commit both.
