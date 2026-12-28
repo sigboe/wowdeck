@@ -181,6 +181,15 @@ describe("an adopted card getting ready in the Set up WoW widget (#422)", () => 
     expect(buttons()).toEqual(["Install WoW", "Find WoW installations", "Add WoW folder"]);
   });
 
+  test("goes when the engine exits, since its setup ended too (#519)", async () => {
+    const { fake, render } = widgetOn(null, { "install.cardsGettingReady": { cards: [WOWCARD] } });
+    await render();
+    expect(text()).toContain("Getting WoWCard ready…");
+
+    await act(async () => fake.emit({ event: "engine_exited", params: {} }));
+    expect(text()).not.toContain("Getting WoWCard ready…");
+  });
+
   test("a card that starts getting ready while the widget is up shows at once", async () => {
     const { render, emitGettingReady } = widgetOn(null, {
       "install.cardsGettingReady": { cards: [] },

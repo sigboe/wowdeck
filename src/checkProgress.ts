@@ -38,6 +38,8 @@ export interface CheckProgress {
   progressed(event: EventMap["addons.checkProgress"]): void;
   /** The engine's addons.checking: the line goes when a pass ends. */
   checkingChanged(state: { running: boolean }): void;
+  /** The engine died: a check it ran never reports its end. */
+  engineExited(): void;
 }
 
 /** How long a check runs before the line shows. */
@@ -79,6 +81,12 @@ export function createCheckProgress(deps: { clock: Clock; now: () => number }): 
     }
   };
 
+  const end = () => {
+    last = null;
+    stop();
+    render();
+  };
+
   return {
     get: store.get,
     subscribe: store.subscribe,
@@ -88,13 +96,11 @@ export function createCheckProgress(deps: { clock: Clock; now: () => number }): 
       render();
     },
     checkingChanged({ running }) {
-      if (running) {
-        return;
+      if (!running) {
+        end();
       }
-      last = null;
-      stop();
-      render();
     },
+    engineExited: end,
   };
 }
 
@@ -102,3 +108,4 @@ export function createCheckProgress(deps: { clock: Clock; now: () => number }): 
 export const checkProgress = createCheckProgress({ clock: systemClock, now: () => Date.now() });
 engine.events.on("addons.checkProgress", (event) => checkProgress.progressed(event));
 engine.events.on("addons.checking", (state) => checkProgress.checkingChanged(state));
+engine.events.on("engine_exited", () => checkProgress.engineExited());

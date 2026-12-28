@@ -3877,6 +3877,13 @@ export type BridgeMethodName = keyof BridgeMethodMap & string;
 /** Events main.py emits through `decky.emit`, by name. */
 export interface BridgeEventMap {
   backend_event: EngineEvent;
+  /**
+   * The engine process ended by itself: whatever it had running (an update
+   * check, a job) sends no more events. Once per exit, without a payload,
+   * and not when main.py stops the engine (unload, uninstall). The next
+   * request starts a new engine.
+   */
+  engine_exited: undefined;
 }
 
 export type BridgeEventName = keyof BridgeEventMap & string;

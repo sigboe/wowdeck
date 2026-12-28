@@ -120,6 +120,27 @@ describe("engine events with the panel closed", () => {
     expect(fake.paramsOf("addons.list").length).toBe(lists + 1);
   });
 
+  test("the engine exiting mid-check ends it on every surface, and asks for nothing (#519)", async () => {
+    await addonSession.reloadAll();
+    fake.emit({ event: "addons.checking", params: { running: true, installationIds: ["i1"] } });
+    fake.emit({
+      event: "addons.checkProgress",
+      params: { installationId: "i1", displayName: "Retail", providerId: null, elapsedMs: 9000 },
+    });
+    expect(checkProgress.get().line).not.toBeNull();
+    const { checkedAt } = steamUpdates.get();
+    const calls = fake.calls.length;
+
+    fake.emit({ event: "engine_exited", params: {} });
+    await settle();
+    expect(addonSession.get().checkingIds).toEqual([]);
+    expect(checkProgress.get().line).toBeNull();
+    // A check that never finished isn't "Checked just now".
+    expect(steamUpdates.get()).toMatchObject({ checking: false, checkedAt });
+    // Asking would start a new engine by itself.
+    expect(fake.calls.length).toBe(calls);
+  });
+
   test("the check's progress line follows the engine's events (#398)", () => {
     fake.emit({
       event: "addons.checkProgress",

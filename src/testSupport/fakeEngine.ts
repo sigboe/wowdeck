@@ -1,11 +1,10 @@
 import type {
   BridgeMethodMap,
   BridgeMethodName,
-  EngineEvent,
   MethodMap,
   MethodName,
 } from "../../backend/src/api/contracts";
-import type { EngineLink } from "../engineLink";
+import type { EngineLink, LinkEvent } from "../engineLink";
 import { bridgeVia, rpcVia, type Bridge, type Rpc } from "../services/envelope";
 
 /** An engine failure the fake answers with: the `{ __error }` envelope main.py returns. */
@@ -73,8 +72,8 @@ export interface FakeEngine extends EngineLink {
   calls: { method: MethodName; params: unknown }[];
   /** Every params object `method` was called with, in order. */
   paramsOf<K extends MethodName>(method: K): (MethodMap[K]["params"] | undefined)[];
-  /** Deliver an engine event to every subscriber, as main.py's `backend_event`. */
-  emit(event: EngineEvent): void;
+  /** Deliver an event to every subscriber, as main.py's `backend_event` or `engine_exited`. */
+  emit(event: LinkEvent): void;
 }
 
 /** Let the caller apply an answer: a few microtask turns. */
@@ -99,7 +98,7 @@ export function createFakeEngine(
 ): FakeEngine {
   const queue: PendingCall[] = [];
   const calls: { method: MethodName; params: unknown }[] = [];
-  const listeners = new Set<(event: EngineEvent) => void>();
+  const listeners = new Set<(event: LinkEvent) => void>();
   const take = (call: PendingCall) => {
     const at = queue.indexOf(call);
     if (at < 0) {

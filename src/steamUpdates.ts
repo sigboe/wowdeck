@@ -48,6 +48,11 @@ export interface SteamUpdates {
    */
   checkingChanged(state: { running: boolean; installationIds: readonly string[] }): void;
   /**
+   * The engine died: a pass it ran never reports its end, and found nothing
+   * to show. A check of ours ends with its own request.
+   */
+  engineExited(): void;
+  /**
    * What the band and the badge call when they appear: show the last known
    * counts at once, and check in the background when the option is on and the
    * last check is older than 15 minutes (shouldAutoCheck; owner, 2026-10-16). Silent:
@@ -133,6 +138,10 @@ export function createSteamUpdates(deps: SteamUpdatesDeps): SteamUpdates {
         }
       });
     },
+    engineExited() {
+      engineChecking = false;
+      patch({ checking: inFlight !== null });
+    },
     onSurfaceShown() {
       void loadSummary();
       if (shouldAutoCheck(deps.autoCheckOn(), lastCheckAt, deps.now())) {
@@ -162,3 +171,4 @@ engine.events.on("addons.autoUpdated", ({ result }) => {
 });
 // A check any surface started, the QAM's included: the band and badge follow it (#399).
 engine.events.on("addons.checking", steamUpdates.checkingChanged);
+engine.events.on("engine_exited", steamUpdates.engineExited);
