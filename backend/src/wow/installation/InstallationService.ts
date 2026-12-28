@@ -136,6 +136,10 @@ export class InstallationService {
    */
   readonly #unread = new Map<string, { homeDir: string; restore: (found: WowInstallation) => boolean }>();
 
+  /** How many scans started, and the latest started of those that saved what they found. */
+  #scans = 0;
+  #savedScan = 0;
+
   /**
    * Told when an installation's availability flips (a card out or back),
    * whoever's read noticed it: the mount watch, a list answer or background
@@ -361,17 +365,20 @@ export class InstallationService {
 
   /**
    * Detect into the list; `restore` says which removed installations found
-   * come back. Answers how many did, all it found, and the drives it left
-   * out because they didn't answer.
+   * come back, of those removed before the scan began. Answers how many did,
+   * all it found, and the drives it left out because they didn't answer.
    */
   async #scan(
     homeDir: string,
     restore: (found: WowInstallation) => boolean = () => false,
   ): Promise<{ restored: number; found: WowInstallation[]; silent: ReadonlySet<string | null> }> {
+    const scan = ++this.#scans;
+    // What the player removes from now on stays removed, also when a drive left out here answers later.
+    const removedBefore = new Set(this.store.removedInstallations.map((r) => r.id));
+    const wanted = (f: WowInstallation) => removedBefore.has(f.id) && restore(f);
     await this.#learnCards();
     const drives = await this.presence.drives();
     const silent = new Set<string | null>(drives.silent);
-    const removedBefore = new Set(this.store.removedInstallations.map((r) => r.id));
     const detector = new InstallationDetector({
       homeDir,
       customPaths: this.store.settings.customWowPaths,
@@ -397,28 +404,31 @@ export class InstallationService {
     for (const drive of silent) {
       if (drive === null) continue;
       const earlier = this.#unread.get(drive);
-      // What the player removes after this scan stays removed when its drive answers.
-      this.#unread.set(drive, { homeDir, restore: (f) => (removedBefore.has(f.id) && restore(f)) || (earlier?.restore(f) ?? false) });
+      this.#unread.set(drive, { homeDir, restore: (f) => wanted(f) || (earlier?.restore(f) ?? false) });
     }
-    const removed = this.store.removedInstallations;
-    const removedIds = new Set(removed.map((r) => r.id));
-    const restored = new Set(found.filter((f) => removedIds.has(f.id) && restore(f)).map((f) => f.id));
-    const kept = restorePreferences(found.filter((f) => !removedIds.has(f.id) || restored.has(f.id)), removed);
     // Keep installations through an unmounted drive, but never keep stale
     // shortcut links: one found takes the links found now, one reachable
     // but not found loses its links, and an unavailable one, or one on a
     // drive left out, keeps them, so its card's shortcut still reads
     // "Insert card" (#431).
-    const foundIds = new Set(kept.map((f) => f.id));
+    const foundIds = new Set(found.map((f) => f.id));
     const keepLinks = new Set((await Promise.all(this.store.installations
       .filter((i) => !foundIds.has(i.id))
       .map(async (i) => (await this.availabilityOf(i)) === "available" && !silent.has(this.presence.driveOf(i.location)) ? null : i.id)))
       .filter((id) => id !== null));
+    // A scan that began later has saved what it found: this one's look at the disk is older, so it looks again.
+    if (this.#savedScan > scan) return this.#scan(homeDir, wanted);
+    this.#savedScan = scan;
+    // The removed list as of now, with no wait before the save: the player may have removed one while this scan ran.
+    const removed = this.store.removedInstallations;
+    const removedIds = new Set(removed.map((r) => r.id));
+    const restored = new Set(found.filter((f) => removedIds.has(f.id) && wanted(f)).map((f) => f.id));
+    const kept = restorePreferences(found.filter((f) => !removedIds.has(f.id) || restored.has(f.id)), removed);
     this.store.setInstallations(
       mergeInstallations(this.store.installations.map((i) => keepLinks.has(i.id) ? { ...i } : { ...i, steamGames: [] }), kept,
         (prior, current) => { prior.steamGames = current.steamGames ?? []; }),
-      // Read again: one may have been removed meanwhile. One from before card ids is now known by the card it was found on.
-      this.store.removedInstallations.filter((r) => !restored.has(r.id)).map((r) => {
+      // One from before card ids is now known by the card it was found on.
+      removed.filter((r) => !restored.has(r.id)).map((r) => {
         const cardId = r.cardId === undefined ? found.find((f) => f.id === r.id)?.cardId : r.cardId;
         return cardId !== undefined ? { ...r, cardId } : r;
       }),

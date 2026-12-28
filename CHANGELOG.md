@@ -16,6 +16,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - Your own CurseForge key now takes over when CurseForge rejects WoWDeck's built-in one.
 - GitHub addons keep working when your saved GitHub token has expired.
 - WoWDeck no longer mixes up SD cards with the same name, which could delete WoW from one.
+- An installation you remove while WoWDeck looks for WoW no longer comes back.
 
 ## [1.7.0] - 2026-12-27
 
