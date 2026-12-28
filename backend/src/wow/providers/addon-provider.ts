@@ -26,7 +26,11 @@ import { getTocForGameType2 } from "../utils/toc";
  * throws.
  */
 export interface GetAllResult {
-  /** The addons the source has. */
+  /**
+   * The addons the source has, each under the id it was asked for. A source
+   * that knows an addon by a new id (a renamed GitHub repository) names that
+   * one only in getById, whose answer an install writes to the record.
+   */
   searchResults: AddonSearchResult[];
   /**
    * The ids the source answered it doesn't have, or has no release of for

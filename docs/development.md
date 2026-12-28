@@ -483,7 +483,8 @@ until the contract and `main.py` agree.
    in `backend/src/wow/providers/<name>/`; code taken from WowUp gets a
    provenance header and an entry in `docs/wowup-provenance.md`. List an
    addon the source doesn't have in `getAll`'s `gone`, and return undefined
-   for it from `getById`. Throw when the source couldn't answer, because My
+   for it from `getById`. `getAll` returns each addon under the id it was
+   asked for, even when the source has renamed it. Throw when the source couldn't answer, because My
    Addons marks a gone addon as "not on" its source.
 2. Add its id to `AddonProviderType` (`wow/types.ts`) if new, and to
    `PROVIDER_ID` and the display names in `backend/src/api/providers.ts`.

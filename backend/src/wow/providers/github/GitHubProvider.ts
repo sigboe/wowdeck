@@ -425,7 +425,9 @@ export class GitHubProvider extends AddonProvider {
       try {
         const result = await this.getById(id, installation);
         if (result) {
-          searchResults.push(result);
+          // GitHub redirects a renamed or moved repository's old address, and
+          // the result names the new one: the caller looks for the id it asked.
+          searchResults.push({ ...result, externalId: id });
         } else {
           gone.push(id);
         }

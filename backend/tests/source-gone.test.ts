@@ -11,8 +11,10 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { zipSync } from "fflate";
 import { AddonUpdates } from "../src/wow/addons/AddonUpdates";
 import type { AddonRecord } from "../src/wow/addons/AddonRecords";
+import { needsUpdate } from "../src/wow/addons/addonStatus";
 import { WARNING_NOT_ON_PROVIDER } from "../src/wow/addons/wire";
 import { DownloadService } from "../src/wow/downloads/DownloadService";
 import type { WowAddon, WowInstallation } from "../src/wow/models";
@@ -30,7 +32,7 @@ import { WowClientType } from "../src/wow/types";
 import { addonService } from "./helpers/addon-service";
 
 /** Path (without its query) → status and body; anything else is 404, as the sources answer for what they don't have. */
-let answers: Record<string, { status?: number; body?: unknown }>;
+let answers: Record<string, { status?: number; body?: unknown; redirect?: string; file?: Uint8Array }>;
 let server: ReturnType<typeof Bun.serve>;
 const roots: string[] = [];
 let quiet: ReturnType<typeof spyOn>;
@@ -41,6 +43,8 @@ beforeEach(() => {
     port: 0,
     fetch: (req) => {
       const answer = answers[new URL(req.url).pathname] ?? { status: 404 };
+      if (answer.redirect) return new Response(null, { status: 301, headers: { Location: answer.redirect } });
+      if (answer.file) return new Response(answer.file);
       return Response.json(answer.body ?? {}, { status: answer.status ?? 200 });
     },
   });
@@ -107,7 +111,8 @@ function stack(provider: AddonProvider, ids: string[]) {
   updates.companion.regenerate = async () => {};
   const warning = (id: string) => store.addons.get(`record ${id}`)!.warningType;
   const flag = (id: string) => store.addons.patch(`record ${id}`, { warningType: WARNING_NOT_ON_PROVIDER });
-  return { service, check: () => updates.refresh(retail), warning, flag };
+  const records = () => store.addons.forInstallation("retail");
+  return { service, check: () => updates.refresh(retail), warning, flag, records };
 }
 
 const HUB = "https://hub.example";
@@ -278,6 +283,47 @@ describe.each(sources.map((s) => [s.name, s] as const))("%s", (_name, source) =>
     const { operation } = await service.updateAddon(`record ${source.gone}`);
     expect(operation.status).toBe("failed");
     expect(warning(source.gone)).toBeUndefined();
+  });
+});
+
+describe("a renamed GitHub repository (#518)", () => {
+  /** GitHub's answer for dev/Old, now dev/New: a redirect to the repository by its number, which names it dev/New. */
+  const renamed = () => {
+    const zip = zipSync({ "Kept/Kept.toc": new TextEncoder().encode("## Interface: 110002\n## Title: Kept\n## Version: 2.0\n") });
+    const url = `http://127.0.0.1:${server.port}/Kept.zip`;
+    answers["/Kept.zip"] = { file: zip };
+    answers["/repos/dev/Old"] = { redirect: "/repositories/1" };
+    answers["/repositories/1"] = { body: { id: 1, name: "New", full_name: "dev/New", owner: { login: "dev" }, html_url: "https://github.com/dev/New" } };
+    answers["/repos/dev/New/releases"] = {
+      body: [{ ...release, id: 3, tag_name: "2.0", assets: [{ ...release.assets[0]!, id: 4, browser_download_url: url }] }],
+    };
+  };
+
+  test("a check offers its newer release and sets no warning; a repository that is gone is still flagged", async () => {
+    renamed();
+    const { check, warning, records } = stack(new GitHubProvider(new LocalNetwork()), ["dev/Old", "dev/Gone"]);
+    const answer = await check();
+    expect(answer.failures).toEqual([]);
+    expect(warning("dev/Old")).toBeUndefined();
+    expect(warning("dev/Gone")).toBe(WARNING_NOT_ON_PROVIDER);
+    const old = records().find((r) => r.id === "record dev/Old")!;
+    expect(old).toMatchObject({ externalId: "dev/Old", installedVersion: "1.0", latestVersion: "2.0" });
+    expect(needsUpdate(old)).toBe(true);
+  });
+
+  test("Update installs it into the same record, which then holds the new name", async () => {
+    renamed();
+    const { service, check, records } = stack(new GitHubProvider(new LocalNetwork()), ["dev/Old"]);
+    await check();
+    const { operation } = await service.updateAddon("record dev/Old");
+    expect(operation).toMatchObject({ status: "updated", error: null });
+    expect(records()).toHaveLength(1);
+    expect(records()[0]).toMatchObject({ id: "record dev/Old", externalId: "dev/New", installedVersion: "2.0" });
+
+    // The next check asks for the new name, and has nothing left to offer.
+    answers["/repos/dev/New"] = answers["/repositories/1"]!;
+    await check();
+    expect(needsUpdate(records()[0]!)).toBe(false);
   });
 });
 
