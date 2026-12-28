@@ -141,6 +141,19 @@ describe("engine events with the panel closed", () => {
     expect(fake.calls.length).toBe(calls);
   });
 
+  test("an updated addon moves the count on the Steam pages", async () => {
+    const summary = (updates: number) => ({
+      installations: [{ installationId: "i1", displayName: "Retail", updates }],
+      failures: [],
+    });
+    fake.answers["addons.updateSummary"] = summary(2);
+    await steamUpdates.loadSummary();
+    fake.answers["addons.updateSummary"] = summary(1);
+    fake.emit({ event: "addons.changed", params: { addonIds: ["a1"] } });
+    await settle();
+    expect(steamUpdates.get().summary?.[0]?.updates).toBe(1);
+  });
+
   test("the check's progress line follows the engine's events (#398)", () => {
     fake.emit({
       event: "addons.checkProgress",

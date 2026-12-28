@@ -68,8 +68,15 @@ import { readGameplay, type SteamGameplayReach, startGameplayReport } from "./ga
 import { systemClock } from "./clock";
 import { installDownload } from "./installDownload";
 import { cardAdopt } from "./cardAdopt";
+import { createStartupReads } from "./startupReads";
 
 type Tab = QamTab;
+
+const readForSteamPages = createStartupReads({
+  settings: settingsStore,
+  linkedGames: linkedGamesStore,
+  installDownload,
+});
 
 function Content() {
   // Module scope (qamState.ts): the panel unmounts for every modal, dropdown
@@ -146,6 +153,7 @@ function Content() {
       if (status.ok) {
         rememberEngineHome(status.homeDir);
         setEngineOk(true);
+        readForSteamPages();
         await addonSession.reloadAll();
         return;
       }
@@ -429,10 +437,7 @@ export default definePlugin(() => {
     read: () => readGameplay(window as unknown as SteamGameplayReach),
     send: (report) => engine.rpc("install.gameplay", report),
   });
-  void settingsStore.load();
-  void linkedGamesStore.load();
-  // Install WoW's client download, which every surface of it reads (#373).
-  void installDownload.load();
+  readForSteamPages();
   // Adopt (ADR 0021, 0025): a card set up on another machine gets its
   // shortcut by itself, now and whenever such a card is inserted.
   const stopCardAdopt = cardAdopt.start();
@@ -449,6 +454,7 @@ export default definePlugin(() => {
   if (typeof SteamClient?.System?.RegisterForOnResumeFromSuspend === "function") {
     resumeRegistration = SteamClient.System.RegisterForOnResumeFromSuspend(() => {
       void engine.rpc("tradeskillmaster.wake").catch(() => {});
+      readForSteamPages();
       void checkUpdateToast();
       void selfUpdateStore.refresh({ toast: true, bypassWindow: true });
     });
