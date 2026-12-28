@@ -1015,7 +1015,7 @@ export class AddonService {
     }
     if (!searchResult?.files?.length) {
       const flagged = records.patch(addonId, gonePatch(addon));
-      const operation = this.#fail(this.#nextOperationId(), addonId, `addon no longer available on ${provider.name}`);
+      const operation = this.#fail(this.#nextOperationId(), addonId, `addon no longer available on ${providerDisplayName(provider.name)}`);
       return { addon: flagged, operation };
     }
     const metadata = foundPatch(addon, searchResult);

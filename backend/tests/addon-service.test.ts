@@ -1669,7 +1669,7 @@ describe("per-addon methods, failures and new records (RF-08)", () => {
     f.provider.failGetById = false;
     f.provider.catalog.length = 0;
     const gone = await f.service.updateAddon(addon.id);
-    expect(gone.operation).toMatchObject({ status: "failed", error: `addon no longer available on ${f.provider.name}`, addonId: addon.id });
+    expect(gone.operation).toMatchObject({ status: "failed", error: "addon no longer available on WowUp Hub", addonId: addon.id });
     expect(f.operations).toEqual([down.operation, gone.operation]);
   });
 
