@@ -206,16 +206,18 @@ export class LeftClients {
   /**
    * Remove the partial clients a cleanup couldn't reach (`filesLeft`) whose
    * WoW folder is back, as the cleanup would have (PartialClient). `may`
-   * says what to do with each now: "remove"; "keep" its files for good, as
+   * says what to do with each now: "out" while its WoW folder isn't there,
+   * which leaves it for the next call; "remove"; "keep" its files for good, as
    * the cleanup does with something running in the client's prefix (the
    * player may have carried the client on in Battle.net); or "wait" for
    * the next call. One whose folder is a link now keeps its files for good.
    * Never throws: one that fails stays for the next call.
    */
-  async removeFiles(may: (client: LeftClient) => Promise<"remove" | "keep" | "wait">): Promise<void> {
+  async removeFiles(may: (client: LeftClient) => Promise<"out" | "remove" | "keep" | "wait">): Promise<void> {
     for (const client of this.#load()) {
-      if (!client.filesLeft || (await entries(client.wowFolder)) === null) continue;
+      if (!client.filesLeft) continue;
       const now = await may(client);
+      if (now === "out" || (await entries(client.wowFolder)) === null) continue;
       if (now === "wait") {
         log({ cleanup: "waiting", client: client.versionUid });
         continue;
@@ -267,12 +269,30 @@ export class LeftClients {
     const clients = this.#load();
     let moved = false;
     for (const client of clients) {
-      const to = movedPath(client.wowFolder, moves);
+      const to = movedPath(client.wowFolder, moves, (move) => move.appIds.includes(client.appId));
       if (to === null) continue;
       client.wowFolder = to;
       moved = true;
     }
     if (moved) this.#save(clients);
+  }
+
+  /**
+   * A card's shortcut `to` took the place of its removed ones, `from`
+   * (CardAdopt): the same Battle.net, so its records are `to`'s now. Of two
+   * for one client, the one whose files are still there stays.
+   */
+  replace(from: readonly number[], to: number): void {
+    const clients = this.#load();
+    if (!clients.some((client) => from.includes(client.appId))) return;
+    const kept: LeftClient[] = [];
+    for (const client of clients) {
+      const record = from.includes(client.appId) ? { ...client, appId: to } : client;
+      const same = kept.findIndex((other) => other.appId === record.appId && other.versionUid === record.versionUid);
+      if (same < 0) kept.push(record);
+      else if (!kept[same]!.filesLeft) kept[same] = record;
+    }
+    this.#save(kept);
   }
 
   /**

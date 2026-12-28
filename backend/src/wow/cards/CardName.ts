@@ -5,6 +5,8 @@
  * (/run/media/<user>/<uuid>, Steam formats SD cards with no label), and
  * older SteamOS mounted the SD card by its device (/run/media/mmcblk0p1).
  *
+ * The mount table also tells one mount at a path from the next (mountIdAt).
+ *
  * The device behind a mount comes from the kernel's mount table
  * (mountinfo), its label from udev's links in /dev/disk/by-label.
  */
@@ -44,6 +46,26 @@ async function mountedDevice(mount: string, mountinfo: string): Promise<string |
     if (source?.startsWith("/dev/")) device = basename(unescapeMountinfo(source));
   }
   return device;
+}
+
+/**
+ * The kernel's id of the mount `path` is on, null when the table can't be
+ * read. A drive mounted again at the same path gets a new one. Reads
+ * nothing on the drive, so a dead mount can't block it.
+ */
+export async function mountIdAt(path: string, mountinfo: string): Promise<string | null> {
+  const table = await readFile(mountinfo, "utf8").catch(() => "");
+  let found: { id: string; length: number } | null = null;
+  for (const line of table.split("\n")) {
+    const fields = line.split(" ");
+    if (fields.length < 5) continue;
+    const mount = unescapeMountinfo(fields[4]!);
+    // The deepest mount holds the path; of several at one place, the last.
+    if ((path === mount || path.startsWith(mount === "/" ? "/" : `${mount}/`)) && mount.length >= (found?.length ?? 0)) {
+      found = { id: fields[0]!, length: mount.length };
+    }
+  }
+  return found?.id ?? null;
 }
 
 /** The label udev links to `device`; null without one. */

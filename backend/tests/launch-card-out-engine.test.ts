@@ -32,7 +32,7 @@ afterEach(() => {
 async function fixture({ record = {} as Record<string, unknown>, linked = true, droidDeck = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-card-out-"));
   roots.push(root);
-  const home = join(root, "home");
+  const home = join(root, "home/deck");
   const steam = join(home, ".local/share/Steam");
   const data = join(root, "data");
   // Out when the engine starts.
@@ -72,6 +72,7 @@ async function fixture({ record = {} as Record<string, unknown>, linked = true, 
   const engine = await startEngine({
     ...configFromEnv({ HOME: home, WOWDECK_DATA_DIR: data }, "9.9.9"),
     systemRoot: system,
+    removableMedia: { root: c.media },
     network: new ReplayNetwork(await loadCassette("wowup-hub")),
     now: () => Date.UTC(2026, 11, 5),
     out: () => {},

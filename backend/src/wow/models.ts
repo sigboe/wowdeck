@@ -32,6 +32,12 @@ export interface WowInstallation {
   clientType: WowClientType;
   /** Absolute path of the flavor root, e.g. .../World of Warcraft/_retail_ */
   location: string;
+  /**
+   * The card id of the card it is on (GLOSSARY: Card), null on a card with
+   * no marker: another card at the same path isn't it. Absent off a card,
+   * and in entries from before card ids until their card is seen in.
+   */
+  cardId?: string | null;
   label: string;
   displayName: string;
   selected: boolean;
@@ -56,9 +62,11 @@ export interface RemovedInstallation {
   /** Saved preferences; absent in entries written before preference restoration. */
   autoUpdateEnabled?: boolean;
   hidden?: boolean;
-  /** The removed installation's id (`installationIdFor` its location). */
+  /** The removed installation's id. */
   id: string;
   location: string;
+  /** As WowInstallation's. */
+  cardId?: string | null;
   displayName: string;
   clientType: WowClientType;
 }

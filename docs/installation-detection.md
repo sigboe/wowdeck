@@ -123,9 +123,19 @@ came or went. When a folder comes back, the engine runs only the work it
 skipped while the folder was out. That can be an automatic update check, a
 Companion sync, or the startup recovery of an interrupted WTF backup or
 restore. A WTF backup or restore of that installation waits until that
-recovery is done. The id is a hash of the folder path, so a card that mounts
-under a new path is a new installation to Find WoW. The old entry stays,
-Not inserted, until the player removes it.
+recovery is done. When a card with WoWDeck's marker and a shortcut on this
+machine mounts under a new path, its installations move there and keep their
+ids. Any other drive that mounts under a new path is a new installation to
+Find WoW, and the old entry stays, Not inserted, until the player removes it.
+
+`Presence` (`backend/src/wow/cards/Presence.ts`) tells which drives answer,
+and gives each read 2 s. A scan leaves out a drive that doesn't answer, also
+when a Steam shortcut or a custom path names a folder on it. The installations
+on that drive stay as they were, with their Steam links. When the drive answers
+after all, the engine scans again, and brings back the removed installations
+that a Find WoW installations meanwhile would have. A client download whose
+folder is on such a drive reads "finished" only after that. Once a scan reads
+a drive that answered, those reads have no time limit.
 
 ## Prefix registry
 
@@ -304,6 +314,21 @@ external prefixes, literal overrides, symlinks and broken files.
 
 ## Identity
 
-`installationIdFor(location)` = md5(lowercased, forward-slashed flavor
-path) truncated to 12 hex chars — stable across re-detections and engine
-restarts; the id is decoupled from the client type.
+A new installation gets `installationIdFor(location)`, the md5 of its
+lowercased, forward-slashed flavor path, cut to 12 hex characters. It keeps
+that id from then on, wherever its card mounts.
+
+An installation on a card also stores which card (`cardId`): the id in
+WoWDeck's marker, or `null` for a card with no marker. A scan matches what it
+finds to a stored installation by path and card. Another card at the same path
+gets an installation and an id of its own. Two cards that both have no marker
+have only the path to go by, so they share one. When Install WoW writes a
+marker to a card that had none, the installations on it take the new card id.
+
+Entries from before card ids have no `cardId`. They learn their card at the
+first scan or mount with their folder there, once. That includes an entry the
+player added by hand that no scan finds. Until then, the entry belongs to the
+cards that this machine recorded for its Steam shortcuts. An entry with no such
+shortcut takes the first card that has its folder, unless another installation
+at the path is on that card. A drive that fails or doesn't answer teaches
+nothing.

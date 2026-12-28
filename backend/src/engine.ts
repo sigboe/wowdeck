@@ -8,6 +8,7 @@ import { heldClients } from "./wow/install/LeftClients";
 import { WowFolders, type WowFoldersDeps } from "./wow/install/WowFolders";
 import { CARD_DEVICES, cardName } from "./wow/cards/CardName";
 import { Cards } from "./wow/cards/Cards";
+import { Presence, type PresenceOptions } from "./wow/cards/Presence";
 import { localPrefixRunner, localRunnerHost, steamClientFolder, type PrefixRunner } from "./wow/install/PrefixRunner";
 import { resolveLaunchEntry } from "./wow/launch/LaunchEntries";
 import { LinkedGameList } from "./wow/installation/LinkedGames";
@@ -59,7 +60,6 @@ import { TradeSkillMasterAuth, TradeSkillMasterProvider } from "./wow/tsm/TradeS
 import { DownloadService } from "./wow/downloads/DownloadService";
 import { AddonService, type ServiceEvents } from "./wow/addons/AddonService";
 import { InstallationService } from "./wow/installation/InstallationService";
-import { availabilityProbe, REMOVABLE_MEDIA_ROOT, type AvailabilityProbeOptions } from "./wow/installation/availability";
 import { AvailabilityFollowUp } from "./wow/installation/AvailabilityFollowUp";
 import { watchMounts, type MountWatchOptions } from "./wow/installation/MountWatch";
 import { CardAdopt } from "./wow/install/CardAdopt";
@@ -152,8 +152,8 @@ export interface EngineConfig {
   launchIconRename?: (from: string, to: string) => Promise<void>;
   /** Ledger watcher timers and process observation, overridable in fixture tests. */
   ledgerWatch?: LedgerWatchOptions;
-  /** How an installation's folder is checked for availability and how long it gets; overridable in fixture tests. */
-  availability?: Omit<AvailabilityProbeOptions, "removableMedia">;
+  /** How a folder is checked and how long a drive gets to answer (Presence); overridable in fixture tests. */
+  availability?: Pick<PresenceOptions, "isDirectory" | "timeoutMs" | "clock">;
   /**
    * The removable media folder (/run/media when unset), its directory watch
    * and timers, overridable in fixture tests. Find WoW looks for cards in
@@ -272,8 +272,8 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       }
     },
   };
-  // The one place the removable media folder reaches: Find WoW reads it back from the probe.
-  const availability = availabilityProbe({ ...config.availability, removableMedia: config.removableMedia?.root });
+  // What is there now, and on which card: the one answer the installations, the scans, the downloads and Play share.
+  const presence = new Presence({ ...config.availability, homeDir, removableMedia: config.removableMedia?.root });
   // Removing an installation is a guarded turn of the addon gate. Its
   // found Steam games go with it, so Steam's pages hear the linked games too.
   const installationService: InstallationService = new InstallationService(
@@ -283,7 +283,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       addonEvents.addonsChanged([]);
       server.emit("linkedGames.changed", linkedGames.get());
     },
-    availability,
+    presence,
   );
   const service: AddonService = new AddonService(
     store,
@@ -486,15 +486,12 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   // The card module (ADR 0025): every card question is asked here, and every card record kept here.
   const cards = new Cards({
     store,
-    mediaRoot: config.removableMedia?.root ?? REMOVABLE_MEDIA_ROOT,
-    homeDir,
+    presence,
     cardName: (mount) => cardName(mount, CARD_DEVICES),
     runner: prefixRunner,
     shortcuts: shortcutReadBack,
     heldClients: (appId) => heldClients(store.installWowLeftClients(), appId),
     gettingReadyChanged: (list) => server.emit("install.cardsGettingReady", { cards: list }),
-    clock: config.availability?.clock,
-    timeoutMs: config.availability?.timeoutMs,
   });
   const launchIcons = new LaunchIcons(dataDir, config.launchIconRead, config.launchIconRename, (change) => server.emit("launch.iconChanged", change));
   installationService.foundListeners.add(() => launchIcons.retryMissing());
@@ -521,8 +518,9 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       server.emit("installations.changed", { installations: await installationService.listed() });
     },
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId) },
+    replaced: (from, to) => void installWow.learn({ type: "replaced", from, to }),
   });
-  const installWow = new InstallWow({
+  const installWow: InstallWow = new InstallWow({
     runner: prefixRunner,
     // Steam keeps a shortcut's prefix in its own folder's library.
     compatRoot: async () => {
@@ -538,7 +536,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     register: async (download) => {
       const installation = await installationService.register(homeDir, download);
       server.emit("installations.changed", { installations: await installationService.listed() });
-      return installation?.id ?? null;
+      return installation && installation.id;
     },
     shortcuts: shortcutReadBack,
     steamShortcuts: () => steam.steamShortcuts(),
@@ -556,6 +554,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   // Every record holder of a path on a card hears where a card moved (#430), the client download too.
   cards.moveListeners.add((moves) => store.moveInstallWowFolders([...moves]));
   cards.moveListeners.add((moves) => installationService.move([...moves]));
+  cards.markListeners.add((card) => installationService.marked(card));
   cards.moveListeners.add((moves) => installWow.learn({ type: "moved", moves }));
   const deps: HandlerDeps = {
     installWow,
@@ -676,7 +675,11 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
         }), {
           ...config.ledgerWatch,
           // The availability check, bounded by a timeout: a dead mount never blocks the poll.
-          reachable: async () => (await installationService.availabilityOf(active)) === "available",
+          // Asked of the list's entry now: it may have learned its card, or moved with it, since the watch began.
+          reachable: async () => {
+            const current = installationService.list().find((i) => i.id === active.id && i.location === active.location);
+            return current !== undefined && (await installationService.availabilityOf(current)) === "available";
+          },
         }),
       } : undefined;
     }
@@ -695,7 +698,8 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       });
       // A client download waiting for its card resumes now, not at the next gameplay report (#438).
       installWow.learn({ type: "mounts" });
-      await installationService.recheck().catch(() => {});
+      const scanned = await installationService.recheck().catch(() => false);
+      if (scanned) server.emit("installations.changed", { installations: await installationService.listed() });
       await availabilityFollowUp.settled();
       // A card set up on another machine came in: the frontend adopts it (ADR 0021, 0025).
       const adoptable = await cardAdopt.adoptable().catch(() => ({ cards: [] }));
@@ -704,6 +708,8 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       const moved = await cards.moved().catch(() => ({ cards: [] }));
       if (moved.cards.length > 0) server.emit("install.cardsMoved", moved);
     }, config.removableMedia);
+    // A drive that was too slow to count as there answered after all, also while the engine started: everything above looks again.
+    const stopLate = presence.onLate(closeMounts.again);
     // A card mounted while the engine started, before the watch began, made no event: the download looks once (#438).
     void closeMounts.ready.then(() => installWow.learn({ type: "mounts" }));
     try {
@@ -712,6 +718,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     } finally {
       store.settingsListeners.delete(afterSettings);
       installationService.foundListeners.delete(watchSelection);
+      stopLate();
       watched?.close();
       closeMounts();
     }

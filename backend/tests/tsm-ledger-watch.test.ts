@@ -117,7 +117,8 @@ function fixture(
   // Answers once the new watch has taken its first look, which waits on the availability check.
   const select = async (installationId: string) => {
     const answer = await engine.call("installations.select", { installationId });
-    for (let i = 0; i < 200 && events.length === 0; i++) await new Promise((r) => setImmediate(r));
+    // That check reads the disk, so on a busy machine it takes any number of turns: wait for the event, not for turns.
+    for (let i = 0; i < 2_000 && events.length === 0; i++) await Bun.sleep(1);
     return answer;
   };
   const expectEvent = (installationId: string) =>

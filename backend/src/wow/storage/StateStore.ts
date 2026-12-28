@@ -249,7 +249,7 @@ export class StateStore {
   moveInstallWowFolders(moves: FolderMove[]): void {
     const state = this.load();
     if (!state.installWowFolders?.length) return;
-    state.installWowFolders = state.installWowFolders.map((entry) => ({ ...entry, folder: movedPath(entry.folder, moves) ?? entry.folder }));
+    state.installWowFolders = state.installWowFolders.map((entry) => ({ ...entry, folder: movedPath(entry.folder, moves, (move) => move.appIds.includes(entry.appId)) ?? entry.folder }));
     void this.persist();
   }
 

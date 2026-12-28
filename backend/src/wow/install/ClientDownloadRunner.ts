@@ -80,9 +80,10 @@ export interface ClientDownloadDeps {
    * Find WoW's detection, run for a client downloaded into `folder`
    * (its own folder `clientFolder` there) through shortcut `appId`
    * (InstallationService.register, then `installations.changed`). Answers
-   * the installation's id, or null when detection found none.
+   * the installation's id, null when detection found none, or undefined
+   * when the folder's drive doesn't answer yet.
    */
-  register: (download: { appId: number; folder: string; clientFolder: string }) => Promise<string | null>;
+  register: (download: { appId: number; folder: string; clientFolder: string }) => Promise<string | null | undefined>;
   wait: (ms: number) => Promise<void>;
   playOwner: PlayOwner;
   /**
@@ -100,7 +101,7 @@ export interface ClientDownloadDeps {
    */
   saved: { load(): SavedDownload | null; save(saved: SavedDownload | null): void };
   /** The card a card Battle.net's shortcut belongs to, and whether it is in (the card module, ADR 0025). Absent: none is. */
-  cards?: Pick<Cards, "of" | "out">;
+  cards?: Pick<Cards, "of" | "out" | "folderThere">;
   /** The clients a cleanup removed that the Agent still holds (LeftClients), kept across engine restarts. Absent: kept in memory. */
   leftClients?: LeftClientStore;
 }
@@ -238,11 +239,14 @@ export interface DownloadTarget {
  *   (MountWatch). Which drive isn't said: the download's WoW folder is
  *   looked at again (#438).
  * - "moved": a card is in at a new mount path (Cards.follow, #430).
+ * - "replaced": a card's shortcut `to` took the place of its removed ones,
+ *   `from` (CardAdopt, #424).
  */
 export type OutsideFact =
   | { type: "gameplay"; report: GameplayReport }
   | { type: "mounts" }
-  | { type: "moved"; moves: readonly FolderMove[] };
+  | { type: "moved"; moves: readonly FolderMove[] }
+  | { type: "replaced"; from: readonly number[]; to: number };
 
 /** WoWDeck's one client download (running, or the last one to end: ClientDownload) and where it puts its client. */
 interface CurrentDownload {
@@ -271,6 +275,9 @@ export class ClientDownloadRunner {
   #pausing: Promise<void> | null = null;
   /** A resume or a recovery starting the Agent and asking it to carry on; a cancel waits for it, then stops what it started. */
   #restarting: Promise<unknown> | null = null;
+  /** How often the drives were looked at again (#mounts), and whether a registration waits for the next look (#register). */
+  #looks = 0;
+  #registerWaits = false;
   /** Recoveries in a row since the Agent last answered a progress read (RECOVERIES). */
   #recoveries = 0;
   /** The percent the saved record holds. */
@@ -386,7 +393,7 @@ export class ClientDownloadRunner {
     const client = installableWowClient(saved.versionUid);
     const carriesOn = saved.phase !== "registering" && saved.phase !== "stopping";
     const gone = carriesOn ? await this.#battleNetGone(saved) : null;
-    const wowFolderMissing = carriesOn && !gone && !(await isDirectory(saved.folder));
+    const wowFolderMissing = carriesOn && !gone && !(await this.#folderThere(saved.appId, saved.folder));
     const download = client ? restoreDownload(saved, gone, wowFolderMissing) : null;
     if (!download) {
       this.deps.saved.save(null);
@@ -419,21 +426,30 @@ export class ClientDownloadRunner {
   }
 
   /**
-   * The download's WoW folder is there now (a stat, no Agent call): false
-   * while its SD card is out or not mounted. What it finds is the fact a
-   * resume is accepted on (#wowFolder): a change of it that changes the
-   * accepted actions is announced, as any change of the download is.
+   * Whether `folder`, a WoW folder of `appId`'s Battle.net, is there now
+   * (Cards.folderThere): on a card, only while that Battle.net's own card is in.
+   */
+  #folderThere(appId: number, folder: string): Promise<boolean> {
+    return this.deps.cards?.folderThere(appId, folder) ?? isDirectory(folder);
+  }
+
+  /**
+   * The download's WoW folder is there now (#folderThere, no Agent call):
+   * false while its SD card is out or not mounted, or another card is in
+   * its place. What it finds is the fact a resume is accepted on
+   * (#wowFolder): a change of it that changes the accepted actions is
+   * announced, as any change of the download is.
    */
   async #wowFolderThere(): Promise<boolean> {
     const { target } = this.#current!;
     const folder = target.wowFolder;
-    const there = await isDirectory(folder);
+    const there = await this.#folderThere(this.#download!.appId, folder);
     // Another download, or a move, came meanwhile: what was found is no longer about the current folder.
     if (this.#current?.target === target && target.wowFolder === folder) this.#learnWowFolder(there);
     return there;
   }
 
-  /** Take what a stat found of the WoW folder; announce the download when that changes what it accepts. */
+  /** Take what a look found of the WoW folder; announce the download when that changes what it accepts. */
   #learnWowFolder(there: boolean): void {
     const before = JSON.stringify(this.#shown().actions);
     this.#wowFolder = this.#wowFolderNow(there);
@@ -536,7 +552,8 @@ export class ClientDownloadRunner {
 
   /**
    * The one way outside facts reach the download (#438): Steam's gameplay
-   * rule, a drive mounted or unmounted, and a card at a new mount path.
+   * rule, a drive mounted or unmounted, a card at a new mount path, and
+   * one with a new shortcut.
    * Answers at once with the download as it is; what a fact starts (a
    * pause, a resume, a look at the WoW folder) goes on behind it.
    */
@@ -550,6 +567,9 @@ export class ClientDownloadRunner {
         break;
       case "moved":
         this.#move(fact.moves);
+        break;
+      case "replaced":
+        this.#replace(fact.from, fact.to);
         break;
     }
     return this.downloadState();
@@ -567,7 +587,7 @@ export class ClientDownloadRunner {
     void this.#removeLeftFiles();
     const current = this.#current;
     if (!current || !downloadRunning(current.download)) return;
-    const to = movedPath(current.target.wowFolder, moves);
+    const to = movedPath(current.target.wowFolder, moves, (move) => move.appIds.includes(current.download.appId));
     if (to === null) return;
     current.target.wowFolder = to;
     this.#current = { download: { ...current.download, folder: to }, target: current.target };
@@ -576,6 +596,26 @@ export class ClientDownloadRunner {
     log({ download: "moved", client: current.download.versionUid });
     // At its new path, the folder may be there again: what a resume is accepted on follows.
     void this.#wowFolderThere();
+  }
+
+  /**
+   * A card's shortcut `to` took the place of its removed ones, `from`: the
+   * card is known by `to` alone from now on, so a download through one of
+   * them, the Agent helper it runs in and the clients a cleanup removed go
+   * by `to` too. Then what waits for the card is looked at again.
+   */
+  #replace(from: readonly number[], to: number): void {
+    this.#left.replace(from, to);
+    const agent = this.agents.running();
+    if (agent && from.includes(agent.appId)) agent.appId = to;
+    const current = this.#current;
+    if (current && downloadRunning(current.download) && from.includes(current.download.appId)) {
+      this.#current = { download: { ...current.download, appId: to }, target: current.target };
+      this.#save();
+      this.deps.download(this.#shown());
+      log({ download: "shortcut_replaced", client: current.download.versionUid });
+    }
+    this.#mounts();
   }
 
   /**
@@ -680,6 +720,8 @@ export class ClientDownloadRunner {
    * they count as this download's own, so its cleanup removes them too.
    */
   async #targetFor(appId: number, versionUid: string, wowFolder: string, clientFolder: string): Promise<DownloadTarget> {
+    // Another card in its place would get the client, and have its own taken for this download's.
+    if (await this.deps.cards?.out(appId)) throw new EngineError("wow_folder_unavailable", "The card this Battle.net is on isn't in");
     // The cleanup refuses a WoW folder that is a link (PartialClient), so a download never starts in one.
     await assertWowFolder(wowFolder).catch((err) => {
       throw err instanceof NotAFolder ? new EngineError(err.code, err.message) : err;
@@ -770,13 +812,16 @@ export class ClientDownloadRunner {
    * A drive mounted or unmounted (#438): a download waiting for its WoW
    * folder resumes once the folder is back (#resumeForWowFolder); under
    * any other pause, a card pulled or put back changes whether a resume
-   * is accepted, so the folder is looked at again. A stat only: a drive
+   * is accepted, so the folder is looked at again. A look only: a drive
    * that isn't the download's changes nothing. A partial client a cleanup
-   * couldn't reach goes once its folder is back (#removeLeftFiles).
+   * couldn't reach goes once its folder is back (#removeLeftFiles). A
+   * registration whose drive didn't answer runs again (#register).
    */
   #mounts(): void {
+    this.#looks++;
     void this.#removeLeftFiles();
     const download = this.#download;
+    if (download?.phase === "registering" && this.#registerWaits) void this.#register();
     if (download?.phase !== "paused") return;
     if (download.pausedBy === "wow_folder") void this.#resumeForWowFolder();
     else void this.#wowFolderThere();
@@ -815,7 +860,7 @@ export class ClientDownloadRunner {
    * A drive mounted while the download waits for its WoW folder (#393, #438):
    * once the folder is back, resume it as install.resume does, unless a
    * game holds downloads, which makes it a gameplay pause (it then resumes
-   * when the game stops). A stat only: no Agent call while the folder is
+   * when the game stops). A look only: no Agent call while the folder is
    * missing. Never throws.
    */
   async #resumeForWowFolder(): Promise<void> {
@@ -1150,14 +1195,26 @@ export class ClientDownloadRunner {
    * on the WoW folder, linked to the download's shortcut, then "finished".
    * Never throws and never hands off: the client is downloaded and
    * playable, so a registration that fails only leaves it unregistered,
-   * for Find WoW installations to pick up.
+   * for Find WoW installations to pick up. While the folder's drive doesn't
+   * answer, busy with what the Agent just wrote, it stays "registering" and
+   * goes on at the next look at the drives (#mounts).
    */
   async #register(): Promise<void> {
     const { appId } = this.#download!;
     const { wowFolder, clientFolder } = this.#current!.target;
     let installationId: string | null = null;
+    this.#registerWaits = false;
+    const looks = this.#looks;
     try {
-      installationId = await this.deps.register({ appId, folder: wowFolder, clientFolder });
+      const registered = await this.deps.register({ appId, folder: wowFolder, clientFolder });
+      if (registered === undefined) {
+        log({ register: "no_answer", client: clientFolder });
+        // The next look may have come already, while this one ended.
+        if (looks !== this.#looks) return await this.#register();
+        this.#registerWaits = true;
+        return;
+      }
+      installationId = registered;
       log({ register: installationId ? "registered" : "not_found", client: clientFolder });
     } catch (err) {
       log({ register: "failed", client: clientFolder, code: (err as { code?: unknown }).code ?? "unknown" });
@@ -1263,16 +1320,20 @@ export class ClientDownloadRunner {
     }
     const { appId, versionUid } = this.#download!;
     const record = { appId, versionUid, wowFolder: target.wowFolder, clientFolder: target.clientFolder, sharedExisted: [...target.sharedExisted] };
+    // Its card is out (#450): the files go once the folder is back.
+    const later = () => {
+      log({ cleanup: "later", reason: "wow_folder_missing" });
+      // Where the folder is by now: a card's move may have come while it was looked at.
+      this.#left.left({ ...record, wowFolder: target.wowFolder }, true);
+      // The card may be back already, its mount seen before this record.
+      void this.#removeLeftFiles();
+    };
+    // Asked first: another card at the same path holds a client of its own there.
+    if (!(await this.#folderThere(appId, target.wowFolder))) return later();
     try {
       const { removed } = await removePartialClient(target.wowFolder, target.clientFolder, target.sharedExisted);
-      if (removed.length === 0 && !(await isDirectory(target.wowFolder))) {
-        // Its card is out (#450), or was pulled as the cleanup ran: the files go once the folder is back.
-        log({ cleanup: "later", reason: "wow_folder_missing" });
-        this.#left.left(record, true);
-        // The card may be back already, its mount seen before this record.
-        void this.#removeLeftFiles();
-        return;
-      }
+      // Pulled as the cleanup ran.
+      if (removed.length === 0 && !(await this.#folderThere(appId, target.wowFolder))) return later();
       log({ cleanup: "removed", entries: removed });
       // The Agent still holds the client: its next start in this Battle.net has it forget it (LeftClients).
       this.#left.left(record);
@@ -1296,7 +1357,8 @@ export class ClientDownloadRunner {
    * never remove the same files at once. Never throws.
    */
   #removeLeftFiles(): Promise<void> {
-    const may = async (client: LeftClient): Promise<"remove" | "keep" | "wait"> => {
+    const may = async (client: LeftClient): Promise<"out" | "remove" | "keep" | "wait"> => {
+      if (!(await this.#folderThere(client.appId, client.wowFolder))) return "out";
       const current = this.#current;
       if (current && downloadRunning(current.download) && current.target.wowFolder === client.wowFolder) return "wait";
       const compatData = await this.agents.compatData(client.appId).catch(() => null);

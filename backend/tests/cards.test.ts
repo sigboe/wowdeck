@@ -9,11 +9,14 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { CardGettingReady, SavedShortcut } from "../src/api/contracts";
+import { mountIdAt } from "../src/wow/cards/CardName";
+import { CardBattleNet } from "../src/wow/cards/CardBattleNet";
 import { Cards } from "../src/wow/cards/Cards";
+import { Presence, type PresenceOptions } from "../src/wow/cards/Presence";
 import type { FolderMove } from "../src/wow/cards/FolderMove";
 import type { ProtonRun, RunOutcome } from "../src/wow/install/PrefixRunner";
 import { StateStore } from "../src/wow/storage/StateStore";
@@ -21,12 +24,19 @@ import { card, CARD_ID, type CardOptions } from "./helpers/card";
 
 const APP_ID = 3434826859;
 const OTHER_APP_ID = 3971243381;
+const OTHER_CARD_ID = "0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b";
 /** The fixture's mount isn't in the mount table: an unlabelled drive's name. */
 const NO_LABEL = "USB drive";
 
 const logs: string[] = [];
 const consoleError = console.error;
 const roots: string[] = [];
+
+/** Presence over the fixture's media folder, where every drive shares one real mount. */
+function presenceOf(root: string, options: Partial<PresenceOptions> = {}): Presence {
+  return new Presence({ homeDir: "/home/deck", removableMedia: join(root, "run/media"), mountId: async () => null, ...options });
+}
+
 beforeEach(() => {
   logs.length = 0;
   console.error = (...args: unknown[]) => void logs.push(args.join(" "));
@@ -68,8 +78,7 @@ function cardsOver(setup: Setup = {}) {
   const cards = new Cards({
     heldClients: () => [],
     store,
-    mediaRoot: c.media,
-    homeDir: join(root, "home/deck"),
+    presence: presenceOf(root),
     cardName: (mount) => setup.cardName?.(mount) ?? Promise.resolve(NO_LABEL),
     runner: {
       run: (run) => {
@@ -118,9 +127,24 @@ test("a shortcut this machine recorded no card for has none: never out, no Battl
 });
 
 test("another card at the recorded mount, with another card id, isn't the shortcut's card: it is out", async () => {
-  const f = cardsOver({ records: (c) => [{ ...c.record(APP_ID, "WoWCard"), cardId: "0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b" }] });
+  const f = cardsOver({ records: (c) => [{ ...c.record(APP_ID, "WoWCard"), cardId: OTHER_CARD_ID }] });
 
   expect(await f.cards.out(APP_ID)).toEqual({ name: "WoWCard" });
+});
+
+test("a WoW folder on a card is there only while the shortcut's own card is in; any other shortcut's, on no card with the marker", async () => {
+  const f = cardsOver({ records: recorded("WoWCard") });
+  const onOther = cardsOver({ records: (c) => [{ ...c.record(APP_ID, "WoWCard"), cardId: OTHER_CARD_ID }] });
+  const unmarked = cardsOver({ marker: null });
+
+  expect(await f.cards.folderThere(APP_ID, f.card.wowFolder)).toBe(true);
+  expect(await f.cards.folderThere(APP_ID, join(f.card.mount, "Games"))).toBe(false);
+  expect(await onOther.cards.folderThere(APP_ID, onOther.card.wowFolder)).toBe(false);
+  // A shortcut with no card record installs into no card with WoWDeck's marker.
+  expect(await f.cards.folderThere(OTHER_APP_ID, f.card.wowFolder)).toBe(false);
+  expect(await unmarked.cards.folderThere(OTHER_APP_ID, unmarked.card.wowFolder)).toBe(true);
+  f.card.unmount();
+  expect(await f.cards.folderThere(APP_ID, f.card.wowFolder)).toBe(false);
 });
 
 test("a card recorded before names were kept is named by the card rule while out", async () => {
@@ -138,17 +162,55 @@ test("a card whose read doesn't answer in time counts as out, as a dead mount do
   const cards = new Cards({
     heldClients: () => [],
     store,
-    mediaRoot: c.media,
-    homeDir: join(root, "home/deck"),
+    // The time runs out before any read answers.
+    presence: presenceOf(root, { clock: { setTimeout: (task) => void task(), clearTimeout: () => {} } }),
     cardName: async () => NO_LABEL,
     runner: { run: () => new Promise(() => {}) },
     shortcuts: { find: async () => null },
     gettingReadyChanged: () => {},
-    // The time runs out before any read answers.
-    clock: { setTimeout: (task) => void task(), clearTimeout: () => {} },
   });
 
   expect(await cards.out(APP_ID)).toEqual({ name: "WoWCard" });
+});
+
+test("a card set up again keeps its card id, also when it is too slow to answer in time", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wowdeck-cards-slow-"));
+  roots.push(root);
+  const c = card({ root });
+  const store = new StateStore(join(root, "state.json"));
+  const cards = new Cards({
+    heldClients: () => [],
+    store,
+    presence: presenceOf(root, { clock: { setTimeout: (task) => void task(), clearTimeout: () => {} } }),
+    cardName: async () => NO_LABEL,
+    runner: { run: () => new Promise(() => {}) },
+    shortcuts: { find: async () => null },
+    gettingReadyChanged: () => {},
+  });
+
+  await cards.mark(APP_ID, { name: "WoWCard", battleNet: new CardBattleNet(c.mount) }, c.wowFolder, { branding: "world-of-warcraft-classic", set: "horde" });
+
+  expect(store.installWowCard(APP_ID)?.cardId).toBe(CARD_ID);
+  expect(JSON.parse(readFileSync(join(c.wowFolder, "wowdeck.json"), "utf8")).cardId).toBe(CARD_ID);
+});
+
+test("a path's mount id is its deepest mount's, the last one's when several are at one place; null without a table", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wowdeck-cards-mountinfo-"));
+  roots.push(root);
+  const table = join(root, "mountinfo");
+  writeFileSync(table, [
+    "22 1 259:2 / / rw - ext4 /dev/nvme0n1p2 rw",
+    "30 22 0:26 / /run rw - tmpfs tmpfs rw",
+    "41 30 8:1 / /run/media/deck/My\\040Card rw - ext4 /dev/sda1 rw",
+    "57 30 8:17 / /run/media/deck/My\\040Card rw - ext4 /dev/sdb1 rw",
+    "",
+  ].join("\n"));
+
+  expect(await mountIdAt("/run/media/deck/My Card", table)).toBe("57");
+  expect(await mountIdAt("/run/media/deck/My Card/World of Warcraft", table)).toBe("57");
+  expect(await mountIdAt("/run/media/deck/My Card 2", table)).toBe("30");
+  expect(await mountIdAt("/home/deck", table)).toBe("22");
+  expect(await mountIdAt("/home/deck", join(root, "none"))).toBeNull();
 });
 
 describe("the card's Battle.net", () => {
@@ -301,8 +363,7 @@ describe("getting ready across an engine restart", () => {
           real.setInstallWowCardGettingReady(appId, pending);
         },
       },
-      mediaRoot: c.media,
-      homeDir: join(root, "home/deck"),
+      presence: presenceOf(root),
       cardName: async () => "WoWCard",
       runner: { run: () => new Promise((resolve) => (end = resolve)) },
       shortcuts: { find: async (appId) => ({ appId, name: "", exe: "", startDir: "", launchOptions: c.launchOptions, icon: "" }) },
@@ -325,6 +386,20 @@ describe("getting ready across an engine restart", () => {
   });
 });
 
+test("a card set up again keeps its card id, which its installations are known by; one without a marker gets a new one", async () => {
+  const f = cardsOver();
+  const fresh = cardsOver({ marker: null });
+  const branding = { branding: "world-of-warcraft-classic", set: "horde" } as const;
+
+  await f.cards.mark(APP_ID, { name: "WoWCard", battleNet: new CardBattleNet(f.card.mount) }, f.card.wowFolder, branding);
+  await fresh.cards.mark(APP_ID, { name: "WoWCard", battleNet: new CardBattleNet(fresh.card.mount) }, fresh.card.wowFolder, branding);
+
+  expect(f.stored().installWowCards).toEqual([f.card.record(APP_ID, "WoWCard")]);
+  expect(await f.cards.out(APP_ID)).toBeNull();
+  expect(fresh.stored().installWowCards[0]!.cardId).not.toBe(CARD_ID);
+  expect(await fresh.cards.out(APP_ID)).toBeNull();
+});
+
 describe("a card at a new mount path", () => {
   test("its record takes the new mount and name, and every record holder hears where its WoW folder went", async () => {
     const f = cardsOver({ records: recorded("WoWCard"), cardName: async (mount) => basename(mount) });
@@ -333,8 +408,21 @@ describe("a card at a new mount path", () => {
 
     expect(await f.cards.follow()).toBe(true);
     expect(f.stored().installWowCards).toEqual([f.card.record(APP_ID, "WoWCardB")]);
-    expect(f.moves).toEqual([[{ from, to: f.card.wowFolder }]]);
+    expect(f.moves).toEqual([[{ cardId: CARD_ID, appIds: [APP_ID], from, to: f.card.wowFolder }]]);
     expect(await f.cards.out(APP_ID)).toBeNull();
+  });
+
+  test("two cards that had the same path each move on their own", async () => {
+    const f = cardsOver({ records: (c) => [c.record(APP_ID, "WoWCard"), { ...c.record(OTHER_APP_ID, "WoWCard"), cardId: OTHER_CARD_ID }] });
+    const from = f.card.wowFolder;
+    const other = card({ root: join(f.card.media, "../.."), label: "OtherB", cardId: OTHER_CARD_ID });
+    f.card.relabel("WoWCardB");
+
+    expect(await f.cards.follow()).toBe(true);
+    expect(f.moves).toEqual([[
+      { cardId: CARD_ID, appIds: [APP_ID], from, to: f.card.wowFolder },
+      { cardId: OTHER_CARD_ID, appIds: [OTHER_APP_ID], from, to: other.wowFolder },
+    ]]);
   });
 
   test("nothing moves while the card is still where it was, or is out", async () => {

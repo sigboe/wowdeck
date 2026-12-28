@@ -18,6 +18,7 @@ import { EngineError, JsonlServer } from "../src/bridge/jsonl";
 import { AGENT_CALL_MS, CARD_START_MS, CARD_STOP_MS } from "../src/wow/install/AgentHelper";
 import { FORGET_WAIT_MS } from "../src/wow/install/LeftClients";
 import { Cards } from "../src/wow/cards/Cards";
+import { Presence } from "../src/wow/cards/Presence";
 import { installCards } from "../src/wow/install/InstallCards";
 import { InstallWow } from "../src/wow/install/InstallWow";
 import type { PrefixRunner, ProtonRun } from "../src/wow/install/PrefixRunner";
@@ -174,8 +175,7 @@ function cardsOver(store: StateStore, runner: Pick<PrefixRunner, "run">, shortcu
   return new Cards({
     heldClients: () => [],
     store,
-    mediaRoot: join(ROOT, "run/media"),
-    homeDir: "/home/deck",
+    presence: new Presence({ homeDir: "/home/deck", removableMedia: join(ROOT, "run/media"), mountId: async () => null }),
     cardName: async () => "WoWCard",
     runner,
     shortcuts,

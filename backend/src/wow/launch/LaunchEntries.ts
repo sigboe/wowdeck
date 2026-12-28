@@ -76,6 +76,8 @@ export async function resolveLaunchEntry(
   const seen = new Set<string>();
   const present: Array<{ installation: Installation; path: string }> = [];
   for (const installation of installations) {
+    // Another card's installation can have the same path as the one that is in.
+    if (installation.availability !== "available") continue;
     const path = await canonical(installation.path);
     if (!path || !listed.has(path) || seen.has(path)) continue;
     seen.add(path);

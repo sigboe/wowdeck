@@ -144,7 +144,9 @@ export type InstallationPreferences = Partial<Pick<Installation, "autoUpdateEnab
  * worked out on every answer and never stored (GLOSSARY: Unavailable
  * installation). "notInserted" is an unreachable folder under `/run/media`,
  * where removable drives mount; "unavailable" is any other. A folder that
- * doesn't answer within a short time counts as unreachable.
+ * doesn't answer within a short time counts as unreachable, and so does one
+ * on another card than the installation's own: two cards mounted at the same
+ * path are two installations with the same `path`.
  *
  * An unreachable installation's addon work is paused: a call that would
  * change its addons, scan its folders, update or back it up is refused with
