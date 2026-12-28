@@ -572,7 +572,7 @@ describe("GitHubProvider.resolveUrl / isValidAddonId / getAll", () => {
     expect(provider.isValidAddonId("3194")).toBe(false); // a CurseForge-style numeric id must not validate here
   });
 
-  test("getAll reports a removed repo as an error without aborting the batch", async () => {
+  test("getAll reports a removed repo as gone without aborting the batch", async () => {
     const asset = ghAsset({ id: 1, name: "Addon.zip" });
     const release = ghRelease({ id: 1, assets: [asset] });
     let call = 0;
@@ -592,10 +592,9 @@ describe("GitHubProvider.resolveUrl / isValidAddonId / getAll", () => {
       },
     } as unknown as NetworkClient;
     const provider = new GitHubProvider(net);
-    const { searchResults, errors } = await provider.getAll(retail, ["a/one", "a/two"]);
+    const { searchResults, gone } = await provider.getAll(retail, ["a/one", "a/two"]);
     expect(searchResults).toHaveLength(1);
-    expect(errors).toHaveLength(1);
-    expect((errors[0] as ProviderError).code).toBe("source_removed");
+    expect(gone).toEqual(["a/two"]);
   });
 });
 

@@ -79,7 +79,7 @@ class NetSource extends AddonProvider {
   }
   override async getAll() {
     await this.network.getJson(url, this.timeoutMs === undefined ? {} : { timeoutMs: this.timeoutMs });
-    return { searchResults: [], errors: [] };
+    return { searchResults: [], gone: [] };
   }
   override isValidAddonId(): boolean {
     return true;

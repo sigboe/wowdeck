@@ -30,7 +30,7 @@ class FakeProvider extends AddonProvider {
 
   override async getAll(): Promise<GetAllResult> {
     this.getAllCalls += 1;
-    return { searchResults: [], errors: [] };
+    return { searchResults: [], gone: [] };
   }
 
   override isConfigured(): boolean {

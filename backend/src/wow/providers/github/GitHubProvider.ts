@@ -420,20 +420,21 @@ export class GitHubProvider extends AddonProvider {
 
   override async getAll(installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
     const searchResults: AddonSearchResult[] = [];
-    const errors: Error[] = [];
+    const gone: string[] = [];
     for (const id of addonIds) {
       try {
         const result = await this.getById(id, installation);
         if (result) {
           searchResults.push(result);
         } else {
-          errors.push(new ProviderError(PROVIDER_ID.GitHub, "This addon is no longer available from its source", "source_removed"));
+          gone.push(id);
         }
-      } catch (err) {
-        errors.push(err instanceof Error ? err : new Error(String(err)));
+      } catch {
+        // Unanswered; one repository's trouble never aborts the rest. The
+        // update check's trace has the reason (sourceCall.ts).
       }
     }
-    return { searchResults, errors };
+    return { searchResults, gone };
   }
 
   // ---- internals ----

@@ -149,7 +149,7 @@ export class ForeverWowCraftProvider extends GitHubProvider {
   }
 
   override getAll(installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
-    return isForever(installation) ? super.getAll(installation, addonIds) : Promise.resolve({ searchResults: [], errors: [] });
+    return isForever(installation) ? super.getAll(installation, addonIds) : Promise.resolve({ searchResults: [], gone: addonIds });
   }
 
   /** The scanner's Description is the project's README; the Plans library's is WoWDeck's own. */

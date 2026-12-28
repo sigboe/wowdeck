@@ -19,7 +19,8 @@
 
 import type { AddonFolder, AddonSearchResult, AddonSearchResultFile, WowInstallation } from "../../models";
 import { AddonChannelType } from "../../types";
-import type { NetworkClient } from "../../net/network";
+import { NetworkError, type NetworkClient } from "../../net/network";
+import { ProviderError } from "../../errors";
 import { getWowGameType } from "../../utils/gametype";
 import { getGameVersion } from "../../utils/gameversion";
 import {
@@ -142,15 +143,15 @@ export class WowUpHubProvider extends AddonProvider {
       body: { addonIds: addonIds.map((id) => parseInt(id, 10)) },
     });
 
-    const searchResults = (response?.addons ?? [])
+    if (!Array.isArray(response?.addons)) {
+      // Not an answer: read as an empty list, it would say every addon is gone.
+      throw new ProviderError(this.name, "WowUp Hub's answer has no addon list");
+    }
+    const searchResults = response.addons
       .map((addon) => this.getSearchResult(addon, gameType))
       .filter((sr): sr is AddonSearchResult => sr !== undefined);
 
-    const errors = addonIds
-      .filter((addonId) => !searchResults.some((sr) => sr.externalId === addonId))
-      .map((addonId) => new Error(`addon not found on hub: ${addonId}`));
-
-    return { errors, searchResults };
+    return { searchResults, gone: addonIds.filter((id) => !searchResults.some((sr) => sr.externalId === id)) };
   }
 
   public override async searchByQuery(query: string, installation: WowInstallation): Promise<AddonSearchResult[]> {
@@ -190,8 +191,15 @@ export class WowUpHubProvider extends AddonProvider {
   ): Promise<AddonSearchResult | undefined> {
     const gameType = getWowGameType(installation.clientType);
     const url = `${this.baseUrl}/addons/${addonId}`;
-    const result = await this.network.getJson<WowUpGetAddonResponse>(url);
-    return this.getSearchResult(result.addon, gameType);
+    try {
+      const result = await this.network.getJson<WowUpGetAddonResponse>(url);
+      return this.getSearchResult(result.addon, gameType);
+    } catch (err) {
+      if (err instanceof NetworkError && err.status === 404) {
+        return undefined; // No such addon, as the batch leaves it out.
+      }
+      throw err;
+    }
   }
 
   public isValidAddonId(addonId: string): boolean {

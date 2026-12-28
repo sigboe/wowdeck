@@ -198,10 +198,14 @@ instead of only `ignored` / `broken`:
 | `ignoreReason` | `"user"` | the user picks Ignore updates | Stop ignoring updates |
 | `ignoreReason` | `"git_repo"` | an AddOns folder contains `.git` (listed as an unmanaged, ignored row with no actions; never matched or updated, and the engine refuses to remove or adopt it) | the `.git` folder is gone |
 | `problem` | `"folders_missing"` | any folder in the record's `installedFolderList` is absent. Checked live on every `addons.list` and on rescan | the folders are back, or a (re)install rewrites them |
-| `problem` | `"not_on_provider"` | `refresh()` got a clean answer (no errors) that did not include the addon, or `updateAddon()` found no file | a later refresh returns it, or a reinstall/update succeeds |
+| `problem` | `"not_on_provider"` | the source answered that it doesn't have the addon, or has no release of it for the installation, in `refresh()` (`GetAllResult.gone`) or in `updateAddon()` (`getById` returned undefined). A source that couldn't answer changes nothing | a later `refresh()` or `updateAddon()` finds it, or a reinstall/update succeeds |
 
 `broken` stays as `problem !== null` for older readers. `folders_missing`
 wins over `not_on_provider` (it is the one the user can fix here).
+
+`refresh()` and `updateAddon()` both take the record change from
+`backend/src/wow/addons/sourceAnswer.ts`. `backend/tests/source-gone.test.ts`
+checks both against the real sources.
 
 Persisted as `WowAddon.warningType` (`folders-missing` / `not-on-provider`).
 Older builds wrote `missing-on-provider` for what was really "folders

@@ -47,8 +47,8 @@ afterEach(() => {
 
 /**
  * A source whose call is one request to /<name> per addon, answering no
- * updates. `perAddon`: like GitHub, it keeps each addon's failure in
- * `errors` instead of failing the call.
+ * updates. `perAddon`: like GitHub, it leaves an addon it failed on
+ * unanswered instead of failing the call.
  */
 class NetSource extends AddonProvider {
   enabled = true;
@@ -60,16 +60,14 @@ class NetSource extends AddonProvider {
     super();
   }
   override async getAll(_i: WowInstallation, ids: string[]) {
-    const errors: Error[] = [];
     for (const _id of this.perAddon ? ids : [ids[0]]) {
       try {
         await this.network.getJson(`http://localhost:${server.port}/${this.name}`, { timeoutMs: 100, ...(this.perAddon && { retries: 0 }) });
       } catch (error) {
         if (!this.perAddon) throw error;
-        errors.push(error as Error);
       }
     }
-    return { searchResults: [], errors };
+    return { searchResults: [], gone: [] };
   }
   override isValidAddonId(): boolean {
     return true;
