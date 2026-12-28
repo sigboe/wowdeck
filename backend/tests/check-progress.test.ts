@@ -100,12 +100,12 @@ function record(installationId: string, providerName: AddonProviderType, n: numb
   } as WowAddon;
 }
 
-/** "Classic Era" with two WowUp Hub addons and one GitHub addon; times from a clock that moves 1 s per read. */
+/** "Checked Era" with two WowUp Hub addons and one GitHub addon; times from a clock that moves 1 s per read. */
 function stack(options: { perAddonGitHub?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-check-progress-"));
   roots.push(root);
   const store = createStateStore(join(root, "data"));
-  const era = installation(root, "era", "Classic Era");
+  const era = installation(root, "era", "Checked Era");
   store.setInstallations([era]);
   store.addons.create(record("era", "WowUpHub", 1));
   store.addons.create(record("era", "WowUpHub", 2));
@@ -134,17 +134,17 @@ beforeEach(() => {
 });
 afterEach(() => spy.mockRestore());
 
-/** The [check] lines, durations as "_ s". */
-const checkLines = () => logs.filter((l) => l.startsWith("[check]")).map((l) => l.replace(/\d+\.\d s/g, "_ s"));
+/** This file's own [check] lines, durations as "_ s": an engine an earlier test file left may still log one of its own. */
+const checkLines = () => logs.filter((l) => l.startsWith("[check]") && l.includes("Checked Era")).map((l) => l.replace(/\d+\.\d s/g, "_ s"));
 
 describe("the check's log (#398)", () => {
   test("one line per source call and one per installation", async () => {
     const { updates, era } = stack();
     await updates.refresh(era);
     expect(checkLines()).toEqual([
-      "[check] Classic Era: WowUp Hub, 2 addons, 1 request, 1 attempt, _ s, ok",
-      "[check] Classic Era: GitHub, 1 addon, 1 request, 1 attempt, _ s, ok",
-      "[check] Classic Era: checked 3 addons in _ s, 0 failed",
+      "[check] Checked Era: WowUp Hub, 2 addons, 1 request, 1 attempt, _ s, ok",
+      "[check] Checked Era: GitHub, 1 addon, 1 request, 1 attempt, _ s, ok",
+      "[check] Checked Era: checked 3 addons in _ s, 0 failed",
     ]);
   });
 
@@ -153,11 +153,11 @@ describe("the check's log (#398)", () => {
     const { updates, era } = stack();
     await updates.refresh(era);
     expect(checkLines()).toEqual([
-      "[check] Classic Era: WowUp Hub, 2 addons, 1 request, 1 attempt, _ s, ok",
-      "[check] Classic Era: GitHub request, attempt 1 of 3, _ s, HTTP 429, retrying",
-      "[check] Classic Era: GitHub request, attempt 2 of 3, _ s, ok",
-      "[check] Classic Era: GitHub, 1 addon, 1 request, 2 attempts, _ s, ok",
-      "[check] Classic Era: checked 3 addons in _ s, 0 failed",
+      "[check] Checked Era: WowUp Hub, 2 addons, 1 request, 1 attempt, _ s, ok",
+      "[check] Checked Era: GitHub request, attempt 1 of 3, _ s, HTTP 429, retrying",
+      "[check] Checked Era: GitHub request, attempt 2 of 3, _ s, ok",
+      "[check] Checked Era: GitHub, 1 addon, 1 request, 2 attempts, _ s, ok",
+      "[check] Checked Era: checked 3 addons in _ s, 0 failed",
     ]);
   });
 
@@ -166,12 +166,12 @@ describe("the check's log (#398)", () => {
     const { updates, era } = stack();
     const answer = await updates.refresh(era);
     expect(checkLines()).toEqual([
-      "[check] Classic Era: WowUp Hub request, attempt 1 of 3, _ s, timeout, retrying",
-      "[check] Classic Era: WowUp Hub request, attempt 2 of 3, _ s, timeout, retrying",
-      "[check] Classic Era: WowUp Hub request, attempt 3 of 3, _ s, timeout",
-      "[check] Classic Era: WowUp Hub, 2 addons, 1 request, 3 attempts, _ s, timeout",
-      "[check] Classic Era: GitHub, 1 addon, 1 request, 1 attempt, _ s, ok",
-      "[check] Classic Era: checked 3 addons in _ s, 2 failed",
+      "[check] Checked Era: WowUp Hub request, attempt 1 of 3, _ s, timeout, retrying",
+      "[check] Checked Era: WowUp Hub request, attempt 2 of 3, _ s, timeout, retrying",
+      "[check] Checked Era: WowUp Hub request, attempt 3 of 3, _ s, timeout",
+      "[check] Checked Era: WowUp Hub, 2 addons, 1 request, 3 attempts, _ s, timeout",
+      "[check] Checked Era: GitHub, 1 addon, 1 request, 1 attempt, _ s, ok",
+      "[check] Checked Era: checked 3 addons in _ s, 2 failed",
     ]);
     expect(answer.failed).toBe(2);
     expect(answer.failures).toEqual([{ installationId: "era", providerId: "WowUpHub", addons: 2, reason: "timeout" }]);
@@ -181,7 +181,7 @@ describe("the check's log (#398)", () => {
     answers.set("/GitHub", ["hang"]);
     const { updates, era } = stack({ perAddonGitHub: true });
     const answer = await updates.refresh(era);
-    expect(checkLines()).toContain("[check] Classic Era: GitHub, 1 addon, 1 request, 1 attempt, _ s, timeout, partial answer");
+    expect(checkLines()).toContain("[check] Checked Era: GitHub, 1 addon, 1 request, 1 attempt, _ s, timeout, partial answer");
     expect(answer.failures).toEqual([{ installationId: "era", providerId: "GitHub", addons: 1, reason: "timeout" }]);
     expect(answer.failed).toBe(1);
   });
@@ -208,11 +208,11 @@ describe("addons.checkProgress (#398)", () => {
     await updates.refresh(era);
     // The clock reads 0 at the pass's start and moves 1 s per read.
     expect(progress).toEqual([
-      { installationId: "era", displayName: "Classic Era", providerId: null, elapsedMs: 1000 },
-      { installationId: "era", displayName: "Classic Era", providerId: "WowUpHub", elapsedMs: 2000 },
-      { installationId: "era", displayName: "Classic Era", providerId: null, elapsedMs: 3000 },
-      { installationId: "era", displayName: "Classic Era", providerId: "GitHub", elapsedMs: 4000 },
-      { installationId: "era", displayName: "Classic Era", providerId: null, elapsedMs: 5000 },
+      { installationId: "era", displayName: "Checked Era", providerId: null, elapsedMs: 1000 },
+      { installationId: "era", displayName: "Checked Era", providerId: "WowUpHub", elapsedMs: 2000 },
+      { installationId: "era", displayName: "Checked Era", providerId: null, elapsedMs: 3000 },
+      { installationId: "era", displayName: "Checked Era", providerId: "GitHub", elapsedMs: 4000 },
+      { installationId: "era", displayName: "Checked Era", providerId: null, elapsedMs: 5000 },
     ]);
   });
 });
