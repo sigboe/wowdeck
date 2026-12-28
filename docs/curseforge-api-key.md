@@ -136,6 +136,12 @@ scratch, which is also the only way a key that was marked `invalid`
 earlier in a session gets a fresh chance (besides the "Recheck bundled
 key" button Options shows while it's in that state).
 
+A request's outcome counts for the key it was sent with, even when the
+other key is in use by the time the answer arrives. Requests run at the
+same time, so CurseForge can reject the bundled key twice in a row. The
+second rejection must not mark the user's key `invalid`. A timeout or rate
+limit that arrives after a rejection leaves the key `invalid`.
+
 A `403` from CurseForge's API only counts as proof of an invalid key
 when it comes from the dedicated health-check request
 (`CurseForgeProvider.testApiKey`'s own `GET /v1/games` ping) — this

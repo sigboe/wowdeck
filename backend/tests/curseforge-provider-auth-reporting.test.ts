@@ -24,9 +24,9 @@ const retail: WowInstallation = {
   source: "detected",
 };
 
-function recorder(): { outcomes: (unknown | null)[]; report: (err: unknown | null) => void } {
+function recorder(): { outcomes: (unknown | null)[]; report: (key: string, err: unknown | null) => void } {
   const outcomes: (unknown | null)[] = [];
-  return { outcomes, report: (err) => outcomes.push(err) };
+  return { outcomes, report: (_key, err) => outcomes.push(err) };
 }
 
 describe("CurseForgeProvider reportOutcome wiring", () => {
