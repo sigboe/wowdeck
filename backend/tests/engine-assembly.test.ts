@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configFromEnv, runEngine, startEngine, type EngineConfig } from "../src/engine";
+import { NetworkError, type RequestOptions } from "../src/wow/net/network";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
 const roots: string[] = [];
@@ -51,6 +52,27 @@ test("the assembled engine finds the installation at startup and answers Latest 
   expect(latest.results).toHaveLength(5);
   expect(latest.results.every((r) => r.providerId === "WowUpHub")).toBe(true);
   expect(network.misses).toEqual([]);
+});
+
+test("a GitHub token saved through settings.set is on the next request, and a refusal is asked again without it", async () => {
+  const { root, homeDir } = home();
+  const { config: cfg, network } = await config(homeDir, root);
+  const asked: { url: string; auth: string | undefined }[] = [];
+  const answer = async (url: string, options?: RequestOptions) => {
+    const auth = options?.headers?.Authorization;
+    asked.push({ url, auth });
+    if (auth) throw new NetworkError("HTTP 401", 401, url);
+    return url.endsWith("/releases/latest") ? { tag_name: "v9.9.9" } : "";
+  };
+  Object.assign(network, { getJson: answer, getText: answer });
+  const engine = await startEngine(cfg);
+  await engine.call("settings.set", { settings: { githubAccessToken: "github_pat_saved" } });
+
+  expect(await engine.call("system.updateCheck", {})).toMatchObject({ status: "current", checked: true });
+  expect(asked.filter((a) => a.url === cfg.urls.releases)).toEqual([
+    { url: cfg.urls.releases, auth: "Bearer github_pat_saved" },
+    { url: cfg.urls.releases, auth: undefined },
+  ]);
 });
 
 test("startup detects, then recovers an interrupted restore, then serves", async () => {

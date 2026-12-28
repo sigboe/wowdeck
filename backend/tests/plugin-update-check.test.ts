@@ -389,6 +389,17 @@ describe("PluginUpdateCheck", () => {
     expect(authHeaders()).toEqual(["Bearer ghp_limited", undefined]);
   });
 
+  test("a releases URL off GitHub is asked without the token", async () => {
+    const { check, authHeaders } = makeCheck({
+      respond: () => ({ tag_name: "v0.1.1" }),
+      currentVersion: "0.1.1",
+      releasesUrl: "http://127.0.0.1:7/releases/latest",
+      token: "ghp_test",
+    });
+    await check.check();
+    expect(authHeaders()).toEqual([undefined]);
+  });
+
   test("a failing check logs the redacted error and never the token", async () => {
     const { check } = makeCheck({
       respond: () => new NetworkError("request to … failed: timeout"),

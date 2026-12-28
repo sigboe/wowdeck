@@ -17,14 +17,16 @@
  *    (upstream never sets these for GitHub, falling back to a fragile
  *    filename-string comparison instead)
  *
- * Public repos only — no PAT/token UI, no private-repo support. See §3
- * of the investigation doc for the generic-Git/GitLab scope decision.
+ * Public repos only: the optional token raises the rate limit and never
+ * costs an answer (net/github.ts). See §3 of the investigation doc for the
+ * generic-Git/GitLab scope decision.
  */
 
 import type { AddonSearchResult, AddonSearchResultFile, WowInstallation } from "../../models";
 import { AddonChannelType, WowClientType, type AddonProviderType } from "../../types";
 import type { NetworkClient } from "../../net/network";
 import { NetworkError } from "../../net/network";
+import { askGitHub, type GitHubRequest, type GitHubToken } from "../../net/github";
 import { AddonProvider, type DownloadAuth, type GetAllResult } from "../addon-provider";
 import { ProviderError } from "../../errors";
 import { getClientTypeLabel } from "../../utils/gametype";
@@ -245,7 +247,7 @@ export class GitHubProvider extends AddonProvider {
   constructor(
     private network: NetworkClient,
     /** Optional GitHub personal access token (never logged). */
-    private tokenProvider: () => string | undefined = () => undefined,
+    private token: GitHubToken = () => undefined,
     /** Which asset of a release installs: the flavor rule, unless a subclass's source fixes its own. */
     private pickAsset: ReleaseAssetPicker = pickAssetForRelease,
     /**
@@ -263,7 +265,7 @@ export class GitHubProvider extends AddonProvider {
     return this.userAgent ? { "User-Agent": this.userAgent } : {};
   }
 
-  /** A download carries only the source's User-Agent, never the token (see authHeaders). */
+  /** A download carries only the source's User-Agent, never the token (see ask). */
   override getDownloadAuth(): Promise<DownloadAuth | undefined> {
     return Promise.resolve(this.userAgent ? { headers: this.named() } : undefined);
   }
@@ -273,9 +275,10 @@ export class GitHubProvider extends AddonProvider {
   }
 
   /**
-   * Raises the unauthenticated rate limit (60/hr -> 5000/hr)
-   * and incidentally exposes metadata for private repos the token can
-   * see. Deliberately NOT used for asset downloads — upstream
+   * One API request, with the token when GitHub takes it (askGitHub). The
+   * token raises the rate limit (60/hr -> 5000/hr) and incidentally exposes
+   * metadata for private repos it can see. Deliberately NOT used for asset
+   * downloads — upstream
    * does extend its token to downloads via the authenticated asset API
    * endpoint, which is exactly the endpoint whose Accept-header handling
    * caused its still-open JSON-as-zip corruption bugs. getDownloadAuth()
@@ -283,9 +286,8 @@ export class GitHubProvider extends AddonProvider {
    * private repo's metadata may resolve while its actual download still
    * fails with a plain, honest error — never a silently wrong/corrupt one.
    */
-  private authHeaders(): Record<string, string> {
-    const token = this.tokenProvider();
-    return token ? { Authorization: `Bearer ${token}` } : {};
+  private ask<T>(url: string, send: (request: GitHubRequest) => Promise<T>, headers: Record<string, string> = GH_HEADERS): Promise<T> {
+    return askGitHub(url, this.token, { ...headers, ...this.named() }, send);
   }
 
   /**
@@ -341,9 +343,8 @@ export class GitHubProvider extends AddonProvider {
       return undefined;
     }
     try {
-      return await this.network.getText(`${API_BASE}/repos/${parsed.owner}/${parsed.repo}/readme`, {
-        headers: { Accept: "application/vnd.github.raw+json", ...this.named(), ...this.authHeaders() },
-      });
+      const url = `${API_BASE}/repos/${parsed.owner}/${parsed.repo}/readme`;
+      return await this.ask(url, (request) => this.network.getText(url, request), { Accept: "application/vnd.github.raw+json" });
     } catch (err) {
       if (err instanceof NetworkError && err.status === 404) {
         return "";
@@ -451,9 +452,8 @@ export class GitHubProvider extends AddonProvider {
 
   private async fetchRepo(owner: string, repo: string): Promise<GhRepo | undefined> {
     try {
-      return await this.network.getJson<GhRepo>(`${API_BASE}/repos/${owner}/${repo}`, {
-        headers: { ...GH_HEADERS, ...this.named(), ...this.authHeaders() },
-      });
+      const url = `${API_BASE}/repos/${owner}/${repo}`;
+      return await this.ask(url, (request) => this.network.getJson<GhRepo>(url, request));
     } catch (err) {
       if (err instanceof NetworkError && err.status === 404) {
         return undefined;
@@ -464,10 +464,8 @@ export class GitHubProvider extends AddonProvider {
 
   private async fetchReleases(owner: string, repo: string): Promise<GhRelease[]> {
     try {
-      return await this.network.getJson<GhRelease[]>(`${API_BASE}/repos/${owner}/${repo}/releases`, {
-        headers: { ...GH_HEADERS, ...this.named(), ...this.authHeaders() },
-        query: { per_page: "30" },
-      });
+      const url = `${API_BASE}/repos/${owner}/${repo}/releases`;
+      return await this.ask(url, (request) => this.network.getJson<GhRelease[]>(url, { ...request, query: { per_page: "30" } }));
     } catch (err) {
       if (err instanceof NetworkError && err.status === 404) {
         return [];
@@ -504,9 +502,9 @@ export class GitHubProvider extends AddonProvider {
   /**
    * 403-with-zero-remaining and 429 are GitHub's two rate-limit signals
    * (investigation finding #11 — upstream only checks the first). A plain
-   * 403 with quota remaining means the repo itself is inaccessible
-   * (private); since this provider never authenticates, that's reported
-   * as "not supported" rather than retried.
+   * 403 with quota remaining means the repo itself is inaccessible: the
+   * answer without the token (askGitHub) was no better, so it's reported as
+   * "not supported".
    */
   private mapRateLimit(err: unknown, context: string): Error {
     if (err instanceof NetworkError) {

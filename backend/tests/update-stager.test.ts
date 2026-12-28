@@ -32,6 +32,9 @@ function pluginZip(version: string, omit?: string, engine = "wowdeck/bin/wowdeck
   return zipSync(entries);
 }
 
+/** The offered zip's API asset URL. */
+const ZIP_URL = "https://api.github.com/repos/sigboe/wowdeck/releases/assets/1";
+
 /** An offered 0.2.0 with its zip; `version` and `kind` reshape the offer, `offer: null` drops it. */
 function answerOf(
   over: Partial<StagingAnswer> & { version?: string; kind?: PluginUpdateOffer["kind"] } = {},
@@ -50,7 +53,7 @@ function answerOf(
       releaseUrl: "https://x",
       installable: true,
     },
-    downloadUrl: "https://mock/WoWDeck.zip",
+    downloadUrl: ZIP_URL,
     ...rest,
   };
 }
@@ -71,8 +74,8 @@ function makeStager(
       // The API asset URL answers with the file only to this Accept; the
       // headers never leave its host across GitHub's storage redirect.
       expect(options?.headers?.Accept).toBe("application/octet-stream");
-      expect(options?.trustedHostsForHeaders).toEqual(["mock"]);
-      expect(url).toBe("https://mock/WoWDeck.zip");
+      expect(options?.trustedHostsForHeaders).toEqual(["api.github.com"]);
+      expect(url).toBe(ZIP_URL);
       const value = respond();
       if (value instanceof Error) throw value;
       writeFileSync(destination, value);
