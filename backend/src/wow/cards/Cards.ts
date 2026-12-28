@@ -82,6 +82,12 @@ export interface FoundCard extends AdoptableCard {
   battleNet: CardBattleNet;
 }
 
+/** A card just adopted. */
+export interface AdoptedCard extends FoundCard {
+  /** The shortcuts this machine had recorded for the card, removed in Steam: the new one takes their place. */
+  replaces: number[];
+}
+
 /** The Battle.net a card's WoW folder installs through (CardBattleNetFacts), with what using it takes. */
 export type CardBattleNetOn =
   | (Extract<CardBattleNetFacts, { kind: "own" }> & { battleNet: CardBattleNet })
@@ -282,9 +288,10 @@ export class Cards {
    * `appId` (install.adopt), and get its Battle.net ready, unless this
    * machine adopted it before. Throws "not_adoptable" for no such card or
    * one whose prefix the user can't write, and "shortcut_missing" when Steam
-   * didn't save the shortcut with the card's launch option.
+   * didn't save the shortcut with the card's launch option. Answers the
+   * card, with the removed shortcuts `appId` takes the place of.
    */
-  adopt(appId: number, folder: string, findWow = false): Promise<FoundCard> {
+  adopt(appId: number, folder: string, findWow = false): Promise<AdoptedCard> {
     // The records are read and changed in one turn, so a card's move never writes back one replaced here.
     return this.#serial.run(async () => {
       const card = await this.adoptableAt(folder, findWow);
@@ -309,7 +316,7 @@ export class Cards {
         store.setInstallWowCardGettingReady(appId, true);
         this.#getReady(appId, card.battleNet, card.name);
       }
-      return card;
+      return { ...card, replaces: removed.map((record) => record.appId) };
     });
   }
 

@@ -278,6 +278,24 @@ export class LeftClients {
   }
 
   /**
+   * A card's shortcut `to` took the place of its removed ones, `from`
+   * (CardAdopt): the same Battle.net, so its records are `to`'s now. Of two
+   * for one client, the one whose files are still there stays.
+   */
+  replace(from: readonly number[], to: number): void {
+    const clients = this.#load();
+    if (!clients.some((client) => from.includes(client.appId))) return;
+    const kept: LeftClient[] = [];
+    for (const client of clients) {
+      const record = from.includes(client.appId) ? { ...client, appId: to } : client;
+      const same = kept.findIndex((other) => other.appId === record.appId && other.versionUid === record.versionUid);
+      if (same < 0) kept.push(record);
+      else if (!kept[same]!.filesLeft) kept[same] = record;
+    }
+    this.#save(kept);
+  }
+
+  /**
    * Before an Agent start in `appId`'s Battle.net, while the Agent can't
    * put anything back yet: a client folder that holds more than the
    * uninstall's leftovers holds a client again (the player installed it in

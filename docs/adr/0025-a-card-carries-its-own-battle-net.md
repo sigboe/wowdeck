@@ -136,7 +136,9 @@ WoWDeck's Play reads "Insert card". If the player removes the card's
 shortcut, the machine keeps its record of the card, so inserting the card
 doesn't bring the shortcut back. Find WoW installations does, the way it
 brings back a removed installation. It creates a new shortcut, and WoWDeck
-records it in place of the old one. Adopt already re-synced the card's
+records it in place of the old one. A client download through the old
+shortcut, and the clients that the card's Agent still has to forget, move to
+the new one. Adopt already re-synced the card's
 prefix to this machine, so no prefix setup runs.
 
 We considered keeping the prefix on internal storage, which makes Battle.net

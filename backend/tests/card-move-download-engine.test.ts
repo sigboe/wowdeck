@@ -25,6 +25,8 @@ import { loadCassette, ReplayNetwork } from "./providers/cassette";
 const APP_ID = 3434826859;
 /** A Battle.net on internal storage, in Steam's own compatdata. */
 const INTERNAL_APP_ID = 3434826860;
+/** The shortcut Find WoW gives the card in place of the removed one: Steam hands out a new app id. */
+const NEW_APP_ID = 3611428857;
 /** The fixture's mount isn't in the mount table: the card's name falls back to its device kind. */
 const NAME = "USB drive";
 /** Another card Install WoW set up, with a card id of its own. */
@@ -162,10 +164,10 @@ async function cardFixture(setup: Setup = {}) {
         if (!check()) listeners.push(check);
       }),
     /** Install WoW's Start (install.run): `versionUid` into the WoW folder `folder` through the card's own Battle.net, until the run ends. */
-    async download(versionUid: string, folder = wowFolder) {
+    async download(versionUid: string, folder = wowFolder, battleNet = APP_ID) {
       const runs = () => events.filter((event) => event.event === "install.run").map((event) => event.params as InstallRunState);
       const before = runs().length;
-      expect((await answer("install.run", { versionUid, folder, lang: "enUS", region: "us", battleNet: APP_ID })).error).toBeNull();
+      expect((await answer("install.run", { versionUid, folder, lang: "enUS", region: "us", battleNet })).error).toBeNull();
       const end = await new Promise<InstallRunState>((resolve) => {
         const check = () => {
           const ended = runs().slice(before).find((run) => run.ended !== null);
@@ -175,6 +177,11 @@ async function cardFixture(setup: Setup = {}) {
         if (!check()) listeners.push(check);
       });
       expect(end.ended).toBe("started");
+    },
+    /** The player removes the card's shortcut in Steam, and Find WoW installations gives the card, which is in, a new one. */
+    async replaceShortcut() {
+      writeShortcuts(join(home, ".local/share/Steam"), [{ appId: NEW_APP_ID, name: NAME, exe: c.launcher, startDir: dirname(c.launcher), launchOptions: c.launchOptions }]);
+      expect((await answer("install.adopt", { appId: NEW_APP_ID, card: c.wowFolder, findWow: true })).error).toBeNull();
     },
     /** Unmount the card and mount it again at `<media>/deck/<label>`, as a relabel does. */
     async relabel(label: string) {
@@ -528,6 +535,68 @@ describe("a card relabelled after a cancel beside another client on it (#436)", 
     expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: newFolder, error: null });
     expect(f.state().installWowLeftClients).toBeUndefined();
     expect(existsSync(join(newFolder, "_retail_"))).toBe(true);
+    await f.stop();
+  });
+});
+
+describe("a card whose shortcut the player removed, back through Find WoW with a new one", () => {
+  const clientThere = (f: Awaited<ReturnType<typeof cardFixture>>) => existsSync(join(f.wowFolder, "_classic_era_"));
+
+  test("a download paused before goes on in the card's Battle.net, through the new shortcut", async () => {
+    const f = await cardFixture();
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 20);
+    await f.call("install.pause");
+
+    await f.replaceShortcut();
+
+    expect(await f.downloadState()).toMatchObject({ appId: NEW_APP_ID, phase: "paused", pausedBy: "player", actions: { resume: { accepted: true } } });
+    expect(f.state().installWowDownload).toMatchObject({ appId: NEW_APP_ID });
+    expect((await f.answer("install.resume")).error).toBeNull();
+    expect(await f.until(ended)).toMatchObject({ phase: "finished", appId: NEW_APP_ID, error: null });
+    await f.stop();
+  });
+
+  test("a cancel of a download paused before removes its partial client", async () => {
+    const f = await cardFixture();
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 20);
+    await f.call("install.pause");
+    await f.replaceShortcut();
+    expect(clientThere(f)).toBe(true);
+
+    expect((await f.answer("install.cancel")).error).toBeNull();
+
+    expect(clientThere(f)).toBe(false);
+    await f.stop();
+  });
+
+  test("a cancel of a download that runs meanwhile stops the Agent and removes the partial client", async () => {
+    const f = await cardFixture();
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 5);
+    await f.replaceShortcut();
+
+    expect((await f.answer("install.cancel")).error).toBeNull();
+
+    expect(clientThere(f)).toBe(false);
+    // The Agent is free: the next download starts through the new shortcut.
+    await f.download("wow_classic_era", f.wowFolder, NEW_APP_ID);
+    await f.stop();
+  });
+
+  test("a client cancelled before is forgotten by the card's Agent at the next Start, which goes on to the end", async () => {
+    const f = await cardFixture({ agent: () => ({ leftovers: {} }) });
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 5);
+    expect((await f.answer("install.cancel")).error).toBeNull();
+    expect(f.agent.records.has("wow_classic_era")).toBe(true);
+
+    await f.replaceShortcut();
+    await f.download("wow_classic_era", f.wowFolder, NEW_APP_ID);
+
+    expect(await f.until(ended)).toMatchObject({ phase: "finished", appId: NEW_APP_ID, error: null });
+    expect(f.state().installWowLeftClients).toBeUndefined();
     await f.stop();
   });
 });

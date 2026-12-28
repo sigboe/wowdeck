@@ -147,6 +147,7 @@ function engine(options: Options = {}) {
     cards,
     link: async (appId, folder) => void links.push({ appId, folder }),
     prefixes: { add: (appId) => prefixes.add(appId) },
+    replaced: (from, to) => void installWow.learn({ type: "replaced", from, to }),
   });
   const installWow = new InstallWow({
     runner,

@@ -518,8 +518,9 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       server.emit("installations.changed", { installations: await installationService.listed() });
     },
     prefixes: { add: (appId) => store.addInstallWowPrefix(appId) },
+    replaced: (from, to) => void installWow.learn({ type: "replaced", from, to }),
   });
-  const installWow = new InstallWow({
+  const installWow: InstallWow = new InstallWow({
     runner: prefixRunner,
     // Steam keeps a shortcut's prefix in its own folder's library.
     compatRoot: async () => {

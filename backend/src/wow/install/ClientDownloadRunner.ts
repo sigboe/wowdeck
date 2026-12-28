@@ -239,11 +239,14 @@ export interface DownloadTarget {
  *   (MountWatch). Which drive isn't said: the download's WoW folder is
  *   looked at again (#438).
  * - "moved": a card is in at a new mount path (Cards.follow, #430).
+ * - "replaced": a card's shortcut `to` took the place of its removed ones,
+ *   `from` (CardAdopt, #424).
  */
 export type OutsideFact =
   | { type: "gameplay"; report: GameplayReport }
   | { type: "mounts" }
-  | { type: "moved"; moves: readonly FolderMove[] };
+  | { type: "moved"; moves: readonly FolderMove[] }
+  | { type: "replaced"; from: readonly number[]; to: number };
 
 /** WoWDeck's one client download (running, or the last one to end: ClientDownload) and where it puts its client. */
 interface CurrentDownload {
@@ -549,7 +552,8 @@ export class ClientDownloadRunner {
 
   /**
    * The one way outside facts reach the download (#438): Steam's gameplay
-   * rule, a drive mounted or unmounted, and a card at a new mount path.
+   * rule, a drive mounted or unmounted, a card at a new mount path, and
+   * one with a new shortcut.
    * Answers at once with the download as it is; what a fact starts (a
    * pause, a resume, a look at the WoW folder) goes on behind it.
    */
@@ -563,6 +567,9 @@ export class ClientDownloadRunner {
         break;
       case "moved":
         this.#move(fact.moves);
+        break;
+      case "replaced":
+        this.#replace(fact.from, fact.to);
         break;
     }
     return this.downloadState();
@@ -589,6 +596,26 @@ export class ClientDownloadRunner {
     log({ download: "moved", client: current.download.versionUid });
     // At its new path, the folder may be there again: what a resume is accepted on follows.
     void this.#wowFolderThere();
+  }
+
+  /**
+   * A card's shortcut `to` took the place of its removed ones, `from`: the
+   * card is known by `to` alone from now on, so a download through one of
+   * them, the Agent helper it runs in and the clients a cleanup removed go
+   * by `to` too. Then what waits for the card is looked at again.
+   */
+  #replace(from: readonly number[], to: number): void {
+    this.#left.replace(from, to);
+    const agent = this.agents.running();
+    if (agent && from.includes(agent.appId)) agent.appId = to;
+    const current = this.#current;
+    if (current && downloadRunning(current.download) && from.includes(current.download.appId)) {
+      this.#current = { download: { ...current.download, appId: to }, target: current.target };
+      this.#save();
+      this.deps.download(this.#shown());
+      log({ download: "shortcut_replaced", client: current.download.versionUid });
+    }
+    this.#mounts();
   }
 
   /**
