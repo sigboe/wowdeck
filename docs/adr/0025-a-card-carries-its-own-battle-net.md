@@ -67,7 +67,52 @@ start that card's Battle.net. A record from before card ids names no card
 to find, so that card never counts as in. Only builds from before markers
 wrote such records. The read gets 2 s, as an installation's availability
 check does: a card pulled without unmounting can leave a mount whose reads
-block, and then the card counts as out.
+block, and then the card counts as out. A read that never answers keeps one of
+the engine's file threads, and it has only one per CPU. So WoWDeck has at most
+one read under way on each mounted drive. The others wait their turn, and the
+2 s of each start with its own read.
+
+A card that is slow, not dead, can also miss the 2 s, for example while the
+Agent writes to a USB stick. When it answers later, WoWDeck checks again as it
+does after a mount, so a download waiting for that card resumes. That drive
+then gets twice the time for each read, up to 16 s. Without this, a drive that
+always takes 3 s would miss the limit at every check and start the next one.
+The cost is that a list can wait up to 16 s for such a drive.
+
+"No answer" is not the same as "no marker". A scan that has to leave out a
+drive scans again once that drive answers, and a finished download stays at
+"Adding the installation" until then.
+
+The client download asks the same question before it resumes and before it
+removes a partial client. Up to 1.7.0 it only checked that a folder existed
+at the path. With another card there, it tried to start that card's
+Battle.net, and a cancel deleted that card's own copy of the client.
+
+One module, `Presence`, answers whether a folder is there and whether its own
+card is in. It owns the media folder, the 2 s limit and the one read per
+drive. The installations, the scans, the client download, Play and the card
+module ask it. Play and Install WoW also read WoW folders, Battle.net folders
+and free space on a card, and those reads have no time limit yet.
+
+An installation on a card stores the card id, or that the card has no marker.
+Up to 1.7.0
+WoWDeck knew an installation by its path alone. Two cards with the same label
+mount at the same path, so an addon update, a removal or a WTF restore could
+reach the other card, and Play offered the other card's client. Now each card
+has installations of its own, a card's move takes only its own along, and a
+Steam shortcut counts as a link only for its own card's installations.
+Entries from 1.7.0 and before learn their card at the first scan
+or mount with their card in (`docs/installation-detection.md`, "Identity").
+
+Two cards that both have no marker can't be told apart. When Install WoW sets
+up a card that had no marker, the installations already on it take its new card
+id. When another machine sets up such a card, this machine sees a new card, and
+its old installations stay as Not inserted.
+
+A card that the player formats and sets up again gets a new card id. Its old
+installations stay on the list as Not inserted until the player removes them,
+as its old shortcut keeps reading "Insert card". Installing Battle.net again
+on a card that still has its marker keeps the card id.
 
 Install WoW asks the card module which Battle.net a card's WoW folder uses
 (#442). There are three answers: the card's own, which this machine has a

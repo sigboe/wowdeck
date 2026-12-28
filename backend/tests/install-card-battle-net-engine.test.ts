@@ -19,6 +19,7 @@ import type { InstallRunRequest, InstallRunState, SavedShortcut, WowFolderChoice
 import { installHandlers } from "../src/api/handlers/install";
 import { JsonlServer } from "../src/bridge/jsonl";
 import { Cards } from "../src/wow/cards/Cards";
+import { Presence } from "../src/wow/cards/Presence";
 import { CardAdopt } from "../src/wow/install/CardAdopt";
 import { readSavedRun, type SavedRun } from "../src/wow/install/InstallRun";
 import { installCards } from "../src/wow/install/InstallCards";
@@ -128,8 +129,7 @@ function engine(options: Options = {}) {
     // As engine.ts wires them: the left-client records InstallWow keeps.
     heldClients: (appId) => heldClients(store.installWowLeftClients(), appId),
     store,
-    mediaRoot: join(root, "run/media"),
-    homeDir: home,
+    presence: new Presence({ homeDir: home, removableMedia: join(root, "run/media"), mountId: async () => null }),
     cardName: async () => "WoWCard",
     runner,
     shortcuts,

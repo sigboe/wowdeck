@@ -60,14 +60,28 @@ export async function writeCardMarker(
   });
 }
 
+/** What reading a drive that is going away fails with: it says nothing about what is on it. */
+const DRIVE_GONE = new Set(["EIO", "ENODEV", "ENXIO", "ESTALE", "ESHUTDOWN"]);
+
+/** For a read's catch: `otherwise`, or the error when the drive itself failed. */
+function unlessDriveGone<T>(otherwise: T): (err: unknown) => T {
+  return (err) => {
+    if (DRIVE_GONE.has((err as { code?: string }).code ?? "")) throw err;
+    return otherwise;
+  };
+}
+
 /**
  * The marker in the WoW folder of the card mounted at `mount`; null when
  * there is none, it isn't a marker's shape, or its prefix isn't on the card.
+ * Throws when the drive fails.
  */
 export async function readCardMarker(mount: string, wowFolder: string): Promise<ReadCardMarker | null> {
+  const text = await readFile(join(wowFolder, CARD_MARKER), "utf8").catch(unlessDriveGone(null));
+  if (text === null) return null;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await readFile(join(wowFolder, CARD_MARKER), "utf8"));
+    parsed = JSON.parse(text);
   } catch {
     return null;
   }
@@ -86,13 +100,14 @@ export async function readCardMarker(mount: string, wowFolder: string): Promise<
  * none. The folder is `<card>/World of Warcraft`, or one the player picked
  * elsewhere on the card, which the card Battle.net's DefaultInstallPath
  * names as `W:/<its path on the card>` (InstallWow). Either must be a
- * folder on the card, not a link off it (rule 6).
+ * folder on the card, not a link off it (rule 6). Throws when the drive
+ * fails: "no marker" is remembered, so it has to be true.
  */
 export async function findCardMarker(mount: string): Promise<{ wowFolder: string; marker: ReadCardMarker } | null> {
   for (const wowFolder of [join(mount, WOW_FOLDER), await new CardBattleNet(mount).installFolder()]) {
     if (wowFolder === null || !(await onCard(mount, wowFolder))) continue;
     // A link where the WoW folder would be leads off the card.
-    if (!(await lstat(wowFolder).then((s) => s.isDirectory(), () => false))) continue;
+    if (!(await lstat(wowFolder).then((s) => s.isDirectory(), unlessDriveGone(false)))) continue;
     const marker = await readCardMarker(mount, wowFolder);
     if (marker) return { wowFolder, marker };
   }

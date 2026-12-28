@@ -49,11 +49,11 @@ export class GameTextures {
   async #storage(installation: WowInstallation): Promise<CascStorage | null> {
     const buildKey = (await readFlavorBuildInfo(installation.location))?.["Build Key"];
     if (!buildKey) return null;
-    const open = this.#storages.get(installation.location);
+    const open = this.#storages.get(installation.id);
     const current = open && await open;
     if (current?.buildKey === buildKey.toLowerCase()) return current;
     const next = CascStorage.open(join(installation.location, ".."), buildKey);
-    this.#storages.set(installation.location, next);
+    this.#storages.set(installation.id, next);
     return next;
   }
 }

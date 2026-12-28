@@ -10,7 +10,7 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { InstallDownload, InstallRunState, RpcEvent } from "../src/api/contracts";
@@ -27,6 +27,8 @@ const APP_ID = 3434826859;
 const INTERNAL_APP_ID = 3434826860;
 /** The fixture's mount isn't in the mount table: the card's name falls back to its device kind. */
 const NAME = "USB drive";
+/** Another card Install WoW set up, with a card id of its own. */
+const OTHER_CARD_ID = "0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b";
 const BATTLE_NET_DIR = "pfx/drive_c/Program Files (x86)/Battle.net";
 
 const consoleError = console.error;
@@ -47,6 +49,10 @@ interface Setup {
   mountedAfterStart?: boolean;
   /** WoW clients already in the card's WoW folder. */
   clients?: ("_retail_" | "_classic_era_")[];
+  /** Another card is mounted at the card's path, and this one is out, while the engine starts. */
+  otherCardIn?: boolean;
+  /** How long a card or a folder gets to answer, and its timers; the real ones when absent. */
+  availability?: EngineConfig["availability"];
 }
 
 /**
@@ -101,7 +107,16 @@ async function cardFixture(setup: Setup = {}) {
       for (const listener of listeners) listener();
     },
     removableMedia: watch.removableMedia,
+    ...(setup.availability ? { availability: setup.availability } : {}),
   };
+  // A card with its own Battle.net, marker and Classic Era, which mounts at the same path.
+  const other = card({ root: join(root, "other"), label: "WoWCard", cardId: OTHER_CARD_ID, clients: ["_classic_era_"] });
+  const otherAway = other.mount;
+  const swapIn = () => renameSync(otherAway, c.mount);
+  if (setup.otherCardIn) {
+    c.unmount({ tell: false });
+    swapIn();
+  }
   const engine = assembleEngine(config);
   if (setup.mountedAfterStart) c.unmount({ tell: false });
   await engine.start();
@@ -127,6 +142,8 @@ async function cardFixture(setup: Setup = {}) {
     agent,
     card: c.mount,
     wowFolder,
+    /** Where the card's folder lies while it is out. */
+    away: c.away,
     prefixOf,
     events,
     downloads,
@@ -187,6 +204,20 @@ async function cardFixture(setup: Setup = {}) {
       watch.notify(join(c.userMedia, label));
       await watch.settle();
     },
+    /** Mount another card at this card's path, which is out: the same mount path, another card id. */
+    async insertOther() {
+      swapIn();
+      watch.notify(c.mount);
+      await watch.settle();
+    },
+    /** Take the other card out again. */
+    async pullOther() {
+      renameSync(c.mount, otherAway);
+      watch.notify(c.mount);
+      await watch.settle();
+    },
+    /** Classic Era on the other card, mounted at this card's path: its own, complete client. */
+    otherClient: () => existsSync(join(c.mount, "World of Warcraft/_classic_era_/.flavor.info")),
     async stop() {
       end();
       await serving;
@@ -497,6 +528,217 @@ describe("a card relabelled after a cancel beside another client on it (#436)", 
     expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: newFolder, error: null });
     expect(f.state().installWowLeftClients).toBeUndefined();
     expect(existsSync(join(newFolder, "_retail_"))).toBe(true);
+    await f.stop();
+  });
+});
+
+describe("another card at the path of a download's card", () => {
+  const insertCard = { code: "wow_folder_unavailable", message: `Insert ${NAME}. The download goes on once it's in.` };
+
+  /** A download into the card, waiting for it once it is pulled. */
+  async function waitingForCard() {
+    const f = await cardFixture({
+      agent: (wowFolder) => ({
+        answer: (request) =>
+          request.method === "GET" && request.path === "/install/wow_classic_era" && !existsSync(wowFolder) ? { status: 500, text: "{}" } : undefined,
+      }),
+    });
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 20);
+    await f.pull();
+    await f.until((event) => event.phase === "paused" && event.pausedBy === "wow_folder");
+    return f;
+  }
+
+  test("the download keeps waiting for its own card, with no Agent started, and goes on once that card is back", async () => {
+    const f = await waitingForCard();
+    const runs = f.agent.runs.length;
+
+    await f.insertOther();
+
+    expect(await f.downloadState()).toMatchObject({ phase: "paused", pausedBy: "wow_folder", actions: { resume: { accepted: false, reason: insertCard } } });
+    expect((await f.call("install.resume")).error).toEqual(insertCard);
+    expect(f.agent.runs.length).toBe(runs);
+
+    await f.pullOther();
+    await f.insert("WoWCard");
+
+    expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: f.wowFolder });
+    await f.stop();
+  });
+
+  test("a cancel with the other card in never touches that card's client; the partial one goes once its own card is back", async () => {
+    const f = await waitingForCard();
+    await f.insertOther();
+
+    expect((await f.answer("install.cancel")).error).toBeNull();
+
+    expect(f.otherClient()).toBe(true);
+    await f.pullOther();
+    await f.insert("WoWCard");
+    expect(existsSync(join(f.wowFolder, "_classic_era_"))).toBe(false);
+    await f.stop();
+  });
+
+  test("after a cancel with the card out, inserting the other card leaves that card's client alone", async () => {
+    const f = await waitingForCard();
+    expect((await f.answer("install.cancel")).error).toBeNull();
+
+    await f.insertOther();
+
+    expect(f.otherClient()).toBe(true);
+    await f.pullOther();
+    await f.insert("WoWCard");
+    expect(existsSync(join(f.wowFolder, "_classic_era_"))).toBe(false);
+    await f.stop();
+  });
+
+  test("a running download the engine restores with the other card in waits for its own card, with no Agent started", async () => {
+    const f = await cardFixture({
+      otherCardIn: true,
+      saved: ({ wowFolder }) => ({
+        appId: APP_ID,
+        versionUid: "wow_classic_era",
+        folder: wowFolder,
+        existed: false,
+        sharedExisted: [],
+        phase: "downloading",
+        percent: 30,
+        bytes: { done: 1_320_512_703, total: 4_401_709_011 },
+        playable: false,
+        error: null,
+        pausedBy: null,
+        folderLost: false,
+      }),
+    });
+    await f.watch.settle();
+
+    expect(await f.downloadState()).toMatchObject({ phase: "paused", pausedBy: "wow_folder", actions: { resume: { accepted: false, reason: insertCard } } });
+    expect(f.agent.runs).toEqual([]);
+    expect(f.otherClient()).toBe(true);
+    await f.stop();
+  });
+});
+
+describe("a drive that doesn't answer in time", () => {
+  /**
+   * A download waiting for its card, pulled. `runOut` ends the
+   * time a card or folder gets to answer.
+   */
+  async function waitingForCard() {
+    const waiting = new Set<() => void>();
+    const f = await cardFixture({
+      availability: {
+        clock: { setTimeout: (task) => (waiting.add(task as () => void), task), clearTimeout: (task) => void waiting.delete(task as () => void) },
+      },
+      agent: (wowFolder) => ({
+        answer: (request) =>
+          request.method === "GET" && request.path === "/install/wow_classic_era" && !existsSync(wowFolder) ? { status: 500, text: "{}" } : undefined,
+      }),
+    });
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 20);
+    await f.pull();
+    await f.until((event) => event.phase === "paused" && event.pausedBy === "wow_folder");
+    /**
+     * Let `work` go on, running out only the reads that block: a healthy one
+     * answers long before the next look. Whether it ended.
+     */
+    const runOut = async (work: Promise<unknown>) => {
+      let ended = false;
+      const done = work.then(() => void (ended = true));
+      for (let look = 0; look < 75 && !ended; look++) {
+        const asked = [...waiting];
+        await Promise.race([done, Bun.sleep(50)]);
+        if (!ended) for (const task of asked) if (waiting.delete(task)) task();
+      }
+      return ended;
+    };
+    return { f, runOut };
+  }
+
+  /** Make `path` a named pipe: opening it blocks until something writes to it, as a read on a card pulled without unmounting does. */
+  function block(path: string) {
+    mkdirSync(dirname(path), { recursive: true });
+    rmSync(path, { force: true });
+    expect(Bun.spawnSync(["mkfifo", path]).exitCode).toBe(0);
+  }
+
+  /** Answer every read blocked on `path` with `text`, and take the pipe away. */
+  async function unblock(path: string, text = "") {
+    const script = 'exec 3<>"$0"; rm "$0"; printf %s "$1" >&3; sleep 0.2';
+    expect(await Bun.spawn(["sh", "-c", script, path, text]).exited).toBe(0);
+  }
+
+  test("a dead mount beside the card can't hold up the download waiting for it", async () => {
+    const { f, runOut } = await waitingForCard();
+    const dead = join(dirname(f.card), "DEAD/World of Warcraft/wowdeck.json");
+    block(dead);
+
+    const inserted = f.insert("WoWCard");
+    const checked = await runOut(inserted);
+
+    // Let the blocked reads go before anything is asserted, or they outlive the test.
+    await unblock(dead);
+    await inserted;
+    expect(checked).toBe(true);
+    // On a busy machine the card itself may have been late, which brings another look.
+    await f.watch.settle();
+    expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: f.wowFolder });
+    await f.stop();
+  });
+
+  test("a download that finishes while its drive is too busy to answer is registered once it does, and only then reads finished", async () => {
+    const waiting = new Set<() => void>();
+    const f = await cardFixture({
+      availability: {
+        clock: { setTimeout: (task) => (waiting.add(task as () => void), task), clearTimeout: (task) => void waiting.delete(task as () => void) },
+      },
+    });
+    const marker = join(f.wowFolder, "wowdeck.json");
+    const text = readFileSync(marker, "utf8");
+    await f.download("wow_classic_era");
+    await f.until((event) => event.phase === "downloading" && event.percent > 20);
+    block(marker);
+    await f.until((event) => event.phase === "registering");
+    // The scan's read of the card blocks: its time runs out.
+    for (let look = 0; look < 200 && waiting.size === 0; look++) await Bun.sleep(10);
+    await Bun.sleep(50);
+    for (const task of [...waiting]) if (waiting.delete(task)) task();
+    await Bun.sleep(50);
+    const waited = await f.downloadState();
+
+    await unblock(marker, text);
+    writeFileSync(marker, text);
+    expect(waited).toMatchObject({ phase: "registering", installationId: null });
+    for (let look = 0; look < 200 && f.watch.pending() === 0; look++) await Bun.sleep(10);
+    await f.watch.settle();
+    const last = await f.until(ended);
+    const { installations } = (await f.call("installations.list")) as { installations: { id: string; path: string }[] };
+    expect(installations.map(({ path }) => path)).toEqual([join(f.wowFolder, "_classic_era_")]);
+    expect(last).toMatchObject({ phase: "finished", installationId: installations[0]!.id });
+    await f.stop();
+  });
+
+  test("the download's own card, too slow at the mount, resumes it once it answers after all", async () => {
+    const { f, runOut } = await waitingForCard();
+    const marker = join(f.wowFolder, "wowdeck.json");
+    const away = join(f.away, "World of Warcraft/wowdeck.json");
+    const text = readFileSync(away, "utf8");
+    block(away);
+
+    const checked = await runOut(f.insert("WoWCard"));
+    const waited = await f.downloadState();
+
+    await unblock(marker, text);
+    writeFileSync(marker, text);
+    expect(checked).toBe(true);
+    expect(waited).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    // No drive mounts now: only the late answer brings another look.
+    for (let look = 0; look < 200 && f.watch.pending() === 0; look++) await Bun.sleep(10);
+    expect(f.watch.pending()).toBeGreaterThan(0);
+    await f.watch.settle();
+    expect(await f.until(ended)).toMatchObject({ phase: "finished", folder: f.wowFolder });
     await f.stop();
   });
 });

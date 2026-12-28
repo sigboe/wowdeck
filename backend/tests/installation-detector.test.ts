@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { Presence } from "../src/wow/cards/Presence";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -113,7 +114,7 @@ describe("InstallationDetector", () => {
   test("detects Lutris, Steam-prefix and SD-card installs, deduped", async () => {
     const detector = new InstallationDetector({
       homeDir: join(TMP, "home"),
-      removableMediaBase: join(TMP, "media", "deck"),
+      drives: await new Presence({ homeDir: "/home/deck", removableMedia: join(TMP, "media") }).drives(),
     });
     const installs = await detector.detect();
     const locations = installs.map((i) => i.location).sort();
@@ -124,6 +125,19 @@ describe("InstallationDetector", () => {
     expect(locations.some((l) => l.includes("SDCARD"))).toBe(true);
     // dedupe: same flavor only once per location
     expect(new Set(installs.map((i) => i.location)).size).toBe(installs.length);
+  });
+
+  test("a removable drive that doesn't answer is left out, also when a custom path or a download's folder names one on it", async () => {
+    const card = join(TMP, "media/deck/SDCARD");
+    const detector = new InstallationDetector({
+      homeDir: join(TMP, "home"),
+      customPaths: [card, join(TMP, "steamlib/steamapps/compatdata/999/pfx/drive_c/Program Files (x86)")],
+      shortcutFolders: [{ appId: 1, folder: join(card, "World of Warcraft") }],
+      drives: { answering: [], silent: [card], readable: (path) => !path.startsWith(card) },
+    });
+    const locations = (await detector.detect()).map((i) => i.location);
+    expect(locations.some((l) => l.includes("compatdata/999"))).toBe(true);
+    expect(locations.filter((l) => l.includes("SDCARD"))).toEqual([]);
   });
 
   test("custom paths are scanned", async () => {

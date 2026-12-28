@@ -1,17 +1,15 @@
 /**
  * The card module (GLOSSARY: Card, WoWDeck's marker, Adopt; ADR 0021,
  * 0025): everything WoWDeck knows about a card, asked by everything else.
- * It owns this machine's card records (StateStore installWowCards), finding
- * WoWDeck's marker on the mounted drives, whether a card is in, the paths
- * of a card's Battle.net (CardBattleNet), getting an adopted card ready,
- * and following a card to a new mount path.
+ * It owns this machine's card records (StateStore installWowCards), whether
+ * a recorded card is in, the paths of a card's Battle.net (CardBattleNet),
+ * getting an adopted card ready, and following a card to a new mount path.
  *
  * **Is the card in.** One answer: the marker on the card's recorded mount
  * carries the recorded card id and names the card's own prefix. A record
  * from before card ids (unreleased builds) names no card to find, so its
- * card is never in. The read is
- * bounded by AVAILABILITY_TIMEOUT_MS: a card pulled without unmounting can
- * leave a dead mount whose reads block, and it counts as out.
+ * card is never in. What is mounted now, and which card it is, comes from
+ * Presence, which also bounds every read of a drive.
  *
  * **Adopt.** A card with the marker whose card id this machine hasn't
  * recorded is adoptable. With `findWow`, so is a recorded one whose every
@@ -49,21 +47,20 @@
  * id or the marker (AGENTS.md rule 8).
  */
 
-import { access, constants, lstat, readdir } from "../fs/disk";
-import { basename, join, relative } from "node:path";
+import { access, constants } from "../fs/disk";
+import { join, relative } from "node:path";
 import type { AdoptableCard, CardGettingReady, CardOut, MovedCard, SavedShortcut, ShortcutBranding } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
-import { AVAILABILITY_TIMEOUT_MS } from "../installation/availability";
 import { log } from "../install/InstallCommon";
 import type { PrefixRunner, RunOutcome } from "../install/PrefixRunner";
 import type { InstallWowCard, StateStore } from "../storage/StateStore";
-import { systemClock, type Clock } from "../utils/clock";
 import { installableWowClient } from "../clients";
 import { installedProducts } from "../launch/BattleNetInstalls";
 import { CardBattleNet } from "./CardBattleNet";
 import type { CardBattleNetFacts } from "./CardChoice";
 import { findCardMarker, newCardId, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
 import type { FolderMove } from "./FolderMove";
+import type { Presence } from "./Presence";
 
 /** A card shortcut's card, as this machine recorded it. */
 export interface ShortcutCard {
@@ -102,9 +99,8 @@ export interface CardsDeps {
     | "installWowCardsGettingReady"
     | "setInstallWowCardGettingReady"
   >;
-  /** Where removable drives mount (/run/media). */
-  mediaRoot: string;
-  homeDir: string;
+  /** What is mounted now, and which card it is. */
+  presence: Pick<Presence, "cardOn" | "cards" | "drives" | "exists" | "folder">;
   /** The name WoWDeck shows for the card mounted at `mount` (CardName). */
   cardName(mount: string): Promise<string>;
   /** Proton's prefix setup for a card getting ready (PrefixRunner). */
@@ -115,14 +111,13 @@ export interface CardsDeps {
   heldClients(appId: number): readonly string[];
   /** The cards getting ready changed (the `install.cardsGettingReady` event). */
   gettingReadyChanged(cards: CardGettingReady[]): void;
-  /** How long a card's read gets, and the timers it waits with; AVAILABILITY_TIMEOUT_MS and real timers unless tests say otherwise. */
-  clock?: Clock;
-  timeoutMs?: number;
 }
 
 export class Cards {
   /** Every record holder of a path on a card: told of each move, the moves all at once. */
   readonly moveListeners = new Set<(moves: readonly FolderMove[]) => void>();
+  /** Told when a card that had no marker gets one: what is known of the card with no marker at `mount` is this card's now. */
+  readonly markListeners = new Set<(card: { mount: string; cardId: string }) => void>();
   /** Card record changes, one at a time. */
   #serial = new Serial();
   /** The setups getting a card ready that this engine runs now: the shortcut and its card's name. */
@@ -154,6 +149,17 @@ export class Cards {
     return record ? this.#in(record) : null;
   }
 
+  /**
+   * Whether `folder`, a WoW folder shortcut `appId`'s Battle.net installs
+   * into, is there now. For a card's shortcut only while its own card is
+   * in: another card at the same path may have a folder there too.
+   */
+  async folderThere(appId: number, folder: string): Promise<boolean> {
+    // A shortcut with no card record installs into no card WoWDeck set up.
+    const own = this.deps.store.installWowCard(appId) ? (await this.inserted(appId)) !== null : (await this.deps.presence.cardOn(folder)) === null;
+    return own && (await this.deps.presence.folder(folder)) === "available";
+  }
+
   /** The card shortcut `appId` belongs to while it is out, by name (launch.state's `cardOut`); null otherwise. */
   async out(appId: number): Promise<CardOut | null> {
     const record = this.deps.store.installWowCard(appId);
@@ -161,10 +167,10 @@ export class Cards {
     return { name: await this.#name(record) };
   }
 
-  /** Each drive mounted now, by mount path, with its name and the card Battle.net that is or would be on it. */
+  /** Each drive mounted now that answers, by mount path, with its name and the card Battle.net that is or would be on it. */
   async mounts(): Promise<MountedCard[]> {
     const mounts: MountedCard[] = [];
-    for (const mount of await mediaMounts(this.deps.mediaRoot, this.deps.homeDir)) {
+    for (const mount of (await this.deps.presence.drives()).answering) {
       mounts.push({ name: await this.deps.cardName(mount), battleNet: new CardBattleNet(mount) });
     }
     return mounts;
@@ -179,7 +185,7 @@ export class Cards {
    */
   async battleNetOn(card: MountedCard): Promise<CardBattleNetOn> {
     const battleNet = card.battleNet;
-    const onCard = await this.#bounded(() => findCardMarker(battleNet.mount));
+    const onCard = await this.deps.presence.cardOn(battleNet.mount);
     if (onCard && onCard.marker.prefixPath === battleNet.prefix) {
       for (const record of this.deps.store.installWowCards()) {
         if (record.cardId !== onCard.marker.cardId || record.mount !== battleNet.mount) continue;
@@ -197,8 +203,8 @@ export class Cards {
         return { kind: "found", branding, writable, clients: await clientsOf(battleNet), card: found };
       }
     }
-    const unknown = await lstat(battleNet.prefix).then(() => true, () => false);
-    return { kind: "new", unknown, battleNet };
+    // A drive that doesn't answer has a prefix WoWDeck can't tell, as one with no marker has.
+    return { kind: "new", unknown: (await this.deps.presence.exists(battleNet.prefix)) ?? true, battleNet };
   }
 
   /** Once the card shortcut `appId`'s Battle.net is ready: at once unless it is getting ready now. Never fails. */
@@ -208,14 +214,19 @@ export class Cards {
 
   /**
    * A new card Battle.net's setup ended on `card` (Install WoW): its WoW
-   * folder gets the marker, with a new card id and the branding, and the
+   * folder gets the marker, with the branding and a card id, and the
    * machine records the card against shortcut `appId`.
    */
   async mark(appId: number, card: MountedCard, wowFolder: string, branding: ShortcutBranding): Promise<void> {
-    const cardId = newCardId();
+    const mount = card.battleNet.mount;
+    // A card set up again keeps its id: its installations and records know it by that. Read with no
+    // time limit, as the write below has none: a slow card must not pass for one with no marker.
+    const before = await findCardMarker(mount);
+    const cardId = before?.marker.cardId ?? newCardId();
     await writeCardMarker(wowFolder, { branding, prefixPath: card.battleNet.prefix, cardId });
     log({ marker: "written" });
-    this.deps.store.addInstallWowCard(appId, card.battleNet.mount, cardId, card.name);
+    this.deps.store.addInstallWowCard(appId, mount, cardId, card.name);
+    if (!before) for (const listener of this.markListeners) listener({ mount, cardId });
   }
 
   /** Write the branding the player settled on into the card's marker (install.cardBranding). */
@@ -240,11 +251,8 @@ export class Cards {
       if (!findWow || (await this.deps.shortcuts.find(record.appId))) known.add(record.cardId);
     }
     const found: FoundCard[] = [];
-    for (const mount of await mediaMounts(this.deps.mediaRoot, this.deps.homeDir)) {
-      // Its WoW folder at the top of the card, or where the player picked it on the card.
-      const onCard = await findCardMarker(mount);
-      if (!onCard || known.has(onCard.marker.cardId)) continue;
-      const { marker, wowFolder: folder } = onCard;
+    for (const { mount, marker, wowFolder: folder } of await this.deps.presence.cards()) {
+      if (known.has(marker.cardId)) continue;
       found.push({
         cardId: marker.cardId,
         folder,
@@ -340,25 +348,9 @@ export class Cards {
   async #in(record: InstallWowCard): Promise<{ wowFolder: string } | null> {
     const { cardId, mount } = record;
     if (cardId === undefined) return null;
-    return this.#bounded(async () => {
-      const found = await findCardMarker(mount);
-      if (!found || found.marker.cardId !== cardId || found.marker.prefixPath !== new CardBattleNet(mount).prefix) return null;
-      return { wowFolder: found.wowFolder };
-    });
-  }
-
-  /** `read`'s answer, or null when it fails or doesn't answer in time. */
-  async #bounded<T>(read: () => Promise<T>): Promise<T | null> {
-    const clock = this.deps.clock ?? systemClock;
-    let timer: unknown;
-    const timedOut = new Promise<null>((resolve) => {
-      timer = clock.setTimeout(() => resolve(null), this.deps.timeoutMs ?? AVAILABILITY_TIMEOUT_MS);
-    });
-    try {
-      return await Promise.race([read().catch(() => null), timedOut]);
-    } finally {
-      clock.clearTimeout(timer);
-    }
+    const card = await this.deps.presence.cardOn(mount);
+    if (card?.marker.cardId !== cardId || card.marker.prefixPath !== new CardBattleNet(mount).prefix) return null;
+    return { wowFolder: card.wowFolder };
   }
 
   /** The recorded card's name; for a record from before names, the one WoWDeck shows for its mount. */
@@ -373,12 +365,10 @@ export class Cards {
     if (known.size === 0) return false;
     // Each recorded card id in now, by where it is, with its WoW folder there.
     const at = new Map<string, { mount: string; wowFolder: string }[]>();
-    for (const mount of await mediaMounts(this.deps.mediaRoot, this.deps.homeDir)) {
-      const found = await findCardMarker(mount);
-      const cardId = found?.marker.cardId;
-      if (found && cardId && known.has(cardId)) at.set(cardId, [...(at.get(cardId) ?? []), { mount, wowFolder: found.wowFolder }]);
+    for (const { mount, marker, wowFolder } of await this.deps.presence.cards()) {
+      if (known.has(marker.cardId)) at.set(marker.cardId, [...(at.get(marker.cardId) ?? []), { mount, wowFolder }]);
     }
-    const moves: FolderMove[] = [];
+    const moves: (FolderMove & { appIds: number[] })[] = [];
     for (const record of records) {
       const found = record.cardId ? at.get(record.cardId) : undefined;
       // Not in, still where it was, or in twice: nothing to follow.
@@ -387,7 +377,9 @@ export class Cards {
       store.addInstallWowCard(record.appId, mount, record.cardId, await this.deps.cardName(mount));
       // The WoW folder sits at the same place on the card, wherever the card mounts.
       const from = join(record.mount, relative(mount, wowFolder));
-      if (!moves.some((move) => move.from === from)) moves.push({ from, to: wowFolder });
+      const move = moves.find((other) => other.cardId === record.cardId && other.from === from);
+      if (move) move.appIds.push(record.appId);
+      else moves.push({ cardId: record.cardId, appIds: [record.appId], from, to: wowFolder });
       log({ card: "moved", appId: record.appId });
     }
     if (moves.length === 0) return false;
@@ -455,24 +447,6 @@ async function writable(prefix: string): Promise<boolean> {
 /** A path as Steam saves it in `shortcuts.vdf`, without its quotes. */
 function unquoted(path: string): string {
   return path.trim().replace(/^"(.*)"$/, "$1");
-}
-
-/**
- * Each folder a drive may be mounted at: in the user's media folder
- * (SteamOS: /run/media/<user>/<label>) or straight in the media folder
- * (older SteamOS: /run/media/mmcblk0p1), sorted. Not every one holds a
- * mounted drive: one with nothing mounted is an empty folder on /run's tmpfs.
- */
-async function mediaMounts(mediaRoot: string, homeDir: string): Promise<string[]> {
-  const userMedia = join(mediaRoot, basename(homeDir));
-  const mounts = [...(await folders(userMedia)), ...(await folders(mediaRoot)).filter((path) => path !== userMedia)];
-  return mounts.sort();
-}
-
-/** The folders in `path`, not following links; none when it can't be read. */
-async function folders(path: string): Promise<string[]> {
-  const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
-  return entries.filter((entry) => entry.isDirectory()).map((entry) => join(path, entry.name));
 }
 
 /**

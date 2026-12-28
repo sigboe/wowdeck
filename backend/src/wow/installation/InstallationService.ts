@@ -9,8 +9,11 @@
 import type { FoundInstallation, Installation, InstallationAvailability, InstallationPreferences } from "../../api/contracts";
 import type { RemovedInstallation, WowInstallation } from "../models";
 import type { StateStore } from "../storage/StateStore";
+import { WowClientType } from "../types";
 import { type FolderMove, movedPath } from "../cards/FolderMove";
+import { Presence } from "../cards/Presence";
 import { InstallationUnavailableError, NotFoundError, ValidationError } from "../errors";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { isDirectory } from "../fs/safe-fs";
 import {
@@ -27,7 +30,6 @@ import {
   getAddonsPath,
   installationIdFor,
 } from "./InstallationDetector";
-import { availabilityOf, type AvailabilityProbe } from "./availability";
 
 /** A user-typed folder path without trailing slashes. */
 function normalizePath(path: string): string {
@@ -38,9 +40,27 @@ function noMarkersError(dir: string): ValidationError {
   return new ValidationError(`no WoW installation markers found in ${dir} (no executable, .build.info, Data or Interface)`);
 }
 
+function noAnswerError(): ValidationError {
+  return new ValidationError("The drive this folder is on doesn't answer");
+}
+
+/** A manual installation in a folder whose name says no game type; #identify gives it its id. */
+function customInstallation(location: string, clientType: WowClientType): WowInstallation {
+  return {
+    id: "",
+    clientType,
+    location,
+    label: location.replace(/\\/g, "/").split("/").pop() ?? location,
+    displayName: getClientTypeLabel(clientType),
+    selected: false,
+    defaultAddonChannelType: 0,
+    source: "manual",
+  };
+}
+
 /**
  * Merge found installations into the stored list by id: a known one takes
- * the new client type, location and version (plus `update`'s changes), a new
+ * the new client type, location, card and version (plus `update`'s changes), a new
  * one is added. Nothing is ever dropped here: removal is an explicit user
  * action (WowUp's importWowInstallations), so flaky detection (an unmounted
  * SD card) never loses a selection or its addon records.
@@ -56,6 +76,7 @@ function mergeInstallations(
     if (prior) {
       prior.clientType = f.clientType;
       prior.location = f.location;
+      if (f.cardId !== undefined) prior.cardId = f.cardId;
       prior.version = f.version;
       update(prior, f);
     } else {
@@ -65,8 +86,8 @@ function mergeInstallations(
   return [...byId.values()].sort((a, b) => a.clientType - b.clientType);
 }
 
-function removedEntry({ id, location, displayName, clientType, autoUpdateEnabled, hidden }: WowInstallation): RemovedInstallation {
-  return { id, location, displayName, clientType, autoUpdateEnabled, hidden };
+function removedEntry({ id, location, cardId, displayName, clientType, autoUpdateEnabled, hidden }: WowInstallation): RemovedInstallation {
+  return { id, location, ...(cardId !== undefined && { cardId }), displayName, clientType, autoUpdateEnabled, hidden };
 }
 
 /** Restore only player choices; detection supplies current disk and Steam metadata. */
@@ -97,8 +118,8 @@ export class InstallationService {
     private removeGuarded: (installationId: string, removeEntry: () => void) => Promise<void>,
     /** Called after an installation (and its addon records) was removed. */
     private onRemoved: () => void = () => {},
-    /** Reads whether a folder can be reached now, and names the removable media folder Find WoW looks for cards in; the real filesystem, bounded by a timeout, unless tests say otherwise. */
-    private probe: AvailabilityProbe = availabilityOf,
+    /** What is there now, and on which card. */
+    private presence: Pick<Presence, "folder" | "cardOn" | "driveOf" | "drives"> = new Presence({ homeDir: homedir() }),
   ) {}
 
   /** The installations last found unreachable, each logged once until its folder is back. */
@@ -109,6 +130,13 @@ export class InstallationService {
   #reads = 0;
 
   /**
+   * The drives scans left out because they didn't answer, each with what
+   * those scans would have brought back from it: once it answers, recheck
+   * scans again.
+   */
+  readonly #unread = new Map<string, { homeDir: string; restore: (found: WowInstallation) => boolean }>();
+
+  /**
    * Told when an installation's availability flips (a card out or back),
    * whoever's read noticed it: the mount watch, a list answer or background
    * work. Not told on an installation's first read.
@@ -116,14 +144,16 @@ export class InstallationService {
   readonly availabilityListeners = new Set<(installation: WowInstallation, availability: InstallationAvailability) => void>();
 
   /**
-   * Whether the installation's folder can be reached now (GLOSSARY:
-   * Unavailable installation). Never stored. The first time it's found
+   * Whether the installation's folder can be reached now, on its own card
+   * (GLOSSARY: Unavailable installation). Never stored. The first time it's found
    * unreachable, and again when it's back, says so once in the log, so
    * work that skips it on every run doesn't.
    */
   async availabilityOf(installation: WowInstallation): Promise<InstallationAvailability> {
     const read = ++this.#reads;
-    const availability = await this.probe(installation.location);
+    // As stored now: whoever asks may hold a copy from before it learned its card, or moved with it.
+    const stored = this.store.installations.find((i) => i.id === installation.id) ?? installation;
+    const availability = await this.presence.folder(stored.location, (cardId) => this.#isOn(stored, cardId));
     this.#noticed(installation, availability, read);
     const name = `${installation.displayName} (${installation.id})`;
     if (availability === "available") {
@@ -150,9 +180,23 @@ export class InstallationService {
     }
   }
 
-  /** Read every installation's availability again (a drive was mounted or unmounted); flips reach the availability listeners. */
-  async recheck(): Promise<void> {
+  /**
+   * Look again, after a drive was mounted, unmounted or answered late: read
+   * every installation's availability (flips reach the availability
+   * listeners), and scan when a drive answers now that a scan had to leave
+   * out. Answers whether it scanned.
+   */
+  async recheck(): Promise<boolean> {
     await Promise.all(this.list().map((i) => this.availabilityOf(i)));
+    await this.#learnCards();
+    if (this.#unread.size === 0) return false;
+    const { answering, silent } = await this.presence.drives();
+    const back = answering.map((drive) => this.#unread.get(drive)).filter((scan) => scan !== undefined);
+    // An unmounted drive is a new one when it comes back; what is still silent is asked again next time.
+    for (const drive of this.#unread.keys()) if (!silent.includes(drive)) this.#unread.delete(drive);
+    if (back.length === 0) return false;
+    await this.#scan(back[0]!.homeDir, (found) => back.some(({ restore }) => restore(found)));
+    return true;
   }
 
   /** Throws InstallationUnavailableError when the installation's folder can't be reached now. */
@@ -195,7 +239,7 @@ export class InstallationService {
    * deleted folder) stays removed. `restored` counts those brought back.
    */
   async find(homeDir: string): Promise<{ installations: Installation[]; restored: number }> {
-    const restored = await this.#scan(homeDir, () => true);
+    const { restored } = await this.#scan(homeDir, () => true);
     return { installations: await this.listed(), restored };
   }
 
@@ -205,16 +249,19 @@ export class InstallationService {
    * from now on searches it and links what it holds to the shortcut, then
    * run the automatic scan. A removed installation in `clientFolder` comes
    * back: the player just installed it there, as adding its folder by hand
-   * would. Answers the installation in `clientFolder`, or null when
-   * detection doesn't recognise it. Detects into the same list as every
+   * would. Answers the installation in `clientFolder`, null when detection
+   * doesn't recognise it, or undefined when its drive doesn't answer: ask
+   * again after the next recheck. Detects into the same list as every
    * scan, so a known installation is updated, never added twice.
    */
-  async register(homeDir: string, download: { appId: number; folder: string; clientFolder: string }): Promise<Installation | null> {
-    const id = this.#idAt(normalizePath(join(download.folder, download.clientFolder)));
+  async register(homeDir: string, download: { appId: number; folder: string; clientFolder: string }): Promise<Installation | null | undefined> {
+    const at = normalizePath(join(download.folder, download.clientFolder)).toLowerCase();
     this.store.addInstallWowFolder({ appId: download.appId, folder: normalizePath(download.folder) });
-    await this.#scan(homeDir, (found) => found === id);
+    const { found, silent } = await this.#scan(homeDir, (installation) => installation.location.toLowerCase() === at);
+    const id = found.find((i) => i.location.toLowerCase() === at)?.id;
     const installation = this.store.installations.find((i) => i.id === id);
-    return installation ? this.#wire(installation) : null;
+    if (installation) return this.#wire(installation);
+    return silent.has(this.presence.driveOf(download.folder)) ? undefined : null;
   }
 
   /**
@@ -230,57 +277,154 @@ export class InstallationService {
 
   /**
    * A card at a new mount path (Cards.follow): every installation, kept or
-   * removed, in one of the `moves`' folders is at the new path from now on.
-   * It keeps its id, so its addon records, selection and links stay with
-   * it, and detection at the new path finds it, not a new one (#idAt).
+   * removed, in one of the `moves`' folders is at the new path from now on,
+   * but for another card's. It keeps its id, so its addon records,
+   * selection and links stay with it, and detection at the new path finds
+   * it, not a new one (#identify).
    */
   move(moves: FolderMove[]): void {
-    const installations = this.store.installations.map((i) => ({ ...i, location: movedPath(i.location, moves) ?? i.location }));
-    const removed = this.store.removedInstallations.map((r) => ({ ...r, location: movedPath(r.location, moves) ?? r.location }));
-    this.store.setInstallations(installations, removed);
+    const follow = <T extends WowInstallation | RemovedInstallation>(entry: T): T => {
+      const location = movedPath(entry.location, moves, (move) => this.#isOn(entry, move.cardId));
+      return location === null ? entry : { ...entry, location };
+    };
+    this.store.setInstallations(this.store.installations.map(follow), this.store.removedInstallations.map(follow));
   }
 
   /**
-   * The id of the installation, kept or removed, at `location`. An
-   * installation's id comes from the path it was first found at; one that
-   * moved with its card keeps it at the new path.
+   * The card with no marker mounted at `mount` got one (Cards.mark): what is
+   * known to be on it, kept or removed, goes by its card id from now on.
    */
-  #idAt(location: string): string {
-    const key = location.toLowerCase();
-    const known = [...this.store.installations, ...this.store.removedInstallations]
-      .find((i) => i.location.toLowerCase() === key);
-    return known?.id ?? installationIdFor(location);
+  marked({ mount, cardId }: { mount: string; cardId: string }): void {
+    const mark = <T extends WowInstallation | RemovedInstallation>(entry: T): T =>
+      entry.cardId === null && this.presence.driveOf(entry.location) === mount ? { ...entry, cardId } : entry;
+    this.store.setInstallations(this.store.installations.map(mark), this.store.removedInstallations.map(mark));
   }
 
-  /** Detect into the list; `restore` says which removed installations found come back. */
-  async #scan(homeDir: string, restore: (id: string) => boolean = () => false): Promise<number> {
+  /**
+   * Whether `entry`, at its path, is on the card `cardId` (null: a card with
+   * no marker, or no card at all). One that never saw its card is on
+   * whichever is there, but for one its Steam shortcuts aren't recorded for
+   * or one that another entry at the path is on.
+   */
+  #isOn(entry: WowInstallation | RemovedInstallation, cardId: string | null): boolean {
+    if (entry.cardId !== undefined) return entry.cardId === cardId;
+    if (!this.presence.driveOf(entry.location)) return cardId === null;
+    if (this.#entriesAt(entry.location).some((other) => other.cardId === cardId)) return false;
+    const links = "steamGames" in entry ? (entry.steamGames ?? []) : [];
+    const linked = links.map(({ appId }) => this.store.installWowCard(appId)?.cardId).filter((id) => id !== undefined);
+    return !linked.length || linked.some((id) => id === cardId);
+  }
+
+  /** Each installation at `location`, kept or removed: one per card that was mounted there. */
+  #entriesAt(location: string): (WowInstallation | RemovedInstallation)[] {
+    const key = location.toLowerCase();
+    return [...this.store.installations, ...this.store.removedInstallations].filter((entry) => entry.location.toLowerCase() === key);
+  }
+
+  /** The card id `location` is on, null on a card with no marker, undefined off a card; "no_answer" when its drive doesn't answer. */
+  async #cardIdAt(location: string): Promise<string | null | undefined | "no_answer"> {
+    if (!this.presence.driveOf(location)) return undefined;
+    const card = await this.presence.cardOn(location);
+    return card === undefined ? "no_answer" : (card?.marker.cardId ?? null);
+  }
+
+  /**
+   * Give an installation found on disk its card and its id. One kept or
+   * removed at that path, on that card, is the same installation and keeps
+   * its id, also after its card moved. Anything else is new, with an id no
+   * other entry has. False when its drive doesn't say which card it is.
+   */
+  async #identify(found: WowInstallation): Promise<boolean> {
+    const cardId = await this.#cardIdAt(found.location);
+    if (cardId === "no_answer") return false;
+    if (cardId !== undefined) found.cardId = cardId;
+    const known = this.#entriesAt(found.location).find((entry) => this.#isOn(entry, cardId ?? null));
+    const ids = new Set([...this.store.installations, ...this.store.removedInstallations].map((entry) => entry.id));
+    found.id = known?.id ?? installationIdFor(found.location);
+    for (let n = 2; !known && ids.has(found.id); n++) found.id = installationIdFor(`${found.location}\n${n}`);
+    return true;
+  }
+
+  /**
+   * Tell each installation on a drive that never saw its card, and can be
+   * reached now, which one it is on: an entry from before card ids, also one
+   * no scan finds (added by hand, with only addon data in its folder).
+   */
+  async #learnCards(): Promise<void> {
+    const cards = new Map<string, string | null>();
+    for (const i of await this.reachable(this.store.installations.filter((i) => i.cardId === undefined && this.presence.driveOf(i.location)))) {
+      const cardId = await this.#cardIdAt(i.location);
+      if (cardId !== undefined && cardId !== "no_answer") cards.set(i.id, cardId);
+    }
+    if (cards.size) this.store.setInstallations(this.store.installations.map((i) => (cards.has(i.id) ? { ...i, cardId: cards.get(i.id) } : i)));
+  }
+
+  /**
+   * Detect into the list; `restore` says which removed installations found
+   * come back. Answers how many did, all it found, and the drives it left
+   * out because they didn't answer.
+   */
+  async #scan(
+    homeDir: string,
+    restore: (found: WowInstallation) => boolean = () => false,
+  ): Promise<{ restored: number; found: WowInstallation[]; silent: ReadonlySet<string | null> }> {
+    await this.#learnCards();
+    const drives = await this.presence.drives();
+    const silent = new Set<string | null>(drives.silent);
+    const removedBefore = new Set(this.store.removedInstallations.map((r) => r.id));
     const detector = new InstallationDetector({
       homeDir,
       customPaths: this.store.settings.customWowPaths,
       shortcutFolders: this.store.installWowFolders(),
-      removableMediaRoot: this.probe.removableMedia,
+      drives,
     });
-    const found = (await detector.detect()).map((f) => ({ ...f, id: this.#idAt(f.location) }));
+    const found: WowInstallation[] = [];
+    for (const installation of await detector.detect()) {
+      // A drive that stopped answering leaves what is stored as it was.
+      if (!(await this.#identify(installation))) {
+        silent.add(this.presence.driveOf(installation.location));
+        continue;
+      }
+      // Shortcuts of two cards that had the same path both name this folder: only its own card's start it.
+      if (this.presence.driveOf(installation.location)) {
+        installation.steamGames = installation.steamGames?.filter(({ appId }) => {
+          const card = this.store.installWowCard(appId)?.cardId;
+          return card === undefined || card === installation.cardId;
+        });
+      }
+      found.push(installation);
+    }
+    for (const drive of silent) {
+      if (drive === null) continue;
+      const earlier = this.#unread.get(drive);
+      // What the player removes after this scan stays removed when its drive answers.
+      this.#unread.set(drive, { homeDir, restore: (f) => (removedBefore.has(f.id) && restore(f)) || (earlier?.restore(f) ?? false) });
+    }
     const removed = this.store.removedInstallations;
     const removedIds = new Set(removed.map((r) => r.id));
-    const restored = new Set(found.filter((f) => removedIds.has(f.id) && restore(f.id)).map((f) => f.id));
+    const restored = new Set(found.filter((f) => removedIds.has(f.id) && restore(f)).map((f) => f.id));
     const kept = restorePreferences(found.filter((f) => !removedIds.has(f.id) || restored.has(f.id)), removed);
     // Keep installations through an unmounted drive, but never keep stale
     // shortcut links: one found takes the links found now, one reachable
-    // but not found loses its links, and an unavailable one keeps them, so
-    // its card's shortcut still reads "Insert card" (#431).
+    // but not found loses its links, and an unavailable one, or one on a
+    // drive left out, keeps them, so its card's shortcut still reads
+    // "Insert card" (#431).
     const foundIds = new Set(kept.map((f) => f.id));
-    const unavailable = new Set((await Promise.all(this.store.installations
+    const keepLinks = new Set((await Promise.all(this.store.installations
       .filter((i) => !foundIds.has(i.id))
-      .map(async (i) => (await this.availabilityOf(i)) === "available" ? null : i.id)))
+      .map(async (i) => (await this.availabilityOf(i)) === "available" && !silent.has(this.presence.driveOf(i.location)) ? null : i.id)))
       .filter((id) => id !== null));
     this.store.setInstallations(
-      mergeInstallations(this.store.installations.map((i) => unavailable.has(i.id) ? { ...i } : { ...i, steamGames: [] }), kept,
+      mergeInstallations(this.store.installations.map((i) => keepLinks.has(i.id) ? { ...i } : { ...i, steamGames: [] }), kept,
         (prior, current) => { prior.steamGames = current.steamGames ?? []; }),
-      restored.size ? removed.filter((r) => !restored.has(r.id)) : undefined,
+      // Read again: one may have been removed meanwhile. One from before card ids is now known by the card it was found on.
+      this.store.removedInstallations.filter((r) => !restored.has(r.id)).map((r) => {
+        const cardId = r.cardId === undefined ? found.find((f) => f.id === r.id)?.cardId : r.cardId;
+        return cardId !== undefined ? { ...r, cardId } : r;
+      }),
     );
     await this.#found();
-    return restored.size;
+    return { restored: restored.size, found, silent };
   }
 
   /** The list in wire form (installations.list), each with its availability as of now. */
@@ -337,15 +481,15 @@ export class InstallationService {
   /** The installations a folder would add, including saved restore choices, registering nothing. */
   async inspect(path: string): Promise<FoundInstallation[]> {
     const normalized = normalizePath(path);
-    if (!normalized.startsWith("/")) {
+    // A drive that doesn't answer isn't read: it would block.
+    if (!normalized.startsWith("/") || (await this.#cardIdAt(normalized)) === "no_answer") {
       return [];
     }
     const found: FoundInstallation[] = [];
     const removed = this.store.removedInstallations;
     for (const dir of await findFlavorDirs(normalized).catch(() => [] as string[])) {
       const installation = await createInstallationForFlavorDir(dir).catch(() => undefined);
-      if (installation) {
-        installation.id = this.#idAt(installation.location);
+      if (installation && (await this.#identify(installation))) {
         const saved = removed.find((entry) => entry.id === installation.id);
         found.push({
           gameType: getGameTypeForClientType(installation.clientType),
@@ -355,8 +499,9 @@ export class InstallationService {
     }
     // Custom layouts have no detectable flavor. Reuse the player's saved
     // game type only while the same folder still has WoW markers.
-    const custom = removed.find((entry) => entry.id === this.#idAt(normalized));
-    if (!found.length && custom && await classifyFlavorDir(normalized).catch(() => "invalid") !== "invalid") {
+    const here = customInstallation(normalized, WowClientType.None);
+    const custom = !found.length && (await this.#identify(here)) ? removed.find((entry) => entry.id === here.id) : undefined;
+    if (custom && await classifyFlavorDir(normalized).catch(() => "invalid") !== "invalid") {
       found.push({ gameType: getGameTypeForClientType(custom.clientType), displayName: custom.displayName });
     }
     return found;
@@ -377,6 +522,7 @@ export class InstallationService {
     if (!normalized.startsWith("/")) {
       throw new ValidationError("Enter the full folder path");
     }
+    if ((await this.#cardIdAt(normalized)) === "no_answer") throw noAnswerError();
     const flavorDirs = await findFlavorDirs(normalized);
 
     let created: WowInstallation[];
@@ -388,7 +534,7 @@ export class InstallationService {
         }
         const installation = await createInstallationForFlavorDir(dir);
         if (installation) {
-          installation.id = this.#idAt(installation.location);
+          if (!(await this.#identify(installation))) throw noAnswerError();
           installation.source = "manual";
           created.push(installation);
         }
@@ -401,19 +547,9 @@ export class InstallationService {
       if ((await classifyFlavorDir(normalized)) === "invalid") {
         throw noMarkersError(normalized);
       }
-      const label = normalized.replace(/\\/g, "/").split("/").pop() ?? normalized;
-      created = [
-        {
-          id: this.#idAt(normalized),
-          clientType: opts.clientType,
-          location: normalized,
-          label,
-          displayName: getClientTypeLabel(opts.clientType),
-          selected: false,
-          defaultAddonChannelType: 0,
-          source: "manual",
-        },
-      ];
+      const custom = customInstallation(normalized, opts.clientType);
+      if (!(await this.#identify(custom))) throw noAnswerError();
+      created = [custom];
     } else {
       throw new ValidationError(
         `${normalized} does not contain a WoW flavor directory (like _retail_); set the game type explicitly for custom layouts`,
@@ -430,7 +566,7 @@ export class InstallationService {
     if (name && named) {
       named.displayName = name;
     }
-    // Idempotent by location hash; a known installation keeps its display
+    // Idempotent by location and card; a known installation keeps its display
     // name unless this add names it. Adding a removed one brings it back.
     const removed = this.store.removedInstallations;
     const remaining = removed.filter((r) => !created.some((c) => c.id === r.id));

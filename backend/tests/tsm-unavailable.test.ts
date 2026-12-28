@@ -11,7 +11,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { availabilityProbe } from "../src/wow/installation/availability";
+import { Presence } from "../src/wow/cards/Presence";
 import { InstallationService } from "../src/wow/installation/InstallationService";
 import type { WowInstallation } from "../src/wow/models";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
@@ -78,8 +78,8 @@ test("the auction-data sync and auto-follow leave an unavailable installation al
     write(join(saved, "TradeSkillMaster_AppHelper.lua"), 'TradeSkillMaster_AppHelperDB = { region = "EU" }');
   }
   const away = installations[1]!;
-  const probe = availabilityProbe({ isDirectory: async (location) => location !== away.location });
-  const data = new TradeSkillMasterData(auth, provider, new InstallationService(store, async () => {}, () => {}, probe), dir, () => {});
+  const presence = new Presence({ homeDir: dir, isDirectory: async (location) => location !== away.location });
+  const data = new TradeSkillMasterData(auth, provider, new InstallationService(store, async () => {}, () => {}, presence), dir, () => {});
   try {
     writeFileSync(join(dir, "tsm-refresh-token"), "fixture");
     await auth.restore();
