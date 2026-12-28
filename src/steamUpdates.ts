@@ -36,8 +36,13 @@ export interface SteamUpdatesDeps {
 export interface SteamUpdates {
   get(): SteamUpdatesState;
   subscribe(listener: () => void): () => void;
-  /** The last known counts, no network (cheap; for when the page or tile appears). */
+  /**
+   * The last known counts, no network (cheap; for when the page or tile
+   * appears). An answer older than the one shown is dropped.
+   */
   loadSummary(): Promise<void>;
+  /** The engine's addons.changed: read the counts again, if they were ever asked for. */
+  addonsChanged(): void;
   /** Ask the providers for every installation; one check at a time. */
   checkNow(opts: { toast: boolean }): Promise<void>;
   /**
@@ -72,10 +77,18 @@ export function createSteamUpdates(deps: SteamUpdatesDeps): SteamUpdates {
   let inFlight: Promise<void> | null = null;
   let engineChecking = false;
   const patch = store.patch;
+  /** Counts reads are numbered as they are sent: the newest sent, and the one shown. */
+  let sent = 0;
+  let shown = 0;
 
   async function loadSummary(): Promise<void> {
+    const read = ++sent;
     try {
-      patch({ summary: (await rpc("addons.updateSummary", { refresh: false })).installations });
+      const { installations } = await rpc("addons.updateSummary", { refresh: false });
+      if (read > shown) {
+        shown = read;
+        patch({ summary: installations });
+      }
     } catch {
       // Keep what is shown.
     }
@@ -121,6 +134,9 @@ export function createSteamUpdates(deps: SteamUpdatesDeps): SteamUpdates {
     get: store.get,
     subscribe: store.subscribe,
     loadSummary,
+    addonsChanged() {
+      if (sent > 0) void loadSummary();
+    },
     checkNow,
     checkingChanged({ running, installationIds }) {
       engineChecking = running;
@@ -169,6 +185,8 @@ engine.events.on("addons.autoUpdated", ({ result }) => {
   }
   void steamUpdates.loadSummary();
 });
+// An addon updated, removed or ignored anywhere: the band and badge count it.
+engine.events.on("addons.changed", steamUpdates.addonsChanged);
 // A check any surface started, the QAM's included: the band and badge follow it (#399).
 engine.events.on("addons.checking", steamUpdates.checkingChanged);
 engine.events.on("engine_exited", steamUpdates.engineExited);

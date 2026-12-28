@@ -9,6 +9,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 ### Fixed
 
 - Checking for updates now marks addons their source has removed.
+- The update count on Steam's pages now follows every addon you update.
 - A release removed from CurseForge no longer keeps your other CurseForge addons from being recognized.
 - Checking for updates now finds updates for GitHub addons whose repository was renamed.
 - Checking for updates no longer gets stuck when WoWDeck stops partway through a check.
