@@ -128,6 +128,54 @@ class EngineReplyTests(unittest.TestCase):
         self.assertEqual(self.read_reply(b'{"id":1,"result":{"ok":true}}'), {"ok": True})
 
 
+class EngineExitTests(unittest.TestCase):
+    """The frontend hears once that the engine ended by itself, so it stops
+    showing a check the engine never finished (#519), and hears nothing when
+    main.py stops the engine."""
+
+    def run_engine(self, script: str, stop: bool) -> list[tuple[Any, ...]]:
+        emitted: list[tuple[Any, ...]] = []
+
+        async def emit(*args: Any) -> None:
+            emitted.append(args)
+
+        async def scenario() -> None:
+            with tempfile.TemporaryDirectory() as tmp:
+                engine = Path(tmp) / "engine"
+                engine.write_text("#!/bin/sh\n" + script, encoding="utf-8")
+                engine.chmod(0o755)
+                backend = main.BackendProcess(str(engine))
+                await backend.ensure_started()
+                reader = backend._reader_task
+                while not emitted:  # the engine's own event: it runs
+                    await asyncio.sleep(0.01)
+                if stop:
+                    backend.stop()
+                else:
+                    backend.proc.kill()
+                await asyncio.wait([reader], timeout=5)
+                self.assertTrue(reader.done())
+
+        with (
+            mock.patch.object(_decky, "emit", emit),
+            mock.patch.object(_decky, "DECKY_USER_HOME", "/nonexistent", create=True),
+            mock.patch.object(main.os, "makedirs"),
+        ):
+            asyncio.run(asyncio.wait_for(scenario(), 20))
+        return emitted
+
+    CHECKING = 'echo \'{"event":"addons.checking","params":{}}\'\nexec sleep 30\n'
+
+    def test_a_killed_engine_is_announced_once_after_its_events(self) -> None:
+        emitted = self.run_engine(self.CHECKING, stop=False)
+        self.assertEqual([args[0] for args in emitted], ["backend_event", "engine_exited"])
+        self.assertEqual(emitted[1], ("engine_exited",))
+
+    def test_stopping_the_engine_announces_nothing(self) -> None:
+        emitted = self.run_engine(self.CHECKING, stop=True)
+        self.assertEqual([args[0] for args in emitted], ["backend_event"])
+
+
 class DownloadRequestTests(unittest.IsolatedAsyncioTestCase):
     async def request(self, method: str, *, error: bool = False, end: str = "reply") -> Any:
         backend = main.BackendProcess("unused")

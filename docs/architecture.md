@@ -57,8 +57,11 @@ unchanged. `main.py` answers a few methods itself (`get_status`,
 `read_text_file`, `save_text_file`). The contract declares them in
 `BridgeMethodMap`, and the frontend calls them through the typed
 `bridge(method, ...args)`. Engine events reach the frontend as `backend_event`
-via `decky.emit`, declared in `BridgeEventMap`. `tools/test_main_bridge.py`
-fails when `main.py`'s methods or events stop matching the contract.
+via `decky.emit`, declared in `BridgeEventMap`. When the engine process ends
+by itself, `main.py` emits `engine_exited`, because the engine can no longer
+report the end of what it was running. Stores that wait for such an event end
+their state on it. The next request starts a new engine.
+`tools/test_main_bridge.py` fails when `main.py`'s methods or events stop matching the contract.
 
 `main.py` is the only writer of the engine's stdin. When stdin closes, the
 plugin process is gone, so the engine exits after giving requests in flight

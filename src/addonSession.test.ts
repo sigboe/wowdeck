@@ -817,6 +817,21 @@ describe("addon session: a check pass another surface started", () => {
     await settle();
     expect(log).toEqual([]);
   });
+
+  // #519: a dead engine never sends the pass's end.
+  test("stops showing when the engine exits, asking it nothing, and a later pass shows as usual", async () => {
+    const { session, log } = await harness({ "addons.list": { addons: [addon()] } });
+    session.checkingChanged({ running: true, installationIds: ["i1"] });
+    session.engineExited();
+    await settle();
+    expect(listRefreshing(session.get())).toBe(false);
+    expect(log).toEqual([]);
+
+    session.checkingChanged({ running: true, installationIds: ["i1"] });
+    expect(listRefreshing(session.get())).toBe(true);
+    session.checkingChanged({ running: false, installationIds: ["i1"] });
+    expect(session.get().checkingIds).toEqual([]);
+  });
 });
 
 describe("addon session: row actions by id", () => {

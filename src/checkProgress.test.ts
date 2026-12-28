@@ -69,4 +69,19 @@ describe("the check's progress line", () => {
     expect(progress.get().line).toBeNull();
     expect(clock.activeTimers()).toBe(0);
   });
+
+  // #519: a dead engine never sends the pass's end.
+  test("goes when the engine exits mid-check, and a later check shows as usual", () => {
+    const { clock, progress, advance } = harness();
+    progress.progressed(era("Curse", 5000));
+    progress.engineExited();
+    expect(progress.get().line).toBeNull();
+    expect(clock.activeTimers()).toBe(0);
+    advance(5000);
+    expect(progress.get().line).toBeNull();
+
+    progress.progressed(era(null, 0));
+    advance(2000);
+    expect(progress.get().line?.elapsed).toBe("0:02");
+  });
 });

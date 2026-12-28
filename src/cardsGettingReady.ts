@@ -37,6 +37,12 @@ export function createCardsGettingReady({ rpc, events }: CardsGettingReadyDeps) 
     read = "ready";
     set(next);
   });
+  // The setups ended with the engine; the next `load` asks the new one.
+  events.on("engine_exited", () => {
+    heard++;
+    read = "idle";
+    set([]);
+  });
 
   return {
     get: (): CardGettingReady[] => cards,

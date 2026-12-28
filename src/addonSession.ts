@@ -184,6 +184,12 @@ export interface AddonSession extends Pick<Store<AddonSessionState>, "get" | "su
    * its list again when it ends, so updates it found show here too.
    */
   checkingChanged(state: { running: boolean; installationIds: readonly string[] }): void;
+  /**
+   * The engine died: a check pass it ran never reports its end. The list
+   * isn't read again, since that alone would start a new engine; actions
+   * under way fail with their own requests.
+   */
+  engineExited(): void;
   setFilter(filter: string): void;
   setShowIgnored(showIgnored: boolean): void;
   /** Re-read the installations; the engine says which one is active. */
@@ -681,6 +687,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
         listChanged();
       }
     },
+    engineExited: () => store.patch({ checkingIds: [] }),
     refreshFromProviders: () => rescan(store.get().selectedId ?? "", true),
     async updateInstallation(installationId, changes) {
       const { installation } = await rpc("installations.update", {
