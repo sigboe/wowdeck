@@ -230,7 +230,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     network,
     () => curseForgeAuth.activeKey(),
     urls.curseForge,
-    (err) => curseForgeAuth.recordNormalOutcome(err),
+    (key, err) => curseForgeAuth.recordNormalOutcome(key, err),
   );
   registry.register(curseForgeProvider);
   registry.register(new GitHubProvider(network, githubToken));

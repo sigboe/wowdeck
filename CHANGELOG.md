@@ -13,6 +13,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - A release removed from CurseForge no longer keeps your other CurseForge addons from being recognized.
 - Checking for updates now finds updates for GitHub addons whose repository was renamed.
 - Checking for updates no longer gets stuck when WoWDeck stops partway through a check.
+- Your own CurseForge key now takes over when CurseForge rejects WoWDeck's built-in one.
 
 ## [1.7.0] - 2026-12-27
 
