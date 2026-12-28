@@ -121,9 +121,22 @@ const release = {
   assets: [{ id: 2, name: "Kept.zip", browser_download_url: "https://example.org/Kept.zip", content_type: "application/zip", size: 1 }],
 };
 
-/** Each source holding `kept` and not `gone`; `down` makes the request that asks for them fail. */
-const sources: { make: () => AddonProvider; kept: string; gone: string; have: () => void; down: () => void }[] = [
+/**
+ * Each source holding `kept` and not `gone`; `down` makes the request that
+ * asks for them fail. `name`: as the player reads it. `noneKnown`: its
+ * answer to a request that names only `gone`, where that differs.
+ */
+const sources: {
+  name: string;
+  make: () => AddonProvider;
+  kept: string;
+  gone: string;
+  have: () => void;
+  down: () => void;
+  noneKnown?: () => void;
+}[] = [
   {
+    name: "GitHub",
     make: () => new GitHubProvider(new LocalNetwork()),
     kept: "dev/Kept",
     gone: "dev/Gone",
@@ -136,6 +149,7 @@ const sources: { make: () => AddonProvider; kept: string; gone: string; have: ()
     },
   },
   {
+    name: "CurseForge",
     make: () => new CurseForgeProvider(new LocalNetwork(), () => "key"),
     kept: "5",
     gone: "6",
@@ -153,8 +167,13 @@ const sources: { make: () => AddonProvider; kept: string; gone: string; have: ()
     down: () => {
       answers["/v1/mods"] = answers["/v1/mods/6"] = { status: 500 };
     },
+    // Seen on kaptan, 2026-12-28: 404 for the whole batch, not an empty list.
+    noneKnown: () => {
+      answers["/v1/mods"] = { status: 404 };
+    },
   },
   {
+    name: "WoWInterface",
     make: () => new WowInterfaceProvider(new LocalNetwork()),
     kept: "5",
     gone: "6",
@@ -168,6 +187,7 @@ const sources: { make: () => AddonProvider; kept: string; gone: string; have: ()
     },
   },
   {
+    name: "TukUI",
     make: () => new TukUiAddonProvider(new LocalNetwork()),
     kept: "5",
     gone: "6",
@@ -181,6 +201,7 @@ const sources: { make: () => AddonProvider; kept: string; gone: string; have: ()
     },
   },
   {
+    name: "WowUp Hub",
     make: () => new WowUpHubProvider(HUB, HUB, new LocalNetwork()),
     kept: "5",
     gone: "6",
@@ -198,7 +219,7 @@ const sources: { make: () => AddonProvider; kept: string; gone: string; have: ()
   },
 ];
 
-describe.each(sources.map((s) => [s.make().name, s] as const))("%s", (_name, source) => {
+describe.each(sources.map((s) => [s.name, s] as const))("%s", (_name, source) => {
   test("a check flags the addon the source no longer has, and only that one", async () => {
     source.have();
     const { check, warning } = stack(source.make(), [source.kept, source.gone]);
@@ -208,6 +229,15 @@ describe.each(sources.map((s) => [s.make().name, s] as const))("%s", (_name, sou
     // The source answered: nothing for the "Couldn't check" toast.
     expect(answer.failures).toEqual([]);
     expect(answer.failed).toBe(0);
+  });
+
+  test("a check flags an installation's only addon from the source when it is gone", async () => {
+    source.have();
+    source.noneKnown?.();
+    const { check, warning } = stack(source.make(), [source.gone]);
+    const answer = await check();
+    expect(warning(source.gone)).toBe(WARNING_NOT_ON_PROVIDER);
+    expect(answer.failures).toEqual([]);
   });
 
   test("a check the source can't answer leaves every warning as it was, and is a failure", async () => {
@@ -233,6 +263,7 @@ describe.each(sources.map((s) => [s.make().name, s] as const))("%s", (_name, sou
     const { service, warning, flag } = stack(source.make(), [source.kept, source.gone]);
     const gone = await service.updateAddon(`record ${source.gone}`);
     expect(gone.operation.status).toBe("failed");
+    expect(gone.operation.error).toBe(`addon no longer available on ${source.name}`);
     expect(warning(source.gone)).toBe(WARNING_NOT_ON_PROVIDER);
 
     flag(source.kept);

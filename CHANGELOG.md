@@ -9,6 +9,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 ### Fixed
 
 - Checking for updates now marks addons their source has removed.
+- A release removed from CurseForge no longer keeps your other CurseForge addons from being recognized.
 
 ## [1.7.0] - 2026-12-27
 

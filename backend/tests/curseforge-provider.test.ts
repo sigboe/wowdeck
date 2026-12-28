@@ -699,6 +699,14 @@ describe("CurseForge provider", () => {
       expect(lang?.candidates?.[0]?.installedFile).toBeUndefined();
     });
 
+    test("a record's stored release CurseForge has removed doesn't cost the other matches", async () => {
+      const { provider, posts } = recordedCurseForge();
+      const matches = await provider.scan(forever, shippedRelease(10547324), [{ ...ukrainian, installedExternalReleaseId: "1" }]);
+
+      expect(posts.at(-1)).toMatchObject({ url: "https://api.curseforge.com/v1/mods/files", body: { fileIds: [1] } });
+      expect(matches.get("LoreForever_Lang_ukUA")).toMatchObject({ addon: { externalId: "1736067" }, installedFile: { externalId: "10547324" } });
+    });
+
     test("a project the answer lists needs no release fetched", async () => {
       const { provider, posts } = recordedCurseForge();
       const matches = await provider.scan(forever, [shippedFolder(10585649, "LoreForever_Lang_ukUA")], [ukrainian]);

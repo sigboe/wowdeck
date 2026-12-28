@@ -65,10 +65,8 @@ import type {
   CfFile,
   CfFingerprintMatch,
   CfFingerprintMatchesResponse,
-  CfGetFilesByIdResponse,
   CfGetFilesResponse,
   CfGetModResponse,
-  CfGetModsResponse,
   CfPagination,
   CfSearchModsResponse,
 } from "./curseforge-models";
@@ -710,18 +708,34 @@ export class CurseForgeProvider extends AddonProvider {
     return { exactMatches: data.exactMatches ?? [], partialMatches: data.partialMatches ?? [] };
   }
 
-  /** The mods with these ids (`POST /v1/mods`), every latest file kept. */
-  private async modsById(ids: string[]): Promise<CfAddon[]> {
-    const response = await this.network.postJson<CfGetModsResponse>(`${this.baseUrl}/mods`, {
-      headers: this.requireHeaders(),
-      trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
-      body: { modIds: ids.map((id) => parseInt(id, 10)) },
-    });
+  /**
+   * What CurseForge has of the ids in `body`. It leaves out the ids it
+   * doesn't know, and answers 404 when it knows none of them.
+   */
+  private async batchById<T>(path: string, body: Record<string, number[]>): Promise<T[]> {
+    let response: { data?: T[] };
+    try {
+      response = await this.network.postJson<{ data?: T[] }>(`${this.baseUrl}${path}`, {
+        headers: this.requireHeaders(),
+        trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
+        body,
+      });
+    } catch (err) {
+      if (err instanceof NetworkError && err.status === 404) {
+        return [];
+      }
+      throw err;
+    }
     if (!Array.isArray(response?.data)) {
       // Not an answer: read as an empty list, it would say every addon is gone.
-      throw new ProviderError(PROVIDER_ID.Curse, "CurseForge's answer has no addon list");
+      throw new ProviderError(PROVIDER_ID.Curse, "CurseForge's answer has no list");
     }
     return response.data;
+  }
+
+  /** The mods with these ids (`POST /v1/mods`), every latest file kept. */
+  private modsById(ids: string[]): Promise<CfAddon[]> {
+    return this.batchById<CfAddon>("/mods", { modIds: ids.map((id) => parseInt(id, 10)) });
   }
 
   /** The files with these ids (`POST /v1/mods/files`); nothing to ask, no request. */
@@ -730,14 +744,8 @@ export class CurseForgeProvider extends AddonProvider {
     if (!ids.length) {
       return [];
     }
-    const response = await this.withAuthReporting(() =>
-      this.network.postJson<CfGetFilesByIdResponse>(`${this.baseUrl}/mods/files`, {
-        headers: this.requireHeaders(),
-        trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
-        body: { fileIds: ids },
-      }),
-    );
-    return (response?.data ?? []).filter((f) => f.modId !== undefined);
+    const files = await this.withAuthReporting(() => this.batchById<CfFile>("/mods/files", { fileIds: ids }));
+    return files.filter((f) => f.modId !== undefined);
   }
 
   override tocId(toc: Toc): string | undefined {

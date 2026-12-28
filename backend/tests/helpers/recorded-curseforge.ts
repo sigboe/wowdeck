@@ -15,7 +15,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CurseForgeProvider } from "../../src/wow/providers/curseforge/CurseForgeProvider";
 import type { CfAddon, CfFile, CfFingerprintMatch } from "../../src/wow/providers/curseforge/curseforge-models";
-import type { NetworkClient } from "../../src/wow/net/network";
+import { NetworkError, type NetworkClient } from "../../src/wow/net/network";
 import type { AddonFolder, WowInstallation } from "../../src/wow/models";
 import type { ScanMatch, ScanRecord } from "../../src/wow/providers/addon-provider";
 
@@ -101,6 +101,9 @@ export function recordedCurseForge(over: { fingerprints?: FingerprintAnswer } = 
     postJson: <T>(url: string | URL, opts?: { body?: Record<string, number[]> }): Promise<T> => {
       const body = opts?.body ?? {};
       posts.push({ url: String(url), body });
+      // As CurseForge answers: 404 when it knows none of the ids asked for.
+      const batch = (known: unknown[]) =>
+        known.length ? Promise.resolve({ data: known } as T) : Promise.reject(new NetworkError("HTTP 404", 404, String(url)));
       const asked = (key: string) => [...(body[key] ?? [])].sort((a, b) => a - b);
       if (String(url).endsWith("/fingerprints/1")) {
         if (over.fingerprints) {
@@ -111,10 +114,10 @@ export function recordedCurseForge(over: { fingerprints?: FingerprintAnswer } = 
         return recorded ? Promise.resolve(recorded.response as T) : Promise.reject(new Error(`no recorded answer for ${JSON.stringify(body)}`));
       }
       if (String(url).endsWith("/mods")) {
-        return Promise.resolve({ data: mods.filter((m) => asked("modIds").includes(m.id)) } as T);
+        return batch(mods.filter((m) => asked("modIds").includes(m.id)));
       }
       if (String(url).endsWith("/mods/files")) {
-        return Promise.resolve({ data: files.filter((f) => asked("fileIds").includes(f.id)) } as T);
+        return batch(files.filter((f) => asked("fileIds").includes(f.id)));
       }
       return Promise.reject(new Error(`unexpected POST ${url}`));
     },
