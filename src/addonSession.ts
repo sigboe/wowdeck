@@ -390,10 +390,23 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
     }
   };
 
+  /**
+   * Counts what makes an installation list on its way out of date: an
+   * `installations.changed` event and a switch. Its reader asks again rather
+   * than drop it: the event's list comes from a read of its own, which can
+   * be older than the change this read is for, and a switch brings no list.
+   */
+  let listOutdated = 0;
+
   const reloadInstallations = async () => {
     void reloadRecovery();
     try {
-      const { installations } = await rpc("installations.list");
+      let asked: number;
+      let installations: Installation[];
+      do {
+        asked = listOutdated;
+        ({ installations } = await rpc("installations.list"));
+      } while (asked !== listOutdated);
       // The engine is the single source of truth for the active
       // installation; never derived from list order.
       const selectedId = installations.find((i) => i.selected)?.id ?? null;
@@ -648,6 +661,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
     reloadInstallations,
     reloadAddons,
     installationsChanged(installations) {
+      listOutdated++;
       const before = store.get();
       const selectedId = installations.find((i) => i.selected)?.id ?? before.selectedId;
       store.patch({ installations, installationsRead: true, selectedId });
@@ -819,6 +833,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       try {
         // The engine's selection first, so the two never disagree.
         const { installation } = await rpc("installations.select", { installationId: id });
+        listOutdated++;
         // Its availability as of now, so the list read below knows whether its folder is there.
         store.patch({
           selectedId: id,
