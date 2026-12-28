@@ -33,6 +33,12 @@ export function traceRequests<T>(onAttempt: (attempt: RequestAttempt) => void, w
   return tracer.run(onAttempt, work);
 }
 
+/** Run `work`, handing each attempt made inside it to the surrounding trace, if any, as `change` returns it. */
+export function withAttempts<T>(change: (attempt: RequestAttempt) => RequestAttempt, work: () => Promise<T>): Promise<T> {
+  const onAttempt = tracer.getStore();
+  return onAttempt ? tracer.run((attempt) => onAttempt(change(attempt)), work) : work();
+}
+
 /** NetworkClient's side: report an attempt to the trace this request runs in, if any. */
 export function reportAttempt(attempt: RequestAttempt): void {
   tracer.getStore()?.(attempt);

@@ -43,6 +43,7 @@ import { readZipEntries } from "../archives/ZipFile";
 import { consumeZipEntry } from "../archives/ZipEntryStream";
 import { isSafeArchiveEntryPath } from "../fs/safe-fs";
 import type { EventMap } from "../../api/contracts";
+import { askGitHub, type GitHubToken } from "../net/github";
 import type { DownloadOptions, NetworkClient } from "../net/network";
 import type { PluginUpdateCheck, StagingAnswer } from "../notifications/PluginUpdateCheck";
 import type { PrBuildList, PublishedPrBuild } from "./PrBuildList";
@@ -99,7 +100,7 @@ export class UpdateStager {
      * fresh check. Never spends the toast.
      */
     private check: Pick<PluginUpdateCheck, "forStaging" | "recordStagedVersion">,
-    private tokenProvider: () => string | undefined = () => undefined,
+    private token: GitHubToken = () => undefined,
     private tempDir: string = tmpdir(),
     /** system.downloadProgress: the download's bytes, in order. */
     private progress: (event: DownloadProgress) => void = () => {},
@@ -109,7 +110,6 @@ export class UpdateStager {
 
   /** The staging operation, including metadata lookup and verification. */
   #inFlight: AbortController | null = null;
-  #received = 0;
 
   /**
    * Cancel the download in flight (system.cancelDownload): its stage
@@ -128,7 +128,6 @@ export class UpdateStager {
       return outcome("download_in_progress", "An update is already being prepared");
     }
     this.#inFlight = new AbortController();
-    this.#received = 0;
     try {
       return await run();
     } finally {
@@ -173,7 +172,6 @@ export class UpdateStager {
         return;
       }
       sent = received;
-      this.#received = received;
       this.progress({ version, received, total });
     };
     // The start goes out once the total is known: at once from the list,
@@ -224,37 +222,22 @@ export class UpdateStager {
     const zipPath = join(this.tempDir, stagedFileName(version));
     this.#sweepStale(zipPath);
     try {
-      const token = this.tokenProvider()?.trim();
-      // Token first, one unauthenticated retry — the check's own
-      // never-worse rule (the token may be expired, or lack the repo).
-      // The API asset URL needs the octet-stream Accept to answer with
-      // the file; both headers stay on its own host, so GitHub's
-      // redirect to its storage host never carries the token.
-      const accept = { Accept: "application/octet-stream" };
-      const headers: Record<string, string>[] = token
-        ? [{ ...accept, Authorization: `Bearer ${token}` }, accept]
-        : [accept];
-      const trustedHostsForHeaders = [new URL(downloadUrl).hostname];
-      let failure: unknown;
-      let downloaded = false;
-      for (const header of headers) {
-        try {
-          await this.#download(downloadUrl, zipPath, version, { headers: header, trustedHostsForHeaders });
-          downloaded = true;
-          break;
-        } catch (err) {
-          failure = err;
-          if (this.#inFlight?.signal.aborted || this.#received > 0) {
-            break;
-          }
-        }
+      // The API asset URL needs the octet-stream Accept to answer with the
+      // file. GitHub's redirect to its storage host carries neither header.
+      let failure: unknown = null;
+      try {
+        await askGitHub(downloadUrl, this.token, { Accept: "application/octet-stream" }, (request) =>
+          this.#download(downloadUrl, zipPath, version, request),
+        );
+      } catch (err) {
+        failure = err;
       }
       if (this.#cancelled()) {
         rmSync(zipPath, { force: true });
         console.error({ operation: "self-update", version, outcome: "cancelled" });
         return CANCELLED;
       }
-      if (!downloaded) {
+      if (failure !== null) {
         rmSync(zipPath, { force: true });
         console.error(
           `[self-update] download failed: ${failure instanceof Error ? failure.message : String(failure)}`,

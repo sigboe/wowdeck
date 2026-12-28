@@ -14,6 +14,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - Checking for updates now finds updates for GitHub addons whose repository was renamed.
 - Checking for updates no longer gets stuck when WoWDeck stops partway through a check.
 - Your own CurseForge key now takes over when CurseForge rejects WoWDeck's built-in one.
+- GitHub addons keep working when your saved GitHub token has expired.
 
 ## [1.7.0] - 2026-12-27
 

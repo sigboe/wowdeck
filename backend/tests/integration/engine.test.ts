@@ -735,7 +735,7 @@ describe("system.updateCheck (the plugin's own update notice)", () => {
     return { call, stderr };
   }
 
-  test("a token saved through settings.set is used: Bearer on the wire, current, at most once a day", async () => {
+  test("with a token saved: current, at most once a day, and the token never leaves GitHub's hosts", async () => {
     releasesLatest = { body: { tag_name: `v${version}`, html_url: releaseUrl } };
     const proc = spawnEngine(join(ROOT, "data-token"));
     const { call } = link(proc);
@@ -756,7 +756,8 @@ describe("system.updateCheck (the plugin's own update notice)", () => {
         toastPending: false,
       });
       expect(releasesSeenAuth.length).toBe(baseline + 1);
-      expect(releasesSeenAuth[releasesSeenAuth.length - 1]).toBe("Bearer github_pat_integration");
+      // This mock is not GitHub (engine-assembly.test.ts shows the token on GitHub's own URL).
+      expect(releasesSeenAuth[releasesSeenAuth.length - 1]).toBeNull();
 
       // Inside the interval: the stored answer, and no second request.
       const again = await call(3, "system.updateCheck");
