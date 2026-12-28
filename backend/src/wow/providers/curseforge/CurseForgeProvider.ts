@@ -531,11 +531,19 @@ export class CurseForgeProvider extends AddonProvider {
 
   override async getById(addonId: string, installation: WowInstallation): Promise<AddonSearchResult | undefined> {
     return this.withAuthReporting(async () => {
-      const response = await this.network.getJson<CfGetModResponse>(`${this.baseUrl}/mods/${addonId}`, {
-        headers: this.requireHeaders(),
-        trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
-      });
-      const addon = response?.data;
+      let addon: CfAddon | undefined;
+      try {
+        const response = await this.network.getJson<CfGetModResponse>(`${this.baseUrl}/mods/${addonId}`, {
+          headers: this.requireHeaders(),
+          trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
+        });
+        addon = response?.data;
+      } catch (err) {
+        if (!(err instanceof NetworkError && err.status === 404)) {
+          throw err;
+        }
+        // No such project: the key worked, and getAll's batch leaves it out.
+      }
       if (!addon) {
         return undefined;
       }
@@ -547,33 +555,30 @@ export class CurseForgeProvider extends AddonProvider {
     });
   }
 
-  override async getAll(_installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
+  override async getAll(installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
     if (!addonIds.length) {
-      return { searchResults: [], errors: [] };
+      return { searchResults: [], gone: [] };
     }
-    return this.withAuthReporting(() => this.getAllInner(_installation, addonIds));
+    return this.withAuthReporting(() => this.getAllInner(installation, addonIds));
   }
 
-  private async getAllInner(_installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
-    const response = { data: await this.modsById(addonIds) };
+  private async getAllInner(installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
+    const listed = new Map((await this.modsById(addonIds)).map((mod) => [String(mod.id), mod]));
     const searchResults: AddonSearchResult[] = [];
-    const errors: Error[] = [];
-    for (const addon of response?.data ?? []) {
-      const installation = _installation;
-      const files = this.getLatestFiles(addon, installation.clientType);
-      if (files.length) {
-        const sr = this.toSearchResult(addon, files);
-        if (sr) {
-          searchResults.push(sr);
-        }
-      }
-    }
+    const gone: string[] = [];
     for (const id of addonIds) {
-      if (!(response?.data ?? []).some((a) => String(a.id) === id)) {
-        errors.push(new ProviderError(PROVIDER_ID.Curse, "This addon is no longer available from its source", "source_removed"));
+      const mod = listed.get(id);
+      const files = mod ? this.getLatestFiles(mod, installation.clientType) : [];
+      if (!mod || !files.length) {
+        gone.push(id);
+        continue;
+      }
+      const result = this.toSearchResult(mod, files);
+      if (result) {
+        searchResults.push(result);
       }
     }
-    return { searchResults, errors };
+    return { searchResults, gone };
   }
 
   override readonly scanFingerprint = "curseforge";
@@ -712,7 +717,11 @@ export class CurseForgeProvider extends AddonProvider {
       trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
       body: { modIds: ids.map((id) => parseInt(id, 10)) },
     });
-    return response?.data ?? [];
+    if (!Array.isArray(response?.data)) {
+      // Not an answer: read as an empty list, it would say every addon is gone.
+      throw new ProviderError(PROVIDER_ID.Curse, "CurseForge's answer has no addon list");
+    }
+    return response.data;
   }
 
   /** The files with these ids (`POST /v1/mods/files`); nothing to ask, no request. */

@@ -27,7 +27,6 @@ import { AddonChannelType } from "../../types";
 import type { NetworkClient } from "../../net/network";
 import { NetworkError } from "../../net/network";
 import { AddonProvider, type GetAllResult, type ScanMatch } from "../addon-provider";
-import { ProviderError } from "../../errors";
 import { parseUrlAllowingMissingScheme } from "../url-parsing";
 import type { WowiFileDetailsV3, WowiFileDetailsV4 } from "./wowinterface-models";
 import { PROVIDER_ID } from "../../../api/providers";
@@ -120,10 +119,7 @@ export class WowInterfaceProvider extends AddonProvider {
     const detailsList = await this.fetchDetails(validIds);
     const searchResults = detailsList.map((d) => this.toSearchResult(d));
     const foundIds = new Set(detailsList.map((d) => String(d.id)));
-    const errors: Error[] = addonIds
-      .filter((id) => !foundIds.has(id))
-      .map(() => new ProviderError(PROVIDER_ID.WowInterface, "This addon is no longer available from its source", "source_removed"));
-    return { searchResults, errors };
+    return { searchResults, gone: addonIds.filter((id) => !foundIds.has(id)) };
   }
 
   override tocId(toc: Toc): string | undefined {

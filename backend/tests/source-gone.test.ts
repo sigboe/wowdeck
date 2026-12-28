@@ -1,0 +1,267 @@
+/**
+ * What an update check and Update make of each source's own answer, over
+ * the real providers and a local server: an addon the source no longer has
+ * is flagged "not on" it and isn't a failed check; one the source couldn't
+ * answer for keeps the warning it had. Fakes can't show this: the sources
+ * used to report a gone addon as an error, and the check read any error as
+ * the source having trouble.
+ */
+
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AddonUpdates } from "../src/wow/addons/AddonUpdates";
+import type { AddonRecord } from "../src/wow/addons/AddonRecords";
+import { WARNING_NOT_ON_PROVIDER } from "../src/wow/addons/wire";
+import { DownloadService } from "../src/wow/downloads/DownloadService";
+import type { WowAddon, WowInstallation } from "../src/wow/models";
+import { NetworkClient, type RequestOptions } from "../src/wow/net/network";
+import type { AddonProvider } from "../src/wow/providers/addon-provider";
+import { CurseForgeProvider } from "../src/wow/providers/curseforge/CurseForgeProvider";
+import { GitHubProvider } from "../src/wow/providers/github/GitHubProvider";
+import { ProviderRegistry } from "../src/wow/providers/provider-registry";
+import { TukUiAddonProvider } from "../src/wow/providers/tukui/TukUiAddonProvider";
+import { WowInterfaceProvider } from "../src/wow/providers/wowinterface/WowInterfaceProvider";
+import { WowUpHubProvider } from "../src/wow/providers/wowup-hub/WowUpHubProvider";
+import { createStateStore } from "../src/wow/storage/StateStore";
+import { TradeSkillMasterAuth, TradeSkillMasterProvider } from "../src/wow/tsm/TradeSkillMasterAuth";
+import { WowClientType } from "../src/wow/types";
+import { addonService } from "./helpers/addon-service";
+
+/** Path (without its query) → status and body; anything else is 404, as the sources answer for what they don't have. */
+let answers: Record<string, { status?: number; body?: unknown }>;
+let server: ReturnType<typeof Bun.serve>;
+const roots: string[] = [];
+let quiet: ReturnType<typeof spyOn>;
+
+beforeEach(() => {
+  answers = {};
+  server = Bun.serve({
+    port: 0,
+    fetch: (req) => {
+      const answer = answers[new URL(req.url).pathname] ?? { status: 404 };
+      return Response.json(answer.body ?? {}, { status: answer.status ?? 200 });
+    },
+  });
+  quiet = spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  quiet.mockRestore();
+  server.stop(true);
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+/** The real client, every host answered by the local server, without retries. */
+class LocalNetwork extends NetworkClient {
+  #local(url: string): string {
+    const { pathname, search } = new URL(url);
+    return `http://127.0.0.1:${server.port}${pathname}${search}`;
+  }
+  override getJson<T>(url: string, options: RequestOptions = {}): Promise<T> {
+    return super.getJson<T>(this.#local(url), { ...options, retries: 0 });
+  }
+  override postJson<T>(url: string, options: RequestOptions = {}): Promise<T> {
+    return super.postJson<T>(this.#local(url), { ...options, retries: 0 });
+  }
+}
+
+/** Retail with one addon per id from `provider`, all at 1.0. */
+function stack(provider: AddonProvider, ids: string[]) {
+  const root = mkdtempSync(join(tmpdir(), "wowdeck-source-gone-"));
+  roots.push(root);
+  const location = join(root, "_retail_");
+  mkdirSync(join(location, "Interface", "AddOns"), { recursive: true });
+  const retail: WowInstallation = {
+    id: "retail",
+    clientType: WowClientType.Retail,
+    location,
+    label: "_retail_",
+    displayName: "Retail",
+    selected: false,
+    defaultAddonChannelType: 0,
+    source: "detected",
+  };
+  const store = createStateStore(join(root, "data"));
+  store.setInstallations([retail]);
+  for (const id of ids) {
+    store.addons.create({
+      id: `record ${id}`,
+      name: id,
+      installationId: "retail",
+      providerName: provider.name,
+      externalId: id,
+      installedVersion: "1.0",
+    } as WowAddon as AddonRecord);
+  }
+  const registry = new ProviderRegistry();
+  registry.register(provider);
+  provider.enabled = true;
+  const service = addonService(store, registry, new DownloadService(new NetworkClient(), join(root, "dl")), {
+    addonsChanged: () => {},
+    operationResult: () => {},
+  });
+  service.scanInstallation = async () => [];
+  const updates = new AddonUpdates(service, registry, store, {});
+  updates.companion.regenerate = async () => {};
+  const warning = (id: string) => store.addons.get(`record ${id}`)!.warningType;
+  const flag = (id: string) => store.addons.patch(`record ${id}`, { warningType: WARNING_NOT_ON_PROVIDER });
+  return { service, check: () => updates.refresh(retail), warning, flag };
+}
+
+const HUB = "https://hub.example";
+const release = {
+  id: 1,
+  tag_name: "1.0",
+  name: "1.0",
+  draft: false,
+  prerelease: false,
+  published_at: "2026-06-01T00:00:00Z",
+  assets: [{ id: 2, name: "Kept.zip", browser_download_url: "https://example.org/Kept.zip", content_type: "application/zip", size: 1 }],
+};
+
+/** Each source holding `kept` and not `gone`; `down` makes the request that asks for them fail. */
+const sources: { make: () => AddonProvider; kept: string; gone: string; have: () => void; down: () => void }[] = [
+  {
+    make: () => new GitHubProvider(new LocalNetwork()),
+    kept: "dev/Kept",
+    gone: "dev/Gone",
+    have: () => {
+      answers["/repos/dev/Kept"] = { body: { id: 1, name: "Kept", full_name: "dev/Kept", owner: { login: "dev" }, html_url: "https://github.com/dev/Kept" } };
+      answers["/repos/dev/Kept/releases"] = { body: [release] };
+    },
+    down: () => {
+      answers["/repos/dev/Kept"] = answers["/repos/dev/Gone"] = { status: 500 };
+    },
+  },
+  {
+    make: () => new CurseForgeProvider(new LocalNetwork(), () => "key"),
+    kept: "5",
+    gone: "6",
+    have: () => {
+      const file = {
+        id: 50, modId: 5, displayName: "1.0", fileName: "Kept-1.0.zip", releaseType: 1, fileDate: "2026-06-01T00:00:00Z",
+        downloadUrl: "https://example.org/Kept.zip", gameVersions: ["11.0.2"], dependencies: [], modules: [{ name: "Kept", fingerprint: 1 }],
+        sortableGameVersions: [{ gameVersionTypeId: 517, gameVersion: "11.0.2", gameVersionName: "11.0.2" }],
+      };
+      const mod = { id: 5, name: "Kept", authors: [], latestFiles: [file], links: {}, screenshots: [] };
+      answers["/v1/mods"] = { body: { data: [mod] } };
+      answers["/v1/mods/5"] = { body: { data: mod } };
+      answers["/v1/mods/5/files"] = { body: { data: [file] } };
+    },
+    down: () => {
+      answers["/v1/mods"] = answers["/v1/mods/6"] = { status: 500 };
+    },
+  },
+  {
+    make: () => new WowInterfaceProvider(new LocalNetwork()),
+    kept: "5",
+    gone: "6",
+    have: () => {
+      const details = { id: 5, title: "Kept", version: "1.0", author: "Dev", checksum: "c", downloadUri: "https://example.org/Kept.zip", lastUpdate: 1780272000000 };
+      answers["/v4/game/WOW/filedetails/5,6.json"] = { body: [details] };
+      answers["/v4/game/WOW/filedetails/5.json"] = { body: [details] };
+    },
+    down: () => {
+      for (const v of ["v3", "v4"]) for (const ids of ["5,6", "6"]) answers[`/${v}/game/WOW/filedetails/${ids}.json`] = { status: 500 };
+    },
+  },
+  {
+    make: () => new TukUiAddonProvider(new LocalNetwork()),
+    kept: "5",
+    gone: "6",
+    have: () => {
+      answers["/v1/addons"] = {
+        body: [{ id: 5, name: "Kept", author: "Dev", version: "1.0", url: "https://example.org/Kept.zip", web_url: "", screenshot_url: "", small_desc: "", last_update: "2026-06-01", directories: ["Kept"], patch: ["11.0.2"] }],
+      };
+    },
+    down: () => {
+      answers["/v1/addons"] = { status: 500 };
+    },
+  },
+  {
+    make: () => new WowUpHubProvider(HUB, HUB, new LocalNetwork()),
+    kept: "5",
+    gone: "6",
+    have: () => {
+      const addon = {
+        id: 5, repository_name: "Kept", owner_name: "Dev", total_download_count: 1,
+        releases: [{ id: 50, tag_name: "1.0", download_url: "https://example.org/Kept.zip", published_at: "2026-06-01T00:00:00Z", prerelease: false, game_versions: [{ game_type: "retail", interface: "110002", version: "1.0" }] }],
+      };
+      answers["/addons/batch/retail"] = { body: { addons: [addon] } };
+      answers["/addons/5"] = { body: { addon } };
+    },
+    down: () => {
+      answers["/addons/batch/retail"] = answers["/addons/6"] = { status: 500 };
+    },
+  },
+];
+
+describe.each(sources.map((s) => [s.make().name, s] as const))("%s", (_name, source) => {
+  test("a check flags the addon the source no longer has, and only that one", async () => {
+    source.have();
+    const { check, warning } = stack(source.make(), [source.kept, source.gone]);
+    const answer = await check();
+    expect(warning(source.gone)).toBe(WARNING_NOT_ON_PROVIDER);
+    expect(warning(source.kept)).toBeUndefined();
+    // The source answered: nothing for the "Couldn't check" toast.
+    expect(answer.failures).toEqual([]);
+    expect(answer.failed).toBe(0);
+  });
+
+  test("a check the source can't answer leaves every warning as it was, and is a failure", async () => {
+    source.down();
+    const { check, warning, flag } = stack(source.make(), [source.kept, source.gone]);
+    flag(source.kept);
+    const answer = await check();
+    expect(warning(source.gone)).toBeUndefined();
+    expect(warning(source.kept)).toBe(WARNING_NOT_ON_PROVIDER);
+    expect(answer.failures).toMatchObject([{ addons: 2, reason: "server" }]);
+  });
+
+  test("a check clears the warning of an addon that is back", async () => {
+    source.have();
+    const { check, warning, flag } = stack(source.make(), [source.kept, source.gone]);
+    flag(source.kept);
+    await check();
+    expect(warning(source.kept)).toBeUndefined();
+  });
+
+  test("Update reads the source the way the check does", async () => {
+    source.have();
+    const { service, warning, flag } = stack(source.make(), [source.kept, source.gone]);
+    const gone = await service.updateAddon(`record ${source.gone}`);
+    expect(gone.operation.status).toBe("failed");
+    expect(warning(source.gone)).toBe(WARNING_NOT_ON_PROVIDER);
+
+    flag(source.kept);
+    const back = await service.updateAddon(`record ${source.kept}`);
+    expect(back.operation.status).toBe("current");
+    expect(warning(source.kept)).toBeUndefined();
+  });
+
+  test("an Update the source can't answer flags nothing", async () => {
+    source.down();
+    const { service, warning } = stack(source.make(), [source.gone]);
+    const { operation } = await service.updateAddon(`record ${source.gone}`);
+    expect(operation.status).toBe("failed");
+    expect(warning(source.gone)).toBeUndefined();
+  });
+});
+
+describe("TradeSkillMaster", () => {
+  test("a list that hasn't arrived flags nothing, in a check or an Update, and is a failure", async () => {
+    // Signed in, with no socket to bring the list.
+    const auth = new TradeSkillMasterAuth("/unused", new ProviderRegistry());
+    Object.defineProperty(auth, "signedIn", { value: true });
+    const { service, check, warning } = stack(new TradeSkillMasterProvider(auth), ["TradeSkillMaster", "TradeSkillMaster_AppHelper"]);
+    const answer = await check();
+    expect(warning("TradeSkillMaster")).toBeUndefined();
+    expect(answer.failures).toEqual([{ installationId: "retail", providerId: "TradeSkillMaster", addons: 2, reason: "offline" }]);
+
+    const { operation } = await service.updateAddon("record TradeSkillMaster");
+    expect(operation.status).toBe("failed");
+    expect(warning("TradeSkillMaster")).toBeUndefined();
+  });
+});

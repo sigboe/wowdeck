@@ -52,29 +52,11 @@ export class TukUiAddonProvider extends AddonProvider {
   }
 
   public override async getAll(_installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
-    const validIds = addonIds.filter((aid) => this.isValidAddonId(aid));
-    const errors: Error[] = addonIds
-      .filter((aid) => !this.isValidAddonId(aid))
-      .map((aid) => new Error(`invalid addon id found: ${aid}`));
-
-    let results: AddonSearchResult[] = [];
-    try {
-      const addons = await this.getCatalog();
-      const filtered = addons.filter((a) => validIds.some((id) => id === a.id.toString()));
-      results = filtered.map((a) => this.toSearchResult(a)).filter((r): r is AddonSearchResult => !!r);
-    } catch (err) {
-      console.error(`[TukUI] getAll failed: ${String(err)}`);
-    }
-
-    if (results.length !== validIds.length) {
-      for (const id of validIds) {
-        if (!results.some((r) => r.externalId === id)) {
-          errors.push(new Error(`addon not found on provider: ${id}`));
-        }
-      }
-    }
-
-    return { errors, searchResults: results };
+    const listed = new Map((await this.getCatalog()).map((a) => [a.id.toString(), a]));
+    return {
+      searchResults: addonIds.flatMap((id) => this.toSearchResult(listed.get(id)) ?? []),
+      gone: addonIds.filter((id) => !listed.has(id)),
+    };
   }
 
   public override async searchByQuery(query: string, _installation: WowInstallation): Promise<AddonSearchResult[]> {
@@ -154,7 +136,7 @@ export class TukUiAddonProvider extends AddonProvider {
     return addons;
   }
 
-  private toSearchResult(addon: TukUiAddon): AddonSearchResult | undefined {
+  private toSearchResult(addon: TukUiAddon | undefined): AddonSearchResult | undefined {
     if (!addon) {
       return undefined;
     }

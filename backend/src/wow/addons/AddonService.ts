@@ -12,7 +12,7 @@ import type { Addon, AddonOperation, InstallationRecoveryStatus, OperationResult
 import type { ArchiveMatch, ArchivePreview, RecoveryRetryResult, RecoveryVerifyResult } from "../../api/contracts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AddonFolder, AddonSearchResult, AddonSearchResultFile, WowInstallation } from "../models";
+import type { AddonFolder, AddonSearchResult, WowInstallation } from "../models";
 import { newAddonRecord } from "../models";
 import { AddonChannelType, AddonDependencyType, type AddonProviderType } from "../types";
 import type { AddonProvider, ScanMatch } from "../providers/addon-provider";
@@ -32,7 +32,7 @@ import { AddonTransactions, TransactionFailure } from "./AddonTransaction";
 import { AddonGate } from "./AddonGate";
 import { InstallationRecovery } from "./InstallationRecovery";
 import { RecoveryActions } from "./RecoveryActions";
-import { channelToWire, hasNewerPrerelease, installsFolder, latestFile, updateCandidate } from "./releaseChannel";
+import { channelToWire, hasNewerPrerelease, installsFolder, latestFile } from "./releaseChannel";
 import { cacheUsage, clearAll, dropPrevious, keptRelease, readPrevious, restoredSource } from "./RollbackCache";
 import { repairSharedFolders } from "./SharedFolderRepair";
 import { AddonListPortability } from "./AddonPortability";
@@ -47,14 +47,10 @@ import { PROVIDER_ID, providerDisplayName } from "../../api/providers";
 import { folderOwner, isDeveloperAddon } from "./folderOwnership";
 import { ownershipChanges } from "./recordOwnership";
 import { needsUpdate, updateStatus } from "./addonStatus";
+import { foundPatch, gonePatch } from "./sourceAnswer";
 import { traceSourceCall } from "./sourceCall";
 import { asCheckRequests, CHECK_REQUEST_TIMEOUT_MS } from "../net/checkRequests";
-import {
-  WARNING_FOLDERS_MISSING,
-  WARNING_NOT_ON_PROVIDER,
-  folderStatePatch,
-  toWireAddon,
-} from "./wire";
+import { folderStatePatch, toWireAddon } from "./wire";
 
 export interface ServiceEvents {
   addonsChanged: (addonIds: string[]) => void;
@@ -158,23 +154,6 @@ function failedOperation(operationId: string, addonId: string | null, err: unkno
       ? { recoveryRequired: true as const }
       : {}),
   };
-}
-
-/** The release fields a provider's answer refreshes on a record (update checks). */
-function releaseMetadata(
-  addon: AddonRecord,
-  files: AddonSearchResultFile[] | undefined,
-  file: AddonSearchResultFile | undefined,
-): AddonPatch {
-  const metadata: AddonPatch = {
-    hasNewerPrerelease: hasNewerPrerelease(files),
-    latestVersion: file?.version ?? addon.latestVersion,
-    externalLatestReleaseId: file?.externalId ?? addon.externalLatestReleaseId,
-  };
-  if (file && addon.lastUpdatedAt !== undefined && needsUpdate({ ...addon, ...metadata })) {
-    metadata.newlyUpdatedInvalidated = true;
-  }
-  return metadata;
 }
 
 /**
@@ -641,40 +620,22 @@ export class AddonService {
           failures.push({ installationId: installation.id, providerId: providerName, addons: addons.length, reason: answer.reason });
           continue;
         }
-        const { searchResults, errors } = answer.value;
-        if (answer.partial) {
-          // Requests it couldn't answer: the addons it left out failed, at least one.
-          const unanswered = Math.max(1, addons.length - searchResults.length);
-          failures.push({ installationId: installation.id, providerId: providerName, addons: unanswered, reason: answer.partial });
-        }
+        const { searchResults, gone } = answer.value;
+        const found = new Map(searchResults.map((r) => [r.externalId, r]));
         const patches: { id: string; patch: AddonPatch }[] = [];
-        // Only a clean answer can say an addon is gone; a partial
-        // failure leaves every warning as it was.
-        if (errors.length === 0) {
-          const returned = new Set(searchResults.map((r) => r.externalId));
-          for (const addon of addons) {
-            if (!returned.has(addon.externalId!) && addon.warningType !== WARNING_FOLDERS_MISSING) {
-              patches.push({ id: addon.id, patch: { warningType: WARNING_NOT_ON_PROVIDER } });
-            }
+        let unanswered = 0;
+        for (const addon of addons) {
+          const result = found.get(addon.externalId!);
+          if (result) {
+            patches.push({ id: addon.id, patch: foundPatch(addon, result) });
+          } else if (gone.includes(addon.externalId!)) {
+            patches.push({ id: addon.id, patch: gonePatch(addon) });
+          } else {
+            unanswered++;
           }
         }
-        for (const result of searchResults) {
-          const addon = addons.find((a) => a.externalId === result.externalId);
-          if (!addon) {
-            continue;
-          }
-          const file = updateCandidate(result.files, addon);
-          patches.push({
-            id: addon.id,
-            patch: {
-              ...releaseMetadata(addon, result.files, file),
-              downloadUrl: file?.downloadUrl ?? addon.downloadUrl,
-              releasedAt: file?.releaseDate ? new Date(file.releaseDate).getTime() : addon.releasedAt,
-              summary: result.summary ?? addon.summary,
-              thumbnailUrl: result.thumbnailUrl ?? addon.thumbnailUrl,
-              ...(addon.warningType === WARNING_NOT_ON_PROVIDER ? { warningType: undefined } : {}),
-            },
-          });
+        if (answer.partial && unanswered > 0) {
+          failures.push({ installationId: installation.id, providerId: providerName, addons: unanswered, reason: answer.partial });
         }
         records.patchMany(patches);
       }
@@ -1053,14 +1014,11 @@ export class AddonService {
       return { addon, operation: this.#fail(this.#nextOperationId(), addonId, err) };
     }
     if (!searchResult?.files?.length) {
-      const flagged =
-        addon.warningType === WARNING_FOLDERS_MISSING
-          ? addon
-          : records.patch(addonId, { warningType: WARNING_NOT_ON_PROVIDER });
+      const flagged = records.patch(addonId, gonePatch(addon));
       const operation = this.#fail(this.#nextOperationId(), addonId, `addon no longer available on ${provider.name}`);
       return { addon: flagged, operation };
     }
-    const metadata = releaseMetadata(addon, searchResult.files, updateCandidate(searchResult.files, addon));
+    const metadata = foundPatch(addon, searchResult);
     const latest: AddonRecord = { ...addon, ...metadata };
     // Discovery survives even when downloading or installing the update fails.
     if (metadata.newlyUpdatedInvalidated && !addon.newlyUpdatedInvalidated) {

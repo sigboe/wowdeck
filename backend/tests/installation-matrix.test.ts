@@ -16,7 +16,7 @@ import { addonService } from "./helpers/addon-service";
 import { AddonUpdates } from "../src/wow/addons/AddonUpdates";
 import { Catalogue } from "../src/wow/catalogue/Catalogue";
 import { needsUpdate } from "../src/wow/addons/addonStatus";
-import { AddonProvider } from "../src/wow/providers/addon-provider";
+import { AddonProvider, type GetAllResult } from "../src/wow/providers/addon-provider";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore } from "../src/wow/storage/StateStore";
 import { DownloadService } from "../src/wow/downloads/DownloadService";
@@ -53,10 +53,10 @@ class ScopedFakeProvider extends AddonProvider {
   override async getAll(
     _installation: WowInstallation,
     addonIds: string[],
-  ): Promise<{ searchResults: AddonSearchResult[]; errors: Error[] }> {
+  ): Promise<GetAllResult> {
     return {
       searchResults: this.catalog.filter((c) => addonIds.includes(c.id)).map((c) => this.toResult(c)),
-      errors: [],
+      gone: [],
     };
   }
 

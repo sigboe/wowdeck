@@ -10,7 +10,7 @@ import { needsUpdate } from "../src/wow/addons/addonStatus";
 import { recordFolders } from "../src/wow/addons/AddonRecords";
 import { WARNING_FOLDERS_MISSING, missingDependencies, toWireAddon } from "../src/wow/addons/wire";
 import { AddonUpdates } from "../src/wow/addons/AddonUpdates";
-import { AddonProvider } from "../src/wow/providers/addon-provider";
+import { AddonProvider, type GetAllResult } from "../src/wow/providers/addon-provider";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore } from "../src/wow/storage/StateStore";
 import { FaultInjectingFs, type StageFs } from "../src/wow/fs/StageFs";
@@ -60,8 +60,8 @@ class FakeProvider extends AddonProvider {
   failGetById = false;
   override allowReinstall = true;
   override allowChannelChange = true;
-  /** Errors getAll() reports alongside its results (a partial failure). */
-  getAllErrors: Error[] = [];
+  /** Ids getAll() leaves unanswered (a partial failure). */
+  unanswered: string[] = [];
 
   constructor(public catalog: CatalogEntry[]) {
     super();
@@ -75,10 +75,10 @@ class FakeProvider extends AddonProvider {
     return entry ? this.toResult(entry) : undefined;
   }
 
-  override async getAll(_installation: WowInstallation, addonIds: string[]): Promise<{ searchResults: AddonSearchResult[]; errors: Error[] }> {
+  override async getAll(_installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
     return {
       searchResults: this.catalog.filter((c) => addonIds.includes(c.id)).map((c) => this.toResult(c)),
-      errors: this.getAllErrors,
+      gone: addonIds.filter((id) => !this.unanswered.includes(id) && !this.catalog.some((c) => c.id === id)),
     };
   }
 
@@ -950,7 +950,7 @@ describe("why an addon is ignored or needs attention (WF-04)", () => {
     const f = localFixture("why-partial", catalog());
     const { addon } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "730", installation: f.installation });
     f.provider.catalog = f.provider.catalog.filter((c) => c.id !== "730");
-    f.provider.getAllErrors = [new Error("rate limited")];
+    f.provider.unanswered = ["730"];
 
     await f.updates.refresh(f.installation);
     expect((await listed(f, addon.id)).problem).toBeNull();

@@ -481,7 +481,10 @@ until the contract and `main.py` agree.
 
 1. Implement `AddonProvider` (`backend/src/wow/providers/addon-provider.ts`)
    in `backend/src/wow/providers/<name>/`; code taken from WowUp gets a
-   provenance header and an entry in `docs/wowup-provenance.md`.
+   provenance header and an entry in `docs/wowup-provenance.md`. List an
+   addon the source doesn't have in `getAll`'s `gone`, and return undefined
+   for it from `getById`. Throw when the source couldn't answer, because My
+   Addons marks a gone addon as "not on" its source.
 2. Add its id to `AddonProviderType` (`wow/types.ts`) if new, and to
    `PROVIDER_ID` and the display names in `backend/src/api/providers.ts`.
 3. Register it in `backend/src/engine.ts` (`registry.register(…)`).

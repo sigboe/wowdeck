@@ -47,7 +47,7 @@ export interface ProviderScenario {
   /** The catalog search text, or the link for a URL import. */
   query?: string;
   addonId: string;
-  /** An id the source does not have, for getAll's error. */
+  /** An id the source does not have, for getAll's `gone`. */
   missingId?: string;
   /** The installation every request is made for; Retail when absent. */
   installation?: WowInstallation;

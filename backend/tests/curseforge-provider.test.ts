@@ -564,10 +564,9 @@ describe("CurseForge provider", () => {
     const addon = cfAddon({ id: 5, name: "Five" });
     const { net, recorded } = fakeNet({ mods: [addon] });
     const provider = new CurseForgeProvider(net, () => key);
-    const { searchResults, errors } = await provider.getAll(retail, ["5", "6"]);
+    const { searchResults, gone } = await provider.getAll(retail, ["5", "6"]);
     expect(searchResults.map((r) => r.externalId)).toEqual(["5"]);
-    expect(errors).toHaveLength(1);
-    expect((errors[0] as Error & { code?: string }).code).toBe("source_removed");
+    expect(gone).toEqual(["6"]);
     expect(recorded.posts[0]!.body).toEqual({ modIds: [5, 6] });
   });
 

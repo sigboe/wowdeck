@@ -6,6 +6,10 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Checking for updates now marks addons their source has removed.
+
 ## [1.7.0] - 2026-12-27
 
 ### Added

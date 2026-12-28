@@ -50,7 +50,7 @@ class OneAddonProvider extends AddonProvider {
   }
 
   override async getAll(_i: WowInstallation, ids: string[]) {
-    return { searchResults: ids.includes("700") ? [this.result()] : [], errors: [] };
+    return { searchResults: ids.includes("700") ? [this.result()] : [], gone: [] };
   }
 
   override isValidAddonId(id: string): boolean {

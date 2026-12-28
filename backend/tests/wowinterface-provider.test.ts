@@ -170,13 +170,12 @@ describe("WowInterfaceProvider.getById / API fallback", () => {
 describe("WowInterfaceProvider.getAll — batch + missing ids", () => {
   // A mixed valid/invalid batch request returns HTTP 200 with only the
   // valid entries present — never a partial-failure exception.
-  test("missing ids in a batch response are reported as source_removed errors, valid ones still returned", async () => {
+  test("missing ids in a batch response are reported as gone, valid ones still returned", async () => {
     const net = fakeNet({ "filedetails/1,2.json": [v4({ id: 1 })] }); // id 2 silently absent
     const provider = new WowInterfaceProvider(net);
-    const { searchResults, errors } = await provider.getAll(retail, ["1", "2"]);
+    const { searchResults, gone } = await provider.getAll(retail, ["1", "2"]);
     expect(searchResults.map((r) => r.externalId)).toEqual(["1"]);
-    expect(errors).toHaveLength(1);
-    expect((errors[0] as Error & { code?: string }).code).toBe("source_removed");
+    expect(gone).toEqual(["2"]);
   });
 
   test("invalid (non-numeric) ids are filtered out before the request is made", async () => {
@@ -190,9 +189,9 @@ describe("WowInterfaceProvider.getAll — batch + missing ids", () => {
     let called = false;
     const net = { getJson: async () => { called = true; return []; } } as unknown as NetworkClient;
     const provider = new WowInterfaceProvider(net);
-    const { searchResults, errors } = await provider.getAll(retail, []);
+    const { searchResults, gone } = await provider.getAll(retail, []);
     expect(searchResults).toEqual([]);
-    expect(errors).toEqual([]);
+    expect(gone).toEqual([]);
     expect(called).toBe(false);
   });
 });

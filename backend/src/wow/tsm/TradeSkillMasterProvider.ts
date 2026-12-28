@@ -7,6 +7,8 @@ import { AddonProvider, type ScanMatch, type GetAllResult } from "../providers/a
 import type { AddonFolder, AddonSearchResult, WowInstallation } from "../models";
 import { AddonChannelType, AddonDependencyType } from "../types";
 import type { Toc } from "../toc/toc";
+import { ProviderError } from "../errors";
+import { reportAttempt } from "../net/attempts";
 import { basename, dirname, join } from "node:path";
 import { readFileSync, statSync } from "../fs/disk";
 import type { TradeSkillMasterAuth } from "./TradeSkillMasterAuth";
@@ -197,18 +199,34 @@ export class TradeSkillMasterProvider extends AddonProvider {
     return names.includes(folder) ? folder : undefined;
   }
   override async getAll(installation: WowInstallation, ids: string[]): Promise<GetAllResult> {
-    const results = await Promise.all(ids.map((id) => this.getById(id, installation)));
-    return { searchResults: results.filter((r): r is AddonSearchResult => !!r), errors: [] };
+    await this.#catalogue();
+    const results = await Promise.all(ids.map(async (id) => ({ id, result: await this.getById(id, installation) })));
+    return { searchResults: results.flatMap((r) => r.result ?? []), gone: results.filter((r) => !r.result).map((r) => r.id) };
   }
+
+  /**
+   * TradeSkillMaster's addon list, once the socket has brought it. Without
+   * one there is no answer, so this throws: an empty list would say both
+   * addons are gone. The update check's trace hears it as a source out of
+   * reach (sourceCall.ts), as a failed request would be.
+   */
+  async #catalogue(): Promise<Release[]> {
+    await this.#ready;
+    if (!this.auth.signedIn || !this.#releases.length) {
+      reportAttempt({ attempt: 1, of: 1, durationMs: 0, outcome: { kind: "network" }, willRetry: false });
+      throw new ProviderError(this.name, "Couldn't get TradeSkillMaster's addon list. Try again later", "tsm_list_unavailable");
+    }
+    return this.#releases;
+  }
+
   override async getById(
     id: string,
     _installation: WowInstallation,
   ): Promise<AddonSearchResult | undefined> {
-    if (!this.auth.signedIn || !this.isValidAddonId(id)) return undefined;
-    await this.#ready;
-    if (!this.auth.signedIn) return undefined;
+    if (!this.isValidAddonId(id)) return undefined;
+    const catalogue = await this.#catalogue();
     const channels = this.auth.status().channels ?? ["release"];
-    const releases = this.#releases
+    const releases = catalogue
       .filter((r) => r.addon === id && channels.includes(r.channel))
       .sort((a, b) => Number(b.channel === "beta") - Number(a.channel === "beta"));
     if (!releases.length) return undefined;

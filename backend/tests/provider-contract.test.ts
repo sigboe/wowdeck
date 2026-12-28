@@ -75,10 +75,10 @@ const check: Record<Capability, (answer: unknown, s: ProviderScenario, providerN
     expect((answer as AddonSearchResult).externalId).toBe(s.addonId);
   },
   getAll: (answer, s, name) => {
-    const { searchResults, errors } = answer as GetAllResult;
+    const { searchResults, gone } = answer as GetAllResult;
     expect(searchResults.map((r) => r.externalId)).toEqual([s.addonId]);
     searchResults.forEach((r) => expectWellFormed(r, name));
-    expect(errors).toHaveLength(s.missingId ? 1 : 0);
+    expect(gone).toEqual(s.missingId ? [s.missingId] : []);
   },
   discover: (answer, _s, name) => {
     for (const page of answer as DiscoverPage[]) {

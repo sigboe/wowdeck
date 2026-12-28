@@ -13,7 +13,8 @@ import { outcomeText, traceRequests, type AttemptOutcome } from "../net/attempts
 /**
  * How a source's call went. A call that answered can still have left
  * requests unanswered (`partial`: a source that keeps each addon's failure
- * to itself, such as GitHub), with the last such request's reason.
+ * to itself, such as GitHub), with the last such request's reason. A 404 is
+ * an answer: the source doesn't have what it was asked for.
  */
 export type SourceCallResult<T> =
   | { ok: true; value: T; partial: SourceCheckFailureReason | null }
@@ -27,6 +28,10 @@ export function secondsText(ms: number): string {
 /** "1 addon", "2 addons" (the log reads like the UI). */
 export function count(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
+}
+
+function isAnswer(outcome: AttemptOutcome): boolean {
+  return outcome.kind === "ok" || (outcome.kind === "http" && outcome.status === 404);
 }
 
 function reasonFor(outcome: AttemptOutcome | null): SourceCheckFailureReason {
@@ -71,7 +76,7 @@ export async function traceSourceCall<T>(
       attempts++;
       if (attempt.attempt === 1) requests++;
       last = attempt.outcome;
-      if (!attempt.willRetry && attempt.outcome.kind !== "ok") unanswered = attempt.outcome;
+      if (!attempt.willRetry && !isAnswer(attempt.outcome)) unanswered = attempt.outcome;
       if (attempt.willRetry || attempt.attempt > 1) {
         console.error(
           `[check] ${installationName}: ${source} request, attempt ${attempt.attempt} of ${attempt.of}, ` +
