@@ -222,6 +222,15 @@ function engine(options: EngineOptions = {}) {
 
 const ended = (event: InstallDownload) => event.phase === "finished" || event.phase === "handoff";
 
+/**
+ * The engine finished stopping the Agent. An empty prefix comes earlier: the
+ * engine then still deletes the helper's mailbox, and a second engine that
+ * starts its own helper meanwhile would lose its new one.
+ */
+async function agentStopped(): Promise<void> {
+  while (!logged.some((line) => line.includes('"agent":"stopped"'))) await new Promise((resolve) => setImmediate(resolve));
+}
+
 /** The download calls the fake Agent saw, past the helper's GET /agent and the form. */
 function downloadCalls(agent: FakeAgent) {
   return agent.requests.filter((request) => request.path.startsWith("/install/"));
@@ -2066,7 +2075,7 @@ describe("Allow downloads during gameplay (install.gameplay, #394)", () => {
     expect(answer.download).not.toBeNull();
     expect(paused).toMatchObject({ phase: "paused", pausedBy: "gameplay", bytesPerSecond: 0, error: null });
     // The Agent is stopped as for a player's pause; the files stay.
-    while ((await e.agent.runner.processes(PREFIX)).length > 0) await new Promise((resolve) => setImmediate(resolve));
+    await agentStopped();
     expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(true);
     expect(e.saved.record).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
     // Reports that change nothing leave it paused, asking the Agent nothing.
@@ -2218,7 +2227,7 @@ describe("Allow downloads during gameplay (install.gameplay, #394)", () => {
     await e.until((event) => event.phase === "downloading");
     await e.gameplay(true, false);
     await e.until(pausedFor("gameplay"));
-    while ((await e.agent.runner.processes(PREFIX)).length > 0) await new Promise((resolve) => setImmediate(resolve));
+    await agentStopped();
 
     e.exit();
     const r = engine({ agent: e.agent, saved: e.saved });
@@ -2325,7 +2334,7 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
     await e.until((event) => event.phase === "downloading" && event.percent > 20);
     renameSync(FOLDER, AWAY);
     const paused = await e.until(waiting);
-    while ((await e.agent.runner.processes(PREFIX)).length > 0) await new Promise((resolve) => setImmediate(resolve));
+    await agentStopped();
     return { e, paused };
   }
 
