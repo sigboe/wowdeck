@@ -32,6 +32,7 @@ import {
   downloadRecoverable,
   downloadRunning,
   gameplayHolds,
+  installBegun,
   nextDownload,
   publishedDownload,
   readAgentProgress,
@@ -1131,7 +1132,7 @@ export class ClientDownloadRunner {
     const superseded = this.#superseded();
     /** Answers in a row that said the operation hasn't begun (operationStarting). */
     let starting = 0;
-    /** The install operation answered progress once: a later 1008 there is unexpected. */
+    /** The install answered progress of its own once (installBegun): a later 1008 or 5016 there is unexpected. */
     let begun = false;
     let tactRetry = finalizeAgain;
     try {
@@ -1163,8 +1164,9 @@ export class ClientDownloadRunner {
           continue;
         }
         starting = 0;
-        this.#apply({ type: "progress", progress: readAgentProgress(answer) });
-        begun = true;
+        const progress = readAgentProgress(answer);
+        this.#apply({ type: "progress", progress });
+        begun ||= installBegun(progress);
         this.#recoveries = 0;
         if (this.#current!.target.folderLost) {
           // The Agent carried on after the WoW folder came back: a later handoff removes the partial client again.

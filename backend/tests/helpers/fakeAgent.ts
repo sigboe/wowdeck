@@ -80,6 +80,7 @@ export const leftoversRecording = JSON.parse(
   readFileSync(join(import.meta.dir, "../fixtures/install/agent/leftovers.json"), "utf8"),
 ) as Record<
   | "tactInstanceFailed"
+  | "workingBeforeTheInstallBegan"
   | "resumedOperationCanceling"
   | "continuesAfterWaitingOutTheResumedOperation"
   | "uninstallAccepted"
@@ -218,13 +219,15 @@ export interface FakeAgentOptions {
    * validates its helper service (2110), completes the uninstall at once,
    * and fails the first new install of that client in that start with 5016;
    * the form read again and finalized in that start begins (probe runs
-   * b1-c2same, b2-s5, b2-s20).
+   * b1-c2same, b2-s5, b2-s20). `worksFirst` (DEVICE, kaptan 2026-12-28):
+   * that failed install answers state 1003 with stage 0, 0 of 0, once
+   * before the 5016.
    * Stopped before its update, the next start completes it ten seconds in
    * (T3c). `refills`: the resumed operation
    * writes into the client folder and Battle.net's shared root files before
    * it ends (T4a, q4).
    */
-  leftovers?: { uninstallDeferred?: boolean | "every start"; behindUpdate?: { updateMs: number; completesMs: number }; refills?: boolean };
+  leftovers?: { uninstallDeferred?: boolean | "every start"; behindUpdate?: { updateMs: number; completesMs: number; worksFirst?: boolean }; refills?: boolean };
   /**
    * How long the Agent goes on writing after the helper ended it, before
    * its process and the helper's run end. DEVICE (#451, #452, kaptan
@@ -284,6 +287,8 @@ export class FakeAgent {
   #validates = false;
   /** Clients whose held uninstall this run completed at its start after such a stop: a new install of one fails with 5016 (#451). */
   #completedHeld = new Set<string>();
+  /** Clients whose failed install answered as working first (leftovers `worksFirst`). */
+  #worked = new Set<string>();
   /** Until when this run clears the operation it took up again, and when it completes an uninstall held from before. */
   #resumedUntil = 0;
   #heldUninstallAt: number | null = null;
@@ -507,6 +512,10 @@ export class FakeAgent {
       if ([...this.records.values()].some((record) => record.uninstallHeld)) return heldUninstallAnswer(install);
       if (this.now < this.#resumedUntil) return leftoverAnswer("resumedOperationCanceling", install);
       if (this.#blocked.has(install) || this.#completedHeld.has(install)) {
+        if (this.options.leftovers!.behindUpdate?.worksFirst && !this.#worked.has(install)) {
+          this.#worked.add(install);
+          return leftoverAnswer("workingBeforeTheInstallBegan", install);
+        }
         // DEVICE (#451, kaptan 2026-12-11): the failed operation ends; the form read again and finalized in the same start begins.
         this.#downloads.delete(install);
         this.#forms.delete(install);
@@ -580,6 +589,7 @@ export class FakeAgent {
     this.#uninstalls.clear();
     this.#blocked.clear();
     this.#completedHeld.clear();
+    this.#worked.clear();
     const behind = this.options.leftovers!.behindUpdate;
     this.#updateAt = behind ? answering + behind.updateMs : null;
     const validates = this.#validates;
