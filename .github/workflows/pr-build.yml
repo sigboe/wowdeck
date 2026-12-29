@@ -134,7 +134,8 @@ jobs:
       - run: python3 tools/version.py stamp "$VERSION"
       - uses: pnpm/action-setup@v4
         with:
-          version: 9
+          # Keep in step with ci.yml.
+          version: 12.9.0
       # No dependency cache: on pull_request_target it is the base
       # branch's cache, and this job runs code no one has merged.
       - uses: actions/setup-node@v4
