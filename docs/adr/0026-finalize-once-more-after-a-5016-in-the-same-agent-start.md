@@ -39,6 +39,12 @@ its first progress, the engine waits 20 s, reads the client's install form
 again and finalizes once more, in the same Agent start. A second 5016 ends
 in the handoff, as before. A resume (`/update/<uid>`) never gets the retry.
 
+State 1003 with stage 0 and 0 of 0 bytes isn't progress yet. The Agent can
+answer that in an install's first seconds, before the 5016. It did so three
+times on the stick, on 2026-12-28 and 2026-12-29, with the 5016 following 3
+to 11 seconds later. The engine took it for progress, skipped the retry and
+handed off.
+
 On the probe, after a 5016, a new form and finalize in the same start began
 the download in all 3 runs that tried it, once after 5 s and twice after
 20 s.

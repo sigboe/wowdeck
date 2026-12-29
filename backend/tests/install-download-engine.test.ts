@@ -2777,6 +2777,24 @@ describe("after a cancel or a handoff, nothing the Agent kept stops the next dow
     await e.cancel();
   });
 
+  // DEVICE (kaptan's WoWCard stick, 2026-12-28 and -29): the 1003 came in the install's first seconds, 3 to 11 s before the 5016.
+  test("an Agent that answers 1003 with 0 of 0 before the 5016: the install hasn't begun, so the run still finalizes once more, and the download goes on", async () => {
+    const e = engine({ writesClient: true, leftovers: { behindUpdate: { updateMs: 20_000, completesMs: 61_000, worksFirst: true } } });
+    await e.install("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 5);
+    await e.cancel();
+    const events = e.events.length;
+
+    expect((await e.install("wow_classic_era")).error).toBeNull();
+
+    // until() also answers from events already seen: only this run's count.
+    const fresh = (event: InstallDownload) => e.events.indexOf(event) >= events;
+    const reached = await e.until((event) => fresh(event) && ((event.phase === "downloading" && event.percent > 5) || ended(event)));
+    expect(reached).toMatchObject({ phase: "downloading", error: null });
+    expect(logged.join("\n")).toContain('"download":"finalize_again","client":"wow_classic_era"');
+    await e.cancel();
+  });
+
   test("an Agent that still holds the uninstall after its second start: the run starts no download and ends unstarted, and the record stays for the next run to ask again (#447)", async () => {
     const store: LeftClient[][] = [[]];
     const leftClients = { load: () => structuredClone(store[0]!), save: (clients: LeftClient[]) => void (store[0] = structuredClone(clients)) };
