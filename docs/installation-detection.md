@@ -115,6 +115,11 @@ takes it off the list. One it doesn't find stays on the list, whether its
 drive is unmounted or its folder is gone. A manual add takes the
 installations it adds off the list. Nothing else prunes the list.
 
+Two scans can run at once, for example when a client download finishes during
+Find WoW installations. A scan looks at the disk again when one that started
+later has already saved its result. An installation the player removes while a
+scan runs stays removed.
+
 An installation whose folder can't be reached stays on the list as an
 Unavailable installation (GLOSSARY). The engine watches `/run/media` and
 each user folder in it. When a drive mounts or unmounts there, it checks
