@@ -30,6 +30,7 @@ import { AddonProvider, type GetAllResult, type ScanMatch } from "../addon-provi
 import { parseUrlAllowingMissingScheme } from "../url-parsing";
 import type { WowiFileDetailsV3, WowiFileDetailsV4 } from "./wowinterface-models";
 import { PROVIDER_ID } from "../../../api/providers";
+import { ProviderError } from "../../errors";
 
 const API_V4 = "https://api.mmoui.com/v4/game/WOW/filedetails";
 const API_V3 = "https://api.mmoui.com/v3/game/WOW/filedetails";
@@ -151,8 +152,9 @@ export class WowInterfaceProvider extends AddonProvider {
    * v4 first, then v3 for the ids v4 left out: v4 has no answer for some
    * addons WowInterface still has (Deadly Boss Mods, 2026-12-31), so only
    * an id v3 leaves out too is gone. Both leave an id they don't have out of
-   * a 200 answer, or answer 404 when they have none of them. When v3 fails,
-   * the ids v4 left out are `unanswered`; with nothing found either, it throws.
+   * a 200 answer, or answer 404 when they have none of them. When v3 fails
+   * or its answer is no list, the ids v4 left out are `unanswered`; with
+   * nothing found either, it throws.
    */
   private async fetchDetails(ids: string[]): Promise<{ found: WowiFileDetailsV4[]; unanswered: string[] }> {
     if (ids.length === 0) {
@@ -177,12 +179,15 @@ export class WowInterfaceProvider extends AddonProvider {
     }
     try {
       const v3 = await this.network.getJson<WowiFileDetailsV3[]>(`${API_V3}/${leftOut.join(",")}.json`);
-      return { found: Array.isArray(v3) ? [...found, ...v3.map(v3ToV4)] : found, unanswered: [] };
+      if (!Array.isArray(v3)) {
+        throw new ProviderError(PROVIDER_ID.WowInterface, "WoWInterface's answer has no addon list");
+      }
+      return { found: [...found, ...v3.map(v3ToV4)], unanswered: [] };
     } catch (err) {
       if (err instanceof NetworkError && err.status === 404) {
         return { found, unanswered: [] };
       }
-      if (err instanceof NetworkError && found.length > 0) {
+      if ((err instanceof NetworkError || err instanceof ProviderError) && found.length > 0) {
         return { found, unanswered: leftOut };
       }
       throw err;

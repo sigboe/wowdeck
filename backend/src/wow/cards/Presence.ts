@@ -107,7 +107,8 @@ export class Presence {
   async cardOn(path: string): Promise<CardIn | null | undefined> {
     const mount = this.driveOf(path);
     if (mount === null) return null;
-    return this.#ask(mount, "card", async () => {
+    // A link and the drive it leads to are one drive: each path has its own answer.
+    return this.#ask(mount, `card ${mount}`, async () => {
       const found = await findCardMarker(mount);
       return found && { mount, ...found };
     });
@@ -131,8 +132,7 @@ export class Presence {
     const answered = await Promise.all(mounts.map((mount) => this.#ask(mount, "drive", async () => (await listDirectory(mount), true))));
     const answering = mounts.filter((_, i) => answered[i]);
     const readable = (path: string): boolean => {
-      const named = this.driveOf(path);
-      const drive = named === null ? null : this.driveOf(links.get(named) ?? named);
+      const drive = this.#driveBehind(path, links);
       return drive === null || answering.includes(drive);
     };
     return {
@@ -156,9 +156,14 @@ export class Presence {
     return () => void this.#lateListeners.delete(listener);
   }
 
-  /** The answer of `read` from the drive `path` is on (DriveReads.ask); a path on no removable drive has only itself to wait for. */
+  /**
+   * The answer of `read` from the drive `path` is on (DriveReads.ask); a
+   * path on no removable drive has only itself to wait for. A path through a
+   * link waits for the drive behind it: the link's own mount is /run's, which
+   * stays the same when another drive is mounted there.
+   */
   async #ask<T>(path: string, question: string, read: () => Promise<T>): Promise<T | undefined> {
-    const drive = this.driveOf(path);
+    const drive = this.driveOf(path) && this.#driveBehind(path, await this.#links());
     const key = drive ? `${await this.#mountId(drive)} ${drive}` : path;
     let reads = this.#drives.get(key);
     if (!reads) {
@@ -184,6 +189,17 @@ export class Presence {
     const [first, second] = path.slice(this.#media.length + 1).split("/");
     if (first !== this.#user) return first ? join(this.#media, first) : null;
     return second ? join(this.#media, first, second) : null;
+  }
+
+  /** driveOf, with the `links` (#links) followed: one may lead to another. A loop ends at one of its links. */
+  #driveBehind(path: string, links: Map<string, string>): string | null {
+    let drive = this.driveOf(path);
+    const followed = new Set<string>();
+    while (drive !== null && links.has(drive) && !followed.has(drive)) {
+      followed.add(drive);
+      drive = this.driveOf(links.get(drive)!);
+    }
+    return drive;
   }
 
   /**
