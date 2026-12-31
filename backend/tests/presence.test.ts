@@ -252,9 +252,9 @@ test("a late answer is told whatever it says, also a card with no marker, and to
   block(c);
 
   expect(await presence.cardOn(c.wowFolder)).toBeUndefined();
-  // What it reads in the end is no marker.
+  // What it reads in the end is no marker. Another test file's leftover engine may log meanwhile.
   await answer(pipes.pop()!, "nothing WoWDeck wrote");
-  for (let i = 0; i < 200 && logs.length === 0; i++) await Bun.sleep(10);
+  for (let i = 0; i < 200 && !logs.some((line) => line.includes('"presence"')); i++) await Bun.sleep(10);
 
   let heard = 0;
   const stop = presence.onLate(() => void heard++);
