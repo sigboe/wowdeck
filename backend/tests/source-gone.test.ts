@@ -327,6 +327,39 @@ describe("a renamed GitHub repository (#518)", () => {
   });
 });
 
+describe("WoWInterface's v4 API leaves out an addon it still has", () => {
+  // As it does for Deadly Boss Mods (8814), 2026-12-31: absent from a v4 batch, there in v3.
+  const leftOut = (v3: { status?: number; body?: unknown }) => {
+    const kept = { id: 5, title: "Kept", version: "1.0", author: "Dev", checksum: "c", downloadUri: "https://example.org/Kept.zip", lastUpdate: 1780272000000 };
+    answers["/v4/game/WOW/filedetails/5,8814,6.json"] = { body: [kept] };
+    answers["/v3/game/WOW/filedetails/8814,6.json"] = v3;
+  };
+  const dbm = {
+    UID: "8814", UICATID: "45", UIName: "Deadly Boss Mods", UIVersion: "2.0", UIAuthorName: "Dev", UIMD5: "d", UIDate: 1780272000000,
+    UIDownload: "https://example.org/DBM.zip", UIFileName: "DBM.zip", UIDescription: "", UIChangeLog: "", UIHitCount: "1", UIHitCountMonthly: "1", UIFavoriteTotal: "1",
+  };
+
+  test("a check asks v3 for it: only what v3 leaves out too is flagged, and its new release is offered", async () => {
+    leftOut({ body: [dbm] });
+    const { check, warning, flag, records } = stack(new WowInterfaceProvider(new LocalNetwork()), ["5", "8814", "6"]);
+    flag("8814");
+    expect((await check()).failures).toEqual([]);
+    expect(warning("8814")).toBeUndefined();
+    expect(warning("6")).toBe(WARNING_NOT_ON_PROVIDER);
+    expect(needsUpdate(records().find((r) => r.externalId === "8814")!)).toBe(true);
+  });
+
+  test("with v3 out of reach, nothing v4 left out is flagged, and what v4 has is still checked", async () => {
+    leftOut({ status: 500 });
+    const { check, warning, flag } = stack(new WowInterfaceProvider(new LocalNetwork()), ["5", "8814", "6"]);
+    flag("5");
+    await check();
+    expect(warning("5")).toBeUndefined();
+    expect(warning("8814")).toBeUndefined();
+    expect(warning("6")).toBeUndefined();
+  });
+});
+
 describe("TradeSkillMaster", () => {
   test("a list that hasn't arrived flags nothing, in a check or an Update, and is a failure", async () => {
     // Signed in, with no socket to bring the list.

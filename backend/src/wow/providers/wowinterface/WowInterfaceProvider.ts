@@ -110,16 +110,15 @@ export class WowInterfaceProvider extends AddonProvider {
     if (!this.isValidAddonId(addonId)) {
       return undefined;
     }
-    const [details] = await this.fetchDetails([addonId]);
+    const [details] = (await this.fetchDetails([addonId])).found;
     return details ? this.toSearchResult(details) : undefined;
   }
 
   override async getAll(_installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
     const validIds = addonIds.filter((id) => this.isValidAddonId(id));
-    const detailsList = await this.fetchDetails(validIds);
-    const searchResults = detailsList.map((d) => this.toSearchResult(d));
-    const foundIds = new Set(detailsList.map((d) => String(d.id)));
-    return { searchResults, gone: addonIds.filter((id) => !foundIds.has(id)) };
+    const { found, unanswered } = await this.fetchDetails(validIds);
+    const answered = new Set([...found.map((d) => String(d.id)), ...unanswered]);
+    return { searchResults: found.map((d) => this.toSearchResult(d)), gone: addonIds.filter((id) => !answered.has(id)) };
   }
 
   override tocId(toc: Toc): string | undefined {
@@ -137,46 +136,54 @@ export class WowInterfaceProvider extends AddonProvider {
   }
 
   override async getDescription(addonId: string): Promise<string | undefined> {
-    const [details] = await this.fetchDetails([addonId]);
+    const [details] = (await this.fetchDetails([addonId])).found;
     return details?.description ?? "";
   }
 
   override async getChangelog(addonId: string, _installation: WowInstallation): Promise<string | undefined> {
-    const [details] = await this.fetchDetails([addonId]);
+    const [details] = (await this.fetchDetails([addonId])).found;
     return details?.changeLog ?? "";
   }
 
   // ---- internals ----
 
   /**
-   * v4 primary, v3 fallback, matching upstream exactly. Missing ids are
-   * simply absent from the returned array (live-confirmed: a mixed
-   * valid+invalid batch returns HTTP 200 with only the valid entries) —
-   * never a partial-failure exception, so callers just check array
-   * membership rather than catching per-id errors.
+   * v4 first, then v3 for the ids v4 left out: v4 has no answer for some
+   * addons WowInterface still has (Deadly Boss Mods, 2026-12-31), so only
+   * an id v3 leaves out too is gone. Both leave an id they don't have out of
+   * a 200 answer, or answer 404 when they have none of them. When v3 fails,
+   * the ids v4 left out are `unanswered`; with nothing found either, it throws.
    */
-  private async fetchDetails(ids: string[]): Promise<WowiFileDetailsV4[]> {
+  private async fetchDetails(ids: string[]): Promise<{ found: WowiFileDetailsV4[]; unanswered: string[] }> {
     if (ids.length === 0) {
-      return [];
+      return { found: [], unanswered: [] };
     }
-    const joined = ids.join(",");
+    let found: WowiFileDetailsV4[] = [];
     try {
-      const v4 = await this.network.getJson<WowiFileDetailsV4[]>(`${API_V4}/${joined}.json`);
+      const v4 = await this.network.getJson<WowiFileDetailsV4[]>(`${API_V4}/${ids.join(",")}.json`);
       if (Array.isArray(v4)) {
-        return v4;
+        found = v4;
       }
     } catch (err) {
       if (!(err instanceof NetworkError)) {
         throw err;
       }
-      // fall through to the v3 fallback
+      // v3 is asked for all of them
+    }
+    const foundIds = new Set(found.map((d) => String(d.id)));
+    const leftOut = ids.filter((id) => !foundIds.has(id));
+    if (leftOut.length === 0) {
+      return { found, unanswered: [] };
     }
     try {
-      const v3 = await this.network.getJson<WowiFileDetailsV3[]>(`${API_V3}/${joined}.json`);
-      return Array.isArray(v3) ? v3.map(v3ToV4) : [];
+      const v3 = await this.network.getJson<WowiFileDetailsV3[]>(`${API_V3}/${leftOut.join(",")}.json`);
+      return { found: Array.isArray(v3) ? [...found, ...v3.map(v3ToV4)] : found, unanswered: [] };
     } catch (err) {
       if (err instanceof NetworkError && err.status === 404) {
-        return [];
+        return { found, unanswered: [] };
+      }
+      if (err instanceof NetworkError && found.length > 0) {
+        return { found, unanswered: leftOut };
       }
       throw err;
     }

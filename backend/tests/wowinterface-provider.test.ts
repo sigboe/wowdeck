@@ -171,7 +171,7 @@ describe("WowInterfaceProvider.getAll — batch + missing ids", () => {
   // A mixed valid/invalid batch request returns HTTP 200 with only the
   // valid entries present — never a partial-failure exception.
   test("missing ids in a batch response are reported as gone, valid ones still returned", async () => {
-    const net = fakeNet({ "filedetails/1,2.json": [v4({ id: 1 })] }); // id 2 silently absent
+    const net = fakeNet({ "v4/game/WOW/filedetails/1,2.json": [v4({ id: 1 })] }); // id 2 silently absent, and 404 from v3
     const provider = new WowInterfaceProvider(net);
     const { searchResults, gone } = await provider.getAll(retail, ["1", "2"]);
     expect(searchResults.map((r) => r.externalId)).toEqual(["1"]);
