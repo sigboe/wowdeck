@@ -25,9 +25,9 @@
  * Nothing here logs a path, a card id or a marker (AGENTS.md rule 8).
  */
 
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { InstallationAvailability } from "../../api/contracts";
-import { lstat } from "../fs/disk";
+import { lstat, readlink } from "../fs/disk";
 import { isDirectory, listDirectory } from "../fs/safe-fs";
 import { systemClock, type Clock } from "../utils/clock";
 import { findCardMarker, type ReadCardMarker } from "./CardMarker";
@@ -64,6 +64,7 @@ export interface CardIn {
 /** The folders a removable drive may be mounted at, by path, by whether the drive answered (Presence.drives). */
 export interface Drives {
   answering: string[];
+  /** Also each link to a drive that didn't answer. */
   silent: string[];
   /** Whether `path` can be read without blocking: on a drive that answered, or on no removable drive. */
   readable(path: string): boolean;
@@ -118,18 +119,26 @@ export class Presence {
     return found.filter((card) => card != null);
   }
 
-  /** Each folder a removable drive may be mounted at, by whether that drive answers. */
+  /**
+   * Each folder a removable drive may be mounted at, by whether that drive
+   * answers. SteamOS links the SD card's older mount path
+   * (/run/media/mmcblk0p1, or /run/media/<label>) to where it mounts the
+   * card now, and a shortcut can still name it: what is behind a link is
+   * readable when the drive it leads to is.
+   */
   async drives(): Promise<Drives> {
-    const mounts = await this.#mounts();
+    const [mounts, links] = await Promise.all([this.#mounts(), this.#links()]);
     const answered = await Promise.all(mounts.map((mount) => this.#ask(mount, "drive", async () => (await listDirectory(mount), true))));
     const answering = mounts.filter((_, i) => answered[i]);
+    const readable = (path: string): boolean => {
+      const named = this.driveOf(path);
+      const drive = named === null ? null : this.driveOf(links.get(named) ?? named);
+      return drive === null || answering.includes(drive);
+    };
     return {
       answering,
-      silent: mounts.filter((_, i) => !answered[i]),
-      readable: (path) => {
-        const drive = this.driveOf(path);
-        return drive === null || answering.includes(drive);
-      },
+      silent: [...mounts.filter((_, i) => !answered[i]), ...[...links.keys()].filter((link) => !readable(link))],
+      readable,
     };
   }
 
@@ -175,6 +184,21 @@ export class Presence {
     const [first, second] = path.slice(this.#media.length + 1).split("/");
     if (first !== this.#user) return first ? join(this.#media, first) : null;
     return second ? join(this.#media, first, second) : null;
+  }
+
+  /**
+   * Each link in the user's media folder or straight in the media folder,
+   * with the path it leads to. The links are on /run's tmpfs, so reading
+   * them reads no drive.
+   */
+  async #links(): Promise<Map<string, string>> {
+    const entries = await Promise.all([this.#media, join(this.#media, this.#user)].map((folder) => listDirectory(folder)));
+    const links = new Map<string, string>();
+    for (const { path } of entries.flat().filter((entry) => entry.isSymlink)) {
+      const target = await readlink(path).catch(() => null);
+      if (target !== null) links.set(path, resolve(dirname(path), target));
+    }
+    return links;
   }
 
   /**
