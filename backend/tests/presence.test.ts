@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -105,6 +105,30 @@ test("a drive that doesn't answer keeps no other card from being listed", async 
   expect(readable(other.wowFolder)).toBe(true);
   expect(readable(join(root, "run/media/deck/WoWCard/World of Warcraft"))).toBe(false);
   expect(readable("/home/deck/Games")).toBe(true);
+});
+
+test("what is behind SteamOS's link to a card is readable when the card answers, and a link to a dead one isn't", async () => {
+  const { root, presence } = fixture({ timeoutMs: 50 });
+  const c = card({ root });
+  const other = card({ root, label: "Other", cardId: OTHER_CARD_ID });
+  const media = join(root, "run/media");
+  symlinkSync(c.mount, join(media, "mmcblk0p1"));
+  symlinkSync(join("deck", "Other"), join(media, "Other"));
+  symlinkSync(join(media, "deck/Gone"), join(media, "Gone"));
+  symlinkSync(join(root, "home"), join(media, "home"));
+
+  const drives = await presence.drives();
+  // A link is no drive of its own: a scan would find everything on the card twice.
+  expect(drives.answering).toEqual([other.mount, c.mount]);
+  expect(drives.silent).toEqual([join(media, "Gone")]);
+  for (const name of ["mmcblk0p1", "Other", "home"]) expect(drives.readable(join(media, name, "World of Warcraft"))).toBe(true);
+  expect(drives.readable(join(media, "Gone/World of Warcraft"))).toBe(false);
+
+  block(c);
+  expect(await presence.cards()).toHaveLength(1);
+  const dead = await presence.drives();
+  expect(dead.silent.sort()).toEqual([join(media, "Gone"), c.mount, join(media, "mmcblk0p1")].sort());
+  expect(dead.readable(join(media, "mmcblk0p1/World of Warcraft"))).toBe(false);
 });
 
 test("a drive that answers after its time was slow, not dead: listeners hear it once it does", async () => {

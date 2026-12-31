@@ -7,7 +7,7 @@
  */
 
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Presence } from "../src/wow/cards/Presence";
@@ -99,4 +99,22 @@ test("Find WoW brings back a removed installation on a drive that answers later;
   f.drive.silent = false;
   await f.service.recheck();
   expect(f.service.list().map((i) => i.id)).toEqual([id]);
+});
+
+test("a shortcut that names SteamOS's link to the card finds its client, and keeps it linked scan after scan", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wowdeck-card-link-"));
+  roots.push(root);
+  const home = join(root, "home/deck");
+  // Deeper than the look at a card's top reaches, so only the shortcut leads to it.
+  const c = card({ root, clients: ["_classic_era_"], wowAt: "Games/Blizzard/World of Warcraft", marker: null, battleNet: false });
+  const link = join(c.media, "mmcblk0p1");
+  symlinkSync(c.mount, link);
+  const era = join(link, "Games/Blizzard/World of Warcraft/_classic_era_");
+  writeShortcuts(join(home, ".local/share/Steam"), [{ appId: APP_ID, name: "WoW Classic", exe: join(era, "WowClassic.exe") }]);
+  const presence = new Presence({ homeDir: home, removableMedia: c.media, mountId: async () => null });
+  const service = new InstallationService(new StateStore(join(root, "state.json")), async (_id, remove) => remove(), () => {}, presence);
+
+  for (let scan = 0; scan < 2; scan++) {
+    expect(await service.scan(home)).toMatchObject([{ path: era, version: "1.15.7", availability: "available", steamGames: [{ appId: APP_ID }] }]);
+  }
 });
