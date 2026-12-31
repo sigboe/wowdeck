@@ -450,10 +450,15 @@ export class GitHubProvider extends AddonProvider {
     return { owner: owner!, repo: repo! };
   }
 
+  /** The repository; undefined only when GitHub answers 404. An empty answer throws: it doesn't say the repository is gone. */
   private async fetchRepo(owner: string, repo: string): Promise<GhRepo | undefined> {
     try {
       const url = `${API_BASE}/repos/${owner}/${repo}`;
-      return await this.ask(url, (request) => this.network.getJson<GhRepo>(url, request));
+      const answer = await this.ask(url, (request) => this.network.getJson<GhRepo | null>(url, request));
+      if (!answer) {
+        throw new ProviderError(PROVIDER_ID.GitHub, "GitHub's answer has no repository");
+      }
+      return answer;
     } catch (err) {
       if (err instanceof NetworkError && err.status === 404) {
         return undefined;

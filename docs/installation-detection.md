@@ -102,7 +102,8 @@ with `detectionSource ∈ { custom, prefix-registry, steam-shortcut, lutris, ste
 - `removable` — drives mounted in `/run/media/<user>` (SD cards) or straight in `/run/media` (older SteamOS: `/run/media/mmcblk0p1`), one level deep
   SteamOS links the older path to where it mounts the SD card now. A shortcut,
   library or custom path that names the link is searched when the card it
-  leads to answers. The link itself is not searched as a drive.
+  leads to answers, also through a second link. The link itself is not searched
+  as a drive.
 - `known-path` — reserved for future well-known locations
 
 `detect()` = candidates filtered to `confirmed`/`likely`, converted to

@@ -116,18 +116,21 @@ test("what is behind SteamOS's link to a card is readable when the card answers,
   symlinkSync(join("deck", "Other"), join(media, "Other"));
   symlinkSync(join(media, "deck/Gone"), join(media, "Gone"));
   symlinkSync(join(root, "home"), join(media, "home"));
+  // A link may lead to another; one that leads to itself leads nowhere.
+  symlinkSync(join(media, "mmcblk0p1"), join(media, "Again"));
+  symlinkSync(join(media, "Loop"), join(media, "Loop"));
 
   const drives = await presence.drives();
   // A link is no drive of its own: a scan would find everything on the card twice.
   expect(drives.answering).toEqual([other.mount, c.mount]);
-  expect(drives.silent).toEqual([join(media, "Gone")]);
-  for (const name of ["mmcblk0p1", "Other", "home"]) expect(drives.readable(join(media, name, "World of Warcraft"))).toBe(true);
+  expect(drives.silent.sort()).toEqual([join(media, "Gone"), join(media, "Loop")]);
+  for (const name of ["mmcblk0p1", "Again", "Other", "home"]) expect(drives.readable(join(media, name, "World of Warcraft"))).toBe(true);
   expect(drives.readable(join(media, "Gone/World of Warcraft"))).toBe(false);
 
   block(c);
   expect(await presence.cards()).toHaveLength(1);
   const dead = await presence.drives();
-  expect(dead.silent.sort()).toEqual([join(media, "Gone"), c.mount, join(media, "mmcblk0p1")].sort());
+  expect(dead.silent.sort()).toEqual([c.mount, ...["Again", "Gone", "Loop", "mmcblk0p1"].map((name) => join(media, name))].sort());
   expect(dead.readable(join(media, "mmcblk0p1/World of Warcraft"))).toBe(false);
 });
 
@@ -175,6 +178,41 @@ test("a dead mount asked again and again holds one file thread, and a card mount
   expect(again).toBe("notInserted");
   expect(alive).toBe(true);
   expect(anew).toBe("available");
+});
+
+test("a card mounted anew after a dead one is in at once through SteamOS's link too", async () => {
+  let mountId = "41";
+  const media = (root: string) => join(root, "run/media");
+  // The link itself is on /run, whose mount stays the same whichever card is in.
+  const { root, presence } = fixture({ mountId: async (path) => (path.startsWith(`${media(root)}/deck/`) ? mountId : "25"), timeoutMs: 20 });
+  const c = card({ root });
+  const link = join(media(root), "mmcblk0p1");
+  symlinkSync(c.mount, link);
+  const behind = join(link, basename(c.wowFolder));
+  const text = block(c);
+  const marker = pipes.pop()!;
+
+  const dead = await presence.folder(behind, on(CARD_ID));
+  renameSync(marker, join(root, "pipe"));
+  pipes.push(join(root, "pipe"));
+  writeFileSync(marker, text);
+  mountId = "42";
+  const anew = await presence.folder(behind, on(CARD_ID));
+
+  await answer(pipes.pop()!);
+  expect(dead).toBe("notInserted");
+  expect(anew).toBe("available");
+});
+
+test("a card asked for at its mount and through a link at once is named by the path each asked for", async () => {
+  const { root, presence } = fixture();
+  const c = card({ root });
+  const link = join(root, "run/media/mmcblk0p1");
+  symlinkSync(c.mount, link);
+
+  // Three at once: the first is read at once, the others wait their turn together.
+  const found = await Promise.all([presence.cardOn(c.mount), presence.cardOn(c.mount), presence.cardOn(link)]);
+  expect(found.map((on) => on?.mount)).toEqual([c.mount, c.mount, link]);
 });
 
 /** Timers a test runs out by hand, and folder reads it answers by hand: each read takes as long as the test says. */

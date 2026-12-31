@@ -45,7 +45,7 @@ beforeEach(() => {
       const answer = answers[new URL(req.url).pathname] ?? { status: 404 };
       if (answer.redirect) return new Response(null, { status: 301, headers: { Location: answer.redirect } });
       if (answer.file) return new Response(answer.file);
-      return Response.json(answer.body ?? {}, { status: answer.status ?? 200 });
+      return Response.json(answer.body === undefined ? {} : answer.body, { status: answer.status ?? 200 });
     },
   });
   quiet = spyOn(console, "error").mockImplementation(() => {});
@@ -358,6 +358,31 @@ describe("WoWInterface's v4 API leaves out an addon it still has", () => {
     expect(warning("8814")).toBeUndefined();
     expect(warning("6")).toBeUndefined();
   });
+
+  test.each([{}, null])("a v3 answer that is no list (%p) says nothing about them either", async (body) => {
+    leftOut({ body });
+    const { check, warning, flag } = stack(new WowInterfaceProvider(new LocalNetwork()), ["5", "8814", "6"]);
+    flag("5");
+    await check();
+    expect(warning("5")).toBeUndefined();
+    expect(warning("8814")).toBeUndefined();
+    expect(warning("6")).toBeUndefined();
+  });
+
+  test("when neither answers with a list, nothing is flagged and the check failed", async () => {
+    for (const v of ["v3", "v4"]) answers[`/${v}/game/WOW/filedetails/5.json`] = { body: {} };
+    const { check, warning } = stack(new WowInterfaceProvider(new LocalNetwork()), ["5"]);
+    expect((await check()).failures).toMatchObject([{ addons: 1 }]);
+    expect(warning("5")).toBeUndefined();
+  });
+});
+
+test.each(["/repos/dev/Kept", "/repos/dev/Kept/releases"])("GitHub answering null for %s doesn't say the addon is gone", async (path) => {
+  sources.find((s) => s.name === "GitHub")!.have();
+  answers[path] = { body: null };
+  const { check, warning } = stack(new GitHubProvider(new LocalNetwork()), ["dev/Kept"]);
+  await check();
+  expect(warning("dev/Kept")).toBeUndefined();
 });
 
 describe("TradeSkillMaster", () => {
