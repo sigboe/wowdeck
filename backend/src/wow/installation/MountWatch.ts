@@ -22,7 +22,7 @@ import { watch } from "../fs/disk";
 import { basename, dirname } from "node:path";
 import { isDirectory, listDirectory } from "../fs/safe-fs";
 import { systemClock, type Clock } from "../utils/clock";
-import { REMOVABLE_MEDIA_ROOT } from "./availability";
+import { REMOVABLE_MEDIA_ROOT } from "../cards/Presence";
 
 /** Quiet time after the last event before the installations are checked. */
 export const MOUNT_SETTLE_MS = 1_000;
@@ -111,8 +111,12 @@ export interface MountWatchOptions {
   watchMountTable?: WatchMountTable;
 }
 
-/** Stops the watch; `ready` settles once the first folders are watched. */
-export type CloseMountWatch = (() => void) & { ready: Promise<void> };
+/**
+ * Stops the watch; `ready` settles once the first folders are watched;
+ * `again` calls `changed` as after a mount, for a drive too slow to answer
+ * the last check (Presence.onLate).
+ */
+export type CloseMountWatch = (() => void) & { ready: Promise<void>; again: () => void };
 
 /**
  * Call `changed` after drives were mounted or unmounted under the media
@@ -211,5 +215,5 @@ export function watchMounts(
     table.close();
     if (settle !== undefined) clock.clearTimeout(settle);
     if (followUp !== undefined) clock.clearTimeout(followUp);
-  }, { ready });
+  }, { ready, again: () => moved(false) });
 }

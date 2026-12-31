@@ -26,6 +26,7 @@ import {
 import { WowClientType } from "../types";
 import { getClientTypeLabel } from "../utils/gametype";
 import { isDirectory, listDirectory, pathExists, readTextFile } from "../fs/safe-fs";
+import { type Drives, Presence } from "../cards/Presence";
 
 export interface DetectionOptions {
   homeDir: string;
@@ -39,10 +40,8 @@ export interface DetectionOptions {
   shortcutFolders?: { appId: number; folder: string }[];
   scanSteam?: boolean;
   scanRemovableMedia?: boolean;
-  /** Where removable drives mount (default: /run/media). */
-  removableMediaRoot?: string;
-  /** The user's removable media dir (default: <removableMediaRoot>/<user>). */
-  removableMediaBase?: string;
+  /** Which removable drives are mounted and answer (Presence.drives; default: the real ones, for `homeDir`'s user). */
+  drives?: Drives;
 }
 
 const WOW_DIR_NAMES = ["world of warcraft"];
@@ -99,7 +98,11 @@ export function getAddonsPath(installation: WowInstallation): string {
   return join(installation.location, WOW_INTERFACE_FOLDER_NAME, WOW_ADDON_FOLDER_NAME);
 }
 
-/** Stable id for an installation location so re-detection keeps ids. */
+/**
+ * The id a new installation at `location` gets. InstallationService keeps
+ * an installation's id from then on, wherever its card mounts, and gives a
+ * second one at the same path (another card) an id of its own.
+ */
 export function installationIdFor(location: string): string {
   const hasher = new Bun.CryptoHasher("md5");
   hasher.update(location.toLowerCase().replace(/\\/g, "/"));
@@ -308,12 +311,14 @@ export class InstallationDetector {
   /**
    * Registry and shortcut candidates, known locations when needed and removable media
    * always, deduplicated
-   * by path with the most specific detection source kept. Includes
+   * by path with the most specific detection source kept. A removable
+   * drive that doesn't answer is left out, whatever names a folder on it. Includes
    * addon-data candidates so the UI can offer them for manual confirmation.
    */
   async detectCandidates(): Promise<InstallationCandidate[]> {
     this.steamGames.clear();
-    const roots = await this.candidateWoWRoots();
+    const drives = this.options.drives ?? await new Presence({ homeDir: this.options.homeDir }).drives();
+    const roots = await this.candidateWoWRoots(drives.readable);
     const byLocation = new Map<string, InstallationCandidate>();
     const allSources = new Map<string, Set<DetectionSource>>();
 
@@ -322,7 +327,7 @@ export class InstallationDetector {
     primary.sort((a, b) => ["prefix-registry", "steam-shortcut", "custom"].indexOf(a.source) - ["prefix-registry", "steam-shortcut", "custom"].indexOf(b.source));
     // Removable media is always searched: an install found elsewhere must not hide a card's
     // WoW folder. Its priority keeps it below every other source in dedup.
-    const removable: typeof roots = (await this.removableRoots()).map(path => ({
+    const removable: typeof roots = (this.options.scanRemovableMedia === false ? [] : await this.removableRoots(drives.answering)).map(path => ({
       path,
       source: "removable",
       sources: new Set<DetectionSource>(["removable"]),
@@ -379,15 +384,18 @@ export class InstallationDetector {
     return candidates;
   }
 
-  private async candidateWoWRoots(): Promise<Array<{ path: string; source: DetectionSource; sources: Set<DetectionSource>; games?: SteamGameLink[] }>> {
+  private async candidateWoWRoots(readable: (path: string) => boolean): Promise<Array<{ path: string; source: DetectionSource; sources: Set<DetectionSource>; games?: SteamGameLink[] }>> {
     const { homeDir, customPaths = [] } = this.options;
     const roots: Array<{ path: string; source: DetectionSource; sources: Set<DetectionSource>; games?: SteamGameLink[] }> = [];
     const shortcuts = this.options.scanSteam === false ? [] : await this.steamShortcuts();
 
     const prefixes = new Set<string>();
+    const addPrefix = (path: string): void => {
+      if (readable(path)) prefixes.add(path);
+    };
 
     const addRoot = (path: string, source: DetectionSource, games: SteamGameLink[] = []): void => {
-      if (!path) return;
+      if (!path || !readable(path)) return;
       const existing = roots.find((r) => r.path === path);
       if (!existing) roots.push({ path, source, sources: new Set([source]), games });
       else {
@@ -398,6 +406,7 @@ export class InstallationDetector {
     };
 
     for (const custom of customPaths) {
+      if (!readable(custom)) continue;
       if (await pathExists(join(custom, "system.reg"))) prefixes.add(custom);
       // also probe common prefix layouts below a custom root
       addRoot(custom, "custom");
@@ -413,7 +422,7 @@ export class InstallationDetector {
     const lutrisGamePaths = [join(homeDir, "Games"), ...(await this.lutrisLibraryPaths())];
     for (const lib of lutrisGamePaths) {
       for (const game of ["battlenet", "world-of-warcraft", "world-of-warcraft-classic"]) {
-        prefixes.add(join(lib, game));
+        addPrefix(join(lib, game));
         addRoot(join(lib, game, "drive_c"), "lutris");
       }
     }
@@ -425,7 +434,7 @@ export class InstallationDetector {
         addRoot(folder, "steam-shortcut", shortcut && isWowShortcut(shortcut) && shortcut.name ? [{ appId, name: shortcut.name }] : []);
       }
       for (const shortcut of shortcuts) {
-        for (const prefix of shortcutPrefixes(shortcut)) prefixes.add(prefix);
+        for (const prefix of shortcutPrefixes(shortcut)) addPrefix(prefix);
         for (const rawPath of [shortcut.exe, shortcut.startDir]) {
           const path = rawPath.trim().replace(/^"(.*)"$/, "$1");
           if (!isAbsolute(path)) continue;
@@ -437,7 +446,7 @@ export class InstallationDetector {
         }
       }
       const steamRoots = await this.steamLibraryFolders();
-      for (const library of steamRoots) {
+      for (const library of steamRoots.filter(readable)) {
         const compatRoot = join(library, "steamapps", "compatdata");
         for (const entry of await listDirectory(compatRoot)) {
           if (!entry.isDirectory && !entry.isSymlink) {
@@ -468,7 +477,7 @@ export class InstallationDetector {
       if (!isWowShortcut(shortcut) || !shortcut.name) continue;
       const explicit = shortcutPrefixOverrides(shortcut);
       const referenced = explicit.length ? explicit : libraries.map(lib => join(lib, "steamapps/compatdata", String(shortcut.appId), "pfx"));
-      for (const reference of referenced) {
+      for (const reference of referenced.filter(readable)) {
         const canonical = await realpath(reference).catch(() => undefined);
         if (!canonical) continue;
         prefixes.add(canonical);
@@ -488,35 +497,15 @@ export class InstallationDetector {
     return roots;
   }
 
-  /**
-   * Each drive mounted in the user's media folder (SteamOS:
-   * /run/media/<user>/<label>) or straight in the media folder (older
-   * SteamOS: /run/media/mmcblk0p1), and each folder at its top.
-   */
-  private async removableRoots(): Promise<string[]> {
+  /** Each of the `drives`, and each folder at its top. */
+  private async removableRoots(drives: readonly string[]): Promise<string[]> {
     const roots: string[] = [];
-    if (this.options.scanRemovableMedia !== false) {
-      const mediaRoot = this.options.removableMediaRoot ?? "/run/media";
-      const userMedia =
-        this.options.removableMediaBase ??
-        join(mediaRoot, this.options.homeDir.replace(/\/+$/, "").split("/").pop() ?? "");
-      const mounts = [
-        ...(await listDirectory(userMedia)),
-        ...(await listDirectory(mediaRoot)).filter((entry) => entry.path !== userMedia),
-      ];
-      for (const mount of mounts) {
-        if (!mount.isDirectory) {
-          continue;
-        }
-        roots.push(mount.path);
-        for (const child of await listDirectory(mount.path)) {
-          if (child.isDirectory) {
-            roots.push(child.path);
-          }
-        }
+    for (const drive of drives) {
+      roots.push(drive);
+      for (const child of await listDirectory(drive)) {
+        if (child.isDirectory) roots.push(child.path);
       }
     }
-
     return roots;
   }
 

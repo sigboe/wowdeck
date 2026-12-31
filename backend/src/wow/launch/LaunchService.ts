@@ -78,7 +78,12 @@ export class LaunchService {
   ) {}
 
   private async entry(appId: number): Promise<LaunchEntry | null> {
-    return this.playOwner === "wowdeck" && validAppId(appId) ? this.resolve(appId) : null;
+    return this.playOwner === "wowdeck" && validAppId(appId) ? this.resolveIn(appId) : null;
+  }
+
+  /** The launch entry of a shortcut whose card, if it has one, is in: another card at its path may hold the same clients. */
+  private async resolveIn(appId: number, preferredId?: string): Promise<LaunchEntry | null> {
+    return (await this.cardOutOf(appId)) ? null : this.resolve(appId, preferredId);
   }
 
   private snapshot(entry: LaunchEntry, observed: Observation): LaunchState {
@@ -94,7 +99,7 @@ export class LaunchService {
   async select(appId: number, targetId: string, save: (target: LaunchClient) => void): Promise<LaunchClient> {
     if (this.playOwner === "droiddeck") throw new PlayLeftToDroidDeckError();
     const entry = validAppId(appId) && typeof targetId === "string"
-      ? await this.resolve(appId, targetId)
+      ? await this.resolveIn(appId, targetId)
       : null;
     if (!entry || entry.target.id !== targetId) {
       throw new ValidationError("This client can't be launched from this Steam game page");

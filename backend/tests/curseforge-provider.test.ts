@@ -564,10 +564,9 @@ describe("CurseForge provider", () => {
     const addon = cfAddon({ id: 5, name: "Five" });
     const { net, recorded } = fakeNet({ mods: [addon] });
     const provider = new CurseForgeProvider(net, () => key);
-    const { searchResults, errors } = await provider.getAll(retail, ["5", "6"]);
+    const { searchResults, gone } = await provider.getAll(retail, ["5", "6"]);
     expect(searchResults.map((r) => r.externalId)).toEqual(["5"]);
-    expect(errors).toHaveLength(1);
-    expect((errors[0] as Error & { code?: string }).code).toBe("source_removed");
+    expect(gone).toEqual(["6"]);
     expect(recorded.posts[0]!.body).toEqual({ modIds: [5, 6] });
   });
 
@@ -698,6 +697,14 @@ describe("CurseForge provider", () => {
         { addon: { externalId: "1734020" }, releases: [{ externalId: "10536021", folderFingerprints: { LoreForever_Lang_ukUA: "2819136911" } }] },
       ]);
       expect(lang?.candidates?.[0]?.installedFile).toBeUndefined();
+    });
+
+    test("a record's stored release CurseForge has removed doesn't cost the other matches", async () => {
+      const { provider, posts } = recordedCurseForge();
+      const matches = await provider.scan(forever, shippedRelease(10547324), [{ ...ukrainian, installedExternalReleaseId: "1" }]);
+
+      expect(posts.at(-1)).toMatchObject({ url: "https://api.curseforge.com/v1/mods/files", body: { fileIds: [1] } });
+      expect(matches.get("LoreForever_Lang_ukUA")).toMatchObject({ addon: { externalId: "1736067" }, installedFile: { externalId: "10547324" } });
     });
 
     test("a project the answer lists needs no release fetched", async () => {

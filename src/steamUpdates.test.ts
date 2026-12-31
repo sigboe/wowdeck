@@ -76,6 +76,37 @@ describe("a check another surface started", () => {
   });
 });
 
+describe("an addon changed", () => {
+  test("reads the counts again", async () => {
+    const { fake, updates } = harness({
+      "addons.updateSummary": { installations: counts(2), failures: [] },
+    });
+    await updates.loadSummary();
+    fake.answers["addons.updateSummary"] = { installations: counts(1), failures: [] };
+    updates.addonsChanged();
+    await settle();
+    expect(updates.get().summary).toEqual(counts(1));
+    expect(fake.paramsOf("addons.updateSummary")).toEqual([{ refresh: false }, { refresh: false }]);
+  });
+
+  test("reads nothing while the counts were never asked for", async () => {
+    const { fake, updates } = harness();
+    updates.addonsChanged();
+    await settle();
+    expect(fake.log).toEqual([]);
+  });
+
+  test("a read sent before it doesn't put the old counts back", async () => {
+    const { fake, updates } = harness();
+    void updates.loadSummary();
+    updates.addonsChanged();
+    const [before, after] = fake.pending("addons.updateSummary");
+    await after!.resolve({ installations: counts(0), failures: [] });
+    await before!.resolve({ installations: counts(1), failures: [] });
+    expect(updates.get().summary).toEqual(counts(0));
+  });
+});
+
 // #398 option C: the box's Check for updates says which source failed, and why.
 describe("the box's own check", () => {
   test("names the source that failed and the reason", async () => {

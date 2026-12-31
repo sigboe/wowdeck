@@ -817,6 +817,21 @@ describe("addon session: a check pass another surface started", () => {
     await settle();
     expect(log).toEqual([]);
   });
+
+  // #519: a dead engine never sends the pass's end.
+  test("stops showing when the engine exits, asking it nothing, and a later pass shows as usual", async () => {
+    const { session, log } = await harness({ "addons.list": { addons: [addon()] } });
+    session.checkingChanged({ running: true, installationIds: ["i1"] });
+    session.engineExited();
+    await settle();
+    expect(listRefreshing(session.get())).toBe(false);
+    expect(log).toEqual([]);
+
+    session.checkingChanged({ running: true, installationIds: ["i1"] });
+    expect(listRefreshing(session.get())).toBe(true);
+    session.checkingChanged({ running: false, installationIds: ["i1"] });
+    expect(session.get().checkingIds).toEqual([]);
+  });
 });
 
 describe("addon session: row actions by id", () => {
@@ -1719,4 +1734,54 @@ test("a newly discovered recovery refusal reloads recovery without an error toas
   expect(recoveryNeededFor(session.get())?.id).toBe("i1");
   expect(session.get().addonsUnverified).toBe(true);
   expect(log.some((line) => line.startsWith("error "))).toBe(false);
+});
+
+describe("an installation list older than what came since", () => {
+  const card = (id: string, availability: Installation["availability"], selected = false) => ({
+    ...installation(id, selected),
+    availability,
+  });
+
+  test("a card taken out during a read stays out", async () => {
+    const { session, fake } = await harness({ "addons.list": { addons: [] } });
+    const read = session.reloadInstallations();
+    session.installationsChanged([card("i1", "notInserted", true)]);
+    await fake
+      .next("installations.list")
+      .resolve({ installations: [card("i1", "available", true)] });
+    expect(session.get().installations[0]!.availability).toBe("notInserted");
+    await fake
+      .next("installations.list")
+      .resolve({ installations: [card("i1", "notInserted", true)] });
+    await read;
+    expect(session.get().installations[0]!.availability).toBe("notInserted");
+  });
+
+  // The engine reads an event's list from disk, so it can be older than an add this read is for.
+  test("an event without a just-added installation doesn't lose it", async () => {
+    const { session, fake } = await harness({ "addons.list": { addons: [] } });
+    const read = session.reloadInstallations();
+    session.installationsChanged([installation("i1", true)]);
+    const now = { installations: [installation("i1", true), installation("i2")] };
+    await fake.next("installations.list").resolve(now);
+    await fake.next("installations.list").resolve(now);
+    await read;
+    expect(session.get().installations.map((i) => i.id)).toEqual(["i1", "i2"]);
+  });
+
+  test("a read sent before a switch doesn't switch back", async () => {
+    const { session, fake } = await harness({ "addons.list": { addons: [] } });
+    const read = session.reloadInstallations();
+    fake.answers["installations.select"] = { installation: installation("i2", true) };
+    await session.selectInstallation("i2");
+    await fake
+      .next("installations.list")
+      .resolve({ installations: [installation("i1", true), installation("i2")] });
+    expect(session.get().selectedId).toBe("i2");
+    await fake
+      .next("installations.list")
+      .resolve({ installations: [installation("i1"), installation("i2", true)] });
+    await read;
+    expect(session.get().selectedId).toBe("i2");
+  });
 });

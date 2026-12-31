@@ -79,14 +79,14 @@ class NetSource extends AddonProvider {
   }
   override async getAll() {
     await this.network.getJson(url, this.timeoutMs === undefined ? {} : { timeoutMs: this.timeoutMs });
-    return { searchResults: [], errors: [] };
+    return { searchResults: [], gone: [] };
   }
   override isValidAddonId(): boolean {
     return true;
   }
 }
 
-/** "Classic Era" with one addon from `source`, the check requests' deadline shortened to DEADLINE_MS. */
+/** "Checked Era" with one addon from `source`, the check requests' deadline shortened to DEADLINE_MS. */
 function stack(source = new NetSource()) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-check-requests-"));
   roots.push(root);
@@ -97,7 +97,7 @@ function stack(source = new NetSource()) {
     clientType: WowClientType.Classic,
     location,
     label: "_classic_era_",
-    displayName: "Classic Era",
+    displayName: "Checked Era",
     selected: false,
     defaultAddonChannelType: 0,
     source: "detected",
@@ -126,7 +126,8 @@ beforeEach(() => {
 });
 afterEach(() => spy.mockRestore());
 
-const checkLines = () => logs.filter((l) => l.startsWith("[check]")).map((l) => l.replace(/\d+\.\d s/g, "_ s"));
+/** This file's own check lines: an engine an earlier test file left may still log one of its own. */
+const checkLines = () => logs.filter((l) => l.startsWith("[check]") && l.includes("Checked Era")).map((l) => l.replace(/\d+\.\d s/g, "_ s"));
 
 describe("the check's requests (#397)", () => {
   test("a connection that never answers is given up at the deadline, and the retry's answer counts", async () => {
@@ -137,10 +138,10 @@ describe("the check's requests (#397)", () => {
     // One deadline and the 0.5 s backoff, not the client's 30 s default.
     expect(performance.now() - started).toBeLessThan(DEADLINE_MS + 500 + 1000);
     expect(checkLines()).toEqual([
-      "[check] Classic Era: WowUp Hub request, attempt 1 of 3, _ s, timeout, retrying",
-      "[check] Classic Era: WowUp Hub request, attempt 2 of 3, _ s, ok",
-      "[check] Classic Era: WowUp Hub, 1 addon, 1 request, 2 attempts, _ s, ok",
-      "[check] Classic Era: checked 1 addon in _ s, 0 failed",
+      "[check] Checked Era: WowUp Hub request, attempt 1 of 3, _ s, timeout, retrying",
+      "[check] Checked Era: WowUp Hub request, attempt 2 of 3, _ s, ok",
+      "[check] Checked Era: WowUp Hub, 1 addon, 1 request, 2 attempts, _ s, ok",
+      "[check] Checked Era: checked 1 addon in _ s, 0 failed",
     ]);
     expect(answer.failures).toEqual([]);
   });

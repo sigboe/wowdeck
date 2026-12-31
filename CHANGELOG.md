@@ -6,6 +6,18 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-31
+
+### Fixed
+
+- Checking for updates now marks addons their source has removed.
+- GitHub addons get updates again after their repository is renamed.
+- Checking for updates now finds WoWInterface updates it missed, such as for Deadly Boss Mods.
+- GitHub addons keep working when your saved GitHub token has expired.
+- The update count on Steam's pages now follows every addon you update.
+- Install WoW now tries again in more cases when Battle.net refuses to start a download.
+- WoWDeck no longer mixes up SD cards that Install WoW set up with the same name.
+
 ## [1.7.0] - 2026-12-27
 
 ### Added
@@ -298,7 +310,8 @@ First release.
 - Back up and restore your WoW settings.
 - Import and export addon lists that WowUp understands.
 
-[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/sigboe/wowdeck/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/sigboe/wowdeck/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/sigboe/wowdeck/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/sigboe/wowdeck/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/sigboe/wowdeck/compare/v1.5.1...v1.5.2

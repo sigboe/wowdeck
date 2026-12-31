@@ -14,6 +14,7 @@ Protocol (see backend/src/api/contracts.ts):
   event    <- {"event": "addons.changed", "params": {...}}\\n
 
 Events are relayed to the frontend via decky.emit("backend_event", payload).
+An engine that ends by itself is announced with decky.emit("engine_exited").
 """
 
 from __future__ import annotations
@@ -268,6 +269,10 @@ class BackendProcess:
                     self.proc.kill()
                 except ProcessLookupError:
                     pass
+            if not self._stopping:
+                # What the engine had running (an update check any surface
+                # started) can't report its end any more.
+                await decky.emit("engine_exited")
 
     async def _read_stderr(self) -> None:
         proc = self.proc

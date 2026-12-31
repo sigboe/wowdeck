@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configFromEnv, startEngine } from "../src/engine";
-import { availabilityOf, availabilityProbe, type AvailabilityProbeOptions } from "../src/wow/installation/availability";
+import { Presence, type PresenceOptions } from "../src/wow/cards/Presence";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
 const roots: string[] = [];
@@ -23,7 +23,7 @@ afterEach(() => {
 const PRODUCT: Record<string, string> = { _retail_: "wow", _classic_era_: "wow_classic_era" };
 
 /** Retail and Classic Era with one addon folder each, under ~/Applications/World of Warcraft. */
-async function twoInstallations(availability?: AvailabilityProbeOptions) {
+async function twoInstallations(availability?: Pick<PresenceOptions, "clock" | "isDirectory">) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-availability-"));
   roots.push(root);
   const homeDir = join(root, "home");
@@ -96,18 +96,19 @@ const hangs = () => new Promise<boolean>(() => {});
 
 test("a folder that doesn't answer in time counts as unreachable", async () => {
   const clock = manualClock();
-  const probe = availabilityProbe({ isDirectory: hangs, clock, timeoutMs: 1500 });
+  const presence = new Presence({ homeDir: "/home/deck", isDirectory: hangs, clock, timeoutMs: 1500 });
 
   let answer: string | undefined;
-  const pending = probe("/run/media/deck/card/World of Warcraft/_retail_").then((a) => (answer = a));
-  await Promise.resolve();
+  const pending = presence.folder("/run/media/deck/card/World of Warcraft/_retail_").then((a) => (answer = a));
+  // The limit starts with the read, once the kernel said which mount it is on.
+  for (let i = 0; i < 1_000 && clock.delays().length === 0; i++) await new Promise((r) => setImmediate(r));
   expect(answer).toBeUndefined();
   expect(clock.delays()).toEqual([1500]);
 
   clock.fireAll();
   await pending;
   expect(answer).toBe("notInserted");
-  expect(await availabilityProbe({ isDirectory: async () => true, clock })("/anywhere")).toBe("available");
+  expect(await new Presence({ homeDir: "/home/deck", isDirectory: async () => true, clock }).folder("/anywhere")).toBe("available");
   // An answer in time leaves no timer behind.
   expect(clock.delays()).toEqual([]);
 });
@@ -135,6 +136,7 @@ test("an unreachable folder under /run/media reads as not inserted; anywhere els
   const root = mkdtempSync(join(tmpdir(), "wowdeck-availability-"));
   roots.push(root);
   writeFileSync(join(root, "file"), "");
+  const availabilityOf = (folder: string) => new Presence({ homeDir: "/home/deck" }).folder(folder);
   expect(await availabilityOf(root)).toBe("available");
   expect(await availabilityOf("/run/media/deck/wowdeck-test-no-such-card/World of Warcraft/_retail_")).toBe("notInserted");
   expect(await availabilityOf("/run/media/wowdeck-test-no-such-card/_retail_")).toBe("notInserted");

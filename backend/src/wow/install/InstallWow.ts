@@ -474,8 +474,9 @@ export class InstallWow {
 
   /**
    * An outside fact for the client download (ClientDownloadRunner.learn,
-   * #438): install.gameplay's report, a drive mounted or unmounted, or a
-   * card at a new mount path (Cards.follow, #430).
+   * #438): install.gameplay's report, a drive mounted or unmounted, a card
+   * at a new mount path (Cards.follow, #430), or one with a new shortcut
+   * (CardAdopt).
    */
   learn(fact: OutsideFact): { download: InstallDownload | null } {
     return this.#downloads.learn(fact);

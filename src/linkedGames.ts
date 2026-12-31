@@ -54,12 +54,21 @@ export function createLinkedGamesStore(deps: {
   toast(title: string, body: string): void;
 }): LinkedGamesStore {
   const store = createStore<LinkedGamesState>(UNREAD);
+  /** Counts `linkedGames.changed`: an answer to a call sent before one is older than it. */
+  let heard = 0;
   const replace = ({ enabled, games, removed, playOwner }: LinkedGames) =>
     store.set({ enabled, games, removed, playOwner, loaded: true, error: null });
+  /** Send a call and show its answer, unless an event came meanwhile: that one is at least as new. */
+  const ask = async <T extends LinkedGames>(call: () => Promise<T>): Promise<T> => {
+    const before = heard;
+    const answer = await call();
+    if (heard === before) replace(answer);
+    return answer;
+  };
   /** One change through the engine: its answer replaces the list, and a toast says how it went. */
   const change = async (call: () => Promise<LinkedGames>, done: string, failed: string) => {
     try {
-      replace(await call());
+      await ask(call);
     } catch (e) {
       deps.toast(failed, errorText(e));
       return false;
@@ -74,12 +83,15 @@ export function createLinkedGamesStore(deps: {
       // A read after a failure (Retry) shows Loading… again.
       if (!store.get().loaded) store.patch({ error: null });
       try {
-        replace(await deps.rpc("linkedGames.get"));
+        await ask(() => deps.rpc("linkedGames.get"));
       } catch (e) {
         if (!store.get().loaded) store.patch({ error: errorText(e) });
       }
     },
-    changed: replace,
+    changed(linked) {
+      heard++;
+      replace(linked);
+    },
     add: (game) =>
       change(
         () => deps.rpc("linkedGames.add", { appId: game.appId, name: game.name }),
@@ -94,8 +106,7 @@ export function createLinkedGamesStore(deps: {
       ),
     async find() {
       try {
-        const { found, ...linked } = await deps.rpc("linkedGames.find");
-        replace(linked);
+        const { found } = await ask(() => deps.rpc("linkedGames.find"));
         deps.toast(foundGamesText(found), "");
       } catch (e) {
         deps.toast("Couldn't look for games", errorText(e));

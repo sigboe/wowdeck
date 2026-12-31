@@ -398,7 +398,9 @@ The frontend's one way to the engine and to `main.py` (`src/engineLink.ts`):
 the typed `rpc` and `bridge`, and one event router. The plugin connects
 Decky's adapter to it once, at plugin load; tests connect the typed fake
 engine. Stores take its `rpc` when they are built and hear its events from
-plugin load on, so a change reaches them while the panel is closed. A call
+plugin load on, so a change reaches them while the panel is closed. The router
+also carries `engine_exited`, `main.py`'s word that the engine ended by
+itself. A call
 made while no link is connected fails like any engine failure. Its promise
 rejects with the code `not_connected`.
 _Avoid_: backend module, `api`, subscribing to `backend_event` in a component.
@@ -449,7 +451,7 @@ _Avoid_: WoW install, flavor folder
 
 **Unavailable installation**:
 An installation whose folder can't be reached right now, such as one on an SD
-card that's out. WoWDeck keeps it and pauses its addon work until the folder
+card that's out, also when another card is mounted at its path. WoWDeck keeps it and pauses its addon work until the folder
 returns. It is never removed for being unavailable, and it keeps its linked
 games, so a card's Play reads "Insert card" after a restart with the card out.
 _Avoid_: missing, broken, offline installation
@@ -649,8 +651,9 @@ _Avoid_: auto-pause, throttle
 **Folder wait**:
 A pause of a client download that WoWDeck makes when the WoW folder is
 missing, usually because the SD card is out or isn't mounted yet after a
-reboot. If the Agent fails while the folder is missing, WoWDeck stops the
-Agent and waits instead of handing off, and removes nothing. A download that
+reboot. Another card at the same path doesn't end the wait. If the Agent
+fails while the folder is missing, WoWDeck stops the Agent and waits instead
+of handing off, and removes nothing. A download that
 finds its folder missing when the engine starts waits the same way, with no
 Agent started. Whenever a drive is mounted, WoWDeck checks the folder and
 resumes the download once it is back. If a game holds downloads by then, it
@@ -754,7 +757,10 @@ order, its shortcut, installations, addon records and a client download into
 its WoW folder follow it; an installation keeps its id, and nothing is added at
 the new path.
 WoWDeck knows a card by its card id, not by its label or mount path: another
-card at the same path isn't that card, and counts as out.
+card at the same path isn't that card, and counts as out. Two such cards with
+the same client are two installations with the same path. A card with no marker
+has no id: WoWDeck tells it from every card with one, but not from another card
+with none.
 While the card is out, the shortcut stays in the library and WoWDeck's Play on
 its page reads "Insert card" with the card's name; pressing it starts nothing.
 _Avoid_: removable drive, external drive, SD (in UI text)

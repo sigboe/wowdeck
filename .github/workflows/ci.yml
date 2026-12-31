@@ -43,7 +43,9 @@ jobs:
         run: python3 tools/version.py stamp "$STAMP"
       - uses: pnpm/action-setup@v4
         with:
-          version: 9
+          # Keep in step with the dev shell's pnpm (flake.nix): an older one
+          # refuses a pnpm-workspace.yaml the dev shell's writes and accepts.
+          version: 12.9.0
       - uses: actions/setup-node@v4
         with:
           node-version: 22

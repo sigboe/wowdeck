@@ -9,15 +9,14 @@
  * the releases: every stable release and beta pre-release is a candidate, so
  * a stable release newer than the newest beta is offered on Beta too.
  *
- * The optional GitHub token setting (owned by the addon source,
- * GitHubProvider) is reused opportunistically: when GitHub accepts it — the
- * owner's own token while the repo is still private, say — the call answers
- * through it; when it is unset or rejected, the same call goes out
- * unauthenticated, so a configured token can never make the answer worse than
- * none.
+ * The optional GitHub token setting is reused opportunistically: when GitHub
+ * accepts it — the owner's own token while the repo is still private, say —
+ * the call answers through it, and it can never make the answer worse than
+ * none (net/github.ts).
  */
 
 import type { UpdateChannel } from "../../api/contracts";
+import { askGitHub, type GitHubToken } from "../net/github";
 import type { NetworkClient } from "../net/network";
 import { isOfferedOn, normalizeVersion } from "../../api/version";
 
@@ -60,11 +59,11 @@ export class GithubLatestReleaseSource implements BuildSource {
   constructor(
     private net: Pick<NetworkClient, "getJson">,
     private releasesUrl: string,
-    private tokenProvider: () => string | undefined,
+    private token: GitHubToken,
   ) {}
 
   async candidates(): Promise<CandidateBuild[] | null> {
-    const release = await getGithubJson<GithubRelease>(this.net, this.releasesUrl, this.tokenProvider);
+    const release = await getGithubJson<GithubRelease>(this.net, this.releasesUrl, this.token);
     if (release === null) return null;
     const build = candidateOf(release);
     // A beta, test or pr tag GitHub calls latest (published without the
@@ -83,11 +82,11 @@ export class GithubReleaseListSource implements BuildSource {
   constructor(
     private net: Pick<NetworkClient, "getJson">,
     private listUrl: string,
-    private tokenProvider: () => string | undefined,
+    private token: GitHubToken,
   ) {}
 
   async candidates(): Promise<CandidateBuild[] | null> {
-    const releases = await getGithubJson<GithubRelease[]>(this.net, `${this.listUrl}?per_page=100`, this.tokenProvider);
+    const releases = await getGithubJson<GithubRelease[]>(this.net, `${this.listUrl}?per_page=100`, this.token);
     if (releases === null) return null;
     if (!Array.isArray(releases)) return [];
     return releases.flatMap((release) => {
@@ -106,38 +105,28 @@ export class GithubReleaseListSource implements BuildSource {
 export function buildSources(
   net: Pick<NetworkClient, "getJson">,
   latestUrl: string,
-  tokenProvider: () => string | undefined,
+  token: GitHubToken,
 ): Record<UpdateChannel, BuildSource> {
   return {
-    stable: new GithubLatestReleaseSource(net, latestUrl, tokenProvider),
-    beta: new GithubReleaseListSource(net, latestUrl.replace(/\/latest$/, ""), tokenProvider),
+    stable: new GithubLatestReleaseSource(net, latestUrl, token),
+    beta: new GithubReleaseListSource(net, latestUrl.replace(/\/latest$/, ""), token),
   };
 }
 
-/**
- * One GitHub API call, plus one unauthenticated retry when a configured
- * token is rejected (it may be expired, or have no read access to this
- * repo). Without a token, a single attempt. Null when every attempt failed.
- */
+/** One GitHub API call (askGitHub: with the token, then without it). Null when it failed. */
 async function getGithubJson<T>(
   net: Pick<NetworkClient, "getJson">,
   url: string,
-  tokenProvider: () => string | undefined,
+  token: GitHubToken,
 ): Promise<T | null> {
-  const token = tokenProvider()?.trim();
-  let failure: unknown;
-  for (const headers of token ? [{ ...GH_HEADERS, Authorization: `Bearer ${token}` }, GH_HEADERS] : [GH_HEADERS]) {
-    try {
-      return await net.getJson<T>(url, { headers });
-    } catch (err) {
-      failure = err;
-    }
+  try {
+    return await askGitHub(url, token, GH_HEADERS, (request) => net.getJson<T>(url, request));
+  } catch (err) {
+    // Expected states, not failures (private repo 404, offline, rate
+    // limited). The message is the network layer's own, already redacted.
+    console.error(`[plugin-update] check unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
   }
-  // Expected states, not failures (private repo 404, offline, rate
-  // limited, a rejected token). The message is the network layer's own,
-  // already redacted; the token itself is never logged.
-  console.error(`[plugin-update] check unavailable: ${failure instanceof Error ? failure.message : String(failure)}`);
-  return null;
 }
 
 function candidateOf(release: GithubRelease): CandidateBuild | null {

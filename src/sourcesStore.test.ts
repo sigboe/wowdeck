@@ -75,6 +75,79 @@ describe("the sources", () => {
   });
 });
 
+describe("a toggle and answers older than it", () => {
+  const off = (id: string) => provider(id, { enabled: false });
+  const enabled = () =>
+    sources
+      .get()
+      .providers?.filter((p) => p.enabled)
+      .map((p) => p.id);
+  beforeEach(async () => {
+    fake.answers["providers.list"] = { providers: [off("Curse"), off("Wago")] };
+    await sources.load();
+    delete fake.answers["providers.list"];
+  });
+
+  test("a list read before the toggle doesn't flip it back", async () => {
+    const read = sources.load();
+    const toggled = sources.setEnabled("Curse", true);
+    await fake.next("providers.list").resolve({ providers: [off("Curse"), off("Wago")] });
+    await read;
+    expect(enabled()).toEqual(["Curse"]);
+    await fake
+      .next("providers.setEnabled")
+      .resolve({ providers: [provider("Curse"), off("Wago")] });
+    await toggled;
+    expect(enabled()).toEqual(["Curse"]);
+  });
+
+  test("a list read while the toggle is out doesn't flip it back", async () => {
+    const toggled = sources.setEnabled("Curse", true);
+    const read = sources.load();
+    await fake.next("providers.list").resolve({ providers: [off("Curse"), off("Wago")] });
+    await read;
+    expect(enabled()).toEqual(["Curse"]);
+    await fake
+      .next("providers.setEnabled")
+      .resolve({ providers: [provider("Curse"), off("Wago")] });
+    await toggled;
+    expect(enabled()).toEqual(["Curse"]);
+  });
+
+  // The engine answers a toggle once the source is on, so a slow one can answer last.
+  for (const order of ["first", "last"] as const) {
+    test(`two toggles both hold when the first answers ${order}`, async () => {
+      const both = [sources.setEnabled("Curse", true), sources.setEnabled("Wago", true)];
+      const [curse, wago] = fake.pending("providers.setEnabled");
+      if (order === "first") {
+        await curse!.resolve({ providers: [provider("Curse"), off("Wago")] });
+        expect(enabled()).toEqual(["Curse", "Wago"]);
+        await wago!.resolve({ providers: [provider("Curse"), provider("Wago")] });
+      } else {
+        await wago!.resolve({ providers: [off("Curse"), provider("Wago")] });
+        expect(enabled()).toEqual(["Curse", "Wago"]);
+        await curse!.resolve({ providers: [provider("Curse"), provider("Wago")] });
+      }
+      await Promise.all(both);
+      expect(enabled()).toEqual(["Curse", "Wago"]);
+    });
+  }
+
+  test("a refused toggle goes back while another holds", async () => {
+    const refused = sources.setEnabled("Curse", true).catch((e: Error) => e.message);
+    const toggled = sources.setEnabled("Wago", true);
+    await fake.next("providers.setEnabled").reject("refused", "nope");
+    await fake.next("providers.list").resolve({ providers: [off("Curse"), off("Wago")] });
+    expect(await refused).toBe("nope");
+    expect(enabled()).toContain("Wago");
+    await fake
+      .next("providers.setEnabled")
+      .resolve({ providers: [off("Curse"), provider("Wago")] });
+    await toggled;
+    expect(enabled()).toEqual(["Wago"]);
+  });
+});
+
 describe("a source's categories", () => {
   test("asked once per source", async () => {
     fake.answers["addons.getCategories"] = { categories: [{ id: "1019", name: "Combat" }] };

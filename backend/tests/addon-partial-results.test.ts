@@ -61,7 +61,7 @@ class CatalogProvider extends AddonProvider {
   }
 
   override async getAll(_i: WowInstallation, ids: string[]) {
-    return { searchResults: ids.flatMap((id) => this.result(id) ?? []), errors: [] };
+    return { searchResults: ids.flatMap((id) => this.result(id) ?? []), gone: [] };
   }
 
   override isValidAddonId(id: string): boolean {

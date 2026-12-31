@@ -33,7 +33,7 @@
  */
 
 import type { NetworkClient } from "../../net/network";
-import { NetworkError } from "../../net/network";
+import { NetworkError, type RequestOptions } from "../../net/network";
 import { curseForgeFileVersion } from "./fileVersion";
 import type {
   AddonFolder,
@@ -65,10 +65,8 @@ import type {
   CfFile,
   CfFingerprintMatch,
   CfFingerprintMatchesResponse,
-  CfGetFilesByIdResponse,
   CfGetFilesResponse,
   CfGetModResponse,
-  CfGetModsResponse,
   CfPagination,
   CfSearchModsResponse,
 } from "./curseforge-models";
@@ -239,16 +237,12 @@ export class CurseForgeProvider extends AddonProvider {
     /** Overridable for tests. */
     private baseUrl: string = CF_API_BASE_DEFAULT,
     /**
-     * Called after every real (non-health-check)
-     * request this provider makes, success (`null`) or failure —
-     * feeds CurseForgeAuthService.recordNormalOutcome so a definitive
-     * auth failure can trigger the bundled→user fallback. Optional and
-     * defaulting to a no-op so this stays a purely additive,
-     * non-breaking constructor param: every existing 2-arg test call
-     * keeps working exactly as before, since nothing here changes the
-     * actual request behavior, only this side-channel reporting.
+     * Hears the outcome of every request but the key check, with the key
+     * it was sent with: null for one CurseForge answered, else the error.
+     * It feeds CurseForgeAuthService.recordNormalOutcome, so a rejected
+     * bundled key gives way to the user's.
      */
-    private reportOutcome: (err: unknown | null) => void = () => {},
+    private reportOutcome: (key: string, err: unknown | null) => void = () => {},
   ) {
     super();
   }
@@ -258,30 +252,23 @@ export class CurseForgeProvider extends AddonProvider {
     return !!this.keyProvider();
   }
 
-  private requireHeaders(): Record<string, string> {
+  /**
+   * Sends one request with the key in use now, and reports its outcome for
+   * that key. Another key may be in use by the time the answer comes, so
+   * the key stays with the request. A 404 counts as answered: CurseForge
+   * took the key and doesn't have what was asked for.
+   */
+  private async withKey<T>(send: (auth: Pick<RequestOptions, "headers" | "trustedHostsForHeaders">) => Promise<T>): Promise<T> {
     const key = this.keyProvider();
     if (!key) {
       throw new ProviderError(PROVIDER_ID.Curse, "CurseForge isn't available. Check Options › CurseForge", "curse_no_api_key");
     }
-    return { "X-Api-Key": key };
-  }
-
-  /**
-   * Wraps one authenticated request so its outcome always reaches
-   * `reportOutcome`, regardless of which of this provider's methods
-   * made it. Deliberately NOT woven into `requireHeaders()` itself
-   * (which only builds headers, it doesn't know if the request that
-   * follows ever actually completes) — every method below wraps its
-   * own network call(s) in this instead of changing what each
-   * individual call looks like.
-   */
-  private async withAuthReporting<T>(fn: () => Promise<T>): Promise<T> {
     try {
-      const result = await fn();
-      this.reportOutcome(null);
-      return result;
+      const answer = await send({ headers: { "X-Api-Key": key }, trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS });
+      this.reportOutcome(key, null);
+      return answer;
     } catch (err) {
-      this.reportOutcome(err);
+      this.reportOutcome(key, err instanceof NetworkError && err.status === 404 ? null : err);
       throw err;
     }
   }
@@ -322,14 +309,13 @@ export class CurseForgeProvider extends AddonProvider {
     clientType: WowClientType,
   ): Promise<CfFile[]> {
     try {
-      const response = await this.network.getJson<CfGetFilesResponse>(`${this.baseUrl}/mods/${addonId}/files`, {
-        headers: this.requireHeaders(),
-        trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
+      const response = await this.withKey((auth) => this.network.getJson<CfGetFilesResponse>(`${this.baseUrl}/mods/${addonId}/files`, {
+        ...auth,
         query: {
           gameVersionTypeId: String(gameVersionTypeIdFor(clientType)),
           pageSize: "50",
         },
-      });
+      }));
       const files = (response?.data ?? []).filter(
         (f) => f.exposeAsAlternative !== true && this.isCfFileCompatible(f, clientType),
       );
@@ -362,38 +348,36 @@ export class CurseForgeProvider extends AddonProvider {
     pageSize: number,
     categoryId?: string,
   ): Promise<{ results: AddonSearchResult[]; pagination: CfPagination }> {
-    return this.withAuthReporting(async () => {
-      const query: Record<string, string> = {
-        gameId: "1",
-        sortField,
-        sortOrder: "desc",
-        index: String(index),
-        pageSize: String(pageSize),
-        gameVersionTypeId: String(gameVersionTypeIdFor(installation.clientType)),
-      };
-      if (categoryId) {
-        query.categoryId = categoryId;
+    const query: Record<string, string> = {
+      gameId: "1",
+      sortField,
+      sortOrder: "desc",
+      index: String(index),
+      pageSize: String(pageSize),
+      gameVersionTypeId: String(gameVersionTypeIdFor(installation.clientType)),
+    };
+    if (categoryId) {
+      query.categoryId = categoryId;
+    }
+    const response = await this.withKey((auth) => this.network.getJson<CfSearchModsResponse & { pagination: CfPagination }>(
+      `${this.baseUrl}/mods/search`,
+      { ...auth, query },
+    ));
+    const results: AddonSearchResult[] = [];
+    for (const addon of response?.data ?? []) {
+      const files = this.getLatestFiles(addon, installation.clientType);
+      if (!files.length) {
+        continue;
       }
-      const response = await this.network.getJson<CfSearchModsResponse & { pagination: CfPagination }>(
-        `${this.baseUrl}/mods/search`,
-        { headers: this.requireHeaders(), trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS, query },
-      );
-      const results: AddonSearchResult[] = [];
-      for (const addon of response?.data ?? []) {
-        const files = this.getLatestFiles(addon, installation.clientType);
-        if (!files.length) {
-          continue;
-        }
-        const searchResult = this.toSearchResult(addon, files);
-        if (searchResult) {
-          results.push(searchResult);
-        }
+      const searchResult = this.toSearchResult(addon, files);
+      if (searchResult) {
+        results.push(searchResult);
       }
-      return {
-        results,
-        pagination: response?.pagination ?? { index, pageSize, resultCount: results.length, totalCount: results.length },
-      };
-    });
+    }
+    return {
+      results,
+      pagination: response?.pagination ?? { index, pageSize, resultCount: results.length, totalCount: results.length },
+    };
   }
 
   /** Discover / Latest Addons: sortField=3 (LastUpdated). */
@@ -462,19 +446,16 @@ export class CurseForgeProvider extends AddonProvider {
     if (this.categoriesCache) {
       return this.categoriesCache;
     }
-    return this.withAuthReporting(async () => {
-      const response = await this.network.getJson<CfCategoriesResponse>(`${this.baseUrl}/categories`, {
-        headers: this.requireHeaders(),
-        trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
-        query: { gameId: "1", classId: String(WOW_ADDONS_CLASS_ID) },
-      });
-      const categories = (response?.data ?? [])
-        .filter((c) => c.parentCategoryId === WOW_ADDONS_CLASS_ID)
-        .map((c) => ({ id: String(c.id), name: c.name }))
-        .sort((a, b) => a.name.localeCompare(b.name));
-      this.categoriesCache = categories;
-      return categories;
-    });
+    const response = await this.withKey((auth) => this.network.getJson<CfCategoriesResponse>(`${this.baseUrl}/categories`, {
+      ...auth,
+      query: { gameId: "1", classId: String(WOW_ADDONS_CLASS_ID) },
+    }));
+    const categories = (response?.data ?? [])
+      .filter((c) => c.parentCategoryId === WOW_ADDONS_CLASS_ID)
+      .map((c) => ({ id: String(c.id), name: c.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    this.categoriesCache = categories;
+    return categories;
   }
 
   // ---- AddonProvider surface ----
@@ -488,35 +469,32 @@ export class CurseForgeProvider extends AddonProvider {
    * (DEVICE 2026-11-25).
    */
   override async searchByQuery(query: string, installation: WowInstallation): Promise<AddonSearchResult[]> {
-    return this.withAuthReporting(async () => {
-      const spaced = query.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-      const filters = spaced && spaced !== query.trim() ? [spaced, query] : [query];
-      const answers = await Promise.all(filters.map((filter) => this.searchMods(filter, installation)));
-      const seen = new Set<number>();
-      const results: AddonSearchResult[] = [];
-      for (const addon of answers.flat()) {
-        if (seen.has(addon.id)) {
-          continue;
-        }
-        seen.add(addon.id);
-        const files = this.getLatestFiles(addon, installation.clientType);
-        if (!files.length) {
-          continue;
-        }
-        const searchResult = this.toSearchResult(addon, files);
-        if (searchResult) {
-          results.push(searchResult);
-        }
+    const spaced = query.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const filters = spaced && spaced !== query.trim() ? [spaced, query] : [query];
+    const answers = await Promise.all(filters.map((filter) => this.searchMods(filter, installation)));
+    const seen = new Set<number>();
+    const results: AddonSearchResult[] = [];
+    for (const addon of answers.flat()) {
+      if (seen.has(addon.id)) {
+        continue;
       }
-      return results;
-    });
+      seen.add(addon.id);
+      const files = this.getLatestFiles(addon, installation.clientType);
+      if (!files.length) {
+        continue;
+      }
+      const searchResult = this.toSearchResult(addon, files);
+      if (searchResult) {
+        results.push(searchResult);
+      }
+    }
+    return results;
   }
 
   /** One GET /v1/mods/search by name, as upstream's getSearchResults asks it. */
   private async searchMods(searchFilter: string, installation: WowInstallation): Promise<CfAddon[]> {
-    const response = await this.network.getJson<CfSearchModsResponse>(`${this.baseUrl}/mods/search`, {
-      headers: this.requireHeaders(),
-      trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
+    const response = await this.withKey((auth) => this.network.getJson<CfSearchModsResponse>(`${this.baseUrl}/mods/search`, {
+      ...auth,
       query: {
         gameId: "1",
         searchFilter,
@@ -525,55 +503,51 @@ export class CurseForgeProvider extends AddonProvider {
         index: "0",
         gameVersionTypeId: String(gameVersionTypeIdFor(installation.clientType)),
       },
-    });
+    }));
     return response?.data ?? [];
   }
 
   override async getById(addonId: string, installation: WowInstallation): Promise<AddonSearchResult | undefined> {
-    return this.withAuthReporting(async () => {
-      const response = await this.network.getJson<CfGetModResponse>(`${this.baseUrl}/mods/${addonId}`, {
-        headers: this.requireHeaders(),
-        trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
-      });
-      const addon = response?.data;
-      if (!addon) {
-        return undefined;
+    let addon: CfAddon | undefined;
+    try {
+      const response = await this.withKey((auth) => this.network.getJson<CfGetModResponse>(`${this.baseUrl}/mods/${addonId}`, auth));
+      addon = response?.data;
+    } catch (err) {
+      if (!(err instanceof NetworkError && err.status === 404)) {
+        throw err;
       }
-      const files = await this.getLatestFilesAuthoritative(addon, addonId, installation.clientType);
-      if (!files.length) {
-        return undefined;
-      }
-      return this.toSearchResult(addon, files);
-    });
+      // No such project: the key worked, and getAll's batch leaves it out.
+    }
+    if (!addon) {
+      return undefined;
+    }
+    const files = await this.getLatestFilesAuthoritative(addon, addonId, installation.clientType);
+    if (!files.length) {
+      return undefined;
+    }
+    return this.toSearchResult(addon, files);
   }
 
-  override async getAll(_installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
+  override async getAll(installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
     if (!addonIds.length) {
-      return { searchResults: [], errors: [] };
+      return { searchResults: [], gone: [] };
     }
-    return this.withAuthReporting(() => this.getAllInner(_installation, addonIds));
-  }
-
-  private async getAllInner(_installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
-    const response = { data: await this.modsById(addonIds) };
+    const listed = new Map((await this.modsById(addonIds)).map((mod) => [String(mod.id), mod]));
     const searchResults: AddonSearchResult[] = [];
-    const errors: Error[] = [];
-    for (const addon of response?.data ?? []) {
-      const installation = _installation;
-      const files = this.getLatestFiles(addon, installation.clientType);
-      if (files.length) {
-        const sr = this.toSearchResult(addon, files);
-        if (sr) {
-          searchResults.push(sr);
-        }
-      }
-    }
+    const gone: string[] = [];
     for (const id of addonIds) {
-      if (!(response?.data ?? []).some((a) => String(a.id) === id)) {
-        errors.push(new ProviderError(PROVIDER_ID.Curse, "This addon is no longer available from its source", "source_removed"));
+      const mod = listed.get(id);
+      const files = mod ? this.getLatestFiles(mod, installation.clientType) : [];
+      if (!mod || !files.length) {
+        gone.push(id);
+        continue;
+      }
+      const result = this.toSearchResult(mod, files);
+      if (result) {
+        searchResults.push(result);
       }
     }
-    return { searchResults, errors };
+    return { searchResults, gone };
   }
 
   override readonly scanFingerprint = "curseforge";
@@ -632,7 +606,7 @@ export class CurseForgeProvider extends AddonProvider {
     }
 
     const ids = [...new Set(folders.flatMap((f) => f.candidates))];
-    const addons = await this.withAuthReporting(() => this.modsById(ids));
+    const addons = await this.modsById(ids);
     // A candidate the fingerprint answer doesn't list: its records' stored
     // releases, one request for all of them.
     const answeredIds = new Set([...answer.exactMatches, ...answer.partialMatches].map((m) => String(m.id)));
@@ -686,10 +660,9 @@ export class CurseForgeProvider extends AddonProvider {
     }
     let data: CfFingerprintMatchesResponse["data"] | undefined;
     try {
-      const response = await this.withAuthReporting(() =>
+      const response = await this.withKey((auth) =>
         this.network.postJson<CfFingerprintMatchesResponse>(`${this.baseUrl}/fingerprints/1`, {
-          headers: this.requireHeaders(),
-          trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
+          ...auth,
           body: { fingerprints },
         }),
       );
@@ -705,14 +678,33 @@ export class CurseForgeProvider extends AddonProvider {
     return { exactMatches: data.exactMatches ?? [], partialMatches: data.partialMatches ?? [] };
   }
 
+  /**
+   * What CurseForge has of the ids in `body`. It leaves out the ids it
+   * doesn't know, and answers 404 when it knows none of them.
+   */
+  private async batchById<T>(path: string, body: Record<string, number[]>): Promise<T[]> {
+    let response: { data?: T[] };
+    try {
+      response = await this.withKey((auth) => this.network.postJson<{ data?: T[] }>(`${this.baseUrl}${path}`, {
+        ...auth,
+        body,
+      }));
+    } catch (err) {
+      if (err instanceof NetworkError && err.status === 404) {
+        return [];
+      }
+      throw err;
+    }
+    if (!Array.isArray(response?.data)) {
+      // Not an answer: read as an empty list, it would say every addon is gone.
+      throw new ProviderError(PROVIDER_ID.Curse, "CurseForge's answer has no list");
+    }
+    return response.data;
+  }
+
   /** The mods with these ids (`POST /v1/mods`), every latest file kept. */
-  private async modsById(ids: string[]): Promise<CfAddon[]> {
-    const response = await this.network.postJson<CfGetModsResponse>(`${this.baseUrl}/mods`, {
-      headers: this.requireHeaders(),
-      trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
-      body: { modIds: ids.map((id) => parseInt(id, 10)) },
-    });
-    return response?.data ?? [];
+  private modsById(ids: string[]): Promise<CfAddon[]> {
+    return this.batchById<CfAddon>("/mods", { modIds: ids.map((id) => parseInt(id, 10)) });
   }
 
   /** The files with these ids (`POST /v1/mods/files`); nothing to ask, no request. */
@@ -721,14 +713,8 @@ export class CurseForgeProvider extends AddonProvider {
     if (!ids.length) {
       return [];
     }
-    const response = await this.withAuthReporting(() =>
-      this.network.postJson<CfGetFilesByIdResponse>(`${this.baseUrl}/mods/files`, {
-        headers: this.requireHeaders(),
-        trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS,
-        body: { fileIds: ids },
-      }),
-    );
-    return (response?.data ?? []).filter((f) => f.modId !== undefined);
+    const files = await this.batchById<CfFile>("/mods/files", { fileIds: ids });
+    return files.filter((f) => f.modId !== undefined);
   }
 
   override tocId(toc: Toc): string | undefined {
@@ -854,13 +840,11 @@ export class CurseForgeProvider extends AddonProvider {
    * away first.
    */
   override async getDescription(addonId: string): Promise<string | undefined> {
-    return this.withAuthReporting(async () => {
-      const response = await this.network.getJson<CfDescriptionResponse>(
-        `${this.baseUrl}/mods/${addonId}/description`,
-        { headers: this.requireHeaders(), trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS },
-      );
-      return response?.data ?? "";
-    });
+    const response = await this.withKey((auth) => this.network.getJson<CfDescriptionResponse>(
+      `${this.baseUrl}/mods/${addonId}/description`,
+      auth,
+    ));
+    return response?.data ?? "";
   }
 
   /**
@@ -873,7 +857,7 @@ export class CurseForgeProvider extends AddonProvider {
    * getDescription's comment on returning raw HTML.
    */
   override async getChangelog(addonId: string, installation: WowInstallation): Promise<string | undefined> {
-    const result = await this.getById(addonId, installation); // reports its own outcome already
+    const result = await this.getById(addonId, installation);
     // files[] is stable-first, not newest-first (see toSearchResult), so
     // order by file id here to get the genuinely most recent releases.
     const files = (result?.files ?? [])
@@ -883,25 +867,23 @@ export class CurseForgeProvider extends AddonProvider {
     if (!files.length) {
       return "";
     }
-    return this.withAuthReporting(async () => {
-      const bodies = await Promise.all(
-        files.map(async (file) => {
-          const response = await this.network.getJson<CfChangelogResponse>(
-            `${this.baseUrl}/mods/${addonId}/files/${file.externalId}/changelog`,
-            { headers: this.requireHeaders(), trustedHostsForHeaders: CURSEFORGE_TRUSTED_HOSTS },
-          );
-          return response?.data ?? "";
-        }),
-      );
-      return composeChangelog(
-        files.map((file, i) => ({
-          title: file.version,
-          channelType: file.channelType,
-          releaseDate: file.releaseDate,
-          body: bodies[i],
-        })),
-      );
-    });
+    const bodies = await Promise.all(
+      files.map(async (file) => {
+        const response = await this.withKey((auth) => this.network.getJson<CfChangelogResponse>(
+          `${this.baseUrl}/mods/${addonId}/files/${file.externalId}/changelog`,
+          auth,
+        ));
+        return response?.data ?? "";
+      }),
+    );
+    return composeChangelog(
+      files.map((file, i) => ({
+        title: file.version,
+        channelType: file.channelType,
+        releaseDate: file.releaseDate,
+        body: bodies[i],
+      })),
+    );
   }
 
   /**

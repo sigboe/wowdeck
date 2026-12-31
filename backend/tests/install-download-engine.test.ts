@@ -222,6 +222,15 @@ function engine(options: EngineOptions = {}) {
 
 const ended = (event: InstallDownload) => event.phase === "finished" || event.phase === "handoff";
 
+/**
+ * The engine finished stopping the Agent. An empty prefix comes earlier: the
+ * engine then still deletes the helper's mailbox, and a second engine that
+ * starts its own helper meanwhile would lose its new one.
+ */
+async function agentStopped(): Promise<void> {
+  while (!logged.some((line) => line.includes('"agent":"stopped"'))) await new Promise((resolve) => setImmediate(resolve));
+}
+
 /** The download calls the fake Agent saw, past the helper's GET /agent and the form. */
 function downloadCalls(agent: FakeAgent) {
   return agent.requests.filter((request) => request.path.startsWith("/install/"));
@@ -2066,7 +2075,7 @@ describe("Allow downloads during gameplay (install.gameplay, #394)", () => {
     expect(answer.download).not.toBeNull();
     expect(paused).toMatchObject({ phase: "paused", pausedBy: "gameplay", bytesPerSecond: 0, error: null });
     // The Agent is stopped as for a player's pause; the files stay.
-    while ((await e.agent.runner.processes(PREFIX)).length > 0) await new Promise((resolve) => setImmediate(resolve));
+    await agentStopped();
     expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(true);
     expect(e.saved.record).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
     // Reports that change nothing leave it paused, asking the Agent nothing.
@@ -2218,7 +2227,7 @@ describe("Allow downloads during gameplay (install.gameplay, #394)", () => {
     await e.until((event) => event.phase === "downloading");
     await e.gameplay(true, false);
     await e.until(pausedFor("gameplay"));
-    while ((await e.agent.runner.processes(PREFIX)).length > 0) await new Promise((resolve) => setImmediate(resolve));
+    await agentStopped();
 
     e.exit();
     const r = engine({ agent: e.agent, saved: e.saved });
@@ -2325,7 +2334,7 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
     await e.until((event) => event.phase === "downloading" && event.percent > 20);
     renameSync(FOLDER, AWAY);
     const paused = await e.until(waiting);
-    while ((await e.agent.runner.processes(PREFIX)).length > 0) await new Promise((resolve) => setImmediate(resolve));
+    await agentStopped();
     return { e, paused };
   }
 
@@ -2774,6 +2783,24 @@ describe("after a cancel or a handoff, nothing the Agent kept stops the next dow
     expect(log).toContain('"download":"finalize_again","client":"wow_classic_era"');
     const finalizes = e.agent.requests.filter((request) => request.method === "POST" && request.path === "/install/wow_classic_era");
     expect(finalizes.length).toBe(3);
+    await e.cancel();
+  });
+
+  // DEVICE (kaptan's WoWCard stick, 2026-12-28 and -29): the 1003 came in the install's first seconds, 3 to 11 s before the 5016.
+  test("an Agent that answers 1003 with 0 of 0 before the 5016: the install hasn't begun, so the run still finalizes once more, and the download goes on", async () => {
+    const e = engine({ writesClient: true, leftovers: { behindUpdate: { updateMs: 20_000, completesMs: 61_000, worksFirst: true } } });
+    await e.install("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.percent > 5);
+    await e.cancel();
+    const events = e.events.length;
+
+    expect((await e.install("wow_classic_era")).error).toBeNull();
+
+    // until() also answers from events already seen: only this run's count.
+    const fresh = (event: InstallDownload) => e.events.indexOf(event) >= events;
+    const reached = await e.until((event) => fresh(event) && ((event.phase === "downloading" && event.percent > 5) || ended(event)));
+    expect(reached).toMatchObject({ phase: "downloading", error: null });
+    expect(logged.join("\n")).toContain('"download":"finalize_again","client":"wow_classic_era"');
     await e.cancel();
   });
 

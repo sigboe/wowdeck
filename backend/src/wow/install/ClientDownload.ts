@@ -752,6 +752,17 @@ export function tactInstanceFailed(answer: AgentAnswer): boolean {
   }
 }
 
+/**
+ * Whether a progress answer shows the Agent at work on the client. DEVICE
+ * (kaptan's WoWCard stick, 2026-12-28 and -29): in an install's first
+ * seconds `GET /install/<uid>` answered state 1003 with stage 0, 0 of 0.
+ * Three times the next answer, 3 to 11 s later, was 1200 with 5016 (fixture
+ * leftovers.json `workingBeforeTheInstallBegan`).
+ */
+export function installBegun({ state, stage }: AgentProgress): boolean {
+  return state === DONE || stage.state > 0 || stage.total > 0;
+}
+
 /** The Agent's answer to `GET /install/<uid>` or `GET /update/<uid>`; throws "operation_lost", "agent_unexpected" or "unauthorized". */
 export function readAgentProgress(answer: AgentAnswer): AgentProgress {
   if (answer.status === 401) throw new EngineError("unauthorized", "The Agent refused the helper");

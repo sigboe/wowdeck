@@ -13,7 +13,7 @@
  */
 
 import { callable, addEventListener, removeEventListener } from "@decky/api";
-import type { BridgeEventMap } from "../../backend/src/api/contracts";
+import type { BridgeEventMap, BridgeEventName } from "../../backend/src/api/contracts";
 import type { EngineLink } from "../engineLink";
 import { bridgeVia, rpcVia } from "./envelope";
 
@@ -30,7 +30,13 @@ export function deckyEngineLink(): EngineLink {
         "backend_event",
         handler,
       );
-      return () => removeEventListener("backend_event", listener);
+      const exitListener = addEventListener<[]>("engine_exited" satisfies BridgeEventName, () =>
+        handler({ event: "engine_exited", params: {} }),
+      );
+      return () => {
+        removeEventListener("backend_event", listener);
+        removeEventListener("engine_exited", exitListener);
+      };
     },
   };
 }

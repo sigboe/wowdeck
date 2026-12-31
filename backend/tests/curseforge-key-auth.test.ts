@@ -179,7 +179,7 @@ describe("CurseForgeAuthService runtime fallback via recordNormalOutcome", () =>
     svc.setUserCheckResult("user-key", true);
     expect(svc.activeSource()).toBe("bundled");
 
-    svc.recordNormalOutcome(err(401)); // a normal request using the bundled key got a definitive rejection
+    svc.recordNormalOutcome("bundled-key", err(401)); // a normal request using the bundled key got a definitive rejection
     expect(svc.snapshot().bundledStatus).toBe("invalid");
     expect(svc.activeSource()).toBe("user");
   });
@@ -187,7 +187,7 @@ describe("CurseForgeAuthService runtime fallback via recordNormalOutcome", () =>
   test("an endpoint restriction (403 on a normal endpoint) never invalidates the bundled key", () => {
     const svc = new CurseForgeAuthService("bundled-key", () => undefined);
     svc.setBundledCheckResult(true);
-    svc.recordNormalOutcome(err(403));
+    svc.recordNormalOutcome("bundled-key", err(403));
     expect(svc.snapshot().bundledStatus).toBe("valid"); // unchanged — already proven valid
     expect(svc.activeSource()).toBe("bundled");
   });
@@ -195,41 +195,41 @@ describe("CurseForgeAuthService runtime fallback via recordNormalOutcome", () =>
   test("rate limiting never downgrades an already-valid key", () => {
     const svc = new CurseForgeAuthService("bundled-key", () => undefined);
     svc.setBundledCheckResult(true);
-    svc.recordNormalOutcome(err(429));
+    svc.recordNormalOutcome("bundled-key", err(429));
     expect(svc.snapshot().bundledStatus).toBe("valid");
   });
 
   test("a transient failure on a never-yet-validated key reports 'unknown', not 'invalid'", () => {
     const svc = new CurseForgeAuthService("bundled-key", () => undefined);
-    svc.recordNormalOutcome(err(undefined)); // network error, before any explicit check
+    svc.recordNormalOutcome("bundled-key", err(undefined)); // network error, before any explicit check
     expect(svc.snapshot().bundledStatus).toBe("unknown");
     expect(svc.activeSource()).toBe("bundled"); // "unknown" is not "invalid" — still preferred
   });
 
   test("a successful normal request upgrades an unknown bundled key back to valid", () => {
     const svc = new CurseForgeAuthService("bundled-key", () => undefined);
-    svc.recordNormalOutcome(err(undefined));
+    svc.recordNormalOutcome("bundled-key", err(undefined));
     expect(svc.snapshot().bundledStatus).toBe("unknown");
-    svc.recordNormalOutcome(null);
+    svc.recordNormalOutcome("bundled-key", null);
     expect(svc.snapshot().bundledStatus).toBe("valid");
   });
 
-  test("outcomes are attributed to the user key once it's the active source", () => {
+  test("the user key's own rejection marks it invalid", () => {
     const svc = new CurseForgeAuthService("bundled-key", () => "user-key");
     svc.setBundledCheckResult(false);
     svc.setUserCheckResult("user-key", true);
     expect(svc.activeSource()).toBe("user");
 
-    svc.recordNormalOutcome(err(401));
+    svc.recordNormalOutcome("user-key", err(401));
     const snap = svc.snapshot();
     expect(snap.userStatus).toBe("invalid");
     expect(snap.bundledStatus).toBe("invalid"); // unchanged by this call
     expect(svc.activeSource()).toBe("none"); // both now invalid
   });
 
-  test("recordNormalOutcome is a no-op when there is no active key at all", () => {
+  test("recordNormalOutcome is a no-op for a key that isn't configured", () => {
     const svc = new CurseForgeAuthService(undefined, () => undefined);
-    expect(() => svc.recordNormalOutcome(err(401))).not.toThrow();
+    expect(() => svc.recordNormalOutcome("user-key", err(401))).not.toThrow();
     expect(svc.activeSource()).toBe("none");
   });
 });

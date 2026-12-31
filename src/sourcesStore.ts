@@ -27,12 +27,15 @@ export interface SourcesState {
 const initial = (): SourcesState => ({ providers: null, loaded: false, categories: {} });
 
 export interface SourcesStore extends Pick<Store<SourcesState>, "get" | "subscribe"> {
-  /** Read the sources again; a failure keeps the last list (engine not ready). */
+  /**
+   * Read the sources again; a failure keeps the last list (engine not ready),
+   * and so does an answer a toggle made out of date.
+   */
   load(): Promise<void>;
   /**
    * Turn a source on or off (Options only, ADR 0002): shown at once, then the
-   * engine's answer. A refusal reads the list again and is rethrown for the
-   * caller to report.
+   * engine's answer once no other toggle is out. A refusal reads the list
+   * again and is rethrown for the caller to report.
    */
   setEnabled(providerId: string, enabled: boolean): Promise<void>;
   /** Ask for a source's categories, once; a failed ask is not kept, so the next one asks again. */
@@ -47,10 +50,22 @@ export function createSourcesStore(deps: { rpc: Rpc }): SourcesStore {
   /** Category lookups on their way, so a source is asked once. */
   const asking = new Set<string>();
 
+  /**
+   * Toggles sent, and those not answered yet. Every answer is the whole list
+   * as it was when the engine sent it, and the engine answers a toggle only
+   * once the source is on, so a slow one can answer after a later one. Only
+   * an answer that comes with no toggle out has them all; any other is
+   * dropped, since the toggle still out answers with a newer list.
+   */
+  let sent = 0;
+  let out = 0;
+
   async function load(): Promise<void> {
+    const before = sent;
     try {
       const { providers } = await rpc("providers.list");
-      store.patch({ providers, loaded: true });
+      const current = out === 0 && sent === before;
+      store.patch({ ...(current && { providers }), loaded: true });
     } catch {
       store.patch({ loaded: true });
     }
@@ -65,10 +80,14 @@ export function createSourcesStore(deps: { rpc: Rpc }): SourcesStore {
       store.patch({
         providers: providers?.map((p) => (p.id === providerId ? { ...p, enabled } : p)) ?? null,
       });
+      sent++;
+      out++;
       try {
         const { providers: next } = await rpc("providers.setEnabled", { providerId, enabled });
-        store.patch({ providers: next });
+        out--;
+        if (out === 0) store.patch({ providers: next });
       } catch (e) {
+        out--;
         await load();
         throw e;
       }

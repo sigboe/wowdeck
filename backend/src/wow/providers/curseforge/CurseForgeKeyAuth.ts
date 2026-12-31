@@ -4,12 +4,8 @@
  * effect, and classifies real request failures into evidence the rest
  * of the system can safely act on.
  *
- * Deliberately NOT woven deep into CurseForgeProvider's own request
- * methods via a breaking constructor change — see that file's own
- * comment on `reportOutcome`. This keeps the ~25 existing
- * `new CurseForgeProvider(net, () => key)` test call sites valid
- * unchanged; only backend/src/engine.ts (the engine's assembly)
- * wires the real service in.
+ * CurseForgeProvider reports each request's outcome through its
+ * `reportOutcome`; backend/src/engine.ts wires that to this service.
  */
 
 import { NetworkError } from "../../net/network";
@@ -71,11 +67,10 @@ export function classifyCurseForgeError(err: unknown, isKeyCheckEndpoint: boolea
 /**
  * Fold one outcome into a status. A success always proves "valid". An
  * `invalid_key` always proves "invalid". Everything else is ambiguous:
- * never downgrade an already-proven-valid key on a transient blip or
- * an unrelated endpoint restriction — a transient network failure or
- * rate-limit response must never cause the user-key entry section to
- * appear as though a key is invalid — but also never claim a fresh
- * key is "valid" just because nothing has failed yet.
+ * it leaves a proven key as it is, valid or invalid. A transient network
+ * failure or rate-limit response must never make a good key look invalid,
+ * nor put a rejected key back in use when a request sent before the
+ * rejection times out after it. A key nothing has proven yet is "unknown".
  */
 function nextStatus(evidence: CurseForgeAuthEvidence | "ok", previous: CurseForgeKeyStatus): CurseForgeKeyStatus {
   if (evidence === "ok") {
@@ -84,7 +79,7 @@ function nextStatus(evidence: CurseForgeAuthEvidence | "ok", previous: CurseForg
   if (evidence === "invalid_key") {
     return "invalid";
   }
-  return previous === "valid" ? "valid" : "unknown";
+  return previous === "valid" || previous === "invalid" ? previous : "unknown";
 }
 
 export interface CurseForgeAuthSnapshot {
@@ -228,22 +223,21 @@ export class CurseForgeAuthService {
   }
 
   /**
-   * Fold the outcome of one real (non-health-check) request
-   * into whichever source is currently active. Call this after every
-   * authenticated CurseForge request, success or failure — success
-   * matters too, since it's exactly what lets a key recover from
-   * "unknown" back to "valid" without a separate dedicated recheck.
+   * Fold the outcome of one real (non-health-check) request into the
+   * status of the key it was sent with, which may no longer be the active
+   * one: requests run at the same time, so a second rejection of the
+   * bundled key can arrive when the user key is already in use. A key
+   * that is no longer configured is ignored. Successes count too: they let
+   * a key recover from "unknown" to "valid" without a separate recheck.
    */
-  recordNormalOutcome(err: unknown | null): void {
-    const { source } = this.resolveActive();
-    if (source === "none") {
-      return;
-    }
+  recordNormalOutcome(key: string, err: unknown | null): void {
     const evidence = err ? classifyCurseForgeError(err, false) : "ok";
-    if (source === "bundled") {
+    // The user may have saved the bundled key as their own: then it counts for both.
+    if (key === this.#bundledKey) {
       this.#bundledStatus = nextStatus(evidence, this.#bundledStatus);
-    } else {
-      this.syncUserKeyIdentity();
+    }
+    this.syncUserKeyIdentity();
+    if (key === this.getUserKey()) {
       this.#userStatus = nextStatus(evidence, this.#userStatus);
     }
   }

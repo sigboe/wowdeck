@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { Presence } from "../src/wow/cards/Presence";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -349,12 +350,11 @@ test("known locations are a last resort and do not attach unrelated Steam entrie
   expect(found[0]!.steamGames ?? []).toEqual([]);
 });
 
-function withCard(customPaths: string[] = []) {
+async function withCard(customPaths: string[] = []) {
   const media = join(home, "media");
   return new InstallationDetector({
     homeDir: home,
-    removableMediaRoot: media,
-    removableMediaBase: join(media, "deck"),
+    drives: await new Presence({ homeDir: "/home/deck", removableMedia: media }).drives(),
     customPaths,
   });
 }
@@ -363,7 +363,7 @@ test("removable media is searched even when a shortcut already found an installa
   const shortcutEra = flavor(join(home, "outside/World of Warcraft/_classic_era_"));
   shortcuts("100", [{ appid: 42, exe: join(shortcutEra, "Wow.exe"), start: "" }]);
   const cardRetail = flavor(join(home, "media/deck/SDCARD/World of Warcraft/_retail_"));
-  expect((await withCard().detectCandidates()).map(c => [c.location, c.detectionSource])).toEqual([
+  expect((await (await withCard()).detectCandidates()).map(c => [c.location, c.detectionSource])).toEqual([
     [cardRetail, "removable"],
     [shortcutEra, "steam-shortcut"],
   ]);
@@ -371,7 +371,7 @@ test("removable media is searched even when a shortcut already found an installa
 
 test("removable media ranks below every other source when it finds the same folder", async () => {
   const cardRetail = flavor(join(home, "media/deck/SDCARD/World of Warcraft/_retail_"));
-  expect((await withCard([cardRetail]).detectCandidates()).map(c => c.detectionSource)).toEqual(["custom"]);
+  expect((await (await withCard([cardRetail])).detectCandidates()).map(c => c.detectionSource)).toEqual(["custom"]);
 });
 
 test.each([false, true])("discovery persists all Steam links, removes stale links, and preserves autoUpdate=%s", async (autoUpdate) => {

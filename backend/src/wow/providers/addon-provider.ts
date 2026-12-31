@@ -9,7 +9,8 @@
  *   optional methods, their flags derived from them; URL import is its own
  *   method (resolveUrl) instead of a mode of searchByQuery. scan() takes
  *   the provider's records and reports every addon that may own a folder
- *   (ScanMatch.candidates, ADR 0029).
+ *   (ScanMatch.candidates, ADR 0029). getAll() lists the ids the source
+ *   doesn't have (gone) instead of reporting them as errors.
  * See docs/wowup-provenance.md.
  */
 
@@ -18,9 +19,25 @@ import type { Toc } from "../toc/toc";
 import type { AddonProviderType } from "../types";
 import { getTocForGameType2 } from "../utils/toc";
 
+/**
+ * A source's answer for the ids it was asked about. An id in neither list
+ * went unanswered: the source had trouble with it, and nothing may be
+ * concluded about the addon. A source that can't answer for any of them
+ * throws.
+ */
 export interface GetAllResult {
+  /**
+   * The addons the source has, each under the id it was asked for. A source
+   * that knows an addon by a new id (a renamed GitHub repository) names that
+   * one only in getById, whose answer an install writes to the record.
+   */
   searchResults: AddonSearchResult[];
-  errors: Error[];
+  /**
+   * The ids the source answered it doesn't have, or has no release of for
+   * the installation: what getById answers with undefined. The update check
+   * flags these as gone from the source.
+   */
+  gone: string[];
 }
 
 /**
@@ -220,7 +237,11 @@ export abstract class AddonProvider {
     return !!this.getDiscoverPage;
   }
 
-  /** Fetch one addon by its provider id. */
+  /**
+   * Fetch one addon by its provider id. Undefined: the source answered that
+   * it doesn't have it (GetAllResult.gone), and Update flags the addon as
+   * gone. A source that couldn't answer throws.
+   */
   public getById(
     _addonId: string,
     _installation: WowInstallation,

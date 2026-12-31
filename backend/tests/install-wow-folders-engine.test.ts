@@ -17,6 +17,7 @@ import { installHandlers } from "../src/api/handlers/install";
 import { JsonlServer } from "../src/bridge/jsonl";
 import { cardName } from "../src/wow/cards/CardName";
 import { Cards } from "../src/wow/cards/Cards";
+import { Presence } from "../src/wow/cards/Presence";
 import { type DriveStats, FILESYSTEM, WowFolders } from "../src/wow/install/WowFolders";
 import { StateStore } from "../src/wow/storage/StateStore";
 import { subset } from "./helpers/subset";
@@ -93,8 +94,7 @@ function wowFoldersOver(playOwner: "wowdeck" | "droiddeck" = "wowdeck"): WowFold
   const cards = new Cards({
     heldClients: () => [],
     store: new StateStore(join(root, "state.json")),
-    mediaRoot: media,
-    homeDir: home,
+    presence: new Presence({ homeDir: home, removableMedia: media, mountId: async () => null }),
     cardName: (mount) => cardName(mount, devices),
     runner: { run: async () => ({ status: "exited", code: 0 }) },
     shortcuts: { find: async () => null },

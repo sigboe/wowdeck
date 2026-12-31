@@ -91,22 +91,12 @@ export interface CfGetModResponse {
   data: CfAddon;
 }
 
-/** POST /v1/mods response. */
-export interface CfGetModsResponse {
-  data: CfAddon[];
-}
-
 export interface CfPagination {
   index: number;
   pageSize: number;
   resultCount: number;
   /** CurseForge caps this at 10000 for broad queries — not a trustworthy exact total. */
   totalCount: number;
-}
-
-/** `POST /v1/mods/files`: the files asked for by id, in no set order. */
-export interface CfGetFilesByIdResponse {
-  data: CfFile[];
 }
 
 /** GET /v1/mods/{id}/files response — the authoritative, uncached file list. */

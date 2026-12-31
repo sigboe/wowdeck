@@ -9,7 +9,7 @@
  */
 
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { RpcEvent } from "../src/api/contracts";
@@ -338,4 +338,43 @@ test("Find WoW finds a card mounted straight in the media folder, as older Steam
   } finally {
     await f.close();
   }
+});
+
+test("a card too slow to answer while the engine started is on the list once it does, with nobody mounting anything", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wowdeck-card-slow-start-"));
+  roots.push(root);
+  const watch = mediaWatch(root);
+  const c = cardOnDisk({ root, clients: ["_classic_era_"], watch });
+  const marker = join(c.wowFolder, "wowdeck.json");
+  const text = readFileSync(marker, "utf8");
+  rmSync(marker);
+  expect(Bun.spawnSync(["mkfifo", marker]).exitCode).toBe(0);
+  const events: RpcEvent[] = [];
+  const engine = assembleEngine({
+    ...configFromEnv({ HOME: join(root, "deck"), WOWDECK_DATA_DIR: join(root, "data") }, "9.9.9"),
+    network: new ReplayNetwork(await loadCassette("wowup-hub")),
+    now: () => Date.UTC(2026, 11, 28),
+    out: (line) => void events.push(JSON.parse(line) as RpcEvent),
+    removableMedia: watch.removableMedia,
+    availability: { timeoutMs: 100 },
+  });
+  await engine.start();
+  const atStart = (await engine.call("installations.list", {})).installations;
+  // The blocked read gets its answer before the engine serves: nobody listens yet.
+  await Bun.spawn(["sh", "-c", 'exec 3<>"$0"; rm "$0"; printf %s "$1" >&3; sleep 0.2', marker, text]).exited;
+  writeFileSync(marker, text);
+  await Bun.sleep(100);
+
+  let end!: () => void;
+  const ended = new Promise<void>((resolve) => (end = resolve));
+  const serving = engine.serve((async function* () { await ended; })());
+  await watch.ready(c.userMedia);
+  await watch.settle();
+
+  const now = (await engine.call("installations.list", {})).installations;
+  end();
+  await serving;
+  expect(atStart).toEqual([]);
+  expect(now).toMatchObject([{ path: join(c.wowFolder, "_classic_era_"), availability: "available" }]);
+  expect(events.find((e) => e.event === "installations.changed")?.params).toMatchObject({ installations: [{ id: now[0]!.id }] });
 });

@@ -17,7 +17,8 @@
 import { readFile } from "../wow/fs/disk";
 import { basename, join } from "node:path";
 import { writeFileAtomic } from "../wow/fs/safe-fs";
-import { isHostTrusted, type NetworkClient, ResponseTooLargeError } from "../wow/net/network";
+import { askGitHub, type GitHubToken } from "../wow/net/github";
+import type { NetworkClient } from "../wow/net/network";
 import { SingleFlight } from "../wow/utils/SingleFlight";
 
 /** The raw files' base: the `next` branch of sigboe/wowdeck. ADR-0005: these paths must never move. */
@@ -35,24 +36,6 @@ export const CACHE_DIR = "about";
  */
 export const MAX_FETCHED_BYTES = 64 * 1024;
 
-/**
- * The hosts the GitHub token may go to (dot-suffix match): GitHub's own,
- * whatever WOWDECK_ABOUT_URL points at. Any other base URL is fetched
- * without the token.
- */
-const TOKEN_HOSTS = ["github.com", "githubusercontent.com"];
-
-/** Whether `url` is https on one of TOKEN_HOSTS. */
-export function isGitHubUrl(url: string): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return false;
-  }
-  return parsed.protocol === "https:" && isHostTrusted(parsed.hostname, TOKEN_HOSTS);
-}
-
 export interface FetchedFileOptions {
   /** The file's path in the repo, e.g. "SUPPORTERS.md" or ".github/FUNDING.yml". */
   repoPath: string;
@@ -67,8 +50,8 @@ export interface FetchedFileOptions {
    * WOWDECK_RELEASES_URL, so the integration test points it at its mock.
    */
   rawBaseUrl?: string;
-  /** The optional GitHub token, sent to GitHub hosts only (isGitHubUrl). */
-  tokenProvider?: () => string | undefined;
+  /** The optional GitHub token, sent to GitHub hosts only (askGitHub). */
+  tokenProvider?: GitHubToken;
 }
 
 export class FetchedFile {
@@ -115,36 +98,17 @@ export class FetchedFile {
     }
   }
 
-  /**
-   * The raw file, or null. On a GitHub host a configured token goes first
-   * and an unauthenticated retry follows when it fails, like the update
-   * check's (BuildSource), so a token can never make the answer worse than
-   * none. The token never follows a redirect off that host.
-   */
+  /** The raw file, or null. A GitHub host is asked with the token first (askGitHub). */
   async #download(net: Pick<NetworkClient, "getText">): Promise<string | null> {
     const url = `${this.options.rawBaseUrl ?? RAW_BASE_URL}/${this.options.repoPath}`;
-    const token = isGitHubUrl(url) ? this.options.tokenProvider?.()?.trim() : undefined;
-    const trustedHostsForHeaders = [new URL(url).hostname];
-    let failure: unknown;
-    const attempts: Record<string, string>[] = token ? [{ Authorization: `Bearer ${token}` }, {}] : [{}];
-    for (const headers of attempts) {
-      try {
-        return await net.getText(url, {
-          headers,
-          trustedHostsForHeaders,
-          maxBytes: MAX_FETCHED_BYTES,
-        });
-      } catch (err) {
-        failure = err;
-        // The file itself is too large: a retry without the token gets the same.
-        if (err instanceof ResponseTooLargeError) break;
-      }
+    try {
+      return await askGitHub(url, this.options.tokenProvider ?? (() => undefined), {}, (request) =>
+        net.getText(url, { ...request, maxBytes: MAX_FETCHED_BYTES }),
+      );
+    } catch (err) {
+      // The message is the network layer's own, already redacted.
+      console.error(`[about] ${this.options.repoPath} not refreshed: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
     }
-    // The message is the network layer's own, already redacted; the token
-    // itself is never logged.
-    console.error(
-      `[about] ${this.options.repoPath} not refreshed: ${failure instanceof Error ? failure.message : String(failure)}`,
-    );
-    return null;
   }
 }
