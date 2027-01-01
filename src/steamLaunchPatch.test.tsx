@@ -358,6 +358,51 @@ test("Play from… shows Steam's menu with our rows in place of the local one, t
   expect(rows).toEqual(["Battle.net", "World of Warcraft: Forever", "Stream from Kaptan"]);
 });
 
+describe("the check mark's box in Play from… (#567)", () => {
+  afterEach(() => {
+    cssModule.CheckContainer = "CheckContainer";
+  });
+
+  /** Each WoWDeck row's box: its class, its size and the size of a check in it. */
+  async function boxes() {
+    patch.install();
+    await showPage();
+    await attach();
+    await openMenu();
+    await act(async () => menuRoot.render(shownMenu));
+    await act(async () => {});
+    const size = (element: Element) => {
+      const { width, height } = dom.window.getComputedStyle(element);
+      return `${width} ${height}`;
+    };
+    return [...doc().querySelectorAll('#menu [role="menuitem"]')].slice(0, 2).map((row) => {
+      const box = row.firstElementChild!;
+      const check = box.querySelector("svg");
+      return { box: box.className, size: size(box), check: check && size(check) };
+    });
+  }
+
+  test("Steam's class sizes it, and WoWDeck adds no size of its own", async () => {
+    const [unchecked, checked] = await boxes();
+    expect(unchecked).toEqual({ box: "CheckContainer", size: "auto auto", check: null });
+    expect(checked).toMatchObject({ box: "CheckContainer", size: "auto auto" });
+    expect(checked?.check).not.toBeNull();
+    expect(doc().querySelector("#menu style")).toBeNull();
+  });
+
+  // Decky 4's table reads "" for a class it doesn't map.
+  test.each([["missing"], ["empty"]])(
+    "18×18 on every row when Steam's class is %s",
+    async (kind) => {
+      if (kind === "missing") delete cssModule.CheckContainer;
+      else cssModule.CheckContainer = "";
+      const [unchecked, checked] = await boxes();
+      expect(unchecked).toMatchObject({ size: "18px 18px", check: null });
+      expect(checked).toMatchObject({ size: "18px 18px", check: "18px 18px" });
+    },
+  );
+});
+
 test("a menu that throws while it is built still gets Steam's jsx back", async () => {
   patch.install();
   await showPage();

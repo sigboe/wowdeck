@@ -429,3 +429,14 @@ export function playFromPulseCss(selectorClass: string): string {
     `@media (prefers-reduced-motion: reduce) { ${glyph} { animation: none; color: ${STEAM.warning} !important; ${glow} } }`,
   ].join("\n");
 }
+
+/** The check mark's box in our "Play from…" rows when Steam's class for it is missing (#567). */
+export const PLAY_CHECK = "wowdeck-play-check";
+
+/**
+ * `PLAY_CHECK`'s size, injected by the rows themselves: Steam's menu sits
+ * outside `.wowdeck-root`. Steam's own class gives the box and the check
+ * in it 18×18 each, so labels line up with Steam's rows, checked or not.
+ */
+export const PLAY_CHECK_CSS = `.wowdeck-play-check { width: 18px; height: 18px; flex-shrink: 0; }
+.wowdeck-play-check svg { width: 18px; height: 18px; }`;

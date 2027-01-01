@@ -34,7 +34,7 @@ import {
   type PlayButtonClasses,
 } from "../steamPlayButton";
 import { SteamChevronDown, SteamMenuCheck } from "../steamIcons";
-import { PLAY_FROM_ATTENTION, playFromPulseCss } from "../sharedStyles";
+import { PLAY_CHECK, PLAY_CHECK_CSS, PLAY_FROM_ATTENTION, playFromPulseCss } from "../sharedStyles";
 import { pluginToast, toastError } from "../toast";
 import { steamLookup } from "../steamLookup";
 import { useResource } from "../useResource";
@@ -60,7 +60,7 @@ const CLASS_KEYS = [
   "StreamingTargetLabel",
 ] as const;
 export type SteamPlayClasses = Record<(typeof CLASS_KEYS)[number], string> & {
-  /** The menu check's box; Decky 4's table doesn't name it. */
+  /** The menu check's box; Decky 4's table doesn't name it, and `PLAY_CHECK` stands in. */
   CheckContainer?: string;
 };
 
@@ -306,6 +306,8 @@ function WowPlayRows({
   const { data, refresh } = useLaunchState(appId);
   const state = data?.state ?? initial;
   const css = steamPlayClasses();
+  // An unmapped class can read "" (docs/ui/device-notes.md §8.4f).
+  const steamBox = css?.CheckContainer || null;
 
   // Picking only chooses what Play starts: My Addons keeps its installation.
   const pick = async (client: LaunchClient) => {
@@ -319,18 +321,23 @@ function WowPlayRows({
     }
   };
 
-  return state.clients.map((client) => (
-    <MenuItem
-      key={`wowdeck-${client.id}`}
-      {...{ className: css?.StreamingContextMenuItem }}
-      onSelected={() => void pick(client)}
-    >
-      <span className={css?.CheckContainer}>
-        {localSelected && client.id === state.target.id && <SteamMenuCheck />}
-      </span>
-      <span className={css?.StreamingTargetLabel}>{client.name}</span>
-    </MenuItem>
-  ));
+  return (
+    <>
+      {state.clients.map((client) => (
+        <MenuItem
+          key={`wowdeck-${client.id}`}
+          {...{ className: css?.StreamingContextMenuItem }}
+          onSelected={() => void pick(client)}
+        >
+          <span className={steamBox ?? PLAY_CHECK}>
+            {localSelected && client.id === state.target.id && <SteamMenuCheck />}
+          </span>
+          <span className={css?.StreamingTargetLabel}>{client.name}</span>
+        </MenuItem>
+      ))}
+      {!steamBox && <style>{PLAY_CHECK_CSS}</style>}
+    </>
+  );
 }
 
 /**

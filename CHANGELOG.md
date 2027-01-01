@@ -11,6 +11,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - Reloading or updating WoWDeck no longer takes several seconds longer now and then.
 - On WoW's page in Steam, WoWDeck's boxes no longer break when WoWDeck reloads, or lose focus.
 - On Steam's home screen, WoW's tile no longer has a second, blurred badge behind it.
+- In "Play from…", WoW's rows now line up with Steam's own on newer Steam versions.
 
 ## [1.7.1] - 2026-12-31
 
