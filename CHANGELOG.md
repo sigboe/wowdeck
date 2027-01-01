@@ -18,6 +18,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - A WoW download shows its progress again after WoWDeck reloads or updates.
 - Cancelling a WoW download right after pausing or resuming it now works.
 - Install WoW now says so when your connection is the problem, and starts on Try again.
+- TradeSkillMaster's news no longer freezes WoWDeck when your SD card stops answering.
 
 ## [1.7.1] - 2026-12-31
 

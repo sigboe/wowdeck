@@ -193,8 +193,8 @@ export class TradeSkillMasterData {
     const account = await this.account(0);
     const all = this.installations.list();
     const reachable = await this.installations.reachable(all);
-    const local = new Set(this.discoveredIn(reachable.filter((i) => i.id === installationId)).map((f) => this.choiceKey(f)));
-    const others = new Set(this.discoveredIn(reachable.filter((i) => i.id !== installationId)).map((f) => this.choiceKey(f)));
+    const local = new Set((await this.discoveredIn(reachable.filter((i) => i.id === installationId))).map((f) => this.choiceKey(f)));
+    const others = new Set((await this.discoveredIn(reachable.filter((i) => i.id !== installationId))).map((f) => this.choiceKey(f)));
     // An unavailable installation's characters can't be read while its folder
     // is out: every realm of its WoW version is kept, in case it plays there.
     const away = all.filter((i) => i.id !== installationId && !reachable.includes(i));
@@ -297,8 +297,8 @@ export class TradeSkillMasterData {
     const reachable = await this.reachable();
     return this.discoveredIn(installationId ? reachable.filter((i) => i.id === installationId) : reachable);
   }
-  private discoveredIn(installations: WowInstallation[]): TsmCandidate[] {
-    return discoverCharacters(installations).flatMap((c) => {
+  private async discoveredIn(installations: WowInstallation[]): Promise<TsmCandidate[]> {
+    return (await discoverCharacters(installations)).flatMap((c) => {
       const installation = installations.find((i) => i.id === c.installationId)!;
       return this.#cache.realms.filter((r) => matchesFlavor(installation, r.region.gameVersion) &&
         r.region.regionPrefix.toLowerCase() === c.region && r.localizedName === c.name &&
@@ -337,9 +337,9 @@ export class TradeSkillMasterData {
   }
   /** The AppData.lua of each reachable installation that has TradeSkillMaster. */
   private async paths(): Promise<string[]> {
-    return (await this.reachable())
-      .filter((i) => Object.keys(realmFolders).some((v) => matchesFlavor(i, v)))
-      .flatMap((i) => appDataPath(join(i.location, "Interface/AddOns")) ?? []);
+    const installations = (await this.reachable()).filter((i) => Object.keys(realmFolders).some((v) => matchesFlavor(i, v)));
+    const paths = await Promise.all(installations.map((i) => appDataPath(join(i.location, "Interface/AddOns"))));
+    return paths.filter((path) => path !== null);
   }
   private async load(token: string, generation: number, required = false, notify = true): Promise<void> {
     const endpoints = this.auth.apiEndpoints;
@@ -526,10 +526,12 @@ export class TradeSkillMasterData {
     const identity = JSON.stringify([name, p.stringType, keys]);
     const forced = (path: string) => this.#forced.has(path) && !this.#forced.get(path)!.has(identity);
     const version = (realm?.region ?? region)!.gameVersion;
-    const targets = (await this.paths()).filter((path) => this.installations.list().some((i) => path.startsWith(i.location + "/") && matchesFlavor(i, version))).filter((path) => forced(path) ||
+    const paths = (await this.paths()).filter((path) => this.installations.list().some((i) => path.startsWith(i.location + "/") && matchesFlavor(i, version)));
+    const snapshots = await Promise.all(paths.map((path) => (forced(path) ? null : this.files.read(path))));
+    const targets = paths.filter((path, n) => forced(path) ||
       keys.some(
         (key) =>
-          !this.files.read(path).covers(p.stringType, key, p.lastModified) &&
+          !snapshots[n]?.covers(p.stringType, key, p.lastModified) &&
           !covers(this.#pending.get(path) ?? [], p.stringType, key, p.lastModified),
       ),
     );
@@ -581,15 +583,17 @@ export class TradeSkillMasterData {
    * The installation's TradeSkillMaster news (tradeskillmaster.news): from
    * the AppData.lua the auction data is written to, at this clock's now.
    * The file is the only store, so news outlives restarts and sign-out. A
-   * file that can't be read gives none.
+   * file that can't be read gives none, and so does an installation that
+   * can't be reached: its files aren't read.
    */
-  news(installation: WowInstallation): TradeSkillMasterNewsItem[] {
-    const path = appDataPath(join(installation.location, "Interface/AddOns"));
+  async news(installation: WowInstallation): Promise<TradeSkillMasterNewsItem[]> {
     let appInfo: string | null = null;
     try {
-      appInfo = path ? this.files.read(path).appInfo : null;
+      const [reached] = await this.installations.reachable([installation]);
+      const path = reached && (await appDataPath(join(reached.location, "Interface/AddOns")));
+      appInfo = path ? (await this.files.read(path)).appInfo : null;
     } catch {
-      /* Unreadable or out of reach: no news, never an error. */
+      /* Unreadable: no news, never an error. */
     }
     return newsItems(appInfo, this.now());
   }
@@ -599,7 +603,7 @@ export class TradeSkillMasterData {
     const installation = this.installations.list().find((i) => i.id === installationId);
     const path =
       installation && (await this.paths()).find((p) => p.startsWith(installation.location + "/"));
-    const snapshot = path ? this.files.read(path) : undefined;
+    const snapshot = path ? await this.files.read(path) : undefined;
     // The scan time, as the official client's "last updated": historical
     // and sale data have their own, older schedules.
     const updated = (key: string, tag: string) => snapshot?.latest(key, tag) ?? null;

@@ -53,7 +53,7 @@ export function providersHandlers({ store, registry, curseForgeAuth, curseForgeP
       tsmData.setFollow((await reachable(params.installationId)).id, params.realmId, params.auctionHouseType, params.followed),
     "tradeskillmaster.destination": async (params) => tsmData.destination((await reachable(params.installationId)).id),
     // An installation out of reach has no file to read: no news, not an error.
-    "tradeskillmaster.news": async (params) => ({ news: tsmData.news(installationService.require(params.installationId)) }),
+    "tradeskillmaster.news": async (params) => ({ news: await tsmData.news(installationService.require(params.installationId)) }),
     "tradeskillmaster.ledger": async (params) => tsmLedger.ledger(await reachable(params.installationId), params.account, {
       realm: params.realm,
       character: params.character,

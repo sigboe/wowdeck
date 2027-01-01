@@ -3,10 +3,10 @@
  * game_versions.py, tsm-app-linux (MIT), commit 1908e34930f742a3a9ce754faf4e1839431fff3a.
  * See docs/tsm-provenance.md and THIRD_PARTY_NOTICES.md. Files are data, never Lua code.
  */
-import { lstatSync, readdirSync, readFileSync } from "../fs/disk";
+import { lstat, readdir, readFile } from "../fs/disk";
 import { basename, join } from "node:path";
 import type { WowInstallation } from "../models";
-import { readTradeSkillMaster, safePath, savedVariables } from "./SavedVariables";
+import { readTradeSkillMasterAsync, safePathAsync, savedVariables } from "./SavedVariables";
 
 const versions: Record<string, { folder: string; prefix: string }> = {
   Retail: { folder: "_retail_", prefix: "" },
@@ -27,41 +27,41 @@ export function realmKey(name: string, faction: string): string {
 export function matchesFlavor(i: WowInstallation, version: string): boolean {
   return realmFolders[version] === basename(i.location) || (i.clientType === 0 && version === "Retail");
 }
-function directories(path: string): string[] {
-  if (!safePath(path)) return [];
-  try { return readdirSync(path, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== "SavedVariables").map((e) => e.name).sort(); }
+async function directories(path: string): Promise<string[]> {
+  if (!(await safePathAsync(path))) return [];
+  try { return (await readdir(path, { withFileTypes: true })).filter((e) => e.isDirectory() && e.name !== "SavedVariables").map((e) => e.name).sort(); }
   catch { return []; }
 }
-function text(path: string): string {
-  if (!safePath(path)) return "";
-  try { const st = lstatSync(path); return st.isFile() && st.size <= 16 * 1024 * 1024 ? readFileSync(path, "utf8") : ""; }
+async function text(path: string): Promise<string> {
+  if (!(await safePathAsync(path))) return "";
+  try { const st = await lstat(path); return st.isFile() && st.size <= 16 * 1024 * 1024 ? await readFile(path, "utf8") : ""; }
   catch { return ""; }
 }
 export interface CharacterRealm {
   installationId: string; name: string; region: string; faction: string;
   recent: number; retail: boolean;
 }
-export function discoverCharacters(installations: WowInstallation[]): CharacterRealm[] {
+export async function discoverCharacters(installations: WowInstallation[]): Promise<CharacterRealm[]> {
   const result: CharacterRealm[] = [];
   for (const i of installations) {
     const retail = i.clientType === 0;
     const wtf = join(i.location, "WTF");
-    const portal = text(join(wtf, "Config.wtf")).match(/SET\s+portal\s+"([a-z]+)"/i)?.[1]?.toLowerCase();
-    for (const account of directories(join(wtf, "Account"))) {
+    const portal = (await text(join(wtf, "Config.wtf"))).match(/SET\s+portal\s+"([a-z]+)"/i)?.[1]?.toLowerCase();
+    for (const account of await directories(join(wtf, "Account"))) {
       const root = join(wtf, "Account", account);
       const times = new Map<string, number>();
-      for (const realm of directories(root)) {
-        for (const character of directories(join(root, realm))) {
-          try { const st = lstatSync(join(root, realm, character)); times.set(realm, Math.max(times.get(realm) ?? 0, st.mtimeMs)); }
+      for (const realm of await directories(root)) {
+        for (const character of await directories(join(root, realm))) {
+          try { const st = await lstat(join(root, realm, character)); times.set(realm, Math.max(times.get(realm) ?? 0, st.mtimeMs)); }
           catch { /* Character disappeared during scan. */ }
         }
       }
       if (retail) {
         if (portal) for (const [name, recent] of times) result.push({ installationId: i.id, name, region: portal, faction: "ALL", recent, retail });
       } else {
-        const helperFile = savedVariables.read(join(root, "SavedVariables/TradeSkillMaster_AppHelper.lua"));
+        const helperFile = await savedVariables.readAsync(join(root, "SavedVariables/TradeSkillMaster_AppHelper.lua"));
         const helper = helperFile.status === "ok" ? helperFile.globals.TradeSkillMaster_AppHelperDB : undefined;
-        const saved = readTradeSkillMaster(join(root, "SavedVariables/TradeSkillMaster.lua"));
+        const saved = await readTradeSkillMasterAsync(join(root, "SavedVariables/TradeSkillMaster.lua"));
         const helperRegion = helper && typeof helper === "object" ? helper.region : undefined;
         const region = typeof helperRegion === "string" ? helperRegion.split("-").find((s: string) => /^(eu|us|kr|tw|cn)$/i.test(s))?.toLowerCase() : undefined;
         const scopeKeys = saved.status === "ok" ? saved.db._scopeKeys : undefined;

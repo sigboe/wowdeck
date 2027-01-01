@@ -10,12 +10,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { JsonlServer } from "../src/bridge/jsonl";
 import { providersHandlers } from "../src/api/handlers/providers";
+import { Presence, type PresenceOptions } from "../src/wow/cards/Presence";
 import { InstallationService } from "../src/wow/installation/InstallationService";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore } from "../src/wow/storage/StateStore";
 import { TradeSkillMasterAuth, TradeSkillMasterProvider } from "../src/wow/tsm/TradeSkillMasterAuth";
 import { TradeSkillMasterData } from "../src/wow/tsm/TradeSkillMasterData";
 import { subset } from "./helpers/subset";
+import { waitUntil } from "./helpers/wait-until";
 
 const NOW = Date.UTC(2026, 11, 26, 12);
 const day = 86_400;
@@ -36,7 +38,8 @@ const appInfoLine = (data: string) =>
 const appInfo = (news: string[]) =>
   appInfoLine(`{version="1.0.9",lastSync=1000,message={id=7,msg="Hello from TSM"},news={${news.join(",")}}}`);
 
-function fixture() {
+/** Each installation is on a drive of its own; `presence` says how one answers. */
+function fixture(presence: Pick<PresenceOptions, "clock" | "isDirectory"> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "tsm-news-"));
   roots.push(dir);
   const store = createStateStore(join(dir, "data"));
@@ -60,15 +63,24 @@ function fixture() {
   });
   const provider = new TradeSkillMasterProvider(auth);
   registry.register(provider);
-  const installationService = new InstallationService(store, async () => {});
+  const installationService = new InstallationService(
+    store,
+    async () => {},
+    () => {},
+    new Presence({ ...presence, homeDir: join(dir, "home"), removableMedia: dir }),
+  );
   const tsmData = new TradeSkillMasterData(auth, provider, installationService, join(dir, "data"), () => {});
-  let response: any;
+  const responses = new Map<number, any>();
   const server = new JsonlServer((line) => {
-    response = JSON.parse(line);
+    const response = JSON.parse(line);
+    responses.set(response.id, response);
   });
   server.handle(providersHandlers(subset({ tsmData, installationService })));
+  let calls = 0;
   const news = async (installationId: string) => {
-    await server.handleLine(JSON.stringify({ id: 1, method: "tradeskillmaster.news", params: { installationId } }));
+    const id = ++calls;
+    await server.handleLine(JSON.stringify({ id, method: "tradeskillmaster.news", params: { installationId } }));
+    const response = responses.get(id);
     if (response.error) throw new Error(response.error.message);
     return response.result;
   };
@@ -77,6 +89,7 @@ function fixture() {
     const path = join(dir, installationId, "Interface/AddOns", folder, "AppData.lua");
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, text);
+    return path;
   };
   return { news, write };
 }
@@ -148,4 +161,50 @@ test("a missing file, no APP_INFO entry and a malformed one each give no news", 
     appInfo([`{title="No time"}`, item({ title: "Fine", content: "Ok", timestamp: at(1), link: "" })]),
   );
   expect((await f.news("retail")).news.map((n: { title: string }) => n.title)).toEqual(["Fine"]);
+});
+
+const hi = appInfo([item({ title: "Hi", content: "There", timestamp: at(1), link: "" })]);
+const titles = ({ news }: { news: { title: string }[] }) => news.map((n) => n.title);
+
+test("a drive that never answers gives no news within its time limit, and holds up no other call", async () => {
+  const limits: (() => void)[] = [];
+  let dead = false;
+  const f = fixture({
+    clock: { setTimeout: (callback) => limits.push(callback), clearTimeout: () => {} },
+    isDirectory: async (path) => !(dead && path.endsWith("/retail")) || new Promise<boolean>(() => {}),
+  });
+  f.write("retail", "TradeSkillMaster_AppHelper", hi);
+  f.write("other", "TradeSkillMaster_AppHelper", hi);
+  expect(titles(await f.news("retail"))).toEqual(["Hi"]);
+
+  dead = true;
+  limits.length = 0;
+  const silent = f.news("retail");
+  await waitUntil(() => limits.length === 1);
+  expect(titles(await f.news("other"))).toEqual(["Hi"]);
+
+  limits[0]!();
+  expect(await silent).toEqual({ news: [] });
+});
+
+test("a drive that stops answering after the check holds up only the call that reads it", async () => {
+  const f = fixture();
+  f.write("other", "TradeSkillMaster_AppHelper", hi);
+  // A pipe answers a read when something is written to it. After 3 s the
+  // writer does so unasked, so a read that blocks the engine can't hang the test.
+  const pipe = f.write("retail", "TradeSkillMaster_AppHelper", "");
+  rmSync(pipe);
+  expect(Bun.spawnSync(["mkfifo", pipe]).exitCode).toBe(0);
+  const writer = Bun.spawn(["bash", "-c", 'read -t 3 _; printf %s "$1" > "$0"', pipe, hi], { stdin: "pipe" });
+
+  const answered: string[] = [];
+  const hung = f.news("retail").then((news) => (answered.push("retail"), news));
+  const other = f.news("other").then((news) => (answered.push("other"), news));
+  expect(titles(await other)).toEqual(["Hi"]);
+  expect(answered).toEqual(["other"]);
+
+  writer.stdin.write("\n");
+  writer.stdin.end();
+  expect(titles(await hung)).toEqual(["Hi"]);
+  await writer.exited;
 });

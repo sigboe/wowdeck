@@ -6,8 +6,9 @@
  * One TradeSkillMaster auction data file (AppData.lua), addressed by path.
  * Which installation and folder a path belongs to is the sync session's call.
  */
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "../fs/disk";
+import { readFile, readFileSync, renameSync, rmSync, writeFileSync } from "../fs/disk";
 import { join } from "node:path";
+import { pathExists } from "../fs/safe-fs";
 
 export interface AuctionEntry {
   tag: string;
@@ -34,17 +35,23 @@ export interface AuctionSnapshot {
  * The AppData.lua TradeSkillMaster reads in an AddOns folder: AppHelper's
  * when its folder is there, else TradeSkillMaster's; null with neither.
  */
-export function appDataPath(addOns: string): string | null {
-  const folder = ["TradeSkillMaster_AppHelper", "TradeSkillMaster"].find((name) => existsSync(join(addOns, name)));
-  return folder ? join(addOns, folder, "AppData.lua") : null;
+export async function appDataPath(addOns: string): Promise<string | null> {
+  for (const name of ["TradeSkillMaster_AppHelper", "TradeSkillMaster"]) {
+    if (await pathExists(join(addOns, name))) return join(addOns, name, "AppData.lua");
+  }
+  return null;
 }
 
 export type ApplyResult = { ok: true } | { ok: false; step: "read" | "write" | "rename" };
 
 export interface AuctionDataFile {
-  /** Throws on read errors other than a missing file. */
-  read(path: string): AuctionSnapshot;
-  /** Prunes keys outside `allowed`, applies `updates` in place and swaps the file in atomically. */
+  /** Rejects on read errors other than a missing file. */
+  read(path: string): Promise<AuctionSnapshot>;
+  /**
+   * Prunes keys outside `allowed`, applies `updates` in place and swaps the
+   * file in atomically. Synchronous, so nothing changes the file between its
+   * read and its write.
+   */
   apply(path: string, allowed: ReadonlySet<string>, updates: readonly AuctionEntry[]): ApplyResult;
 }
 
@@ -113,13 +120,18 @@ function parseFile(path: string) {
   try {
     return parse(readFileSync(path, "utf8"));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return parse("");
-    throw error;
+    return parse(missing(error));
   }
 }
 
-function read(path: string): AuctionSnapshot {
-  const { entries } = parseFile(path);
+/** What a file whose read failed holds: a missing one, nothing. */
+function missing(error: unknown): string {
+  if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+  throw error;
+}
+
+async function read(path: string): Promise<AuctionSnapshot> {
+  const { entries } = parse(await readFile(path, "utf8").catch(missing));
   return {
     latest: (key, tag) =>
       Math.max(
