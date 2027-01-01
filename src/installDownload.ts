@@ -78,8 +78,12 @@ export function createInstallDownload({ rpc, events }: InstallDownloadDeps) {
   let state = INITIAL;
   /** Counts `install.download` events: an answer that went out before one is older than it. */
   let heard = 0;
-  /** The action whose call is out, even once `busy` gave way to the phase: one call at a time. */
-  let calling: DownloadAction | null = null;
+  /**
+   * The call that is out, even once `busy` gave way to the phase: one at a
+   * time. Only a cancel goes out beside a pause or resume, and takes its
+   * place: the engine stops the one under way.
+   */
+  let calling: { action: DownloadAction } | null = null;
   const listeners = new Set<() => void>();
 
   function set(next: Partial<InstallDownloadState>): void {
@@ -101,21 +105,26 @@ export function createInstallDownload({ rpc, events }: InstallDownloadDeps) {
   });
 
   async function act(action: DownloadAction): Promise<void> {
-    if (calling) return;
-    calling = action;
+    if (calling && (action !== "cancel" || calling.action === "cancel")) return;
+    const call = { action };
+    calling = call;
     set({ busy: action, refusal: null });
     const before = heard;
     try {
       const method = `install.${action}` as const;
       const { result, error } = await rpc(method, {});
+      // A cancel overtook it: the cancel's own answer says what became of the download.
+      if (calling !== call) return;
       if (error) set({ refusal: { action, reason: downloadReason(error) } });
       // An event that came meanwhile is at least as new as the answer.
       else if (result && heard === before) take(result.download);
     } catch (e) {
-      set({ refusal: { action, reason: backendErrorMessage(e) } });
+      if (calling === call) set({ refusal: { action, reason: backendErrorMessage(e) } });
     } finally {
-      calling = null;
-      if (state.busy) set({ busy: null });
+      if (calling === call) {
+        calling = null;
+        if (state.busy) set({ busy: null });
+      }
     }
   }
 

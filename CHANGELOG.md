@@ -16,6 +16,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - Cancelling a download no longer deletes a client you finished elsewhere or keep on another drive.
 - WoWDeck no longer adds a WoW version to your installations before its download finishes.
 - A WoW download shows its progress again after WoWDeck reloads or updates.
+- Cancelling a WoW download right after pausing or resuming it now works.
 
 ## [1.7.1] - 2026-12-31
 

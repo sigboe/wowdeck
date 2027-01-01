@@ -485,6 +485,53 @@ describe("Pause, Resume and Cancel in the widget", () => {
     expect(buttons()).toEqual(["Install WoW", "Find WoW installations", "Add WoW folder"]);
   });
 
+  test.each([
+    {
+      action: "pause",
+      label: "Pause",
+      from: DOWNLOADING,
+      reached: downloadStates.pausedByPlayer(),
+      answer: { result: { download: downloadStates.stopping() }, error: null },
+    },
+    {
+      action: "resume",
+      label: "Resume",
+      from: downloadStates.pausedByPlayer(),
+      reached: downloadStates.resuming(),
+      // What the engine answers a resume that a cancel overtook.
+      answer: {
+        result: null,
+        error: { code: "cancelled", message: "The download was cancelled" },
+      },
+    },
+  ] as const)(
+    "Cancel while $action still answers reaches the engine, and the older answer changes nothing",
+    async ({ action, label, from, reached, answer }) => {
+      // kaptan, 2027-01-01: the engine reports the phase at once, but install.pause took 2.6 s to answer.
+      const widget = widgetOn(from);
+      await widget.render();
+      await press(label);
+      await widget.emit(reached);
+
+      await press("Cancel");
+      await act(async () => widget.confirms[0]!.ok());
+      expect(widget.fake.log).toContain("install.cancel {}");
+      expect(spinning("Cancelling…")).toBe(true);
+
+      // The older call ends first: Cancel still waits for its own answer, and a second one isn't sent.
+      await widget.fake.next(`install.${action}`).resolve(answer);
+      expect(text()).not.toContain("Couldn't");
+      expect(spinning("Cancelling…")).toBe(true);
+      await act(async () => widget.confirms[0]!.ok());
+      expect(widget.fake.log.filter((call) => call.startsWith("install.cancel"))).toHaveLength(1);
+
+      await widget.fake
+        .next("install.cancel")
+        .resolve({ result: { download: downloadStates.cancelled() }, error: null });
+      expect(buttons()).toEqual(["Install WoW", "Find WoW installations", "Add WoW folder"]);
+    },
+  );
+
   test("Steam's confirmation opens on Keep download, so a stray A deletes nothing (S12)", async () => {
     const widget = widgetOn(DOWNLOADING, {}, { steamConfirm: true });
     await widget.render();

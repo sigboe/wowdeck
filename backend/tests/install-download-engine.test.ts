@@ -1539,6 +1539,22 @@ describe("cancel (install.cancel): the partial client goes, Battle.net stays, an
     expect((await e.resume()).error?.code).toBe("no_download");
   });
 
+  test("while a pause still stops the Agent: the pause answers without an error, the Agent is stopped, and the files go", async () => {
+    const e = engine({ writesClient: true });
+    await e.install("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+
+    const pausing = e.pause();
+    await e.until((event) => event.phase === "paused");
+    const cancelled = await e.cancel();
+
+    expect((await pausing).error).toBeNull();
+    expect(cancelled).toMatchObject({ result: { download: { phase: "cancelled", error: null } }, error: null });
+    expect(phasesOf(e.events).slice(-4)).toEqual(["downloading", "paused", "stopping", "cancelled"]);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(wowFolder()).toEqual([]);
+  });
+
   test("while resuming, before the Agent answered: the resume answers cancelled, what it started is stopped, and the files go", async () => {
     const e = engine({ writesClient: true });
     await e.install("wow_classic_era");
