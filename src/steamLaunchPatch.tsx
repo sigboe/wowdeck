@@ -11,10 +11,10 @@ import {
 import { installDownload } from "./installDownload";
 import type { LaunchState } from "../backend/src/api/contracts";
 import { hookObserverRender, type ObserverRenderHook } from "./observerRender";
+import { gamePageContainer, keepFocusOnPage } from "./gamePageFocus";
 import { steamEntryRunning } from "./steamLaunchActions";
 import { settingsStore, steamLaunchMenuOn } from "./settings";
 import { steamEvent } from "./steamPlayButton";
-import { gamePageContainer, keepFocusOnPage } from "./steamPlayFocus";
 import { steamLookup } from "./steamLookup";
 
 /**

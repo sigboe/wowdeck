@@ -4,7 +4,6 @@ import { openPanel } from "../openPanel";
 import { addonSession } from "../session";
 import { steamUpdates } from "../steamUpdates";
 import { steamLaunchState } from "../steamLaunchActions";
-import { isFocusLost, keepFocusOnPage, useAsItGoes } from "../steamPlayFocus";
 import { useResource } from "../useResource";
 import { gamePageBoxView } from "../gamePageBox";
 import { checkProgress } from "../checkProgress";
@@ -52,52 +51,11 @@ export function WowGameSection({
       : undefined;
   }, [appId, attachLaunch, addons, hasBoxAbove]);
 
-  // Focus in the section when all of it goes (WoWDeck unloads, a new
-  // shortcut's download ends) moves to Steam's Play button.
-  useAsItGoes(anchor, keepFocusOnPage);
-
   return (
     <div ref={anchor} className="wowdeck-game-section">
       <style>{STEAM_PAGE_BOX_CSS}</style>
-      {hasBoxAbove && <PassingBox>{children}</PassingBox>}
-      {addons && <AddonBoxes appId={appId} />}
-    </div>
-  );
-}
-
-/**
- * A box that goes while the section stays: the download's, the launch
- * status's. Focus on it would then fall to nothing, and Down skip the addons
- * box (DEVICE kaptan 2026-12-04), or land on Steam's Activity tab. So it
- * goes to the addons box's first button, wherever Steam has put it.
- */
-function PassingBox({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  // A focused button may go before its box does (the handoff has no Cancel),
-  // and removing it doesn't always fire focusout (FocusSlot.tsx): while
-  // nothing has focus, the box that had it last counts.
-  const hadFocus = useRef(false);
-  useAsItGoes(box, (here) => {
-    const doc = here.ownerDocument;
-    const focused = here.contains(doc.activeElement) || (hadFocus.current && isFocusLost(doc));
-    const section = here.closest(".wowdeck-game-section");
-    return () => {
-      // Gone as well when WoWDeck unloads: `keepFocusOnPage` has the focus then.
-      if (!focused || !section?.isConnected) return;
-      section.querySelector<HTMLElement>(".wowdeck-addons-box .wowdeck-page-box-button")?.focus();
-    };
-  });
-  return (
-    <div
-      ref={box}
-      onFocus={() => (hadFocus.current = true)}
-      onBlur={(e) => {
-        // No instanceof: Steam's windows each have their own Node (G7).
-        const to = e.relatedTarget as Node | null;
-        if (to && !e.currentTarget.contains(to)) hadFocus.current = false;
-      }}
-    >
       {children}
+      {addons && <AddonBoxes appId={appId} />}
     </div>
   );
 }
@@ -141,20 +99,18 @@ function AddonBoxes({ appId }: { appId: number }) {
         ]}
       />
       {launch.error && (
-        <PassingBox>
-          <SteamPageBox
-            line1={<span className="wowdeck-page-box-error">{launch.error}</span>}
-            line2="Choosing the WoW version from Play needs it"
-            buttons={[
-              {
-                label: "Retry",
-                primary: true,
-                inert: launch.loading,
-                onActivate: () => void launch.refresh(),
-              },
-            ]}
-          />
-        </PassingBox>
+        <SteamPageBox
+          line1={<span className="wowdeck-page-box-error">{launch.error}</span>}
+          line2="Choosing the WoW version from Play needs it"
+          buttons={[
+            {
+              label: "Retry",
+              primary: true,
+              inert: launch.loading,
+              onActivate: () => void launch.refresh(),
+            },
+          ]}
+        />
       )}
     </>
   );

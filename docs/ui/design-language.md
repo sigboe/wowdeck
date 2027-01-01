@@ -595,14 +595,24 @@ the download finishes. The download's mark shows on that shortcut's tile
 (#415, `homeBadge.ts`), and, with Play starts WoW on, its Play reads
 "Installing…" and does nothing while the download runs (#414, ADR 0016). All three ask
 `steamPagesDownload` in `linkedGames.ts`. The box's buttons keep their places in every phase, faded when they do nothing, so
-focus never falls off a button that went. When the download's box or the
-launch status box goes on a linked page, focus in it moves to the addons
-box's first button (`PassingBox` in `WowGameSection.tsx`). DEVICE (kaptan, 2026-12-04): without that, focus fell
-to nothing and Down skipped the addons box; a DOM `.focus()` on the button
-gave it Steam's focus ring and Down went on from there. That was the
-download's box; the launch status box (#560) has not yet run on a device. When the whole
-section goes, as when WoWDeck unloads (#569), focus in it moves to Steam's
-Play button (`src/steamPlayFocus.ts`, not yet run on a device).
+focus never falls off a button that went.
+
+The one exception to "never take Steam's focus" is focus that our change to
+the page would lose. When the element the player is on goes because we take
+it off the page or redraw Play, `src/gamePageFocus.ts` moves focus to the
+first of these that is there: a button of the same box, the addons box's
+first button, Steam's Play button, the page's first focus stop. Focus that
+was on Play goes back to Play. DEVICE (kaptan, 2026-12-04, the download's
+box): without this, focus fell to nothing and Down skipped the addons box. A
+DOM `.focus()` on the button gave it Steam's focus ring, and Down went on
+from there. DEVICE (kaptan, 2026-12-31, Retry in the launch status box,
+#560): focus landed on nothing or on Steam's Activity tab, so a place Steam
+chose by itself is overruled too. Focus on an element that stays is left
+alone, and so is the page while another window, such as the Quick Access
+menu, has the controller. The moves after Retry and on unload (#569) have
+not yet run on a device. What this reads of Steam is in
+[device-notes.md](device-notes.md) §8.4h.
+
 Why: it lives on Steam's React internals; a Steam update can move them
 (protondb-decky, which used the same patch, is archived). How:
 `steamGamePage.tsx` patches `/library/app/:appid` like protondb-decky and

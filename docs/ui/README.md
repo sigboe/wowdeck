@@ -124,7 +124,7 @@ table.
 | [S31](design-language.md#53-the-steam-deck-design-language-device-derived) | SHOULD | put a rarely used tool behind a glyph-only button and show its state on the glyph and in the heading, never as extra rows. |
 | [S32](design-language.md#53-the-steam-deck-design-language-device-derived) | MUST | keep everything in the QAM inside the panel's width, and check a Steam row component there before using it. |
 | [S33](design-language.md#53-the-steam-deck-design-language-device-derived) | MUST | let a line of facts wrap only between facts. |
-| [S34](design-language.md#53-the-steam-deck-design-language-device-derived) | MUST | keep anything we add to Steam's own pages invisible when it cannot be added safely, and never take Steam's focus. |
+| [S34](design-language.md#53-the-steam-deck-design-language-device-derived) | MUST | keep anything we add to Steam's own pages invisible when it cannot be added safely, and never take Steam's focus, except to replace focus our own change would lose. |
 | [S35](design-language.md#53-the-steam-deck-design-language-device-derived) | SHOULD | put every way of choosing which release of an addon is installed in one place, the row's Options menu, next to each other: "Release channel: … |
 | [S36](design-language.md#53-the-steam-deck-design-language-device-derived) | MUST | return focus to the row that opened a modal, menu or picker, with no exceptions. |
 | [S37](design-language.md#53-the-steam-deck-design-language-device-derived) | SHOULD | show addons that are never updated the way Steam shows a row that is switched off: greyed out with a status tag (IGNORED, UNMANAGED), sorted to … |

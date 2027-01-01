@@ -441,14 +441,14 @@ describe("focus as the download's box goes", () => {
     expect(doc().activeElement?.textContent).toBe("My Addons");
   });
 
-  test("focus on a button the handoff took away still moves to the addons box", async () => {
+  test("focus on a button the handoff takes away moves to the box's own, then to the addons box", async () => {
     const { emit } = await pageOf(LINKED, {
       download: on(LINKED, DOWNLOADING),
       linked: linkedTo(LINKED),
     });
     await act(async () => button("Cancel").focus());
     await emit(on(LINKED, downloadStates.handoff()));
-    expect(doc().activeElement).toBe(doc().body);
+    expect(doc().activeElement?.textContent).toBe("Open Battle.net");
 
     await emit(on(LINKED, downloadStates.finished()));
     expect(doc().activeElement?.textContent).toBe("Check for updates");

@@ -25,7 +25,7 @@ export const PENDING_RESTORE_MS = 2000;
  * read from a live dialog's DOM, 2026-10-15). A DialogButton is a `<button>`
  * and focusable without one while enabled (DEVICE 2026-10-20, PC-16).
  */
-const FOCUSABLE_INSIDE = ".Focusable[tabindex], button.Focusable:not(:disabled)";
+export const FOCUSABLE_INSIDE = ".Focusable[tabindex], button.Focusable:not(:disabled)";
 
 /** Observes focus-memory writes: (view, key) for every remembered row. */
 export type MemoryListener = (view: string, key: string) => void;

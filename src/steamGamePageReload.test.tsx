@@ -8,6 +8,8 @@ import {
   createContext,
   createElement,
   useContext,
+  useLayoutEffect,
+  useRef,
   type ComponentType,
   type ReactElement,
   type ReactNode,
@@ -51,7 +53,14 @@ function steamElement(
 }
 
 const { SteamPlayWrapper } = createSteamPlay();
+/** Steam puts focus on its Activity tab when the element that has it goes. */
+let steamMovesFocus = false;
+const focusActivityTab = () => doc().querySelector<HTMLElement>(".tabs")!.focus();
+
 class PlayBar extends Component<{ overview: Overview }> {
+  componentDidUpdate() {
+    if (steamMovesFocus && focused() === doc().body) focusActivityTab();
+  }
   render() {
     return <SteamPlayWrapper overview={this.props.overview} />;
   }
@@ -115,9 +124,44 @@ function findInReactTree(node: unknown, filter: (node: unknown) => boolean): unk
   return undefined;
 }
 
+/** Steam's Focusable, which leaves Steam's navigation as it unmounts. */
+function Focusable(props: {
+  className?: string;
+  role?: string;
+  onActivate?: () => void;
+  children?: ReactNode;
+}) {
+  const element = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const here = element.current!;
+    return () => {
+      if (steamMovesFocus && here.contains(focused())) focusActivityTab();
+    };
+  }, []);
+  return (
+    <div
+      ref={element}
+      className={props.className}
+      role={props.role}
+      tabIndex={props.onActivate ? -1 : undefined}
+      onClick={props.onActivate}
+    >
+      {props.children}
+    </div>
+  );
+}
+
+/** The document holding Steam's active navigation tree; null when Steam doesn't say. */
+let activeDocument: Document | null = null;
+
 mock.module("@decky/ui", () => ({
   ...deckyUiStub,
   QuickAccessTab: {},
+  Focusable,
+  getFocusNavController: () =>
+    activeDocument && {
+      GetActiveNavTree: () => ({ m_Root: { m_element: activeDocument!.body } }),
+    },
   afterPatch,
   appDetailsClasses: { InnerContainer: "InnerContainer" },
   createReactTreePatcher: () => () => {},
@@ -172,6 +216,8 @@ beforeEach(async () => {
   // Decky's patcher logs every patch and unpatch.
   console.debug = () => {};
   patches.clear();
+  steamMovesFocus = false;
+  activeDocument = dom.window.document;
   fake = createFakeEngine({
     "addons.updateSummary": { installations: [], failures: [] },
     "settings.get": { settings: { ...defaultSettings(), steamAutoCheck: false } },
@@ -352,5 +398,96 @@ describe("focus as WoWDeck's boxes go", () => {
     await unloaded();
     await load(second);
     expect(focused()).toBe(doc().body);
+  });
+
+  // Steam's own focus marker, with the browser's focus on <body> (§8.4c).
+  const gamepadFocus = (element: HTMLElement) => element.classList.add("gpfocus");
+
+  test("gamepad focus that the browser doesn't report counts too", async () => {
+    await load(first);
+    await open();
+    gamepadFocus(button("My Addons")!);
+    expect(focused()).toBe(doc().body);
+    await unloaded();
+    expect(focused()).toBe(play());
+
+    play().blur();
+    gamepadFocus(play());
+    await load(second);
+    expect(focused()).toBe(play());
+  });
+
+  test.each([["My Addons"], ["Retry"]])(
+    "focus on %s goes to Play, also when Steam moves it to its Activity tab first",
+    async (label) => {
+      steamMovesFocus = true;
+      fake.answers["launch.state"] = new Error("bridge disconnected");
+      await load(first);
+      await open();
+      await act(async () => button(label)!.focus());
+      await unloaded();
+      expect(focused()).toBe(play());
+    },
+  );
+
+  test("focus on Play comes back to Play when Steam moves it to its Activity tab first", async () => {
+    steamMovesFocus = true;
+    await load(first);
+    await open();
+    await act(async () => play().focus());
+    await unloaded();
+    expect(focused()).toBe(play());
+    await load(second);
+    expect(focused()).toBe(play());
+  });
+
+  describe("while the Quick Access menu has the controller", () => {
+    /** What took focus on the page from here on. */
+    async function inQuickAccess(from: HTMLElement) {
+      await act(async () => from.focus());
+      activeDocument = new JSDOM("").window.document;
+      const taken: unknown[] = [];
+      doc().addEventListener("focusin", (event) => taken.push(event.target));
+      return taken;
+    }
+
+    test("a Retry that works leaves focus there", async () => {
+      fake.answers["launch.state"] = new Error("bridge disconnected");
+      await load(first);
+      await open();
+      const taken = await inQuickAccess(button("Retry")!);
+      fake.answers["launch.state"] = { state: launchState };
+      await act(async () => button("Retry")!.click());
+      expect(button("Retry")).toBeUndefined();
+      expect(taken).toEqual([]);
+    });
+
+    test("so does a reload, whatever had focus on the page", async () => {
+      await load(first);
+      await open();
+      const taken = await inQuickAccess(play());
+      await unloaded();
+      await load(second);
+      expect(play().textContent).toBe("PlayForever");
+      expect(taken).toEqual([]);
+    });
+  });
+
+  test("focus on a Cancel the handoff takes away goes to the box's button, then to Play", async () => {
+    const at = (state: object) => ({ ...state, appId: DOWNLOAD_APP_ID }) as never;
+    fake.emit({ event: "install.download", params: at(downloadStates.downloading()) });
+    await load(first);
+    await open(DOWNLOAD_APP_ID);
+    await act(async () => button("Cancel")!.focus());
+    await act(async () =>
+      fake.emit({ event: "install.download", params: at(downloadStates.handoff()) }),
+    );
+    expect(focused()).toBe(button("Open Battle.net")!);
+
+    await act(async () =>
+      fake.emit({ event: "install.download", params: at(downloadStates.cancelled()) }),
+    );
+    expect(sections()).toHaveLength(0);
+    expect(focused()).toBe(play());
   });
 });
