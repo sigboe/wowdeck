@@ -5,11 +5,12 @@
  * protobuf message. Only the fields read here are decoded; their numbers were
  * checked against Battle.net 2.53.8 on Steam Deck and Linux (2026-11-19):
  *
- *   Database        1: ProductInstall (repeated)
+ *   Database        1: ProductInstall (repeated)   3: Operation, the unfinished one (#435's snapshots)
  *   ProductInstall  1: uid ("wow_classic_era")   3: UserSettings
  *                   4: CachedProductState
  *   UserSettings    1: install path ("Z:/home/deck/Applications/World of Warcraft")
  *                  13: game subfolder ("_classic_era_")
+ *   Operation       3: its paths ("/install/wow_classic", "/update/wow_classic")
  *   CachedProductState 1: BaseProductState   BaseProductState 1: installed
  *
  * DEVICE (kaptan, 2026-12-03, #407): a client download cancelled before it
@@ -105,11 +106,7 @@ export async function clientListed(
   let installs: ProductDbInstall[];
   let folder: string;
   try {
-    const file = join(prefix, PRODUCT_DB);
-    // The Agent looks for a `product.db.new` at its start (E-24's Agent log): one lying there is taken for a write cut short.
-    if (await lstat(`${file}.new`).then(() => true, missing)) return "unreadable";
-    if ((await stat(file)).size > MAX_BYTES) return "unreadable";
-    installs = parseProductDb(await readFile(file));
+    installs = parseProductDb(await wholeProductDb(prefix));
     folder = await realpath(wowFolder);
   } catch {
     return "unreadable";
@@ -123,6 +120,35 @@ export async function clientListed(
     if (install.uid === uid) listed = "unfinished";
   }
   return listed;
+}
+
+/**
+ * Whether this prefix's Agent surely holds nothing of client `uid`: its
+ * `product.db` neither lists the client, wherever, nor stores an operation
+ * of it. DEVICE (kaptan, 2027-01-01): an Agent started while a client's
+ * drive was out took it off the list (4 of 4), and with the drive back in
+ * never went on with its download (3 of 3). False when the file can't be read.
+ */
+export async function agentDropped(prefix: string, uid: string): Promise<boolean> {
+  try {
+    const bytes = await wholeProductDb(prefix);
+    const operations = [...fields(bytes)].flatMap((field) => (field.number === 3 && field.bytes ? [...fields(field.bytes)] : []));
+    return (
+      !parseProductDb(bytes).some((install) => install.uid === uid) &&
+      !operations.some(({ number, bytes: path }) => number === 3 && path !== undefined && text(path).endsWith(`/${uid}`))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** This prefix's `product.db`. Throws when it can't be read, or the Agent's last write of it was cut short. */
+async function wholeProductDb(prefix: string): Promise<Uint8Array> {
+  const file = join(prefix, PRODUCT_DB);
+  // The Agent looks for a `product.db.new` at its start (E-24's Agent log): one lying there is taken for a write cut short.
+  if (await lstat(`${file}.new`).then(() => true, missing)) throw new Error("product.db was being written");
+  if ((await stat(file)).size > MAX_BYTES) throw new Error("product.db is too large");
+  return readFile(file);
 }
 
 /** For a catch: false for a file that isn't there; any other error says nothing, so it is thrown on. */

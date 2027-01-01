@@ -31,7 +31,8 @@ const field = (number: number, value: string | Uint8Array): Uint8Array => {
 const varintField = (number: number, value: number) => new Uint8Array([...varint(number * 8), ...varint(value)]);
 const concat = (...parts: Uint8Array[]) => new Uint8Array(parts.flatMap((part) => [...part]));
 
-export function productDb(installs: ProductDbEntry[]): Uint8Array {
+/** `operations`: the unfinished ones the Agent stores, as `/update/wow_classic` (#435's snapshots). */
+export function productDb(installs: ProductDbEntry[], operations: string[] = []): Uint8Array {
   return concat(
     // Battle.net's own entries carry no subfolder.
     field(1, concat(field(1, "battle.net"), field(2, "bna"), field(3, field(1, "C:/Program Files (x86)/Battle.net")))),
@@ -43,6 +44,7 @@ export function productDb(installs: ProductDbEntry[]): Uint8Array {
       field(4, field(1, concat(varintField(1, installed ? 1 : 0), varintField(2, installed ? 1 : 0), varintField(3, installed ? 1 : 0)))),
       field(6, "wow"),
     ))),
+    ...(operations.length ? [field(3, concat(field(1, "C:/windows/system32/cscript.exe"), varintField(2, 216), ...operations.map((operation) => field(3, operation))))] : []),
     varintField(6, 4148300),
   );
 }

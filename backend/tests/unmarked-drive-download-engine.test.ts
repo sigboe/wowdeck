@@ -18,6 +18,7 @@ import { FILESYSTEM } from "../src/wow/install/WowFolders";
 import { WowClientType } from "../src/wow/types";
 import { CARD_ID, mediaWatch } from "./helpers/card";
 import { FakeAgent, type FakeAgentOptions, resumeRecording } from "./helpers/fakeAgent";
+import { PRODUCT_DB } from "./helpers/productDb";
 import { writeShortcuts } from "./helpers/steamShortcuts";
 import { waitUntil } from "./helpers/wait-until";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
@@ -243,6 +244,8 @@ async function fixture(setup: Setup = {}) {
     client: client(),
     listed: async () => ((await call("installations.list")).installations as Installation[]).map((i) => i.path),
     linkUuids,
+    /** The Agent's own list of clients. */
+    productDb: join(prefix, "pfx", PRODUCT_DB),
     /** The WoW folder on the drive the download went to, wherever that drive is now. */
     ownFolder: () => join(mounted === "own" ? mount : away("own"), "World of Warcraft"),
     downloadState: async () => (await call("install.downloadState")).download as InstallDownload | null,
@@ -357,6 +360,41 @@ describe("another drive without a marker at the path of the one a download went 
     expect(f.uninstalls()).toBe(0);
   });
 
+  // DEVICE (kaptan, 2027-01-01): the start was refused (3 of 3) though the Agent had dropped the client at its start with no drive in (4 of 4).
+  test("once the Agent dropped the download, at a start with no drive in, the other drive refuses nothing any more", async () => {
+    const f = await fixture({ agent: { leftovers: { refills: true } } });
+    await f.paused();
+    await f.insert("other");
+    const before = f.othersFiles();
+    await f.cancel();
+    const elsewhere = join(f.home, "Games/World of Warcraft");
+    expect(await f.refused("wow", elsewhere)).toEqual(ANOTHER_DRIVE);
+    await f.eject();
+    await f.run("wow", elsewhere);
+    await f.cancel();
+    expect(f.state().installWowInterrupted).toMatchObject([{ versionUid: "wow_classic_era" }, { versionUid: "wow" }]);
+    // Nothing says any more that the client left on the first drive is WoWDeck's: it stays.
+    await f.insert("own");
+    await waitUntil(() => f.logged.some((line) => line.includes('"client_not_listed"')));
+    expect(f.partialClient()).toBe(true);
+
+    await f.insert("other");
+    await f.run("wow", elsewhere);
+
+    expect(f.othersFiles()).toEqual(before);
+    expect(f.state().installWowInterrupted ?? []).toEqual([]);
+  });
+
+  test("a product.db that can't be read says nothing: the start stays refused", async () => {
+    const f = await fixture({ agent: { leftovers: { refills: true } } });
+    await f.paused();
+    await f.insert("other");
+    await f.cancel();
+    writeFileSync(f.productDb, "not a database");
+
+    expect(await f.refused("wow", join(f.home, "Games/World of Warcraft"))).toEqual(ANOTHER_DRIVE);
+  });
+
   test("a cancelled client whose files stayed on the first drive holds the start too", async () => {
     const f = await fixture({ agent: { leftovers: { refills: true } } });
     await f.paused();
@@ -390,6 +428,10 @@ describe("another drive without a marker at the path of the one a download went 
     await f.paused();
     await f.eject();
     await f.cancel();
+    // Kept as the player's, so the Agent goes on holding the client.
+    writeFileSync(join(f.ownFolder(), CLIENT, "mine.txt"), "the player's");
+    await f.insert("own");
+    await waitUntil(() => f.left().length === 0);
     await f.run("wow", join(f.home, "Games/World of Warcraft"));
     expect((await f.call("install.pause")).error ?? null).toBeNull();
     await f.insert("other");

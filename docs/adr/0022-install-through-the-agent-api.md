@@ -123,6 +123,13 @@ no say in that, so Battle.net can still carry the download on over the other
 drive. A player whose first drive is gone for good takes the other one out to
 use that Battle.net, or sets up a new one in Install WoW.
 
+An Agent that starts with no drive at the path drops the client from its
+`product.db` (kaptan, 2027-01-01, 4 of 4) and doesn't go on with the download once
+a drive is back (3 of 3). So before WoWDeck refuses a start, it reads that file. If
+the file neither lists the client nor stores an operation of it, WoWDeck forgets
+the download and starts the Agent. The partial client on the first drive then stays
+for good, because nothing in that Battle.net says any more that it is unfinished.
+
 One handoff for the install run (#440, 2026-12-08). The wizard used to run
 the Agent conversation one engine call at a time, and kept a handoff of its
 own when the helper's start or the install form failed. That handoff lived

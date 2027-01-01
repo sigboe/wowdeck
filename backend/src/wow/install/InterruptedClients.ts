@@ -14,7 +14,9 @@
  * it all the same.
  *
  * A record goes once the Agent forgot the client, or took a new download of
- * it. A client the player finishes in Battle.net keeps its record, which
+ * it, and once its `product.db` no longer names the client: an Agent started
+ * with no drive at the path drops it. That is read only when the record would
+ * refuse a start. A client the player finishes in Battle.net keeps its record, which
  * then refuses a start only while another drive is in its drive's place. One
  * through a card's own Battle.net gets none: that Battle.net goes where the
  * card goes, so its Agent never meets another drive there.
@@ -73,7 +75,7 @@ export class InterruptedClients {
     this.#save([...others, { appId, versionUid, wowFolder, ...(filesystem === undefined ? {} : { filesystem }) }]);
   }
 
-  /** The Agent of `appId`'s Battle.net forgot `versionUid`, or took a new download of it. */
+  /** The Agent of `appId`'s Battle.net forgot or dropped `versionUid`, or took a new download of it. */
   drop(appId: number, versionUid: string): void {
     const clients = this.#load();
     const rest = clients.filter((client) => !(client.appId === appId && client.versionUid === versionUid));

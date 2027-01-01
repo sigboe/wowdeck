@@ -625,7 +625,13 @@ export class FakeAgent {
         continue;
       }
       const wow = this.#wowOf(record);
-      if (!wow) continue;
+      if (!wow) {
+        // DEVICE (kaptan, 2027-01-01, 4 of 4): started with no drive at the WoW folder's path, the Agent takes the client out of product.db, and never goes on with it.
+        this.records.delete(uid);
+        this.#known.delete(uid);
+        if (this.#listed.delete(uid)) this.#writeProductDb();
+        continue;
+      }
       // DEVICE (#435): "Game subfolder _classic_ was removed and has been recreated."
       mkdirSync(join(wow, record.folder), { recursive: true });
       this.#resumedUntil = answering + RESUMED_OPERATION_MS;

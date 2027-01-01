@@ -57,7 +57,7 @@ import {
   type WowFolderNow,
   SAVE_EVERY_PERCENT,
 } from "./ClientDownload";
-import { clientListed } from "../launch/BattleNetInstalls";
+import { agentDropped, clientListed } from "../launch/BattleNetInstalls";
 import {
   agentFolder,
   ANOTHER_DRIVE_CODE,
@@ -378,7 +378,8 @@ export class ClientDownloadRunner {
    * holds was going, since the Agent would carry that on there
    * (InterruptedClients). With no drive there it has nowhere to write, and
    * a drive that can't be told from the first one, or doesn't answer, refuses
-   * nothing: with the right drive in, that would never end.
+   * nothing: with the right drive in, that would never end. One its Agent
+   * dropped meanwhile (agentDropped) refuses nothing either, and its record ends.
    */
   async #refuseAnotherDrive(appId: number): Promise<void> {
     // A record of 1.7.0's has no filesystem: a card with WoWDeck's marker there is another drive all the same.
@@ -388,6 +389,13 @@ export class ClientDownloadRunner {
       // A fixed mount point with nothing mounted: internal storage, with no WoW folder of anyone's.
       if ((await this.deps.cards!.filesystemOf(appId, wowFolder)) === INTERNAL && !(await isDirectory(wowFolder))) continue;
       log({ agent: "refused", reason: ANOTHER_DRIVE_CODE, client: versionUid });
+      const compatData = await this.agents.compatData(appId).catch(() => null);
+      if (compatData !== null && (await agentDropped(join(compatData, "pfx"), versionUid))) {
+        // An Agent started with no drive there forgot the download: nothing is left to carry on.
+        this.#interrupted.drop(appId, versionUid);
+        log({ interrupted: "dropped", client: versionUid });
+        continue;
+      }
       throw new EngineError(
         ANOTHER_DRIVE_CODE,
         `Battle.net would carry on an unfinished ${installableClient(versionUid).shortName} download on the wrong drive. ` +
