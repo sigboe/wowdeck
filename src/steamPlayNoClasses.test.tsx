@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { afterPatch } from "@decky/ui/dist/utils/patcher.js";
 import { JSDOM } from "jsdom";
-import { act, Component, createElement, forwardRef } from "react";
+import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { LaunchState } from "../backend/src/api/contracts";
 import { defaultSettings } from "../backend/src/wow/storage/settings";
 import { deckyUiStub } from "./deckyUiStub";
 import { connectEngine } from "./engineLink";
 import { createFakeEngine } from "./testSupport/fakeEngine";
+import { createSteamPlay } from "./testSupport/steamPlay";
 
 /*
  * A Steam build whose Play button classes WoWDeck can't find (#562). The
@@ -15,32 +16,7 @@ import { createFakeEngine } from "./testSupport/fakeEngine";
  * has a file, and so a module registry, of its own.
  */
 
-interface Overview {
-  appid: number;
-  BIsSelectedClientLocal: () => boolean;
-}
-
-/** Steam's Play button class, found by these method names. */
-class SteamPlayButton extends Component<{ overview: Overview }> {
-  ShowStreamingMenu() {}
-  GetTextForRemoteClientAction() {
-    return "";
-  }
-  render() {
-    return (
-      <div className="Renamed1">
-        <button className="Renamed2">Play</button>
-      </div>
-    );
-  }
-}
-
-const SteamPlayWrapper = forwardRef<unknown, { overview: Overview }>(
-  function PlayWrapper(props, ref) {
-    return createElement(SteamPlayButton, { ...props, navigator: null, instance: ref } as never);
-  },
-);
-const STEAM_BUTTON = '<div class="Renamed1"><button class="Renamed2">Play</button></div>';
+const { SteamPlayWrapper } = createSteamPlay();
 
 mock.module("@decky/ui", () => ({
   ...deckyUiStub,
@@ -73,6 +49,8 @@ const oldWindow = env.window;
 let dom: JSDOM;
 let root: Root;
 let disconnect: () => void;
+/** The page's HTML before WoWDeck patches anything. */
+let steamsButton: string;
 let patch: ReturnType<typeof createSteamLaunchPatch>;
 const warn = spyOn(console, "warn").mockImplementation(() => {});
 // Decky's patcher logs every patch and unpatch.
@@ -101,6 +79,7 @@ beforeAll(async () => {
   await settingsStore.load();
   await linkedGamesStore.load();
   root = createRoot(dom.window.document.getElementById("root")!);
+  steamsButton = await openPage(LINKED);
   patch = createSteamLaunchPatch();
   patch.install();
 });
@@ -130,14 +109,14 @@ async function openPage(appId: number): Promise<string> {
 // One test: the warning comes once per session, so the pages that must not
 // warn have to come before the one that does.
 test("without Steam's Play button classes, only a page WoWDeck would change warns, once, and Steam's button stays", async () => {
-  expect(await openPage(NOT_LINKED)).toBe(STEAM_BUTTON);
+  expect(await openPage(NOT_LINKED)).toBe(steamsButton);
   expect(warn).not.toHaveBeenCalled();
 
-  expect(await openPage(LINKED_DIRECT)).toBe(STEAM_BUTTON);
+  expect(await openPage(LINKED_DIRECT)).toBe(steamsButton);
   expect(warn).not.toHaveBeenCalled();
 
-  expect(await openPage(LINKED)).toBe(STEAM_BUTTON);
-  expect(await openPage(LINKED)).toBe(STEAM_BUTTON);
+  expect(await openPage(LINKED)).toBe(steamsButton);
+  expect(await openPage(LINKED)).toBe(steamsButton);
   expect(warn.mock.calls).toEqual([
     ["wowdeck: WoW client choice not shown on Steam's Play button (no Play button classes)", ""],
   ]);

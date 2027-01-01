@@ -7,7 +7,6 @@ import {
   Component,
   createContext,
   createElement,
-  forwardRef,
   useContext,
   type ComponentType,
   type ReactElement,
@@ -20,6 +19,12 @@ import { deckyUiStub } from "./deckyUiStub";
 import { connectEngine } from "./engineLink";
 import { DOWNLOAD_APP_ID, downloadStates } from "./testSupport/downloadStates";
 import { createFakeEngine, type FakeEngine } from "./testSupport/fakeEngine";
+import {
+  createSteamPlay,
+  getReactInstance,
+  steamPlayClassNames,
+  type SteamOverview as Overview,
+} from "./testSupport/steamPlay";
 
 /*
  * WoW's page in Steam's library staying open while Decky reloads WoWDeck
@@ -31,10 +36,6 @@ import { createFakeEngine, type FakeEngine } from "./testSupport/fakeEngine";
 
 const WOW = 42;
 
-interface Overview {
-  appid: number;
-  BIsSelectedClientLocal: () => boolean;
-}
 type Patch = (tree: { children: ReactElement }) => { children: ReactElement };
 
 /** An element as Steam's production React makes it: React's development build freezes it, and patches write to it. */
@@ -49,39 +50,7 @@ function steamElement(
   return { ...element, props: { ...props, ...kids } } as ReactElement;
 }
 
-/** Steam's Play button: a mobx observer class, which locks an instance's render on its first render. */
-class SteamPlayButton extends Component<{ overview: Overview }> {
-  ShowStreamingMenu() {}
-  GetTextForRemoteClientAction() {}
-  render(): ReactNode {
-    Object.defineProperty(this, "render", {
-      configurable: false,
-      writable: false,
-      value: () => (
-        <div className="PlayButtonContainer">
-          {[
-            <button key="play" className="PlayButton">
-              {[<svg key="icon" />, <SteamLabel key="label" text="Play" showThrobber={false} />]}
-            </button>,
-            <i key="selector" className="StreamingSelector" />,
-          ]}
-        </div>
-      ),
-    });
-    return this.render();
-  }
-}
-const SteamLabel = (p: { text: string; remoteText?: ReactNode; showThrobber: boolean }) => (
-  <div className="ButtonText">{p.remoteText ?? p.text}</div>
-);
-const SteamPlayWrapper = forwardRef<unknown, { overview: Overview }>(
-  function PlayWrapper(props, ref) {
-    return createElement(SteamPlayButton as ComponentType<object>, {
-      ...props,
-      ...{ navigator: null, instance: ref },
-    });
-  },
-);
+const { SteamPlayWrapper } = createSteamPlay();
 class PlayBar extends Component<{ overview: Overview }> {
   render() {
     return <SteamPlayWrapper overview={this.props.overview} />;
@@ -131,21 +100,7 @@ function pageElement(appId: number): ReactElement {
 }
 let openPage: GamePage | null = null;
 
-const classNames = Object.fromEntries(
-  [
-    "PlayButtonContainer",
-    "PlayButton",
-    "ButtonChild",
-    "HasRemoteText",
-    "ShowingStreaming",
-    "ButtonText",
-    "ButtonRemoteText",
-    "StreamingSelector",
-    "StreamingContextMenuItem",
-    "CheckContainer",
-    "StreamingTargetLabel",
-  ].map((key) => [key, key]),
-);
+const classNames = steamPlayClassNames();
 
 function findInReactTree(node: unknown, filter: (node: unknown) => boolean): unknown {
   if (!node || typeof node !== "object") return undefined;
@@ -168,10 +123,7 @@ mock.module("@decky/ui", () => ({
   createReactTreePatcher: () => () => {},
   findInReactTree,
   findSP: () => undefined,
-  getReactInstance: (node: object) =>
-    (node as Record<string, unknown>)[
-      Object.keys(node).find((key) => key.startsWith("__reactFiber")) ?? ""
-    ],
+  getReactInstance,
   findClassModule: (filter: (module: Record<string, unknown>) => boolean) =>
     filter(classNames) ? classNames : undefined,
   findModule: () => undefined,

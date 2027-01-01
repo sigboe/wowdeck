@@ -2,15 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 // Decky's own patcher, so the wrapper patch runs against the real one.
 import { afterPatch } from "@decky/ui/dist/utils/patcher.js";
 import { JSDOM } from "jsdom";
-import {
-  act,
-  Component,
-  createElement,
-  createRef,
-  forwardRef,
-  Fragment,
-  type ReactNode,
-} from "react";
+import { act, Component, createElement, createRef, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { InstallDownload, LaunchClient, LaunchState } from "../backend/src/api/contracts";
 import { defaultSettings } from "../backend/src/wow/storage/settings";
@@ -19,13 +11,11 @@ import { connectEngine, createEventRouter } from "./engineLink";
 import { downloadStates } from "./testSupport/downloadStates";
 import { createFakeEngine } from "./testSupport/fakeEngine";
 import { saveSetting } from "./testSupport/saveSetting";
+import { createSteamPlay, getReactInstance, steamPlayClassNames } from "./testSupport/steamPlay";
 
 /*
- * Steam's private Play button, shaped like the Deck's (ADR 0016,
- * docs/ui/device-notes.md §8.4e): an exported forwardRef wrapper renders a
- * mobx observer class, whose prototype render locks each instance's own
- * render on first render. Its "Play from…" menu is built through the jsx
- * runtime module at call time.
+ * Steam's Play button (testSupport/steamPlay.tsx), whose "Play from…" menu is
+ * built through the jsx runtime module at call time.
  */
 
 /** Steam's jsx runtime module: Steam calls `runtime.jsx(...)` when it builds the menu. */
@@ -37,35 +27,9 @@ const jsxRuntime = {
 };
 const steamJsx = jsxRuntime.jsx;
 
-/** The CSS module's class names, each the key itself. */
-const cssModule = Object.fromEntries(
-  [
-    "PlayButtonContainer",
-    "PlayButton",
-    "ButtonChild",
-    "HasRemoteText",
-    "ShowingStreaming",
-    "ButtonText",
-    "ButtonRemoteText",
-    "StreamingSelector",
-    "StreamingContextMenuItem",
-    "CheckContainer",
-    "StreamingTargetLabel",
-  ].map((key) => [key, key]),
-);
-
-interface Overview {
-  appid: number;
-  BIsSelectedClientLocal: () => boolean;
-}
+const cssModule = steamPlayClassNames();
 
 const Steam = {
-  Label: (p: { text: string; remoteText?: ReactNode; showThrobber: boolean }) => (
-    <div className="ButtonText">{p.remoteText ?? p.text}</div>
-  ),
-  Selector: (p: { overview: unknown; onClick?: (event: unknown) => void }) => (
-    <button className="StreamingSelector" aria-label="Play from…" onClick={p.onClick} />
-  ),
   Row: (p: { client: { clientid: string; client_name: string }; isLocalClient: boolean }) => (
     <div role="menuitem">
       {p.isLocalClient ? "Play on this Steam Deck" : `Stream from ${p.client.client_name}`}
@@ -90,52 +54,14 @@ const Steam = {
 let shownMenu: ReactNode = null;
 let menuFails = false;
 
-class SteamPlayButton extends Component<{
-  overview: Overview;
-  navigator?: unknown;
-  instance?: unknown;
-}> {
-  ShowStreamingMenu(event: { stopPropagation(): void; preventDefault(): void }) {
-    event.stopPropagation();
-    event.preventDefault();
-    const menu = jsxRuntime.jsx(Steam.Menu as never, { onStreamingTargetSelected: () => {} });
-    if (menuFails) throw new Error("Steam's menu failed");
-    shownMenu = menu;
-  }
-  GetTextForRemoteClientAction() {
-    return "";
-  }
-  // mobx-react's installer: the instance's own render, locked on first render.
-  render(): ReactNode {
-    Object.defineProperty(this, "render", {
-      configurable: false,
-      writable: false,
-      value: () => (
-        <div className="PlayButtonContainer Green ShowingStreaming">
-          {[
-            <button key="play" className="PlayButton ButtonChild">
-              {[
-                <svg key="icon" data-icon="play" />,
-                <Steam.Label key="label" text="Play" showThrobber={false} />,
-              ]}
-            </button>,
-            <Steam.Selector key="selector" overview={this.props.overview} onClick={() => {}} />,
-          ]}
-        </div>
-      ),
-    });
-    return this.render();
-  }
-}
-
+const { SteamPlayButton, SteamPlayWrapper } = createSteamPlay((event) => {
+  event.stopPropagation();
+  event.preventDefault();
+  const menu = jsxRuntime.jsx(Steam.Menu as never, { onStreamingTargetSelected: () => {} });
+  if (menuFails) throw new Error("Steam's menu failed");
+  shownMenu = menu;
+});
 const steamClassRender = SteamPlayButton.prototype.render;
-
-// Steam's wrapper adds `navigator` and `instance`; the patch finds it by those props.
-const SteamPlayWrapper = forwardRef<unknown, { overview: Overview }>(
-  function PlayWrapper(props, ref) {
-    return createElement(SteamPlayButton, { ...props, navigator: null, instance: ref });
-  },
-);
 
 /** The game page: Steam's Play block, then the addon section's anchor. */
 class GamePage extends Component<{ appId: number; remote?: boolean }> {
@@ -150,12 +76,6 @@ class GamePage extends Component<{ appId: number; remote?: boolean }> {
     );
   }
 }
-
-/** Decky's `getReactInstance` (its module reads `window` on import): the DOM node's fiber. */
-const getReactInstance = (node: object) =>
-  (node as Record<string, unknown>)[
-    Object.keys(node).find((key) => key.startsWith("__reactFiber")) ?? ""
-  ];
 
 mock.module("@decky/ui", () => ({
   ...deckyUiStub,
