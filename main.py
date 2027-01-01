@@ -32,10 +32,12 @@ import signal
 import stat
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from types import ModuleType
 from typing import Any
 
@@ -511,6 +513,38 @@ def _ask_github(url: str) -> Any:
         return _Unanswered(retry_at)
 
 
+async def _in_abandonable_thread(func: Callable[[str], Any], arg: str) -> Any:
+    """`func(arg)` in a thread the end of the process doesn't wait for.
+
+    Python joins `asyncio.to_thread`'s threads before the process ends, so a
+    request still waiting for its answer held a stopping plugin open until
+    Decky SIGKILLed it (#571). Only for work that may be cut off anywhere:
+    whatever writes files stays on `asyncio.to_thread`.
+    """
+    loop = asyncio.get_running_loop()
+    answer: asyncio.Future[Any] = loop.create_future()
+
+    def settle(result: Any, error: BaseException | None) -> None:
+        if answer.done():  # the caller was cancelled
+            return
+        if error is not None:
+            answer.set_exception(error)
+        else:
+            answer.set_result(result)
+
+    def work() -> None:
+        result, error = None, None
+        try:
+            result = func(arg)
+        except BaseException as exc:
+            error = exc
+        with contextlib.suppress(RuntimeError):  # the loop closed meanwhile
+            loop.call_soon_threadsafe(settle, result, error)
+
+    threading.Thread(target=work, daemon=True).start()
+    return await answer
+
+
 def _recovery_release(raw: Any) -> dict[str, Any] | None:
     """A GitHub release as the Recovery screen reads it (RecoveryRelease)."""
     if not isinstance(raw, dict) or not isinstance(raw.get("tag_name"), str):
@@ -655,8 +689,8 @@ class Plugin:
         latest_url = os.environ.get("WOWDECK_RELEASES_URL") or RECOVERY_RELEASES_URL
         list_url = re.sub(r"/latest$", "", latest_url) + "?per_page=100"
         latest_raw, list_raw = await asyncio.gather(
-            asyncio.to_thread(_ask_github, latest_url),
-            asyncio.to_thread(_ask_github, list_url),
+            _in_abandonable_thread(_ask_github, latest_url),
+            _in_abandonable_thread(_ask_github, list_url),
         )
         retry_ats = [
             raw.retry_at

@@ -21,6 +21,7 @@ import os
 import re
 import signal
 import stat
+import subprocess
 import sys
 import tempfile
 import types
@@ -831,6 +832,60 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
     def test_the_release_check_refuses_plain_http(self) -> None:
         with self.assertRaises(ValueError):
             main._github_json("http://api.github.com/repos/sigboe/wowdeck/releases/latest")
+
+
+# A plugin process as Decky runs it: a loop that runs until the shutdown hook
+# raises SystemExit, then a closed loop and a normal end of the process. It
+# stops while both of the Recovery screen's requests wait for an answer.
+_STOPPED_DURING_THE_RECOVERY_CHECK = """
+import asyncio, sys, threading
+sys.path.insert(0, sys.argv[1])
+from test_main_bridge import main
+
+asking = threading.Semaphore(0)
+
+def never_answers(url):
+    asking.release()
+    threading.Event().wait()
+
+async def stop_during_the_check():
+    plugin = main.Plugin()
+    check = asyncio.ensure_future(plugin.recover_releases())
+    for _ in range(2):
+        while not asking.acquire(blocking=False):
+            await asyncio.sleep(0.001)
+    await plugin._unload()
+    print("stopping", check.done(), flush=True)
+    sys.exit(0)
+
+main._github_json = never_answers
+loop = asyncio.new_event_loop()
+asyncio.set_event_loop(loop)
+loop.create_task(stop_during_the_check())
+try:
+    loop.run_forever()
+except SystemExit:
+    pass
+finally:
+    loop.close()
+"""
+
+
+class RecoveryCheckShutdownTests(unittest.TestCase):
+    def test_the_process_ends_during_a_request_that_never_answers(self) -> None:
+        with subprocess.Popen(
+            [sys.executable, "-c", _STOPPED_DURING_THE_RECOVERY_CHECK, str(Path(__file__).resolve().parent)],
+            stdout=subprocess.PIPE,
+            text=True,
+        ) as process:
+            try:
+                assert process.stdout is not None
+                self.assertEqual(process.stdout.readline(), "stopping False\n")
+                self.assertEqual(process.wait(timeout=1), 0)
+            except subprocess.TimeoutExpired:
+                self.fail("the process waits for GitHub's answer; Decky would kill it after 5 s")
+            finally:
+                process.kill()
 
 
 if __name__ == "__main__":
