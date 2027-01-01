@@ -130,6 +130,14 @@ unchanged. A client with something in `WTF` or `Interface` always stays, since
 the Agent makes neither folder. The cost is again a partial client that stays,
 for example when the drive was pulled while the Agent still wrote.
 
+Cleaning up on the right drive only wasn't enough (#532, 2027-01-01). Blizzard's
+Agent keeps a cancelled download and carries it on by itself at its next start,
+at the path it knows. On kaptan it did so on another drive at that path three
+times out of three, and replaced 80 files of the client there. So WoWDeck
+doesn't start the Agent while surely another drive is where a given-up download
+went, and a paused download waits for its own drive
+([ADR 0022](0022-install-through-the-agent-api.md)).
+
 When Install WoW sets
 up a card that had no marker, the installations already on it take its new card
 id. When another machine sets up such a card, this machine sees a new card, and

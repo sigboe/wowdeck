@@ -559,6 +559,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     patchStatus: (product) => patchStatus(network, product),
     saved: { load: () => store.installWowDownload(), save: (saved) => store.setInstallWowDownload(saved) },
     leftClients: { load: () => store.installWowLeftClients(), save: (clients) => store.setInstallWowLeftClients(clients) },
+    interrupted: { load: () => store.installWowInterrupted(), save: (clients) => store.setInstallWowInterrupted(clients) },
     savedRun: { load: () => store.installWowRun(), save: (run) => store.setInstallWowRun(run) },
   });
   const clientSizes = new ClientSizes({ network, playOwner });

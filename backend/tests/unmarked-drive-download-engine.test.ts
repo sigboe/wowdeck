@@ -13,9 +13,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { InstallDownload, Installation, InstallRunState, RpcEvent } from "../src/api/contracts";
 import { assembleEngine, configFromEnv, type EngineConfig } from "../src/engine";
+import { writeCardMarker } from "../src/wow/cards/CardMarker";
 import { FILESYSTEM } from "../src/wow/install/WowFolders";
 import { WowClientType } from "../src/wow/types";
-import { mediaWatch } from "./helpers/card";
+import { CARD_ID, mediaWatch } from "./helpers/card";
 import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
 import { writeShortcuts } from "./helpers/steamShortcuts";
 import { waitUntil } from "./helpers/wait-until";
@@ -28,6 +29,13 @@ const CLIENT = "_classic_era_";
 /** The two drives: the one the download goes to, and another one. */
 const DRIVES = { own: { device: "sda1", number: "8:1", uuid: "1A2B-3C4D" }, other: { device: "sdb1", number: "8:17", uuid: "5E6F-7A8B" } } as const;
 type Drive = keyof typeof DRIVES;
+
+/** The refusal of every Agent start while it would carry a cancelled download on, on another drive. */
+const ANOTHER_DRIVE = {
+  code: "another_drive",
+  message:
+    "Battle.net would carry on an unfinished Classic Era download on the wrong drive. Put back the drive it was going to, or take out the one in its place, then try again.",
+};
 
 const consoleError = console.error;
 const roots: string[] = [];
@@ -44,6 +52,8 @@ interface Setup {
   noUuids?: boolean;
   /** The WoW folder is on internal storage, and the kernel's tables are missing, as in a container. */
   internal?: { noTables: boolean };
+  /** The drives mount in the home folder, as one /etc/fstab names would, not in the removable media folder. */
+  fixedMount?: true;
   /** How long a folder gets to answer, and how it is read. */
   availability?: EngineConfig["availability"];
 }
@@ -57,7 +67,7 @@ async function fixture(setup: Setup = {}) {
   const data = join(root, "data");
   const watch = mediaWatch(root);
   const media = join(root, "run/media/deck");
-  const mount = join(media, "Games");
+  const mount = setup.fixedMount ? join(home, "drive") : join(media, "Games");
   const folder = setup.internal ? join(home, "Games/World of Warcraft") : join(mount, "World of Warcraft");
   const client = (at = folder) => join(at, CLIENT);
   /** Where a drive lies while it is out. */
@@ -68,6 +78,7 @@ async function fixture(setup: Setup = {}) {
   const writeTable = (drive: Drive | null) =>
     writeFileSync(mountinfo, [
       "22 1 259:2 / / rw - ext4 /dev/nvme0n1p2 rw",
+      `30 22 0:25 / ${join(root, "run")} rw - tmpfs tmpfs rw`,
       ...(drive ? [`41 22 ${DRIVES[drive].number} / ${mount} rw - exfat /dev/${DRIVES[drive].device} rw`] : []),
       "",
     ].join("\n"));
@@ -166,11 +177,22 @@ async function fixture(setup: Setup = {}) {
     expect(answer.error ?? null).toBeNull();
     expect(await seen<InstallRunState>("install.run", (run) => run.ended !== null)).toMatchObject({ ended: "started" });
   };
+  /** A run that starts nothing: why, as install.run tells it. The Agent wasn't started for it. */
+  const refused = async (versionUid: string, into = folder) => {
+    events = events.filter((event) => event.event !== "install.run");
+    const starts = agent.started.length;
+    expect((await call("install.run", { versionUid, folder: into, lang: "enUS", region: "us", battleNet: APP_ID })).error ?? null).toBeNull();
+    const end = await seen<InstallRunState>("install.run", (run) => run.ended !== null);
+    expect(end.ended).toBe("unstarted");
+    expect(agent.started.length).toBe(starts);
+    return end.error!;
+  };
   /** A download of Classic Era past its start. */
   const downloading = async () => {
     await run("wow_classic_era");
     await seen<InstallDownload>("install.download", (event) => event.phase === "downloading" && event.percent > 5);
   };
+  const othersFolder = () => join(mounted === "other" ? mount : away("other"), "World of Warcraft");
   /** The engine read what the Agent left in the WoW folder, as it does behind a pause. */
   const filesKnown = () => waitUntil(() => state().installWowDownload?.files !== undefined);
   return {
@@ -182,6 +204,7 @@ async function fixture(setup: Setup = {}) {
     call,
     insert,
     run,
+    refused,
     eject: async () => {
       unmount();
       watch.notify(mount);
@@ -222,6 +245,10 @@ async function fixture(setup: Setup = {}) {
       const at = join(mounted === "other" ? mount : away("other"), "World of Warcraft");
       return readdirSync(at).includes(".build.info") && existsSync(join(at, CLIENT, "WowClassic.exe"));
     },
+    /** The other drive's WoW folder, whether it is in or out. */
+    othersFolder,
+    /** What is in it. */
+    othersFiles: () => filesIn(othersFolder()).map((file) => file.slice(file.indexOf("World of Warcraft"))).sort(),
     left: () => (state().installWowLeftClients ?? []) as Record<string, unknown>[],
     uninstalls: () => agent.requests.filter(({ method, path }) => method === "POST" && path === "/uninstall").length,
     /** Until the partial client is gone and its record says so. */
@@ -277,60 +304,135 @@ describe("another drive without a marker at the path of the one a download went 
     expect(f.left()).toMatchObject([{ filesLeft: true }]);
   });
 
-  test("the Agent isn't asked to uninstall the cancelled client until the right drive is back", async () => {
-    const f = await fixture();
+  // DEVICE (kaptan, 2027-01-01, 3 of 3): the Agent took the cancelled download up again by itself as it started, and wrote into the other drive.
+  test("no Agent starts in that Battle.net while the other drive is in; with the right one back, the next start has it forget the client", async () => {
+    const f = await fixture({ agent: { leftovers: { refills: true } } });
     await f.paused();
-    await f.eject();
-    await f.cancel();
     await f.insert("other");
-
-    // Any start of that Battle.net's Agent has it forget the client, which removes the client folder at its path.
-    const elsewhere = join(f.home, "Games/World of Warcraft");
-    await f.run("wow", elsewhere);
+    const before = f.othersFiles();
     await f.cancel();
+
+    const elsewhere = join(f.home, "Games/World of Warcraft");
+    expect(await f.refused("wow", elsewhere)).toEqual(ANOTHER_DRIVE);
+    expect(await f.refused("wow_classic_era")).toEqual(ANOTHER_DRIVE);
+    await f.restart();
+    expect(await f.refused("wow", elsewhere)).toEqual(ANOTHER_DRIVE);
 
     expect(f.uninstalls()).toBe(0);
-    expect(f.othersKept()).toBe(true);
-    expect(f.left()).toMatchObject([{ versionUid: "wow_classic_era", agent: "left", filesLeft: true }, { versionUid: "wow" }]);
+    expect(f.othersFiles()).toEqual(before);
+    expect(f.left()).toMatchObject([{ versionUid: "wow_classic_era", agent: "left", filesLeft: true }]);
 
     await f.insert("own");
     await f.cleaned();
     await f.run("wow", elsewhere);
     expect(f.uninstalls()).toBeGreaterThan(0);
     expect(f.agent.records.has("wow_classic_era")).toBe(false);
+    await f.cancel();
+    // Forgotten, it points nowhere any more.
+    await f.insert("other");
+    await f.run("wow", elsewhere);
+    expect(f.othersFiles()).toEqual(before);
   });
 
   test.each([
-    ["with a client of its own, which stays", true],
-    ["with no client", false],
-  ])("a new download of the same client onto that drive, %s, and its cancel leave the first drive's partial client to go once that drive is back", async (_, theirs) => {
-    const f = await fixture();
+    ["in the removable media folder", {}],
+    ["at a fixed mount point", { fixedMount: true }],
+  ] as const)("with the other drive taken out again, and none in its place (%s), a start goes ahead", async (_, where) => {
+    const f = await fixture({ ...where, agent: { leftovers: { refills: true } } });
     await f.paused();
-    await f.eject();
-    await f.cancel();
     await f.insert("other");
-    if (!theirs) rmSync(f.client, { recursive: true });
-
-    await f.run("wow_classic_era");
     await f.cancel();
-    expect(existsSync(f.client)).toBe(theirs);
+    expect(await f.refused("wow", join(f.home, "Games/World of Warcraft"))).toEqual(ANOTHER_DRIVE);
+    await f.eject();
 
-    await f.insert("own");
-    await f.cleaned();
-    expect(f.partialClient()).toBe(false);
+    await f.run("wow", join(f.home, "Games/World of Warcraft"));
+
+    expect(f.uninstalls()).toBe(0);
   });
 
-  test("a new download of the same client onto that drive counts what is there as the player's: its cancel leaves it alone", async () => {
-    const f = await fixture();
+  test("a cancelled client whose files stayed on the first drive holds the start too", async () => {
+    const f = await fixture({ agent: { leftovers: { refills: true } } });
     await f.paused();
     await f.eject();
     await f.cancel();
-    await f.insert("other");
+    writeFileSync(join(f.ownFolder(), CLIENT, "mine.txt"), "the player's");
+    await f.insert("own");
+    await waitUntil(() => f.left().length === 0);
+    expect(f.partialClient()).toBe(true);
 
-    await f.run("wow_classic_era");
+    await f.insert("other");
+    const before = f.othersFiles();
+
+    expect(await f.refused("wow", join(f.home, "Games/World of Warcraft"))).toEqual(ANOTHER_DRIVE);
+    expect(f.othersFiles()).toEqual(before);
+  });
+
+  test("so does one a cancel removed from the first drive at once", async () => {
+    const f = await fixture({ agent: { leftovers: { refills: true } } });
+    await f.paused();
+    await f.cancel();
+    await f.insert("other");
+    const before = f.othersFiles();
+
+    expect(await f.refused("wow", join(f.home, "Games/World of Warcraft"))).toEqual(ANOTHER_DRIVE);
+    expect(f.othersFiles()).toEqual(before);
+  });
+
+  test("another client's download, paused meanwhile, isn't resumed either, and says why", async () => {
+    const f = await fixture({ agent: { leftovers: { refills: true } } });
+    await f.paused();
+    await f.eject();
+    await f.cancel();
+    await f.run("wow", join(f.home, "Games/World of Warcraft"));
+    expect((await f.call("install.pause")).error ?? null).toBeNull();
+    await f.insert("other");
+    const before = f.othersFiles();
+    const starts = f.agent.started.length;
+
+    expect((await f.call("install.resume")).error).toEqual(ANOTHER_DRIVE);
+
+    expect(f.agent.started.length).toBe(starts);
+    expect(await f.downloadState()).toMatchObject({ versionUid: "wow", phase: "paused", pausedBy: "player" });
+    // The engine's own restart of it waits too, for the player.
+    await f.restart((state) => void ((state.installWowDownload as Record<string, unknown>).phase = "resuming"));
+    await f.call("install.gameplay", { gameRunning: false, downloadsAllowed: null });
+    await waitUntil(async () => (await f.downloadState())?.phase === "paused");
+    expect(await f.downloadState()).toMatchObject({ pausedBy: "agent", error: ANOTHER_DRIVE });
+    expect(f.agent.started.length).toBe(starts);
+    expect(f.othersFiles()).toEqual(before);
+
+    await f.eject();
+    expect((await f.call("install.resume")).error ?? null).toBeNull();
+  });
+
+  test("a paused download isn't resumed onto the other drive: it waits for its own", async () => {
+    const f = await fixture({ agent: { leftovers: { refills: true } } });
+    await f.paused();
+    await f.insert("other");
+    const before = f.othersFiles();
+    const starts = f.agent.started.length;
+
+    expect((await f.call("install.resume")).error).toMatchObject({ code: "wow_folder_unavailable" });
+    await f.restart((state) => void ((state.installWowDownload as Record<string, unknown>).phase = "downloading"));
+    await f.call("install.gameplay", { gameRunning: false, downloadsAllowed: null });
+    expect(await f.downloadState()).toMatchObject({ phase: "paused", pausedBy: "wow_folder" });
+    expect(f.agent.started.length).toBe(starts);
+    expect(f.othersFiles()).toEqual(before);
+
+    await f.insert("own");
+    await waitUntil(async () => (await f.downloadState())?.phase === "downloading");
+    expect(f.othersFiles()).toEqual(before);
+  });
+
+  test("two drives with no UUID can't be told apart, so nothing is refused", async () => {
+    const f = await fixture({ noUuids: true });
+    await f.paused();
+    await f.insert("other");
     await f.cancel();
 
-    expect(f.othersKept()).toBe(true);
+    await f.run("wow", join(f.home, "Games/World of Warcraft"));
+
+    expect(f.uninstalls()).toBe(0);
   });
 });
 
@@ -707,6 +809,21 @@ describe("state 1.7.1 or older saved, which names no filesystem", () => {
     await f.cancel();
 
     expect(f.partialClient()).toBe(true);
+  });
+
+  test("a card with WoWDeck's marker in the drive's place is another drive all the same: no Agent starts", async () => {
+    const f = await fixture({ agent: { leftovers: { refills: true } } });
+    await f.paused();
+    await f.eject();
+    await f.cancel();
+    await writeCardMarker(f.othersFolder(), { branding: { branding: "world-of-warcraft-classic", set: "horde" }, prefixPath: join(f.othersFolder(), "../WoWDeck/prefix"), cardId: CARD_ID });
+    await f.restart((state: Saved & { installWowInterrupted?: unknown }) => {
+      asOlder(state);
+      delete state.installWowInterrupted;
+    });
+    await f.insert("other");
+
+    expect(await f.refused("wow", join(f.home, "Games/World of Warcraft"))).toEqual(ANOTHER_DRIVE);
   });
 
   test("a late cleanup on a removable drive deletes nothing", async () => {

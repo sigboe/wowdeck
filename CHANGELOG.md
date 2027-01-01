@@ -13,7 +13,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - On WoW's page in Steam, a successful Retry no longer leaves the controller with nothing selected.
 - On Steam's home screen, WoW's tile no longer has a second, blurred badge behind it.
 - In "Play from…", WoW's rows now line up with Steam's own on newer Steam versions.
-- Cancelling a WoW download no longer deletes a WoW version on another drive or finished on another computer.
+- Cancelling or resuming a WoW download no longer damages WoW on another drive or finished on another computer.
 - A WoW download no longer shows up in your installations before it finishes.
 - A WoW download shows its progress again after WoWDeck reloads or updates.
 - Cancelling a WoW download right after pausing or resuming it now works.

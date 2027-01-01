@@ -59,6 +59,7 @@ import {
 import { clientListed } from "../launch/BattleNetInstalls";
 import {
   agentFolder,
+  ANOTHER_DRIVE_CODE,
   asEngineError,
   BATTLE_NET_DIR,
   DownloadCancelled,
@@ -70,6 +71,7 @@ import {
 } from "./InstallCommon";
 import { type ClientFiles, clientFiles, hasPlayerData, sameClientFiles } from "./ClientFiles";
 import { finalizeInstall, readInstallForm } from "./InstallForm";
+import { type InterruptedClientStore, InterruptedClients } from "./InterruptedClients";
 import { clientKey, type KeepFiles, type LeftClient, type LeftClientStore, LeftClients, type LeftFiles, onlyLeftovers } from "./LeftClients";
 import { assertWowFolder, existingSharedEntries, NotAFolder, removePartialClient } from "./PartialClient";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
@@ -127,6 +129,8 @@ export interface ClientDownloadDeps {
   cards?: Pick<Cards, "of" | "out" | "folderThere" | "filesystemOf" | "onFilesystem" | "anotherDriveAt">;
   /** The clients a cleanup removed that the Agent still holds (LeftClients), kept across engine restarts. Absent: kept in memory. */
   leftClients?: LeftClientStore;
+  /** The downloads given up that the Agent still holds (InterruptedClients), kept across engine restarts. Absent: kept in memory. */
+  interrupted?: InterruptedClientStore;
 }
 
 /**
@@ -349,6 +353,8 @@ export class ClientDownloadRunner {
   #reportWaiters: (() => void)[] = [];
   /** The clients a cleanup removed that the Agent still holds, until it forgets them. */
   #left: LeftClients;
+  /** The downloads given up that the Agent takes up again at its next start, and the drive each went to. */
+  #interrupted: InterruptedClients;
   /** The last removal of partial clients a cleanup couldn't reach (#removeLeftFiles); the next waits for it. */
   #removingLeft: Promise<void> = Promise.resolve();
 
@@ -356,11 +362,37 @@ export class ClientDownloadRunner {
     private deps: ClientDownloadDeps,
     private agents: AgentAccess,
   ) {
+    this.#interrupted = new InterruptedClients(deps.interrupted);
     this.#left = new LeftClients({
       wait: deps.wait,
       store: deps.leftClients,
       onItsDrive: ({ appId, wowFolder, filesystem }) => this.#onFilesystem(appId, wowFolder, filesystem),
+      forgotten: ({ appId, versionUid }) => this.#interrupted.drop(appId, versionUid),
     });
+  }
+
+  /**
+   * Before every Agent start in `appId`'s Battle.net: throws
+   * ANOTHER_DRIVE_CODE while surely another drive is where a download it still
+   * holds was going, since the Agent would carry that on there
+   * (InterruptedClients). With no drive there it has nowhere to write, and
+   * a drive that can't be told from the first one, or doesn't answer, refuses
+   * nothing: with the right drive in, that would never end.
+   */
+  async #refuseAnotherDrive(appId: number): Promise<void> {
+    // A record of 1.7.0's has no filesystem: a card with WoWDeck's marker there is another drive all the same.
+    const older = this.#left.recorded(appId).filter(({ filesystem }) => filesystem === undefined);
+    for (const { versionUid, wowFolder, filesystem } of [...this.#interrupted.of(appId), ...older]) {
+      if (!(await this.#anotherDriveAt(appId, wowFolder, filesystem))) continue;
+      // A fixed mount point with nothing mounted: internal storage, with no WoW folder of anyone's.
+      if ((await this.deps.cards!.filesystemOf(appId, wowFolder)) === INTERNAL && !(await isDirectory(wowFolder))) continue;
+      log({ agent: "refused", reason: ANOTHER_DRIVE_CODE, client: versionUid });
+      throw new EngineError(
+        ANOTHER_DRIVE_CODE,
+        `Battle.net would carry on an unfinished ${installableClient(versionUid).shortName} download on the wrong drive. ` +
+          "Put back the drive it was going to, or take out the one in its place, then try again.",
+      );
+    }
   }
 
   /** The clients a cleanup removed from `appId`'s Battle.net that its Agent still lists until its next start (LeftClients.held). */
@@ -384,12 +416,14 @@ export class ClientDownloadRunner {
    * stopped with `stop` and started once more, and the Agent asked again.
    * One that still holds a client then throws "forget_held" with the helper
    * stopped: the run starts no download, and the player's next Start asks
-   * again.
+   * again. No Agent starts while another drive is where one of them went
+   * (#refuseAnotherDrive).
    */
   async startForgetting(appId: number, start: () => Promise<RunningAgent>, stop: () => Promise<void>): Promise<RunningAgent> {
     await this.#removeLeftFiles();
     await this.#left.check(appId);
     for (let starts = 1; ; starts++) {
+      await this.#refuseAnotherDrive(appId);
       const { agent, held } = await this.#startAndForget(appId, start);
       if (held.length === 0) return agent;
       const last = starts === FORGET_STARTS;
@@ -480,7 +514,7 @@ export class ClientDownloadRunner {
     const client = installableWowClient(saved.versionUid);
     const carriesOn = saved.phase !== "registering" && saved.phase !== "stopping";
     const gone = carriesOn ? await this.#battleNetGone(saved) : null;
-    const wowFolderMissing = carriesOn && !gone && !(await this.#folderThere(saved.appId, saved.folder));
+    const wowFolderMissing = carriesOn && !gone && !(await this.#ownFolderThere(saved.appId, saved.folder, saved.filesystem));
     const download = client ? restoreDownload(saved, gone, wowFolderMissing) : null;
     if (!download) {
       this.deps.saved.save(null);
@@ -532,8 +566,17 @@ export class ClientDownloadRunner {
   }
 
   /**
-   * The download's WoW folder is there now (#folderThere, no Agent call):
-   * false while its SD card is out or not mounted, or another card is in
+   * Whether a download's own WoW folder is there now (#folderThere), and
+   * not on what is surely another drive: the Agent would carry the download
+   * on there, over that drive's files (InterruptedClients).
+   */
+  async #ownFolderThere(appId: number, folder: string, filesystem: Filesystem | undefined): Promise<boolean> {
+    return (await this.#folderThere(appId, folder)) && !(await this.#anotherDriveAt(appId, folder, filesystem));
+  }
+
+  /**
+   * The download's WoW folder is there now (#ownFolderThere, no Agent call):
+   * false while its SD card is out or not mounted, or another drive is in
    * its place. What it finds is the fact a resume is accepted on
    * (#wowFolder): a change of it that changes the accepted actions is
    * announced, as any change of the download is.
@@ -541,7 +584,7 @@ export class ClientDownloadRunner {
   async #wowFolderThere(): Promise<boolean> {
     const { target } = this.#current!;
     const folder = target.wowFolder;
-    const there = await this.#folderThere(this.#download!.appId, folder);
+    const there = await this.#ownFolderThere(this.#download!.appId, folder, target.filesystem);
     // Another download, or a move, came meanwhile: what was found is no longer about the current folder.
     if (this.#current?.target === target && target.wowFolder === folder) this.#learnWowFolder(there);
     return there;
@@ -604,7 +647,7 @@ export class ClientDownloadRunner {
       }
       case "stopping":
         await this.#stopAndRemove(null);
-        this.#apply({ type: "cleaned" });
+        this.#cleaned();
         return;
       case "checkingConnection":
         await this.#stopLeftHelper(appId);
@@ -765,6 +808,8 @@ export class ClientDownloadRunner {
       throw await this.#failStart(agent, asEngineError(err));
     }
     this.#apply({ type: "accepted" });
+    // The Agent holds this download of the client now, not an earlier one.
+    this.#interrupted.drop(agent.appId, versionUid);
     // A 5016 before the install begins: the form read again and finalized once more, in this start (TACT_RETRY_MS).
     const again = async () => {
       await this.agents.through(agent, () => readInstallForm(call, client, folder, read.region));
@@ -1218,7 +1263,9 @@ export class ClientDownloadRunner {
         if (isHandoffCode(error)) {
           await this.#failedResume(null, error, superseded);
         } else {
-          this.#apply(by === "wow_folder" ? { type: "paused", by: "agent", error } : { type: "paused", by });
+          // Nobody asked for the folder's own resume, and gameplay's would be tried again at every report: they say why.
+          const tells = by === "wow_folder" || (by === "gameplay" && error.code === ANOTHER_DRIVE_CODE);
+          this.#apply(tells ? { type: "paused", by: "agent", error } : { type: "paused", by });
           log({ resume: "failed", code: error.code });
         }
         throw restart.error;
@@ -1250,8 +1297,10 @@ export class ClientDownloadRunner {
    */
   async #restartAgentAndFollow(appId: number, versionUid: string, superseded: () => boolean, resumed: () => void): Promise<Restart> {
     let agent: RunningAgent;
-    await this.#confirmFiles();
     try {
+      // First, so a refused resume keeps what the pause read of the files.
+      await this.#refuseAnotherDrive(appId);
+      await this.#confirmFiles();
       agent = await this.agents.startFor(appId, superseded);
     } catch (error) {
       return superseded() ? { outcome: "superseded" } : { outcome: "start_failed", error };
@@ -1312,6 +1361,8 @@ export class ClientDownloadRunner {
       if (superseded()) return;
       await this.deps.wait(RECOVERY_WAIT_MS);
       if (superseded()) return;
+      // Another drive may be there by now.
+      if ((await this.#waitIfWowFolderMissing(superseded)) !== "there") return;
       const restart = await this.#restartAgentAndFollow(appId, versionUid, superseded, () => {
         log({ recover: "resumed", client: versionUid, attempt: this.#recoveries });
       });
@@ -1359,7 +1410,8 @@ export class ClientDownloadRunner {
     const unstarted = download!.phase === "checkingConnection" && this.#current!.target.existed;
     if ((download!.phase === "paused" || unstarted) && !agent?.helper) await this.#removeAfterPause();
     else await this.#stopAndRemove(agent);
-    this.#apply({ type: "cleaned" });
+    if (unstarted) this.#apply({ type: "cleaned" });
+    else this.#cleaned();
     log({ cancel: "cancelled", client: versionUid });
     return { download: this.#shown() };
   }
@@ -1524,6 +1576,20 @@ export class ClientDownloadRunner {
     }
     this.#apply({ type: "failed", error });
     await this.#stopAndRemove(agent);
+    this.#cleaned();
+  }
+
+  /**
+   * The cleanup of a download given up is done. Whatever it removed, the
+   * Agent still holds the download (InterruptedClients), unless it was
+   * complete.
+   */
+  #cleaned(): void {
+    const { download, target } = this.#current!;
+    const { appId, versionUid, error } = download;
+    if (error?.code !== "not_playable" && !this.deps.cards?.of(appId)) {
+      this.#interrupted.add({ appId, versionUid, wowFolder: target.wowFolder, filesystem: target.filesystem });
+    }
     this.#apply({ type: "cleaned" });
   }
 

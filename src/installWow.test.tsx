@@ -2274,6 +2274,24 @@ describe("Start with an existing Battle.net", () => {
     expect(fake.paramsOf("install.run")).toHaveLength(2);
   });
 
+  test("a run that would have Battle.net carry a cancelled download on, on the wrong drive, starts nothing: the start page and Try again say which drive to put in (#532)", async () => {
+    const reason =
+      "Battle.net would carry on an unfinished Classic Era download on the wrong drive. Put back the drive it was going to, or take out the one in its place, then try again.";
+    const { wizard, fake } = wizardOn(runningWith([OWN]));
+    await toBattleNetPage(wizard);
+    await press("Battle.net");
+
+    await press("Start");
+    await engineRun(fake).end("unstarted", "agent", { code: "another_drive", message: reason });
+    expect(description(startRow("Couldn't start the download")!)).toBe(reason);
+
+    await press("Start");
+    await engineRun(fake).end("handoff", "form", { code: "patch_unreachable", message: "x" });
+    await press("Try again");
+    await engineRun(fake).end("unstarted", "agent", { code: "another_drive", message: reason });
+    expect(description(startRow("Couldn't try again")!)).toBe(reason);
+  });
+
   test("an engine that didn't take the run says why on the start page, and Start can run again", async () => {
     const { wizard, fake } = wizardOn({
       ...runningWith([OWN]),

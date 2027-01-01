@@ -18,7 +18,9 @@
  * A failed setup ends the run "setupFailed": the setup removed its prefix,
  * and there is no Battle.net to hand off to. An Agent step whose Agent
  * still holds a client it was asked to forget ends it "unstarted"
- * ("forget_held", #447): the next Start asks again. A step after it that fails
+ * ("forget_held", #447): the next Start asks again. So does one that must
+ * not start the Agent while another drive is where a given-up download went
+ * ("another_drive", #532). A step after it that fails
  * ends the run in the client download's handoff (ADR 0022), the one every
  * view shows: the helper is stopped first when the failure left it
  * running, then the download is handed off, unless the download's own
@@ -51,7 +53,7 @@ import { EngineError } from "../../bridge/jsonl";
 import { isShortcutBranding } from "./Brandings";
 import type { DownloadMark, DownloadStart } from "./ClientDownload";
 import { clientLanguage } from "./ClientLanguage";
-import { asEngineError, DownloadCancelled, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
+import { ANOTHER_DRIVE_CODE, asEngineError, DownloadCancelled, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import type { InstallForm } from "./InstallForm";
 import { isBlizzardRegion, isFolder, isRecord, isShortcutAppId, LOCALE } from "./Shapes";
 
@@ -227,8 +229,9 @@ export class InstallRun {
         this.#end("refused");
         return;
       }
-      // The Agent still holds a client it was asked to forget, and the start stopped it: no download, so nothing to hand off.
-      if (error.code === "forget_held") {
+      // The Agent still holds a client it was asked to forget, and the start stopped it, or it must not start at all
+      // (ANOTHER_DRIVE_CODE): no download, so nothing to hand off.
+      if (error.code === "forget_held" || error.code === ANOTHER_DRIVE_CODE) {
         this.#end("unstarted", { code: error.code, message: error.message });
         return;
       }

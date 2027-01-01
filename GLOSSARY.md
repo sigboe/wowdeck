@@ -694,7 +694,9 @@ download.
 On a drive without WoWDeck's marker, a cancel deletes only on the filesystem the
 download went to, which WoWDeck knows by its UUID. Another drive at the same
 path counts as the right one being out. When WoWDeck can't read the UUID, it
-deletes nothing.
+deletes nothing. Blizzard's Agent would carry the cancelled download on over
+that other drive, so WoWDeck doesn't start the Agent of that Battle.net until
+the player puts the first drive back or takes the other one out.
 A cancelled client whose files still wait for that removal stays out of the
 installation list. If WoWDeck added it to the list during the download, as 1.7.1 and older
 did, the cancel takes it off.

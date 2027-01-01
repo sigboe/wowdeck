@@ -41,7 +41,8 @@
  * have, if something still says it is the one the Agent left: another
  * machine may have finished it meanwhile (#531,
  * ClientDownloadRunner's #leftFiles). Until that is settled, the Agent isn't
- * asked to forget it: its uninstall removes the client folder too.
+ * asked to forget it: its uninstall removes the client folder too. Nor is
+ * it started at all while another drive is at that path (InterruptedClients).
  *
  * Two drives can have the same path (#532), so a Battle.net can have several
  * records of one client: one per WoW folder and drive that still holds its
@@ -244,6 +245,8 @@ export class LeftClients {
       store?: LeftClientStore;
       /** Whether the drive the client's download went to is the one at its WoW folder now (Cards.onFilesystem). Absent: always. */
       onItsDrive?: (client: LeftClient) => Promise<boolean>;
+      /** The Agent no longer holds the client. */
+      forgotten?: (client: LeftClient) => void;
     },
   ) {}
 
@@ -260,6 +263,11 @@ export class LeftClients {
   #update(client: LeftClient, change: Partial<LeftClient> | null): void {
     const rest = this.#load().filter((other) => !sameClient(other, client) || (other.filesLeft && !samePlace(other, client)));
     this.#save(change ? [...rest, { ...client, ...change }] : rest);
+  }
+
+  /** The clients of `appId`'s Battle.net its Agent may still hold. */
+  recorded(appId: number): LeftClient[] {
+    return this.#load().filter((client) => client.appId === appId && client.agent !== "forgot");
   }
 
   /** The cancelled clients whose files still wait to be removed (`filesLeft`). */
@@ -506,6 +514,7 @@ export class LeftClients {
   /** The Agent no longer holds `client`: take away what its uninstall left in the client folder, and the folder once empty. */
   async #forgot(client: LeftClient): Promise<void> {
     this.#update(client, { agent: "forgot" });
+    this.deps.forgotten?.(client);
     const folder = join(client.wowFolder, client.clientFolder);
     try {
       // Another drive mounted meanwhile: what is there is that drive's.

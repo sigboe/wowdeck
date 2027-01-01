@@ -1423,7 +1423,11 @@ export type InstallRunStep = InstallStep | "agent" | "form" | "download";
  * nothing; "unstarted" when the Agent still held a client it was asked to
  * forget after the run started it twice (InstallRunState `error`,
  * "forget_held", #447): the run started no download, and the player's next
- * Start asks again; "cancelled" when the player cancelled the download while
+ * Start asks again. "unstarted" too, with "another_drive", when the run
+ * didn't start the Agent at all: this Battle.net still holds a download that
+ * was given up, and another drive is mounted where that one went, so the
+ * Agent would carry it on over that drive's files (#532). The message names
+ * the client and what to do, in the player's words; "cancelled" when the player cancelled the download while
  * the engine checked the connection (#577), with no `error`; "handoff" when
  * a step after Battle.net's setup failed: the client download is in the ADR 0022 handoff, through the run's Battle.net;
  * "setupFailed" when a new Battle.net's setup failed (InstallRunState
@@ -1788,7 +1792,8 @@ export type DownloadActions = Record<DownloadAction, DownloadActionState>;
  * engine's recovery of a lost Agent (or its carry-on after an engine
  * restart) couldn't start the Agent helper again for a reason of
  * WoWDeck's side; `error` says why (e.g. "prefix_busy": something, such as
- * Battle.net, runs in the prefix; "agent_dat_missing"). It waits for
+ * Battle.net, runs in the prefix; "agent_dat_missing"; "another_drive",
+ * InstallRunEnd, also when gameplay's or the folder's own resume met it). It waits for
  * install.resume; gameplay reports never resume it. "wow_folder" (#393):
  * the WoW folder is missing, usually an SD card that is out or not
  * mounted yet; `error` is "wow_folder_unavailable", with a message a
@@ -2114,11 +2119,12 @@ export interface MethodMap {
    * The engine looks at the WoW folder first, then refuses as
    * `actions.resume` says (DownloadActions): "no_download", "not_paused"
    * (it isn't paused), "wow_folder_unavailable" (the WoW folder is
-   * missing: it stays paused, and the message names the card to insert).
+   * missing, or surely another drive is in its drive's place: it stays paused, and the message names the card to insert).
    * Otherwise `error.code`: "busy"
    * (an Agent helper runs in another prefix), a start failure the helper
    * reports ("prefix_busy", "steam_missing", "runtime_missing",
-   * "proton_missing", "gamescope_missing"), which leaves it paused,
+   * "proton_missing", "gamescope_missing") or "another_drive" (the Agent
+   * isn't started, InstallRunEnd), which leave it paused,
    * "wow_folder_unavailable" (the folder went while it resumed: it waits
    * for it), or one of AGENT_HANDOFF_CODES, which ends it in the ADR 0022
    * handoff.
@@ -2262,7 +2268,9 @@ export interface MethodMap {
    * 15 s; in a card's prefix up to about 7 minutes, spike #367,
    * AgentHelper CARD_START_MS). The fresh Agent first forgets the clients
    * a cancel or a handoff removed from this Battle.net's WoW folders (`POST
-   * /uninstall`, #436; LeftClients), for at most 50 s more. An Agent that
+   * /uninstall`, #436; LeftClients), for at most 50 s more. While another
+   * drive is where one of them went, the Agent isn't started, and the run
+   * ends "unstarted" with "another_drive" (#532). An Agent that
    * still holds one is stopped and started once more, and asked again
    * (#447): it would answer the download with state 0. One that still
    * holds it after that ends the run "unstarted" with "forget_held", the

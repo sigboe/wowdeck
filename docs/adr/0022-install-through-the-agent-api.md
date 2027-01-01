@@ -94,6 +94,35 @@ folder. `Data` stays. A download reading 1202 before its first progress now
 waits, as it does for 1008. A handoff that kept the files sends nothing,
 so Battle.net can still repair or reuse the client.
 
+No Agent starts while another drive is in the place of the one a given-up
+download went to (#532, 2027-01-01). The Agent resumes an interrupted download
+as it starts, before it answers its first call. On kaptan, a download was
+cancelled with another drive mounted at its path. The next download through
+that Battle.net went to internal storage, and the Agent also wrote the cancelled
+client to that other drive, three times out of three. We looked for a call that
+drops the operation and leaves the files alone. None is recorded. `/uninstall`
+removes the client folder, the Agent refuses it while it has a job, and every
+answer to `/update` had `paused` set to false. A call would also come too late,
+because the Agent has to run to take it. So WoWDeck remembers the folder and the filesystem
+of every download that ended in a cancel or a handoff until the Agent has
+forgotten the client or taken a new download of it. Before each Agent start, for
+an install run, a resume or a recovery, it compares them with what is mounted.
+If surely another drive is there, it doesn't start the Agent and tells the
+player to put the first drive back or take the other one out. Reading a client's
+size needs no Agent, and the form is read from the Agent that the install run
+started.
+
+With no drive at the path, the Agent starts as before. The player's user can't
+create folders in the removable media folder, so the Agent has nowhere to
+write. WoWDeck also starts it when it can't tell the drives apart, because a
+drive has no readable UUID, doesn't answer, or 1.7.1 or older saved the
+download. Refusing then would also refuse with the right drive in, and nothing
+the player does would end it. A drive swapped while the Agent runs isn't
+noticed. Battle.net that the player opens starts the same Agent, and WoWDeck has
+no say in that, so Battle.net can still carry the download on over the other
+drive. A player whose first drive is gone for good takes the other one out to
+use that Battle.net, or sets up a new one in Install WoW.
+
 One handoff for the install run (#440, 2026-12-08). The wizard used to run
 the Agent conversation one engine call at a time, and kept a handoff of its
 own when the helper's start or the install form failed. That handoff lived
