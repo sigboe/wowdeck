@@ -20,6 +20,7 @@ import { FILESYSTEM } from "../src/wow/install/WowFolders";
 import { card, mediaWatch } from "./helpers/card";
 import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
 import { writeShortcuts } from "./helpers/steamShortcuts";
+import { waitUntil } from "./helpers/wait-until";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
 const APP_ID = 3434826859;
@@ -301,7 +302,7 @@ describe("a card relabelled while its download waits for the WoW folder", () => 
     await f.pull();
     await f.until((event) => event.phase === "paused" && event.pausedBy === "wow_folder");
     // The pause stops what ran in the card's prefix, although the helper's mailbox went with the card (#434).
-    for (let i = 0; i < 200 && (await f.agent.runner.processes(f.agent.compatData)).length > 0; i++) await new Promise((r) => setImmediate(r));
+    await waitUntil(async () => (await f.agent.runner.processes(f.agent.compatData)).length === 0);
     expect(await f.agent.runner.processes(f.agent.compatData)).toEqual([]);
 
     // The card's prefix moves with it: the fake Agent is there once it is in.

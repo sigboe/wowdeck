@@ -15,6 +15,7 @@
 import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import type { Clock } from "../../src/wow/utils/clock";
+import { waitUntil } from "./wait-until";
 
 /** The card id in the fixture card's marker, unless a test names another. */
 export const CARD_ID = "5f0c1d2e-8a4b-4c6d-9e7f-0a1b2c3d4e5f";
@@ -278,8 +279,8 @@ export function mediaWatch(root: string): MediaWatch {
     settle: () => watch.advance(10_000),
     async ready(path) {
       // The engine looks at the folders on disk first; on a busy machine that
-      // takes many turns. Unready, a notify would reach nobody, so say so.
-      for (let i = 0; i < 10_000 && !watched.has(path); i++) await new Promise((r) => setImmediate(r));
+      // takes a while. Unready, a notify would reach nobody, so say so.
+      await waitUntil(() => watched.has(path));
       if (!watched.has(path)) throw new Error(`the engine never watched ${path}`);
     },
   };
