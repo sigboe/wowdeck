@@ -15,11 +15,14 @@
  * DEVICE (kaptan, 2026-12-03, #407): a client download cancelled before it
  * finished stays listed with `installed` 0, and the Agent takes a new
  * install of it; an installed client has 1, and the Agent refuses a second
- * (error 2410, #406).
+ * (error 2410, #406). The flag turns 1 long before a download ends, though:
+ * clients cancelled at 1.7 to 11 % read 1, those at 1.1 % and less 0 (kaptan,
+ * 2026-12-06, docs/hardware/2026-12-06-435-agent-leftovers). So 0 says a
+ * client never finished, and 1 doesn't say that it did.
  *
  * Paths and file contents are personal data: never log them.
  */
-import { readFile, realpath, stat } from "../fs/disk";
+import { lstat, readFile, realpath, stat } from "../fs/disk";
 import { join } from "node:path";
 
 export interface BattleNetInstall {
@@ -32,7 +35,7 @@ export interface ProductDbInstall {
   uid: string;
   installPath: string;
   subfolder: string;
-  /** BaseProductState's `installed`: false while a download never finished. */
+  /** BaseProductState's `installed`: false only for a client that never finished, true from 1 to 2 % of its download on (DEVICE, above). */
   installed: boolean;
 }
 
@@ -79,6 +82,48 @@ export async function installedProducts(prefix: string): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * What this prefix's Battle.net says of the client in `clientFolder` of
+ * `wowFolder`: "installed"; "unfinished", a download of `uid` that never
+ * finished; "not_listed" there; or "unreadable", also while a
+ * `product.db.new` lies beside it. Only "unfinished" says the files aren't
+ * the player's.
+ */
+export async function clientListed(
+  prefix: string,
+  uid: string,
+  wowFolder: string,
+  clientFolder: string,
+): Promise<"installed" | "unfinished" | "not_listed" | "unreadable"> {
+  let installs: ProductDbInstall[];
+  let folder: string;
+  try {
+    const file = join(prefix, PRODUCT_DB);
+    // The Agent looks for a `product.db.new` at its start (E-24's Agent log): one lying there is taken for a write cut short.
+    if (await lstat(`${file}.new`).then(() => true, missing)) return "unreadable";
+    if ((await stat(file)).size > MAX_BYTES) return "unreadable";
+    installs = parseProductDb(await readFile(file));
+    folder = await realpath(wowFolder);
+  } catch {
+    return "unreadable";
+  }
+  let listed: "unfinished" | "not_listed" = "not_listed";
+  for (const install of installs) {
+    if (install.subfolder !== clientFolder) continue;
+    const root = windowsPath(prefix, install.installPath);
+    if (!root || (await realpath(root).catch(() => null)) !== folder) continue;
+    if (install.installed) return "installed";
+    if (install.uid === uid) listed = "unfinished";
+  }
+  return listed;
+}
+
+/** For a catch: false for a file that isn't there; any other error says nothing, so it is thrown on. */
+function missing(err: NodeJS.ErrnoException): false {
+  if (err.code === "ENOENT") return false;
+  throw err;
 }
 
 /** A drive-letter path through the prefix's own dosdevices links. */

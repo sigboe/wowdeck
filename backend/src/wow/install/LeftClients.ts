@@ -38,7 +38,8 @@
  * A cleanup that couldn't reach the WoW folder (its SD card out, #450)
  * removed nothing: its record keeps `filesLeft` until `removeFiles` finds
  * the folder back and removes the partial client as the cleanup would
- * have. Until then its client folder holds WoWDeck's own files, so `check`
+ * have, if that Battle.net still lists it as unfinished: another machine may
+ * have finished it meanwhile (#531). Until then its client folder holds WoWDeck's own files, so `check`
  * doesn't read them as a client the player installed.
  *
  * A record also says what the next download into that folder finds there
@@ -79,6 +80,17 @@ export interface LeftClientStore {
   load(): LeftClient[];
   save(clients: LeftClient[]): void;
 }
+
+/**
+ * What to do with files a cleanup couldn't reach (removeFiles): "out" while
+ * the WoW folder isn't there, which leaves them for the next call; "wait"
+ * for the next call; "remove"; or keep them for good, and why:
+ * - "agent_running": something runs in the client's prefix, as the cleanup
+ *   keeps them (the player may carry the client on in Battle.net);
+ * - what that Battle.net's `product.db` says (clientListed): the client is
+ *   installed, isn't listed there, or the file can't be read.
+ */
+export type LeftFiles = "out" | "wait" | "remove" | { keep: "agent_running" | "client_installed" | "client_not_listed" | "product_db_unreadable" };
 
 type AgentCall = (method: string, path: string, body?: string) => Promise<AgentAnswer>;
 
@@ -206,14 +218,13 @@ export class LeftClients {
   /**
    * Remove the partial clients a cleanup couldn't reach (`filesLeft`) whose
    * WoW folder is back, as the cleanup would have (PartialClient). `may`
-   * says what to do with each now: "out" while its WoW folder isn't there,
-   * which leaves it for the next call; "remove"; "keep" its files for good, as
-   * the cleanup does with something running in the client's prefix (the
-   * player may have carried the client on in Battle.net); or "wait" for
-   * the next call. One whose folder is a link now keeps its files for good.
+   * says what to do with each now. One whose folder is a link now keeps its
+   * files for good. One kept for what `product.db` says loses its record:
+   * the files count as the player's, so no Agent start may have the Agent
+   * uninstall them, and no later download may take them for its own.
    * Never throws: one that fails stays for the next call.
    */
-  async removeFiles(may: (client: LeftClient) => Promise<"out" | "remove" | "keep" | "wait">): Promise<void> {
+  async removeFiles(may: (client: LeftClient) => Promise<LeftFiles>): Promise<void> {
     for (const client of this.#load()) {
       if (!client.filesLeft) continue;
       const now = await may(client);
@@ -222,8 +233,9 @@ export class LeftClients {
         log({ cleanup: "waiting", client: client.versionUid });
         continue;
       }
-      if (now === "keep") {
-        log({ cleanup: "kept", reason: "agent_running", client: client.versionUid });
+      const keep = now === "remove" ? null : now.keep;
+      if (keep) {
+        log({ cleanup: "kept", reason: keep, client: client.versionUid });
       } else {
         try {
           const { removed } = await removePartialClient(client.wowFolder, client.clientFolder, client.sharedExisted);
@@ -240,7 +252,9 @@ export class LeftClients {
       const fresh = this.#load().find((other) => other.appId === client.appId && other.versionUid === client.versionUid);
       if (!fresh?.filesLeft || fresh.wowFolder !== client.wowFolder) continue;
       const { filesLeft: _, ...done } = fresh;
-      this.#update(done, {});
+      if (keep && keep !== "agent_running") this.#update(done, null);
+      // Kept files may be a client the player carried on: as one no start has seen, `check` looks before any uninstall is asked for.
+      else this.#update(done, keep ? { agent: "left" } : {});
     }
   }
 

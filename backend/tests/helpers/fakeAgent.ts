@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameS
 import { dirname, join } from "node:path";
 import { installableWowClients } from "../../src/wow/clients";
 import type { PrefixRunner, ProtonRun, RunOutcome } from "../../src/wow/install/PrefixRunner";
+import { type ProductDbEntry, writeProductDb } from "./productDb";
 
 const recording = JSON.parse(readFileSync(join(import.meta.dir, "../fixtures/install/agent/agent.json"), "utf8")) as {
   port: number;
@@ -170,7 +171,9 @@ export interface FakeAgentOptions {
    * (spike #366, step 5): the client folder, `Data`, `.product.db` and
    * `Launcher.db` in `game_dir` at once, and `.build.info` (step 9), and
    * `.battle.net` and `World of Warcraft Launcher.exe` (E-25). Only
-   * for a `game_dir` the test owns: Z: is the host's root.
+   * for a `game_dir` the test owns: Z: is the host's root. The Agent's own
+   * `product.db` lists the client, not installed; a test says when that
+   * changes (`lists`).
    */
   writesClient?: boolean;
   /** Called as the runner's stop begins, before anything in the prefix ends. */
@@ -279,6 +282,8 @@ export class FakeAgent {
    * holds for its next start.
    */
   readonly records = new Map<string, { gameDir: string; folder: string; uninstallHeld: boolean }>();
+  /** The clients the Agent's own `product.db` lists, by version UID (writesClient). */
+  #listed = new Map<string, ProductDbEntry>();
   /** Clients a new install of failed with 5016 in this run. */
   #blocked = new Set<string>();
   /** When this run's own update runs (leftovers `behindUpdate`); null when it doesn't. */
@@ -561,6 +566,20 @@ export class FakeAgent {
     if ([...this.records.values()].some((record) => record.uninstallHeld)) this.#validates = true;
   }
 
+  /**
+   * The Agent's own `product.db` lists the client `uid` a finalize put in a
+   * WoW folder, as installed or not. DEVICE (#435's snapshots): a download's
+   * client turned installed somewhere between 1 and 2 %.
+   */
+  lists(uid: string, installed: boolean): void {
+    this.#listed.get(uid)!.installed = installed;
+    this.#writeProductDb();
+  }
+
+  #writeProductDb(): void {
+    writeProductDb(join(this.compatData, "pfx"), [...this.#listed.values()]);
+  }
+
   /** What an uninstall did on kaptan (S6): the client's folder, records and rows go, two files of it stay. */
   #uninstall(uid: string): void {
     const record = this.records.get(uid);
@@ -568,6 +587,7 @@ export class FakeAgent {
     this.records.delete(uid);
     this.#known.delete(uid);
     this.#blocked.delete(uid);
+    if (this.#listed.delete(uid)) this.#writeProductDb();
     const wow = this.#wowOf(record);
     if (!wow) return;
     const client = join(wow, record.folder);
@@ -623,6 +643,8 @@ export class FakeAgent {
   #writeClient(uid: string, body: string): void {
     const folder = installableWowClients().find((client) => client.versionUid === uid)!.folder;
     const wow = this.#gameDir(body);
+    this.#listed.set(uid, { uid, installPath: (JSON.parse(body) as { game_dir: string }).game_dir, subfolder: folder, installed: false });
+    this.#writeProductDb();
     mkdirSync(join(wow, folder), { recursive: true });
     writeFileSync(join(wow, folder, ".flavor.info"), `Product Flavor!STRING:0\n${uid}\n`);
     mkdirSync(join(wow, "Data", "data"), { recursive: true });

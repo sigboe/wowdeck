@@ -20,7 +20,7 @@ import { InstallWow } from "../src/wow/install/InstallWow";
 import { readSavedDownload, type SavedDownload } from "../src/wow/install/ClientDownload";
 import type { LeftClient, LeftClientStore } from "../src/wow/install/LeftClients";
 import { FakeAgent, type FakeAgentOptions, gameRecording, progressRecording, type RecordedAnswer, resumeRecording, TOKEN } from "./helpers/fakeAgent";
-import { writeProductDb } from "./helpers/productDb";
+import { PRODUCT_DB, productDb, writeProductDb } from "./helpers/productDb";
 import { subset } from "./helpers/subset";
 
 const ROOT = "/tmp/opencode/wowdeck-tests/install-download";
@@ -53,6 +53,8 @@ type EngineOptions = FakeAgentOptions & {
   saved?: SavedStore;
   /** The clients the Agent still holds, as the state file keeps them; absent: the engine's own memory. */
   leftClients?: LeftClientStore;
+  /** Called as the engine has looked at what runs in the prefix, before it goes on; what it answers, if anything, was running. */
+  onProcesses?: () => string[] | void;
 };
 
 function engine(options: EngineOptions = {}) {
@@ -72,7 +74,11 @@ function engine(options: EngineOptions = {}) {
   const installWow = new InstallWow({
     runner: {
       run: async (run) => (await alive(), agent.runner.run(run)),
-      processes: async (compatData) => (await alive(), agent.runner.processes(compatData)),
+      processes: async (compatData) => {
+        await alive();
+        const running = await agent.runner.processes(compatData);
+        return options.onProcesses?.() ?? running;
+      },
       stop: async (compatData) => (await alive(), agent.runner.stop(compatData)),
     },
     compatRoot: async () => COMPAT,
@@ -2517,6 +2523,154 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
       expect(await atStart).toEqual({ kept: false });
       expect(partial()).toBe(false);
       expect(logged.join("\n")).not.toContain('"reason":"client_there"');
+    });
+
+    describe("only while that Battle.net's product.db still lists it as unfinished (#531)", () => {
+      const DB = join(PREFIX, "pfx", PRODUCT_DB);
+      const WTF = join(FOLDER, "_classic_era_/WTF/Config.wtf");
+      const ADDON = join(FOLDER, "_classic_era_/Interface/AddOns/Questie/Questie.toc");
+      const memory = () => {
+        const kept: { clients: LeftClient[] } = { clients: [] };
+        const store: LeftClientStore = { load: () => structuredClone(kept.clients), save: (clients) => void (kept.clients = structuredClone(clients)) };
+        return { kept, store };
+      };
+      const cleanup = (outcome: string) => () => logged.some((line) => line.includes(`"cleanup":"${outcome}"`));
+      const keptFor = (reason: string) => () => logged.some((line) => line.includes(`"cleanup":"kept","reason":"${reason}"`));
+
+      /** A download cancelled with the card out, and the card back with what `meanwhile` changed on it; no drive event told yet. */
+      async function cardBack(meanwhile: (agent: FakeAgent) => void = () => {}, options: EngineOptions = {}) {
+        const { kept, store } = memory();
+        const own: EngineOptions = { ...failsWithoutFolder(), leftovers: {}, leftClients: store, ...options };
+        const { e } = await cardPulled(own);
+        await e.cancel();
+        expect(kept.clients).toMatchObject([{ versionUid: "wow_classic_era", filesLeft: true }]);
+        renameSync(AWAY, FOLDER);
+        for (const file of [WTF, ADDON]) {
+          mkdirSync(join(file, ".."), { recursive: true });
+          writeFileSync(file, "the player's");
+        }
+        meanwhile(e.agent);
+        return { e, kept, options: own, before: readdirSync(FOLDER).sort() };
+      }
+      const allStays = (before: string[]) => {
+        expect(readdirSync(FOLDER).sort()).toEqual(before);
+        expect(before).toEqual(expect.arrayContaining([".build.info", ".product.db", "Data", "Launcher.db", "_classic_era_"]));
+        expect(existsSync(WTF)).toBe(true);
+        expect(existsSync(ADDON)).toBe(true);
+      };
+
+      test("a client finished on another machine stays whole, and no later pass or Agent start takes it", async () => {
+        const { e, kept, before } = await cardBack((agent) => agent.lists("wow_classic_era", true));
+
+        e.mounted();
+        await settled(() => kept.clients.length === 0);
+
+        allStays(before);
+        expect(keptFor("client_installed")()).toBe(true);
+        expect(logged.join("\n")).not.toContain(FOLDER);
+
+        // Whatever product.db reads later, the client is the player's now.
+        e.agent.lists("wow_classic_era", false);
+        logged = [];
+        e.mounted();
+        await e.install("wow_anniversary");
+        expect(logged.join("\n")).not.toContain('"client":"wow_classic_era"');
+        expect(e.agent.requests.some((request) => request.path.startsWith("/uninstall"))).toBe(false);
+        expect(existsSync(WTF)).toBe(true);
+        expect(existsSync(ADDON)).toBe(true);
+      });
+
+      test("a client still listed as not installed goes, with the shared files the download made", async () => {
+        const { e, kept } = await cardBack((agent) => agent.lists("wow_classic_era", false));
+
+        e.mounted();
+        await settled(() => emptied() && !kept.clients.some((client) => client.filesLeft));
+
+        expect(readdirSync(FOLDER)).toEqual([]);
+        expect(kept.clients).toMatchObject([{ versionUid: "wow_classic_era", agent: "left" }]);
+      });
+
+      const own = { uid: "wow_classic_era", installPath: `Z:${FOLDER}`, subfolder: "_classic_era_", installed: false };
+      const unfinished = productDb([own]);
+      test.each<[string, string, () => void]>([
+        ["is missing", "product_db_unreadable", () => rmSync(DB)],
+        ["is damaged", "product_db_unreadable", () => writeFileSync(DB, unfinished.subarray(0, unfinished.length - 3))],
+        ["is a folder", "product_db_unreadable", () => (rmSync(DB), mkdirSync(DB))],
+        ["has a product.db.new beside it", "product_db_unreadable", () => writeFileSync(`${DB}.new`, productDb([{ ...own, installed: true }]))],
+        ["is empty", "client_not_listed", () => writeFileSync(DB, "")],
+        ["lists the client in another folder", "client_not_listed", () => writeFileSync(DB, productDb([{ ...own, installPath: `Z:${HOME}` }]))],
+        ["lists only another client in the folder", "client_not_listed", () => writeFileSync(DB, productDb([{ ...own, uid: "wow_classic_era_ptr", subfolder: "_classic_era_ptr_" }]))],
+      ])("a product.db that %s deletes nothing, for good", async (_, reason, change) => {
+        const { e, kept, before } = await cardBack(change);
+
+        e.mounted();
+        await settled(() => kept.clients.length === 0);
+
+        allStays(before);
+        expect(keptFor(reason)()).toBe(true);
+        expect(kept.clients).toEqual([]);
+        expect(logged.join("\n")).not.toContain(ROOT);
+      });
+
+      test("a client Battle.net finished and closed on just before the look at what runs there stays: product.db is read after that look", async () => {
+        const { e, kept, options, before } = await cardBack();
+        options.onProcesses = () => e.agent.lists("wow_classic_era", true);
+
+        e.mounted();
+        await settled(() => kept.clients.length === 0);
+
+        allStays(before);
+        expect(keptFor("client_installed")()).toBe(true);
+      });
+
+      test("Battle.net started while product.db was read keeps the files", async () => {
+        const { e, kept, options, before } = await cardBack();
+        let looks = 0;
+        options.onProcesses = () => (looks++ === 0 ? undefined : ["C:\\Program Files (x86)\\Battle.net\\Battle.net.exe"]);
+
+        e.mounted();
+        await settled(() => !kept.clients.some((client) => client.filesLeft));
+
+        allStays(before);
+        expect(keptFor("agent_running")()).toBe(true);
+      });
+
+      test("the card pulled again before product.db is read decides nothing: the partial client goes once the card is back", async () => {
+        const { e, kept, options } = await cardBack();
+        const db = `${DB}.away`;
+        options.onProcesses = () => {
+          if (existsSync(DB)) renameSync(DB, db);
+          if (existsSync(FOLDER)) renameSync(FOLDER, AWAY);
+        };
+        e.mounted();
+        await settled(() => existsSync(db));
+        await Bun.sleep(20);
+        expect(cleanup("kept")()).toBe(false);
+        expect(kept.clients).toMatchObject([{ filesLeft: true }]);
+
+        options.onProcesses = undefined;
+        renameSync(db, DB);
+        renameSync(AWAY, FOLDER);
+        e.mounted();
+        await settled(() => emptied() && cleanup("removed_later")());
+
+        expect(readdirSync(FOLDER)).toEqual([]);
+      });
+
+      test("files kept because Battle.net runs are never uninstalled through an ask an earlier Agent start left open", async () => {
+        const { e, kept, options } = await cardBack();
+        // The Agent took the uninstall with the card out, and the player carries the client on since.
+        kept.clients = kept.clients.map((client) => ({ ...client, agent: "asked" }));
+        options.onProcesses = () => ["C:\\Program Files (x86)\\Battle.net\\Battle.net.exe"];
+        e.mounted();
+        await settled(() => !kept.clients.some((client) => client.filesLeft));
+        options.onProcesses = undefined;
+
+        await e.install("wow_anniversary");
+
+        expect(e.agent.requests.some((request) => request.path.startsWith("/uninstall"))).toBe(false);
+        expect(existsSync(WTF)).toBe(true);
+      });
     });
   });
 

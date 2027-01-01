@@ -54,6 +54,7 @@ import {
   type WowFolderNow,
   SAVE_EVERY_PERCENT,
 } from "./ClientDownload";
+import { clientListed } from "../launch/BattleNetInstalls";
 import {
   agentFolder,
   asEngineError,
@@ -65,7 +66,7 @@ import {
   refuseOnDroidDeck,
 } from "./InstallCommon";
 import { finalizeInstall, readInstallForm } from "./InstallForm";
-import { type LeftClient, type LeftClientStore, LeftClients } from "./LeftClients";
+import { type LeftClient, type LeftClientStore, LeftClients, type LeftFiles } from "./LeftClients";
 import { assertWowFolder, existingSharedEntries, NotAFolder, removePartialClient } from "./PartialClient";
 import type { PrefixRunner } from "./PrefixRunner";
 import { isFolder, LOCALE } from "./Shapes";
@@ -1352,24 +1353,41 @@ export class ClientDownloadRunner {
   /**
    * Remove the partial clients a cleanup couldn't reach (#450, LeftClients
    * `filesLeft`) whose WoW folder is back: once a drive mounts, a card
-   * moves, the engine starts, and before an Agent start. As the cleanup,
-   * only when nothing runs in the client's prefix (with something running
-   * there, the files stay for good), and never while a download goes into
-   * the same WoW folder. One after another, so two
-   * never remove the same files at once. Never throws.
+   * moves, the engine starts, and before an Agent start. One after another,
+   * so two never remove the same files at once. Never throws.
    */
   #removeLeftFiles(): Promise<void> {
-    const may = async (client: LeftClient): Promise<"out" | "remove" | "keep" | "wait"> => {
+    this.#removingLeft = this.#removingLeft.then(() => this.#left.removeFiles((client) => this.#leftFiles(client))).catch(() => {});
+    return this.#removingLeft;
+  }
+
+  /**
+   * What to do now with the files of `client` a cleanup couldn't reach. As
+   * the cleanup, they go only when nothing runs in the client's prefix, and
+   * never while a download goes into the same WoW folder; and only while
+   * that Battle.net's `product.db` lists the client as unfinished (#531).
+   * It is read once nothing runs there, so nothing finishes the client after
+   * the read, and the rest is asked again after it: Battle.net may have
+   * started, or the card may have gone, which reads as no product.db.
+   */
+  async #leftFiles(client: LeftClient): Promise<LeftFiles> {
+    const compatData = await this.agents.compatData(client.appId).catch(() => null);
+    const held = async (): Promise<LeftFiles | null> => {
       if (!(await this.#folderThere(client.appId, client.wowFolder))) return "out";
       const current = this.#current;
       if (current && downloadRunning(current.download) && current.target.wowFolder === client.wowFolder) return "wait";
-      const compatData = await this.agents.compatData(client.appId).catch(() => null);
       const running = compatData === null ? null : await this.deps.runner.processes(compatData).catch(() => null);
       if (running === null) return "wait";
-      return running.length === 0 ? "remove" : "keep";
+      return running.length === 0 ? null : { keep: "agent_running" };
     };
-    this.#removingLeft = this.#removingLeft.then(() => this.#left.removeFiles(may)).catch(() => {});
-    return this.#removingLeft;
+    const before = await held();
+    if (before) return before;
+    const listed = await clientListed(join(compatData!, "pfx"), client.versionUid, client.wowFolder, client.clientFolder);
+    if (listed === "installed") return { keep: "client_installed" };
+    const after = await held();
+    if (after) return after;
+    if (listed === "unfinished") return "remove";
+    return { keep: listed === "unreadable" ? "product_db_unreadable" : "client_not_listed" };
   }
 
   /** Throw the refusal the download publishes for `action` (ClientDownload downloadActions), unless it is accepted now. */

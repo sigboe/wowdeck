@@ -673,8 +673,12 @@ at once instead of waiting for it. It removes the partial client only once
 nothing runs in the Battle.net's prefix, and keeps the files otherwise. With
 the WoW folder's SD card out, WoWDeck removes the partial client once the card
 is back: when it is mounted, when the engine starts, or before the next Agent
-start in that Battle.net. When something runs in the Battle.net's prefix at
-that moment, the files stay for good. The Agent still knows the client after that, so the next time WoWDeck starts the
+start in that Battle.net. It does so only while that Battle.net still lists the
+client as not installed: the player may have finished it on another machine
+meanwhile. The files stay for good when Battle.net lists the client as
+installed, which it already does from 1 to 2 % of a download on, when WoWDeck
+can't tell, or when something runs in the Battle.net's prefix at that moment.
+The Agent still knows the client after that, so the next time WoWDeck starts the
 Agent in that Battle.net, it has the Agent forget the client before the
 install form. When the Agent holds on to the client, it blocks every new
 download in that Battle.net, so WoWDeck starts the Agent once more and asks
