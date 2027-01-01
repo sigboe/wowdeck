@@ -209,7 +209,12 @@ export function WowPlayButton({
   const page = useLaunchState(appId).data;
   const data = page?.state ?? null;
   const css = steamPlayClasses();
-  if (!css) return tree;
+  if (!css) {
+    // Any other page keeps Steam's button anyway, so there is nothing to warn of.
+    const wouldChange = data || installing || (!remote && (page?.gettingReady || page?.cardOut));
+    if (wouldChange) warnPlayButton("no Play button classes");
+    return tree;
+  }
   if (!data && page?.gettingReady && !remote) {
     const text = gettingReadyText(page.gettingReady.name);
     const inert = inertPlayButton(tree, buttonClasses(css), text, {

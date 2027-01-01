@@ -201,9 +201,7 @@ export function createSteamLaunchPatch({ download = installDownload }: SteamLaun
       const self = instance as PlayButtonInstance;
       const overview = self.props?.overview;
       const appId = overview?.appid;
-      if (typeof appId !== "number" || !isPlayPatched(appId, download) || !steamPlayClasses()) {
-        return tree;
-      }
+      if (typeof appId !== "number" || !isPlayPatched(appId, download)) return tree;
       const remote =
         typeof overview?.BIsSelectedClientLocal === "function" &&
         !overview.BIsSelectedClientLocal();
