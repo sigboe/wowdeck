@@ -87,6 +87,8 @@ export function buttonClasses(css: SteamPlayClasses): PlayButtonClasses {
 /** One warning per session: Steam's Play button stays as Steam drew it. */
 export const warnPlayButton = createWarnOnce("WoW client choice not shown on Steam's Play button");
 
+export const warnNoPlayClasses = () => warnPlayButton("no Play button classes");
+
 /** The selected target's icon; WoWDeck's glyph when it is missing or unreadable. */
 function TargetIcon({ appId, targetId }: { appId: number; targetId: string }) {
   const src = useResource(steamLaunchIcon, launchIconKey(appId, targetId)).data;
@@ -136,6 +138,17 @@ export function isPlayPatched(appId: number, download: PlayDownload): boolean {
     isShownLinkedGame(appId) ||
     installingIn(appId, settingsStore.get(), linkedGamesStore.get(), download.get().download)
   );
+}
+
+/**
+ * WoWDeck draws something other than Steam's Play for this launch state.
+ * `remote`: a stream target is selected.
+ */
+export function changesPlay(
+  page: Awaited<ReturnType<typeof steamLaunch.page>> | null,
+  { installing, remote }: { installing: boolean; remote: boolean },
+): boolean {
+  return Boolean(page?.state || installing || (!remote && (page?.gettingReady || page?.cardOut)));
 }
 
 /** A client download runs in this shortcut while Options' "Play starts WoW" is on. */
@@ -211,8 +224,7 @@ export function WowPlayButton({
   const css = steamPlayClasses();
   if (!css) {
     // Any other page keeps Steam's button anyway, so there is nothing to warn of.
-    const wouldChange = data || installing || (!remote && (page?.gettingReady || page?.cardOut));
-    if (wouldChange) warnPlayButton("no Play button classes");
+    if (changesPlay(page, { installing, remote })) warnNoPlayClasses();
     return tree;
   }
   if (!data && page?.gettingReady && !remote) {

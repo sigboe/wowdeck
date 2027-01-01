@@ -1,18 +1,22 @@
 import { afterPatch, getReactInstance } from "@decky/ui";
 import { cloneElement, isValidElement, type ReactElement } from "react";
 import {
+  changesPlay,
+  installingIn,
   isPlayPatched,
   steamPlayClasses,
+  warnNoPlayClasses,
   warnPlayButton,
   WowPlayButton,
   WowPlayMenu,
   type PlayDownload,
 } from "./components/WowPlayButton";
+import { gamePageContainer, keepFocusOnPage } from "./gamePageFocus";
 import { installDownload } from "./installDownload";
 import type { LaunchState } from "../backend/src/api/contracts";
 import { hookObserverRender, type ObserverRenderHook } from "./observerRender";
-import { gamePageContainer, keepFocusOnPage } from "./gamePageFocus";
-import { steamEntryRunning } from "./steamLaunchActions";
+import { linkedGamesStore } from "./linkedGames";
+import { steamEntryRunning, steamLaunch } from "./steamLaunchActions";
 import { settingsStore, steamLaunchMenuOn } from "./settings";
 import { steamEvent } from "./steamPlayButton";
 import { steamLookup } from "./steamLookup";
@@ -260,12 +264,31 @@ export function createSteamLaunchPatch({ download = installDownload }: SteamLaun
   }
 
   /**
+   * Without Steam's classes `attach` can't find a button drawn before the
+   * hook, so `WowPlayButton` never runs on it to warn. This warns in its
+   * place. Which client streams isn't known here, so a card's states, which
+   * change Play for this device only, are left to the page's next opening.
+   */
+  async function warnIfPlayWouldChange(appId: number): Promise<void> {
+    if (!isPlayPatched(appId, download)) return;
+    const installing = installingIn(
+      appId,
+      settingsStore.get(),
+      linkedGamesStore.get(),
+      download.get().download,
+    );
+    const page = installing ? null : await steamLaunch.page(appId).catch(() => null);
+    if (active && changesPlay(page, { installing, remote: true })) warnNoPlayClasses();
+  }
+
+  /**
    * Reach the Play button from the game page's DOM when the addon section
    * mounts: redraw it when it is hooked, or remount it when it rendered
    * before the hook (the plugin loaded with the page open).
    */
   function attach(anchor: HTMLElement, appId: number): void {
     try {
+      if (!steamPlayClasses()) return void warnIfPlayWouldChange(appId);
       const fiber = findPlayButton(anchor, appId);
       if (!fiber) return;
       const instance = fiber.stateNode as PlayButtonInstance;
