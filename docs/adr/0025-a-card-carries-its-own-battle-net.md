@@ -119,6 +119,17 @@ second internal one, because nothing tells for sure that it can't be swapped.
 When its UUID can't be read, or 1.7.1 or older saved the download, nothing is
 deleted there. The cost is a partial client that the player has to delete.
 
+The right drive can also come back with a client that another machine finished
+(#531). The `product.db` of a Battle.net on internal storage doesn't hear of
+that, so it is evidence only for a card's own Battle.net. For any other drive
+the files have to speak. When a pause stops the Agent, WoWDeck keeps a hash of
+the client's file paths and sizes, with the newest file's time. A cleanup after
+the drive may have been away deletes only when both are unchanged. FAT stores
+local time without a zone, so a shift by whole quarter hours counts as
+unchanged. A client with something in `WTF` or `Interface` always stays, since
+the Agent makes neither folder. The cost is again a partial client that stays,
+for example when the drive was pulled while the Agent still wrote.
+
 When Install WoW sets
 up a card that had no marker, the installations already on it take its new card
 id. When another machine sets up such a card, this machine sees a new card, and

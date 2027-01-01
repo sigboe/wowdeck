@@ -20,7 +20,7 @@ import { installableWowClient } from "../clients";
 import { AgentHelper } from "./AgentHelper";
 import type { CardBattleNet } from "../cards/CardBattleNet";
 import type { Cards } from "../cards/Cards";
-import type { Filesystem } from "../cards/Filesystem";
+import { type Filesystem, INTERNAL, UNKNOWN } from "../cards/Filesystem";
 import { type FolderMove, movedPath } from "../cards/FolderMove";
 import {
   agentDownloading,
@@ -41,6 +41,7 @@ import {
   readUpdateStarted,
   restoreDownload,
   type SavedDownload,
+  type SavedTarget,
   savedDownload,
   startDownload,
   STARTING_READS,
@@ -66,8 +67,9 @@ import {
   log,
   refuseOnDroidDeck,
 } from "./InstallCommon";
+import { type ClientFiles, clientFiles, hasPlayerData, sameClientFiles } from "./ClientFiles";
 import { finalizeInstall, readInstallForm } from "./InstallForm";
-import { type LeftClient, type LeftClientStore, LeftClients, type LeftFiles } from "./LeftClients";
+import { clientKey, type KeepFiles, type LeftClient, type LeftClientStore, LeftClients, type LeftFiles, onlyLeftovers } from "./LeftClients";
 import { assertWowFolder, existingSharedEntries, NotAFolder, removePartialClient } from "./PartialClient";
 import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { PrefixRunner } from "./PrefixRunner";
@@ -252,8 +254,8 @@ type Restart =
 /**
  * Where the download puts its client, for the cleanup step: the WoW folder,
  * the client's folder in it (`_classic_era_`), and whether that client
- * folder was there before the download started, so it isn't WoWDeck's to
- * remove, and which of Battle.net's shared root entries were (PartialClient
+ * folder was there before the download started, or was changed elsewhere
+ * during a pause (#confirmFiles), so it isn't WoWDeck's to remove, and which of Battle.net's shared root entries were (PartialClient
  * keeps those). `folderLost`: the WoW folder went away while the Agent
  * wrote (an SD card pulled), and no progress read has answered since. A
  * handoff then keeps the files (E-33, kaptan: after a forced eject the
@@ -261,18 +263,16 @@ type Restart =
  * can reuse what was downloaded. `filesystem`: what tells the drive the
  * WoW folder was on at the start (Cards.filesystemOf), since a cleanup
  * deletes on that one only (#532); absent for a download 1.7.1 or older saved.
+ * "unknown" is asked again while the Agent downloads (#knowDrive).
  * `listed`: the client was in the installation list before the download, so
  * a cleanup leaves it there. Absent: it wasn't, or 1.7.1 or older saved the
- * download, whose scans could add the client meanwhile (#546).
+ * download, whose scans could add the client meanwhile (#546). `files`:
+ * the client's files as a pause left them (#readFiles), since the drive may
+ * go to another machine until the resume (#531).
  */
-export interface DownloadTarget {
+export interface DownloadTarget extends SavedTarget {
   wowFolder: string;
   clientFolder: string;
-  existed: boolean;
-  sharedExisted: readonly string[];
-  folderLost: boolean;
-  filesystem?: Filesystem;
-  listed?: true;
 }
 
 /**
@@ -322,6 +322,18 @@ export class ClientDownloadRunner {
   #restarting: Promise<unknown> | null = null;
   /** A check of the connection after a failed start (#connectionFailure) waits for an answer: a cancel ends the wait. */
   #stopChecking: (() => void) | null = null;
+  /**
+   * The drive may have been away since the Agent last wrote there: the
+   * engine started again, the WoW folder went while the Agent wrote, or a
+   * pause's read of the files failed. Until the Agent answers progress again,
+   * a cleanup removes only what something says is still WoWDeck's own
+   * (#keepsFiles).
+   */
+  #away = false;
+  /** The read of the client's files behind a pause (#readFiles), until it ends. */
+  #reading: Promise<ClientFiles | null> | null = null;
+  /** The cancelled clients whose files are being read right after the Agent stopped (#removeIfStopped): their late cleanup waits for it. */
+  #leftReading = new Set<string>();
   /** How often the drives were looked at again (#mounts), and whether a registration waits for the next look (#register). */
   #looks = 0;
   #registerWaits = false;
@@ -415,7 +427,7 @@ export class ClientDownloadRunner {
   async unfinishedClients(): Promise<UnfinishedClient[]> {
     const found: UnfinishedClient[] = [];
     const add = async (client: ClientFolder & { filesystem?: Filesystem }, state: UnfinishedClient["state"]) => {
-      if (await this.deps.cards?.anotherDriveAt(client.appId, client.folder, client.filesystem)) return;
+      if (await this.#anotherDriveAt(client.appId, client.folder, client.filesystem)) return;
       found.push({ location: join(client.folder, client.clientFolder), state });
     };
     const saved = this.deps.saved.load();
@@ -478,8 +490,9 @@ export class ClientDownloadRunner {
     }
     // A folder found missing under a download the Agent worked on went away while it wrote.
     const folderLost = saved.folderLost || (saved.phase !== "paused" && download.pausedBy === "wow_folder");
-    const target = { wowFolder: saved.folder, clientFolder: client!.folder, existed: saved.existed, sharedExisted: saved.sharedExisted, folderLost, filesystem: saved.filesystem, listed: saved.listed };
+    const target = { wowFolder: saved.folder, clientFolder: client!.folder, existed: saved.existed, sharedExisted: saved.sharedExisted, folderLost, filesystem: saved.filesystem, listed: saved.listed, files: saved.files };
     this.#recoveries = 0;
+    this.#away = true;
     this.#wowFolder = wowFolderMissing ? { there: false, card: this.#cardName(saved.appId) } : { there: true };
     this.#publish(download, target);
     log({ restore: download.phase, client: download.versionUid, code: download.error?.code });
@@ -512,6 +525,11 @@ export class ClientDownloadRunner {
   /** Whether `folder` is on the filesystem a download through `appId`'s Battle.net went to (Cards.onFilesystem), so a cleanup may delete in it. */
   #onFilesystem(appId: number, folder: string, filesystem: Filesystem | undefined): Promise<boolean> {
     return this.deps.cards?.onFilesystem(appId, folder, filesystem) ?? Promise.resolve(true);
+  }
+
+  /** Whether the drive at `folder` is surely another than the one a download through `appId`'s Battle.net went to (Cards.anotherDriveAt). */
+  #anotherDriveAt(appId: number, folder: string, filesystem: Filesystem | undefined): Promise<boolean> {
+    return this.deps.cards?.anotherDriveAt(appId, folder, filesystem) ?? Promise.resolve(false);
   }
 
   /**
@@ -561,6 +579,7 @@ export class ClientDownloadRunner {
     log({ wowFolder: "waiting", client: this.#download!.versionUid });
     // Before the pause, so the pause's save holds it.
     this.#current!.target.folderLost = true;
+    this.#away = true;
     await this.#pause({ type: "paused", by: "wow_folder", error: wowFolderUnavailable() });
     return "waiting";
   }
@@ -728,12 +747,14 @@ export class ClientDownloadRunner {
     let target: DownloadTarget;
     try {
       target = await this.#targetFor(agent.appId, versionUid, folder, client.folder);
+      await this.#left.drop(agent.appId, versionUid, target.wowFolder);
     } finally {
       this.#claimed = false;
     }
     agent.forms.delete(versionUid);
-    this.#left.drop(agent.appId, versionUid, target.wowFolder);
     this.#recoveries = 0;
+    this.#away = false;
+    this.#reading = null;
     this.#wowFolder = { there: true };
     this.#publish(startDownload({ appId: agent.appId, versionUid, folder }), target);
     const call = (...args: Parameters<typeof helper.call>) => helper.call(...args);
@@ -851,11 +872,12 @@ export class ClientDownloadRunner {
    * Where a download of `versionUid` into `wowFolder` through `appId`'s
    * Battle.net puts its client, and what was there before it. Throws
    * "not_a_folder" for a link or a file. After a cleanup removed this
-   * client from this folder (LeftClients), what is in its client folder,
-   * and the shared root entries that earlier download made, are the
-   * Agent's, put back as it started (DEVICE, #435, T4a and q4 on kaptan):
-   * they count as this download's own, so its cleanup removes them too.
-   * Not with another drive at that path: what is there is that drive's.
+   * client from this folder (LeftClients), the shared root entries that
+   * earlier download made are the Agent's, put back as it started (DEVICE,
+   * #435, T4a and q4 on kaptan), and so may be what is in its client folder
+   * (#putBack): they count as this download's own, so its cleanup removes
+   * them too. Not with another drive at that path: what is there is that
+   * drive's.
    */
   async #targetFor(appId: number, versionUid: string, wowFolder: string, clientFolder: string): Promise<DownloadTarget> {
     // Another card in its place would get the client, and have its own taken for this download's.
@@ -866,20 +888,36 @@ export class ClientDownloadRunner {
     });
     await this.#createWowFolder(wowFolder);
     const filesystem = await this.deps.cards?.filesystemOf(appId, wowFolder);
-    const earlier = this.#left.find(appId, versionUid, wowFolder);
-    const left = earlier && (await this.#onFilesystem(appId, wowFolder, earlier.filesystem)) ? earlier : null;
+    const left = await this.#left.find(appId, versionUid, wowFolder);
     // DEVICE (kaptan, 2026-12-05, E-49): the Agent made an empty `_classic_era_` while it read the install form, so a client folder
     // counts as the player's own only when it holds something; an empty one goes with a handoff's partial client.
-    const existed =
-      !left &&
-      (await readdir(join(wowFolder, clientFolder)).then(
-        (entries) => entries.length > 0,
-        () => false,
-      ));
+    const there = await readdir(join(wowFolder, clientFolder)).catch((): string[] => []);
+    const existed = there.length > 0 && !(left && (await this.#putBack(left, there)));
     const shared = await existingSharedEntries(wowFolder);
     const sharedExisted = left ? shared.filter((name) => left.sharedExisted.includes(name)) : shared;
     const listed = (await this.deps.installations?.lists({ appId, folder: wowFolder, clientFolder })) ? { listed: true as const } : {};
     return { wowFolder, clientFolder, existed, sharedExisted, folderLost: false, filesystem, ...listed };
+  }
+
+  /**
+   * Whether what is in the client folder (`there`) of `left`, a client an
+   * earlier cleanup gave up, is the Agent's or the cleanup's own leftovers,
+   * rather than a client the player installed there since:
+   * - the files the Agent's uninstall leaves are nobody's;
+   * - files the cleanup couldn't reach are WoWDeck's as far as #keepsFiles says;
+   * - an Agent asked to forget the client without a word that it did may have
+   *   taken the client up again as it started (T4a);
+   * - one that forgot it puts nothing back, and with one not asked, the
+   *   folder wasn't looked at before it started (LeftClients.check).
+   */
+  async #putBack(left: LeftClient, there: readonly string[]): Promise<boolean> {
+    if (onlyLeftovers(there)) return true;
+    try {
+      if (left.filesLeft) return (await this.#keepsFiles(left, () => this.#notUnfinished(left))) === null;
+      return left.agent === "asked" && !(await hasPlayerData(join(left.wowFolder, left.clientFolder)));
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -1022,11 +1060,78 @@ export class ClientDownloadRunner {
     }
   }
 
-  /** Stop the Agent for a pause, keeping the files. Never throws: the download is paused either way. */
+  /** Stop the Agent for a pause, keeping the files, which are read behind it (#readFiles). Never throws: the download is paused either way. */
   async #stopForPause(appId: number): Promise<void> {
     const agent = this.agents.running();
     this.agents.release(agent);
     await this.#stopAgent(appId, agent, "pause");
+    if (this.#download?.phase === "paused") this.#readFiles();
+  }
+
+  /**
+   * Keep what the Agent left of the client, while the pause holds it and the
+   * drive hasn't been away yet: a cleanup after the drive was away tells by
+   * it whether the files are still WoWDeck's (#531). In the background, since
+   * a large client has thousands of files.
+   */
+  #readFiles(): void {
+    const { target } = this.#current!;
+    if (this.#away || target.existed) return;
+    const reading = this.#knowDrive()
+      .then(() => clientFiles(target.wowFolder, target.clientFolder))
+      .catch(() => null);
+    this.#reading = reading;
+    void reading.then((files) => {
+      if (this.#reading !== reading) return;
+      this.#reading = null;
+      if (this.#current?.target !== target || this.#download!.phase !== "paused") return;
+      if (files) target.files = files;
+      else this.#away = true;
+      this.#save();
+    });
+  }
+
+  /**
+   * Before the Agent carries the download on, after which its files say
+   * nothing any more: files that changed since the pause aren't WoWDeck's
+   * own (another machine carried the client on), so no cleanup of this
+   * download removes them. Nor one the player played, when the drive may
+   * have been away with nothing known of its files. Never throws.
+   */
+  async #confirmFiles(): Promise<void> {
+    this.#reading = null;
+    const { target } = this.#current!;
+    const { files } = target;
+    if (target.existed || !(files || this.#away)) return;
+    try {
+      const players = files
+        ? !sameClientFiles(files, await clientFiles(target.wowFolder, target.clientFolder))
+        : await hasPlayerData(join(target.wowFolder, target.clientFolder));
+      if (files) this.#away = false;
+      if (players) {
+        target.existed = true;
+        log({ resume: "client_changed", client: this.#download!.versionUid });
+      }
+    } catch {
+      this.#away = true;
+    }
+    target.files = undefined;
+    this.#save();
+  }
+
+  /**
+   * A drive too slow to tell its filesystem as the download started (#532)
+   * is asked again while it can only be the same one; otherwise no cleanup
+   * could ever confirm it.
+   */
+  async #knowDrive(): Promise<void> {
+    const { target, download } = this.#current!;
+    const { wowFolder } = target;
+    if (target.filesystem !== UNKNOWN || this.#away || !(await this.#folderThere(download.appId, wowFolder))) return;
+    const filesystem = await this.deps.cards!.filesystemOf(download.appId, wowFolder);
+    if (filesystem === undefined || filesystem === UNKNOWN || target.wowFolder !== wowFolder) return;
+    target.filesystem = filesystem;
+    if (this.#current?.target === target) this.#save();
   }
 
   /**
@@ -1146,6 +1251,7 @@ export class ClientDownloadRunner {
    */
   async #restartAgentAndFollow(appId: number, versionUid: string, superseded: () => boolean, resumed: () => void): Promise<Restart> {
     let agent: RunningAgent;
+    await this.#confirmFiles();
     try {
       agent = await this.agents.startFor(appId, superseded);
     } catch (error) {
@@ -1314,11 +1420,16 @@ export class ClientDownloadRunner {
         this.#apply({ type: "progress", progress });
         begun ||= installBegun(progress);
         this.#recoveries = 0;
-        if (this.#current!.target.folderLost) {
+        this.#away = false;
+        const { target } = this.#current!;
+        if (target.folderLost || target.files) {
           // The Agent carried on after the WoW folder came back: a later handoff removes the partial client again.
-          this.#current!.target.folderLost = false;
+          target.folderLost = false;
+          target.files = undefined;
           this.#save();
         }
+        await this.#knowDrive();
+        if (superseded()) return;
       }
       if (this.#download?.phase === "checking") await this.#checkPlayable(agent, versionUid);
     } catch (err) {
@@ -1355,6 +1466,7 @@ export class ClientDownloadRunner {
     this.#registerWaits = false;
     const looks = this.#looks;
     try {
+      await this.#left.finished(wowFolder, clientFolder, ({ appId, filesystem }) => this.#anotherDriveAt(appId, wowFolder, filesystem));
       const registered = await this.deps.register({ appId, folder: wowFolder, clientFolder });
       if (registered === undefined) {
         log({ register: "no_answer", client: clientFolder });
@@ -1455,7 +1567,11 @@ export class ClientDownloadRunner {
     await this.#removeIfStopped(compatData);
   }
 
-  /** Remove the partial client once nothing runs in its prefix (`compatData`, null when unknown); never one that was there before. */
+  /**
+   * Remove the partial client once nothing runs in its prefix (`compatData`,
+   * null when unknown); never one that was there before, nor, after its drive
+   * may have been away, one that may be the player's by now (#keepsFiles).
+   */
   async #removeIfStopped(compatData: string | null): Promise<void> {
     const { target } = this.#current!;
     const left = compatData === null ? null : await this.deps.runner.processes(compatData).catch(() => null);
@@ -1467,29 +1583,39 @@ export class ClientDownloadRunner {
       log({ cleanup: "kept", reason: "client_existed" });
       return;
     }
+    await this.#knowDrive();
     const { appId, versionUid } = this.#download!;
-    const record = { appId, versionUid, wowFolder: target.wowFolder, clientFolder: target.clientFolder, sharedExisted: [...target.sharedExisted], ...(target.filesystem === undefined ? {} : { filesystem: target.filesystem }) };
+    const { filesystem, files, listed } = target;
+    /** Where the folder is by now: a card's move may come while it is looked at. */
+    const record = (): LeftClient => ({
+      appId, versionUid, wowFolder: target.wowFolder, clientFolder: target.clientFolder, sharedExisted: [...target.sharedExisted], agent: "left",
+      ...(filesystem === undefined ? {} : { filesystem }), ...(files ? { files } : {}), ...(listed ? { listed } : {}),
+    });
     // Its card is out (#450), or another drive is in its place (#532): the files go once the folder is back.
     const later = async (reason: "wow_folder_missing" | "drive_not_confirmed") => {
       log({ cleanup: "later", reason });
-      // Where the folder is by now: a card's move may have come while it was looked at.
-      this.#left.left({ ...record, wowFolder: target.wowFolder }, true);
-      // The card may be back already, its mount seen before this record.
-      void this.#removeLeftFiles();
+      this.#leaveForLater(record());
       // With the folder out, only when it is sure which drive's client is meant: on internal storage, or by the card's id.
-      if (await this.#onFilesystem(appId, target.wowFolder, target.filesystem)) await this.#forgetListed();
+      if (await this.#onFilesystem(appId, target.wowFolder, filesystem)) await this.#forgetListed(record());
     };
     // Asked first: another card at the same path holds a client of its own there.
     if (!(await this.#folderThere(appId, target.wowFolder))) return later("wow_folder_missing");
-    if (!(await this.#onFilesystem(appId, target.wowFolder, target.filesystem))) return later("drive_not_confirmed");
+    if (!(await this.#onFilesystem(appId, target.wowFolder, filesystem))) return later("drive_not_confirmed");
     try {
+      const keep = this.#away || files ? await this.#keepsFiles(record(), () => this.#notUnfinished(record())) : null;
+      // Pulled as the files were read.
+      if (keep && !(await this.#folderThere(appId, target.wowFolder))) return await later("wow_folder_missing");
+      if (keep) {
+        log({ cleanup: "kept", reason: keep });
+        return;
+      }
       const { removed } = await removePartialClient(target.wowFolder, target.clientFolder, target.sharedExisted);
       // Pulled as the cleanup ran.
       if (removed.length === 0 && !(await this.#folderThere(appId, target.wowFolder))) return await later("wow_folder_missing");
       log({ cleanup: "removed", entries: removed });
       // The Agent still holds the client: its next start in this Battle.net has it forget it (LeftClients).
-      this.#left.left(record);
-      await this.#forgetListed();
+      this.#left.left(record());
+      await this.#forgetListed(record());
     } catch (err) {
       if (err instanceof NotAFolder) {
         // Swapped for a link since the download's start checked it: everything under it is the link's target.
@@ -1501,16 +1627,38 @@ export class ClientDownloadRunner {
   }
 
   /**
+   * Leave `client`'s files for a cleanup once its WoW folder is there
+   * (#removeLeftFiles). A drive can also read as out because it is slow,
+   * busy with what the Agent just wrote. It wasn't away then, so what the
+   * Agent left is read now, as behind a pause, and the cleanup waits for that.
+   */
+  #leaveForLater(client: LeftClient): void {
+    this.#left.left(client, true);
+    if (client.files || this.#away) {
+      // The card may be back already, its mount seen before this record.
+      void this.#removeLeftFiles();
+      return;
+    }
+    const reading = this.#reading ?? clientFiles(client.wowFolder, client.clientFolder).catch(() => null);
+    const name = clientKey(client);
+    this.#leftReading.add(name);
+    void reading.then((files) => {
+      this.#leftReading.delete(name);
+      if (files) this.#left.know(client, files);
+      return this.#removeLeftFiles();
+    });
+  }
+
+  /**
    * The cleaned-up client leaves the installation list, unless it was in
    * it before the download. Scans leave an unfinished client out, so this
    * is for one a scan of 1.7.1 or older added (#546). Never throws: one that
    * can't be taken off (recovery required) stays for the player to remove.
    */
-  async #forgetListed(): Promise<void> {
-    const { wowFolder, clientFolder, listed } = this.#current!.target;
+  async #forgetListed({ appId, wowFolder, clientFolder, listed }: LeftClient): Promise<void> {
     if (listed) return;
     try {
-      await this.deps.installations?.forget({ appId: this.#download!.appId, folder: wowFolder, clientFolder });
+      await this.deps.installations?.forget({ appId, folder: wowFolder, clientFolder });
     } catch (err) {
       log({ cleanup: "still_listed", client: clientFolder, code: errorCode(err) });
     }
@@ -1523,7 +1671,9 @@ export class ClientDownloadRunner {
    * so two never remove the same files at once. Never throws.
    */
   #removeLeftFiles(): Promise<void> {
-    this.#removingLeft = this.#removingLeft.then(() => this.#left.removeFiles((client) => this.#leftFiles(client))).catch(() => {});
+    this.#removingLeft = this.#removingLeft
+      .then(() => this.#left.removeFiles((client) => this.#leftFiles(client), (client) => this.#forgetListed(client)))
+      .catch(() => {});
     return this.#removingLeft;
   }
 
@@ -1531,13 +1681,17 @@ export class ClientDownloadRunner {
    * What to do now with the files of `client` a cleanup couldn't reach. They
    * wait while another drive is at the WoW folder's path (#onFilesystem). As
    * the cleanup, they go only when nothing runs in the client's prefix, and
-   * never while a download goes into the same WoW folder; and only while
-   * that Battle.net's `product.db` lists the client as unfinished (#531).
-   * It is read once nothing runs there, so nothing finishes the client after
-   * the read, and the rest is asked again after it: Battle.net may have
-   * started, or the card may have gone, which reads as no product.db.
+   * never while a download goes into the same WoW folder; only while that
+   * Battle.net's `product.db` lists the client as unfinished; and only while
+   * something says that no other machine carried it on (#531, #keepsFiles).
+   * Both are read once nothing runs there, so nothing finishes the client
+   * after the read, and the rest is asked again after them: Battle.net may
+   * have started, or the card may have gone, which reads as no product.db
+   * and as changed files.
    */
   async #leftFiles(client: LeftClient): Promise<LeftFiles> {
+    // Before any wait: once the read ends, only a record read after it has the files.
+    if (this.#leftReading.has(clientKey(client))) return "wait";
     const compatData = await this.agents.compatData(client.appId).catch(() => null);
     const held = async (): Promise<LeftFiles | null> => {
       if (!(await this.#folderThere(client.appId, client.wowFolder))) return "out";
@@ -1550,12 +1704,50 @@ export class ClientDownloadRunner {
     };
     const before = await held();
     if (before) return before;
-    const listed = await clientListed(join(compatData!, "pfx"), client.versionUid, client.wowFolder, client.clientFolder);
-    if (listed === "installed") return { keep: "client_installed" };
+    const listed = await this.#notUnfinished(client);
+    const keep = listed ?? (await this.#keepsFiles(client, async () => null).catch(() => undefined));
     const after = await held();
     if (after) return after;
-    if (listed === "unfinished") return "remove";
-    return { keep: listed === "unreadable" ? "product_db_unreadable" : "client_not_listed" };
+    // Files that couldn't be read say nothing yet.
+    if (keep === undefined) return "wait";
+    return keep ? { keep } : "remove";
+  }
+
+  /** Why the `product.db` of `client`'s Battle.net doesn't say that the client is unfinished; null when it does (clientListed). */
+  async #notUnfinished(client: LeftClient): Promise<KeepFiles | null> {
+    const compatData = await this.agents.compatData(client.appId).catch(() => null);
+    if (compatData === null) return "product_db_unreadable";
+    const listed = await clientListed(join(compatData, "pfx"), client.versionUid, client.wowFolder, client.clientFolder);
+    switch (listed) {
+      case "unfinished":
+        return null;
+      case "installed":
+        return "client_installed";
+      case "not_listed":
+        return "client_not_listed";
+      case "unreadable":
+        return "product_db_unreadable";
+    }
+  }
+
+  /**
+   * Why the files of `client`, whose drive may have been away since the Agent
+   * wrote there, may be the player's by now; null when something says they
+   * are still the partial client WoWDeck's Agent left (#531):
+   * - its files read as they did then (ClientFiles);
+   * - it is on internal storage, which no other machine writes to;
+   * - a card's own Battle.net went everywhere the card did, so its
+   *   `product.db` speaks for the client (`notUnfinished`).
+   * The player's settings or addons in it keep it whatever the rest says.
+   * Throws when the files can't be read.
+   */
+  async #keepsFiles(client: LeftClient, notUnfinished: () => Promise<KeepFiles | null>): Promise<KeepFiles | null> {
+    if (await hasPlayerData(join(client.wowFolder, client.clientFolder))) return "player_data";
+    if (client.files) {
+      return sameClientFiles(client.files, await clientFiles(client.wowFolder, client.clientFolder)) ? null : "files_changed";
+    }
+    if (this.deps.cards?.of(client.appId)) return notUnfinished();
+    return (client.filesystem ?? INTERNAL) === INTERNAL ? null : "files_unknown";
   }
 
   /** Throw the refusal the download publishes for `action` (ClientDownload downloadActions), unless it is accepted now. */
@@ -1605,7 +1797,7 @@ export class ClientDownloadRunner {
   /** Save the current download for an engine restart. */
   #save(): void {
     const { download, target } = this.#current!;
-    this.deps.saved.save(savedDownload(download, target.existed, target.sharedExisted, target.folderLost, target.filesystem, target.listed));
+    this.deps.saved.save(savedDownload(download, target));
     this.#savedPercent = download.percent;
   }
 }

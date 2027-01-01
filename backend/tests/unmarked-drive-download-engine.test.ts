@@ -8,12 +8,13 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { InstallDownload, Installation, InstallRunState, RpcEvent } from "../src/api/contracts";
-import { assembleEngine, configFromEnv } from "../src/engine";
+import { assembleEngine, configFromEnv, type EngineConfig } from "../src/engine";
 import { FILESYSTEM } from "../src/wow/install/WowFolders";
+import { WowClientType } from "../src/wow/types";
 import { mediaWatch } from "./helpers/card";
 import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
 import { writeShortcuts } from "./helpers/steamShortcuts";
@@ -43,6 +44,8 @@ interface Setup {
   noUuids?: boolean;
   /** The WoW folder is on internal storage, and the kernel's tables are missing, as in a container. */
   internal?: { noTables: boolean };
+  /** How long a folder gets to answer, and how it is read. */
+  availability?: EngineConfig["availability"];
 }
 
 async function fixture(setup: Setup = {}) {
@@ -68,10 +71,13 @@ async function fixture(setup: Setup = {}) {
       ...(drive ? [`41 22 ${DRIVES[drive].number} / ${mount} rw - exfat /dev/${DRIVES[drive].device} rw`] : []),
       "",
     ].join("\n"));
+  const linkUuids = () => {
+    for (const { device, uuid } of Object.values(DRIVES)) symlinkSync(`../../${device}`, join(byUuid, uuid));
+  };
   if (!setup.internal?.noTables) {
     mkdirSync(byUuid);
     symlinkSync("../../nvme0n1p2", join(byUuid, "0f6d1b52-7a55-4d0c-9f53-1a0c2b7f2f10"));
-    for (const { device, uuid } of setup.noUuids ? [] : Object.values(DRIVES)) symlinkSync(`../../${device}`, join(byUuid, uuid));
+    if (!setup.noUuids) linkUuids();
     writeTable(null);
   }
 
@@ -129,7 +135,7 @@ async function fixture(setup: Setup = {}) {
         if ("event" in message) events.push(message);
       },
       removableMedia: watch.removableMedia,
-      availability: { devices: { mountinfo, byUuid } },
+      availability: { devices: { mountinfo, byUuid }, ...setup.availability },
     });
     await engine.start();
     let end!: () => void;
@@ -160,6 +166,13 @@ async function fixture(setup: Setup = {}) {
     expect(answer.error ?? null).toBeNull();
     expect(await seen<InstallRunState>("install.run", (run) => run.ended !== null)).toMatchObject({ ended: "started" });
   };
+  /** A download of Classic Era past its start. */
+  const downloading = async () => {
+    await run("wow_classic_era");
+    await seen<InstallDownload>("install.download", (event) => event.phase === "downloading" && event.percent > 5);
+  };
+  /** The engine read what the Agent left in the WoW folder, as it does behind a pause. */
+  const filesKnown = () => waitUntil(() => state().installWowDownload?.files !== undefined);
   return {
     home,
     watch,
@@ -176,11 +189,13 @@ async function fixture(setup: Setup = {}) {
     },
     /** A download of Classic Era, paused past its start. */
     async paused() {
-      await run("wow_classic_era");
-      await seen<InstallDownload>("install.download", (event) => event.phase === "downloading" && event.percent > 5);
+      await downloading();
       expect((await call("install.pause")).error ?? null).toBeNull();
       expect(existsSync(client())).toBe(true);
+      await filesKnown();
     },
+    filesKnown,
+    downloading,
     async cancel() {
       const answer = await call("install.cancel");
       expect(answer).toMatchObject({ result: { download: { phase: "cancelled" } }, error: null });
@@ -196,6 +211,10 @@ async function fixture(setup: Setup = {}) {
     /** Find WoW installations, and the folders of what is in the list then. */
     find: async () => ((await call("installations.detect")).installations as Installation[]).map((i) => i.path),
     client: client(),
+    listed: async () => ((await call("installations.list")).installations as Installation[]).map((i) => i.path),
+    linkUuids,
+    /** The WoW folder on the drive the download went to, wherever that drive is now. */
+    ownFolder: () => join(mounted === "own" ? mount : away("own"), "World of Warcraft"),
     downloadState: async () => (await call("install.downloadState")).download as InstallDownload | null,
     partialClient: () => existsSync(client()),
     /** Everything the other drive came with is still on it, whether it is in or out. */
@@ -281,6 +300,26 @@ describe("another drive without a marker at the path of the one a download went 
     expect(f.agent.records.has("wow_classic_era")).toBe(false);
   });
 
+  test.each([
+    ["with a client of its own, which stays", true],
+    ["with no client", false],
+  ])("a new download of the same client onto that drive, %s, and its cancel leave the first drive's partial client to go once that drive is back", async (_, theirs) => {
+    const f = await fixture();
+    await f.paused();
+    await f.eject();
+    await f.cancel();
+    await f.insert("other");
+    if (!theirs) rmSync(f.client, { recursive: true });
+
+    await f.run("wow_classic_era");
+    await f.cancel();
+    expect(existsSync(f.client)).toBe(theirs);
+
+    await f.insert("own");
+    await f.cleaned();
+    expect(f.partialClient()).toBe(false);
+  });
+
   test("a new download of the same client onto that drive counts what is there as the player's: its cancel leaves it alone", async () => {
     const f = await fixture();
     await f.paused();
@@ -292,6 +331,270 @@ describe("another drive without a marker at the path of the one a download went 
     await f.cancel();
 
     expect(f.othersKept()).toBe(true);
+  });
+});
+
+/** Another PC's Battle.net finished the client in `folder`, and the player didn't start it yet. */
+function finishElsewhere(folder: string): void {
+  writeFileSync(join(folder, CLIENT, "WowClassic.exe"), "MZ");
+  writeFileSync(join(folder, "Data/data/data.001"), "the rest");
+}
+
+/** Every file in `folder` and below. */
+function filesIn(folder: string): string[] {
+  return (readdirSync(folder, { recursive: true }) as string[]).map((name) => join(folder, name)).filter((path) => lstatSync(path).isFile());
+}
+
+describe("a client the player finished on another PC, whose drive comes back to this one", () => {
+  const kept = (f: Awaited<ReturnType<typeof fixture>>, reason: string) =>
+    waitUntil(() => f.logged.some((line) => line.includes(`"cleanup":"kept","reason":"${reason}"`)));
+
+  test("cancelled with the drive out: it stays, though this PC's Battle.net still lists it as unfinished", async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.eject();
+    await f.cancel();
+    finishElsewhere(f.ownFolder());
+
+    await f.insert("own");
+    await kept(f, "files_changed");
+
+    expect(existsSync(join(f.client, "WowClassic.exe"))).toBe(true);
+    expect(f.left()).toEqual([]);
+    expect(await f.find()).toEqual([f.client]);
+  });
+
+  test("played there: its settings and addons keep it, whatever else says it is the unfinished one", async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.eject();
+    await f.cancel();
+    const settings = join(f.ownFolder(), CLIENT, "wtf");
+    mkdirSync(settings);
+    writeFileSync(join(settings, "Config.wtf"), "the player's");
+
+    await f.insert("own");
+    await kept(f, "player_data");
+
+    expect(existsSync(join(f.client, "wtf/Config.wtf"))).toBe(true);
+    expect(f.left()).toEqual([]);
+  });
+
+  test("the drive went while the Agent still wrote, so nothing says what it left there: the files stay", async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.restart((state) => {
+      const download = state.installWowDownload as Record<string, unknown>;
+      delete download.files;
+      download.folderLost = true;
+    });
+    await f.eject();
+    await f.cancel();
+
+    await f.insert("own");
+    await kept(f, "files_unknown");
+
+    expect(f.partialClient()).toBe(true);
+    expect(f.left()).toEqual([]);
+  });
+
+  test.each([false, true])("paused, and cancelled once the drive is back: it stays (an engine restart between: %p)", async (restarts) => {
+    const f = await fixture();
+    await f.paused();
+    await f.eject();
+    finishElsewhere(f.ownFolder());
+    await f.insert("own");
+    if (restarts) await f.restart();
+
+    await f.cancel();
+
+    expect(existsSync(join(f.client, "WowClassic.exe"))).toBe(true);
+    expect(f.left()).toEqual([]);
+  });
+
+  test("the drive went while the Agent still wrote, and came back with the client played: a cancel after the resume leaves it alone", async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.restart((state) => {
+      const download = state.installWowDownload as Record<string, unknown>;
+      delete download.files;
+      download.folderLost = true;
+    });
+    mkdirSync(join(f.client, "WTF"));
+    writeFileSync(join(f.client, "WTF/Config.wtf"), "the player's");
+
+    expect((await f.call("install.resume")).error ?? null).toBeNull();
+    await waitUntil(async () => (await f.downloadState())?.phase === "downloading");
+    await f.cancel();
+
+    expect(existsSync(join(f.client, "WTF/Config.wtf"))).toBe(true);
+  });
+
+  test("paused, and resumed once the drive is back: a cancel then leaves it alone too", async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.eject();
+    finishElsewhere(f.ownFolder());
+    await f.insert("own");
+
+    expect((await f.call("install.resume")).error ?? null).toBeNull();
+    await f.cancel();
+
+    expect(existsSync(join(f.client, "WowClassic.exe"))).toBe(true);
+  });
+});
+
+describe("a client the player installed after WoWDeck removed the partial one", () => {
+  test("the Agent forgot the partial one: a new download of the client into the folder, and its cancel, leave the player's alone", async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.cancel();
+    await f.run("wow", join(f.home, "Games/World of Warcraft"));
+    await f.cancel();
+    expect(f.left()).toMatchObject([{ versionUid: "wow_classic_era", agent: "forgot" }, { versionUid: "wow" }]);
+    mkdirSync(join(f.ownFolder(), CLIENT), { recursive: true });
+    mkdirSync(join(f.ownFolder(), "Data/data"), { recursive: true });
+    finishElsewhere(f.ownFolder());
+
+    await f.run("wow_classic_era");
+    await f.cancel();
+
+    expect(existsSync(join(f.client, "WowClassic.exe"))).toBe(true);
+    expect(existsSync(join(f.ownFolder(), "Data/data/data.001"))).toBe(true);
+  });
+
+  test("the Agent was asked to forget the partial one and never said it did: the next start doesn't ask again for a client that was played", async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.cancel();
+    await f.restart((state) => void Object.assign((state.installWowLeftClients as object[])[0]!, { agent: "asked" }));
+    const settings = join(f.ownFolder(), CLIENT, "WTF");
+    mkdirSync(settings, { recursive: true });
+    writeFileSync(join(settings, "Config.wtf"), "the player's");
+
+    await f.run("wow", join(f.home, "Games/World of Warcraft"));
+    await f.cancel();
+
+    expect(f.uninstalls()).toBe(0);
+    expect(existsSync(join(settings, "Config.wtf"))).toBe(true);
+  });
+});
+
+describe("the untouched partial client of a cancel with the drive out", () => {
+  test("goes, though the drive's times read an hour later and without their fractions (FAT, after a clock change)", async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.eject();
+    await f.cancel();
+    for (const file of filesIn(f.ownFolder())) {
+      const shifted = Math.floor(lstatSync(file).mtimeMs / 2000) * 2 + 3600;
+      utimesSync(file, shifted, shifted);
+    }
+
+    await f.insert("own");
+    await f.cleaned();
+  });
+
+  test("goes, with the entry 1.7.1's scan put in the list; one that was there before the download stays", async () => {
+    const f = await fixture();
+    const entry = {
+      id: "0123456789ab", clientType: WowClientType.ClassicEra, location: f.client, label: CLIENT, displayName: "Classic Era",
+      selected: false, defaultAddonChannelType: 0, source: "detected", autoUpdateEnabled: true, hidden: false, steamGames: [],
+    };
+    for (const before of [false, true]) {
+      await f.paused();
+      await f.restart((state) => {
+        state.installations = [entry];
+        if (before) Object.assign(state.installWowDownload as object, { listed: true });
+      });
+      await f.eject();
+      await f.cancel();
+
+      await f.insert("own");
+      await f.cleaned();
+      // The list changes just after the files go.
+      await waitUntil(async () => before || (await f.listed()).length === 0);
+      expect(await f.listed()).toEqual(before ? [f.client] : []);
+    }
+  });
+
+  test("goes when the drive couldn't tell its filesystem as the download started, and could while it ran", async () => {
+    const f = await fixture({ noUuids: true });
+    await f.paused();
+    expect(f.state().installWowDownload).toMatchObject({ filesystem: "unknown" });
+    f.linkUuids();
+    expect((await f.call("install.resume")).error ?? null).toBeNull();
+    await waitUntil(async () => (await f.downloadState())?.phase === "downloading" && f.state().installWowDownload.filesystem === DRIVES.own.uuid);
+    expect((await f.call("install.pause")).error ?? null).toBeNull();
+    await f.filesKnown();
+    await f.eject();
+    await f.cancel();
+
+    await f.insert("own");
+    await f.cleaned();
+    expect(f.partialClient()).toBe(false);
+  });
+
+  test("stays when a file was written again at the same size", async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.eject();
+    await f.cancel();
+    const file = join(f.ownFolder(), "Data/data/data.000");
+    const at = lstatSync(file).mtimeMs / 1000 + 400;
+    utimesSync(file, at, at);
+
+    await f.insert("own");
+    await waitUntil(() => f.left().length === 0);
+
+    expect(f.partialClient()).toBe(true);
+  });
+
+  test("goes when the drive was there all along, only too busy to answer as the cancel stopped the Agent", async () => {
+    const waiting = new Set<() => void>();
+    let busy: ReturnType<typeof Promise.withResolvers<void>> | null = null;
+    const f = await fixture({
+      availability: {
+        clock: { setTimeout: (task) => (waiting.add(task as () => void), task), clearTimeout: (task) => void waiting.delete(task as () => void) },
+        isDirectory: async (path) => (await busy?.promise, existsSync(path)),
+      },
+    });
+    await f.downloading();
+    busy = Promise.withResolvers<void>();
+
+    let cancelled = false;
+    const cancel = f.cancel().then(() => void (cancelled = true));
+    // Every read but the busy one answers between two looks.
+    while (!cancelled) {
+      const asked = [...waiting];
+      await Promise.race([cancel, Bun.sleep(50)]);
+      if (!cancelled) for (const task of asked) if (waiting.delete(task)) task();
+    }
+    expect(f.left()).toMatchObject([{ versionUid: "wow_classic_era", filesLeft: true }]);
+    expect(f.partialClient()).toBe(true);
+
+    busy.resolve();
+    busy = null;
+    // The late answer brings another look.
+    await waitUntil(async () => {
+      if (f.watch.pending() > 0) await f.watch.settle();
+      return !f.partialClient();
+    });
+    expect(f.partialClient()).toBe(false);
+  });
+
+  test("goes after a resume that a pause ended again", async () => {
+    const f = await fixture();
+    await f.paused();
+    expect((await f.call("install.resume")).error ?? null).toBeNull();
+    await waitUntil(async () => (await f.downloadState())?.phase === "downloading");
+    expect((await f.call("install.pause")).error ?? null).toBeNull();
+    await f.filesKnown();
+    await f.eject();
+    await f.cancel();
+
+    await f.insert("own");
+    await f.cleaned();
   });
 });
 

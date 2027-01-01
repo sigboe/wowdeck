@@ -677,11 +677,19 @@ at once instead of waiting for it. It removes the partial client only once
 nothing runs in the Battle.net's prefix, and keeps the files otherwise. With
 the WoW folder's SD card out, WoWDeck removes the partial client once the card
 is back: when it is mounted, when the engine starts, or before the next Agent
-start in that Battle.net. It does so only while that Battle.net still lists the
-client as not installed: the player may have finished it on another machine
-meanwhile. The files stay for good when Battle.net lists the client as
-installed, which it already does from 1 to 2 % of a download on, when WoWDeck
-can't tell, or when something runs in the Battle.net's prefix at that moment.
+start in that Battle.net. The player may have finished the client on another
+machine meanwhile, so WoWDeck removes only files it knows to be its own
+unfinished download. That Battle.net must still list the client as not
+installed, which ends at 1 to 2 % of a download. The client must hold no
+settings or addons. The files must also be as Blizzard's Agent left them.
+WoWDeck reads their paths, sizes and newest time when a pause stops the Agent,
+and compares them before it deletes. A card's own Battle.net goes everywhere
+the card does, so there its list is enough when WoWDeck has no such reading.
+The files stay for good when one of these fails or when WoWDeck can't tell, and
+also when something runs in the Battle.net's prefix at that moment. The same
+comparison comes before a cancel of a paused download and before a resume.
+Files that changed during the pause then stay, whatever becomes of the
+download.
 On a drive without WoWDeck's marker, a cancel deletes only on the filesystem the
 download went to, which WoWDeck knows by its UUID. Another drive at the same
 path counts as the right one being out. When WoWDeck can't read the UUID, it

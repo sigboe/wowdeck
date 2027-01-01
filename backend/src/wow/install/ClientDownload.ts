@@ -178,6 +178,7 @@ import type {
 import { EngineError } from "../../bridge/jsonl";
 import { type Filesystem, isFilesystem } from "../cards/Filesystem";
 import { installableWowClient } from "../clients";
+import { type ClientFiles, isClientFiles } from "./ClientFiles";
 import { SHARED_ROOT_ENTRIES } from "./PartialClient";
 import { type AgentAnswer, isFolder, isRecord, isShortcutAppId, unexpected as unexpectedAnswer } from "./Shapes";
 
@@ -369,7 +370,12 @@ export interface SavedDownload {
   filesystem?: Filesystem;
   /** The client was in the installation list before the download (ClientDownloadRunner's DownloadTarget). */
   listed?: true;
+  /** The client's files as the pause left them (ClientDownloadRunner's DownloadTarget); only while it is paused. */
+  files?: ClientFiles;
 }
+
+/** What a saved download keeps of where it puts its client (ClientDownloadRunner's DownloadTarget), beside the download itself. */
+export type SavedTarget = Pick<SavedDownload, "existed" | "folderLost" | "filesystem" | "listed" | "files"> & { sharedExisted: readonly string[] };
 
 const PAUSERS: readonly DownloadPauser[] = ["player", "gameplay", "agent", "wow_folder"];
 
@@ -474,16 +480,10 @@ export function publishedDownload(download: DownloadState, wowFolder: WowFolderN
 const PHASES: readonly InstallDownloadPhase[] = [...RUNNING, "finished", "handoff", "cancelled"];
 
 /** The record to save for `download`; null once it ended, since nothing is left to carry on. */
-export function savedDownload(
-  download: DownloadState,
-  existed: boolean,
-  sharedExisted: readonly string[],
-  folderLost = false,
-  filesystem?: Filesystem,
-  listed?: true,
-): SavedDownload | null {
+export function savedDownload(download: DownloadState, target: SavedTarget): SavedDownload | null {
   if (!RUNNING.includes(download.phase)) return null;
   const { appId, versionUid, folder, phase, percent, bytes, playable, error, pausedBy } = download;
+  const { existed, sharedExisted, folderLost, filesystem, listed, files } = target;
   return {
     appId,
     versionUid,
@@ -499,6 +499,7 @@ export function savedDownload(
     folderLost,
     ...(filesystem === undefined ? {} : { filesystem }),
     ...(listed ? { listed } : {}),
+    ...(files ? { files: { ...files } } : {}),
   };
 }
 
@@ -544,7 +545,7 @@ export function restoreDownload(saved: SavedDownload, gone: EngineError | null, 
 /** A stored record as saved, or null when anything in it is off: it names no installable client, or isn't one. */
 export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (!isRecord(stored)) return null;
-  const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy, folderLost, filesystem, listed } = stored;
+  const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy, folderLost, filesystem, listed, files } = stored;
   if (!isShortcutAppId(appId)) return null;
   if (!installableWowClient(versionUid)) return null;
   if (!isFolder(folder)) return null;
@@ -560,6 +561,7 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (folderLost !== undefined && typeof folderLost !== "boolean") return null;
   if (filesystem !== undefined && !isFilesystem(filesystem)) return null;
   if (listed !== undefined && listed !== true) return null;
+  if (files !== undefined && !isClientFiles(files)) return null;
   return {
     appId: appId as number,
     versionUid: versionUid as string,
@@ -575,6 +577,7 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
     folderLost: folderLost ?? false,
     ...(filesystem === undefined ? {} : { filesystem }),
     ...(listed ? { listed } : {}),
+    ...(files ? { files: { digest: files.digest, newest: files.newest } } : {}),
   };
 }
 

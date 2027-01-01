@@ -2576,15 +2576,15 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
       const cleanup = (outcome: string) => () => logged.some((line) => line.includes(`"cleanup":"${outcome}"`));
       const keptFor = (reason: string) => () => logged.some((line) => line.includes(`"cleanup":"kept","reason":"${reason}"`));
 
-      /** A download cancelled with the card out, and the card back with what `meanwhile` changed on it; no drive event told yet. */
-      async function cardBack(meanwhile: (agent: FakeAgent) => void = () => {}, options: EngineOptions = {}) {
+      /** A download cancelled with the card out, and the card back, the client played on it, with what `meanwhile` changed; no drive event told yet. */
+      async function cardBack(meanwhile: (agent: FakeAgent) => void = () => {}, options: EngineOptions = {}, played = true) {
         const { kept, store } = memory();
         const own: EngineOptions = { ...failsWithoutFolder(), leftovers: {}, leftClients: store, ...options };
         const { e } = await cardPulled(own);
         await e.cancel();
         expect(kept.clients).toMatchObject([{ versionUid: "wow_classic_era", filesLeft: true }]);
         renameSync(AWAY, FOLDER);
-        for (const file of [WTF, ADDON]) {
+        for (const file of played ? [WTF, ADDON] : []) {
           mkdirSync(join(file, ".."), { recursive: true });
           writeFileSync(file, "the player's");
         }
@@ -2620,7 +2620,7 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
       });
 
       test("a client still listed as not installed goes, with the shared files the download made", async () => {
-        const { e, kept } = await cardBack((agent) => agent.lists("wow_classic_era", false));
+        const { e, kept } = await cardBack((agent) => agent.lists("wow_classic_era", false), {}, false);
 
         e.mounted();
         await settled(() => emptied() && !kept.clients.some((client) => client.filesLeft));
@@ -2674,8 +2674,39 @@ describe("waiting for the WoW folder (#393): an SD card out pauses the download 
         expect(keptFor("agent_running")()).toBe(true);
       });
 
+      test("a client still listed as not installed, with the player's settings and addons in it, stays whole", async () => {
+        const { e, kept, before } = await cardBack();
+
+        e.mounted();
+        await settled(() => kept.clients.length === 0);
+
+        allStays(before);
+        expect(keptFor("player_data")()).toBe(true);
+      });
+
+      test("an Agent start that can't settle its files yet doesn't have the Agent uninstall the client, which would remove them", async () => {
+        const { e, kept, options } = await cardBack(undefined, {}, false);
+        // The look the cancel itself left running ends first.
+        options.onProcesses = () => {
+          throw new Error("no answer");
+        };
+        await Bun.sleep(20);
+        let looks = 0;
+        // What runs in the prefix can't be told at the start's own look, as with a slow card that reads as out.
+        options.onProcesses = () => {
+          if (looks++ === 0) throw new Error("no answer");
+          return undefined;
+        };
+
+        await e.install("wow_anniversary");
+
+        expect(e.agent.requests.some((request) => request.path.startsWith("/uninstall"))).toBe(false);
+        expect(partial()).toBe(true);
+        expect(kept.clients[0]).toMatchObject({ versionUid: "wow_classic_era", agent: "left", filesLeft: true });
+      });
+
       test("the card pulled again before product.db is read decides nothing: the partial client goes once the card is back", async () => {
-        const { e, kept, options } = await cardBack();
+        const { e, kept, options } = await cardBack(undefined, {}, false);
         const db = `${DB}.away`;
         options.onProcesses = () => {
           if (existsSync(DB)) renameSync(DB, db);

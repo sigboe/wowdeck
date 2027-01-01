@@ -370,6 +370,23 @@ test("an installation 1.7.0's scan added during the download is linked when it f
   expect(last.installationId).toBe("0123456789ab");
 });
 
+test("a client another Battle.net's cancelled download left there, which WoWDeck may never remove, is added once this download finishes it", async () => {
+  const f = await fixture({ writesClient: true, inGames: true });
+  await f.restart((state) =>
+    Object.assign(state, {
+      installWowLeftClients: [
+        { appId: APPID + 1, versionUid: "wow_classic_era", wowFolder: f.folder, clientFolder: "_classic_era_", sharedExisted: [], agent: "left", filesLeft: true, filesystem: "unknown" },
+      ],
+    }),
+  );
+
+  await f.install();
+  const last = await f.until(ended);
+
+  expect(last.installationId).not.toBeNull();
+  expect((await f.find()).map((i) => i.id)).toEqual([last.installationId!]);
+});
+
 test("the link outlasts later scans and a restart: detection keeps the download's WoW folder for its shortcut", async () => {
   const f = await fixture();
   await f.install();

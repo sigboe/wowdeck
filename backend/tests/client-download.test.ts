@@ -25,6 +25,9 @@ import {
 } from "../src/wow/install/ClientDownload";
 import { SHARED_ROOT_ENTRIES } from "../src/wow/install/PartialClient";
 
+/** Where a new download puts its client, in an empty WoW folder. */
+const NEW = { existed: false, sharedExisted: [], folderLost: false };
+
 const start = { appId: 1, versionUid: "wow_classic_era", folder: "/games/wow" };
 
 const working = (progress: number, current: number, total = 4_401_709_011): AgentProgress => ({
@@ -472,7 +475,7 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
   };
 
   test("keeps the client, folder, shortcut, phase and the progress shown, not the rate; an ended download saves nothing", () => {
-    expect(savedDownload(downloading, false, [])).toEqual({
+    expect(savedDownload(downloading, NEW)).toEqual({
       appId: 1,
       versionUid: "wow_classic_era",
       folder: "/games/wow",
@@ -487,13 +490,13 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
       folderLost: false,
     });
     for (const phase of ["finished", "handoff", "cancelled"] as const) {
-      expect(savedDownload({ ...downloading, phase }, false, [])).toBeNull();
+      expect(savedDownload({ ...downloading, phase }, NEW)).toBeNull();
     }
   });
 
   test("a download the Agent worked on comes back resuming, at the progress saved, with no rate", () => {
     for (const phase of ["starting", "preparing", "downloading", "resuming", "checking", "repairing"] as const) {
-      expect(restoreDownload({ ...savedDownload(downloading, false, [])!, phase }, null)).toEqual({
+      expect(restoreDownload({ ...savedDownload(downloading, NEW)!, phase }, null)).toEqual({
         ...downloading,
         phase: "resuming",
         bytesPerSecond: 0,
@@ -504,7 +507,7 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
   });
 
   test("paused stays paused, registering and stopping carry on where they were", () => {
-    const saved = savedDownload(downloading, false, [])!;
+    const saved = savedDownload(downloading, NEW)!;
     expect(restoreDownload({ ...saved, phase: "paused" }, null)).toMatchObject({ phase: "paused", percent: 42.5, bytesPerSecond: 0 });
     expect(restoreDownload({ ...saved, phase: "registering" }, null)).toMatchObject({ phase: "registering" });
     const failing = { ...saved, phase: "stopping" as const, error: { code: "agent_unexpected", message: "x" } };
@@ -513,7 +516,7 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
 
   test("a download whose Battle.net is gone comes back stopping with that error; a cancel and a registration stay theirs", () => {
     const gone = new EngineError("battle_net_gone", "Battle.net is gone");
-    const saved = savedDownload(downloading, false, [])!;
+    const saved = savedDownload(downloading, NEW)!;
     for (const phase of ["preparing", "downloading", "paused", "resuming", "checking"] as const) {
       expect(restoreDownload({ ...saved, phase }, gone)).toMatchObject({
         phase: "stopping",
@@ -526,7 +529,7 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
   });
 
   test("a download whose WoW folder is missing (an SD card out) comes back paused for the folder; a pause, a cancel and a registration stay theirs", () => {
-    const saved = savedDownload(downloading, false, [])!;
+    const saved = savedDownload(downloading, NEW)!;
     for (const phase of ["starting", "preparing", "downloading", "resuming", "checking", "repairing"] as const) {
       expect(restoreDownload({ ...saved, phase }, null, true)).toMatchObject({
         phase: "paused",
@@ -536,7 +539,7 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
         error: { code: "wow_folder_unavailable", message: "Waiting for the WoW folder. Is the SD card inserted?" },
       });
     }
-    const players = savedDownload(nextDownload(downloading, { type: "paused", by: "player" }), false, [])!;
+    const players = savedDownload(nextDownload(downloading, { type: "paused", by: "player" }), NEW)!;
     expect(restoreDownload(players, null, true)).toMatchObject({ phase: "paused", pausedBy: "player", error: null });
     expect(restoreDownload({ ...saved, phase: "stopping" }, null, true)).toMatchObject({ phase: "stopping", error: null });
     expect(restoreDownload({ ...saved, phase: "registering" }, null, true)).toMatchObject({ phase: "registering" });
@@ -545,7 +548,7 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
   });
 
   test("the record keeps the filesystem the download went to; one 1.7.1 or older saved has none and still loads, a damaged one doesn't", () => {
-    const saved = savedDownload(downloading, false, [], false, "1A2B-3C4D")!;
+    const saved = savedDownload(downloading, { ...NEW, filesystem: "1A2B-3C4D" })!;
     expect(saved.filesystem).toBe("1A2B-3C4D");
     expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
     const { filesystem: _, ...older } = saved;
@@ -555,12 +558,12 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
 
   test("an ended phase restores nothing", () => {
     for (const phase of ["finished", "handoff", "cancelled"] as const) {
-      expect(restoreDownload({ ...savedDownload(downloading, false, [])!, phase }, null)).toBeNull();
+      expect(restoreDownload({ ...savedDownload(downloading, NEW)!, phase }, null)).toBeNull();
     }
   });
 
   test("the record keeps which of Battle.net's shared root entries were there before; an older record without it counts them all as there", () => {
-    const saved = savedDownload(downloading, false, ["Data", ".build.info"])!;
+    const saved = savedDownload(downloading, { ...NEW, sharedExisted: ["Data", ".build.info"] })!;
     expect(saved.sharedExisted).toEqual(["Data", ".build.info"]);
     expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
 
@@ -569,7 +572,7 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
   });
 
   test("the record keeps whether the WoW folder went away while the Agent wrote (E-33); an older record without it reads as false", () => {
-    const saved = savedDownload(downloading, false, [], true)!;
+    const saved = savedDownload(downloading, { ...NEW, folderLost: true })!;
     expect(saved.folderLost).toBe(true);
     expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
 
@@ -578,7 +581,7 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
   });
 
   test("reading a stored record keeps only a well-formed one of an installable client", () => {
-    const saved = savedDownload(downloading, true, [])!;
+    const saved = savedDownload(downloading, { ...NEW, existed: true })!;
     expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
     for (const broken of [
       null,
@@ -654,7 +657,7 @@ describe("Allow downloads during gameplay (#394): who paused", () => {
   test("the agent's pause is saved with its reason and read back", () => {
     const resuming = nextDownload(downloading(), { type: "lost" });
     const paused = nextDownload(resuming, { type: "paused", by: "agent", error: new EngineError("prefix_busy", "busy") });
-    const saved = savedDownload(paused, false, [])!;
+    const saved = savedDownload(paused, NEW)!;
 
     expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
     expect(restoreDownload(saved, null)).toMatchObject({ phase: "paused", pausedBy: "agent", error: { code: "prefix_busy" } });
@@ -670,14 +673,14 @@ describe("Allow downloads during gameplay (#394): who paused", () => {
   });
 
   test("the saved record keeps who paused; an older record of a pause reads as the player's", () => {
-    const saved = savedDownload(pausedBy("gameplay"), false, [])!;
+    const saved = savedDownload(pausedBy("gameplay"), NEW)!;
     expect(saved).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
     expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
     expect(restoreDownload(saved, null)).toMatchObject({ phase: "paused", pausedBy: "gameplay" });
 
-    const { pausedBy: _, ...older } = savedDownload(pausedBy("player"), false, [])!;
+    const { pausedBy: _, ...older } = savedDownload(pausedBy("player"), NEW)!;
     expect(readSavedDownload(older)).toMatchObject({ phase: "paused", pausedBy: "player" });
-    const { pausedBy: __, ...olderRunning } = savedDownload(downloading(), false, [])!;
+    const { pausedBy: __, ...olderRunning } = savedDownload(downloading(), NEW)!;
     expect(readSavedDownload(olderRunning)).toMatchObject({ phase: "downloading", pausedBy: null });
   });
 });
@@ -715,7 +718,7 @@ describe("waiting for the WoW folder (#393): an SD card out is a pause, not a ha
   });
 
   test("it is saved with its reason and read back", () => {
-    const saved = savedDownload(waiting(), false, [])!;
+    const saved = savedDownload(waiting(), NEW)!;
 
     expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
     expect(restoreDownload(saved, null)).toMatchObject({ phase: "paused", pausedBy: "wow_folder", error: { code: "wow_folder_unavailable" } });
