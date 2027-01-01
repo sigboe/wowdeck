@@ -18,7 +18,7 @@
  *   paused (wow_folder) --paused{player | gameplay}--> paused (player | gameplay, error cleared)
  *   paused      --resumed--->  resuming (pausedBy cleared)
  *   preparing | downloading | resuming --lost--> resuming
- *   resuming    --progress-->  resuming (no sized download yet, or a small complete stage) | downloading | checking
+ *   resuming    --progress-->  resuming (no sized download yet, or one not taken for the rest yet) | downloading | checking
  *   resuming    --paused{by}-> paused       (the Agent helper didn't start)
  *   checking    --checked--->  registering (playable) | repairing (not)
  *   repairing   --checked--->  registering (playable) | repairing (not)
@@ -175,7 +175,16 @@ import { type AgentAnswer, isFolder, isRecord, isShortcutAppId, unexpected as un
  * InstallDownload without what the engine derives from it on publishing
  * (`running`, `actions`: publishedDownload).
  */
-export type DownloadState = Omit<InstallDownload, "running" | "actions">;
+export type DownloadState = Omit<InstallDownload, "running" | "actions"> & {
+  /** While resuming, the smaller rest the Agent's last answers sized (restRose): never published or saved. */
+  smallerRest?: SmallerRest;
+};
+
+/** A download stage's size, and the bytes it had when that size was first read. */
+interface SmallerRest {
+  total: number;
+  from: number;
+}
 
 /** One progress answer from the Agent, the fields WoWDeck uses. */
 export interface AgentProgress {
@@ -444,7 +453,8 @@ export function downloadActions(download: DownloadState, wowFolder: WowFolderNow
 
 /** The download as every view reads it: its state, whether it still runs, and the actions the engine takes now. */
 export function publishedDownload(download: DownloadState, wowFolder: WowFolderNow = { there: true }): InstallDownload {
-  return { ...download, running: downloadRunning(download), actions: downloadActions(download, wowFolder) };
+  const { smallerRest: _, ...shown } = download;
+  return { ...shown, running: downloadRunning(download), actions: downloadActions(download, wowFolder) };
 }
 
 const PHASES: readonly InstallDownloadPhase[] = [...RUNNING, "finished", "handoff", "cancelled"];
@@ -557,7 +567,9 @@ function percentOf(fraction: number): number {
   return Math.round(Math.min(Math.max(fraction, 0), 1) * 10_000) / 100;
 }
 
-export function nextDownload(download: DownloadState, event: DownloadEvent): DownloadState {
+export function nextDownload(current: DownloadState, event: DownloadEvent): DownloadState {
+  // Only an answer that sizes a smaller rest keeps it: everything else starts that count over.
+  const { smallerRest, ...download } = current;
   const phase = download.phase;
   if (event.type === "failed" && ACTIVE.includes(phase)) {
     return { ...download, phase: "stopping", bytesPerSecond: 0, secondsLeft: null, error: { code: event.error.code, message: event.error.message } };
@@ -571,7 +583,12 @@ export function nextDownload(download: DownloadState, event: DownloadEvent): Dow
     return { ...download, bytesPerSecond: 0, secondsLeft: null, playable: event.progress.playable };
   }
   if (event.type === "progress" && (phase === "resuming" || phase === "downloading") && notTheRest(download, event.progress)) {
-    return { ...download, bytesPerSecond: phase === "downloading" ? event.progress.downloadRate : 0, secondsLeft: null, playable: event.progress.playable };
+    const kept = { ...download, bytesPerSecond: phase === "downloading" ? event.progress.downloadRate : 0, secondsLeft: null, playable: event.progress.playable };
+    if (phase === "downloading") return kept;
+    const { total, current: done } = event.progress.stage;
+    const same = smallerRest?.total === total && done >= smallerRest.from;
+    const rest = same ? smallerRest : { total, from: done };
+    if (!restRose(download, rest, done)) return { ...kept, smallerRest: rest };
   }
   if (event.type === "progress" && PROGRESSING.includes(phase)) return progressed(download, event.progress);
   // From resuming: the Agent helper didn't start, so nothing downloads; the download waits paused again.
@@ -651,6 +668,9 @@ const placeLag = (total: number) => (total * (SAVE_EVERY_PERCENT + 1)) / 100;
  *   Agent's own operation's, which after a resume counts from where it
  *   took up again (E-30 read 0.0023 at 10.8 %). Near the end, a stage
  *   after the download is the client's last seconds (E-28).
+ *
+ * While resuming, a smaller stage that turns out to be the rest is taken
+ * once its bytes rose far enough (restRose, #545).
  */
 function notTheRest(download: DownloadState, progress: AgentProgress): boolean {
   const { stage } = progress;
@@ -661,6 +681,23 @@ function notTheRest(download: DownloadState, progress: AgentProgress): boolean {
   if (stage.total === 0) return true;
   if (stage.current >= stage.total && stage.total * 2 < left) return true;
   return stage.total < left - lag;
+}
+
+/**
+ * While resuming, a smaller stage is what is left after all once it kept
+ * its size while its bytes rose by this share of the whole download (#545).
+ * kaptan, 2026-12-31: after a reload in the first percents the old Agent
+ * downloaded on for about 15 s, so the new one sized 4021 MB where 4330 MB
+ * were expected, and every later answer was dropped.
+ *
+ * The stages of #432 and #449 never rise that far: one is complete, the
+ * other has a few MB in all, at 5 KB/s. 1 % of Classic Era is 44 MB: two or
+ * three reads on the fast connection this takes.
+ */
+const REST_ROSE_PERCENT = 1;
+
+function restRose(download: DownloadState, rest: SmallerRest, done: number): boolean {
+  return done - rest.from >= ((download.bytes?.total ?? 0) * REST_ROSE_PERCENT) / 100;
 }
 
 function progressed(download: DownloadState, progress: AgentProgress): DownloadState {

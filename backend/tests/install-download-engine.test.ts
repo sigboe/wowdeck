@@ -1784,6 +1784,29 @@ describe("an engine restart or a reboot: the download is saved and carried on (#
     expect(await r.until(ended)).toMatchObject({ phase: "finished", percent: 100 });
   });
 
+  test("a restart early in a fast download (#545): the update's smaller rest is taken once its bytes rise, Pause works again, and it finishes", async () => {
+    // kaptan, 2026-12-31: the old Agent downloaded on while WoWDeck reloaded, so the new one sized 4021 of the 4,401,709,011 bytes.
+    const options: FakeAgentOptions = { writesClient: true };
+    const e = engine(options);
+    await e.install("wow_classic_era");
+    await e.until((event) => event.phase === "downloading" && event.bytes !== null);
+    const rest = (current: number) => {
+      const body = JSON.parse(classicEra[6]!.body);
+      Object.assign(body, { progress: current / 4_021_000_000, download_rate: 30_000_000 });
+      Object.assign(body.extended_status, { current, total: 4_021_000_000 });
+      return { status: 200, body: JSON.stringify(body) };
+    };
+    options.update = { wow_classic_era: [unsized, rest(5_000_000), rest(65_000_000), rest(125_000_000), ...classicEra.slice(-3)] };
+
+    const r = await restarted(e);
+    const again = await r.until((event) => event.phase === "downloading");
+
+    expect(again).toMatchObject({ percent: 10.13, bytes: { done: 445_709_011, total: 4_401_709_011 }, actions: { pause: { accepted: true } } });
+    expect(r.saved.record).toMatchObject({ phase: "downloading", percent: 10.13 });
+    expect(r.events.some((event) => "smallerRest" in event)).toBe(false);
+    expect(await r.until(ended)).toMatchObject({ phase: "finished", percent: 100 });
+  });
+
   test("a percent that drops is saved, as one that rises is: a restart restores the live percent", async () => {
     // The Agent's read goes back 12 points (an older answer again): a save only on a 5-point rise kept the higher one.
     const goneBack = classicEra[8]!;

@@ -287,6 +287,39 @@ describe("the client download's transitions", () => {
       expect(nextDownload(restored, { type: "progress", progress: rest })).toMatchObject({ phase: "downloading", percent: 95.5, bytes: { total: 4_401_709_011 } });
     });
 
+    test("a download restored behind its Agent (#545): a smaller rest that keeps its size while its bytes rise is taken, and the percent goes on to 100", () => {
+      // kaptan, 2026-12-31: saved at 1.61 % (71 MB) before a reload, the old Agent got to about 380 MB; the new one sized the rest at 4021 MB, at about 30 MB/s.
+      // The sizes are as measured; the answers themselves weren't recorded, so the steps are that rate at one read every 2 s.
+      const restored = nextDownload(run({ type: "accepted" }, { type: "progress", progress: working(0.0161, 71_000_000) }), { type: "lost" });
+      const rest = (current: number): AgentProgress => ({ ...working(current / 4_021_000_000, current, 4_021_000_000), downloadRate: 30_000_000 });
+      const states: DownloadState[] = [restored];
+      for (const progress of [unsized, rest(5_000_000), rest(65_000_000), rest(125_000_000), rest(2_000_000_000), rest(4_020_000_000), done]) {
+        states.push(nextDownload(states.at(-1)!, { type: "progress", progress }));
+      }
+
+      expect(states.map((state) => state.phase)).toEqual([
+        "resuming", "resuming", "resuming", "downloading", "downloading", "downloading", "downloading", "checking",
+      ]);
+      // 4,401,709,011 − 4,021,000,000 = 380,709,011 were on disk.
+      expect(states.map((state) => state.percent)).toEqual([1.61, 1.61, 1.61, 10.13, 11.49, 54.09, 99.98, 100]);
+      expect(states[3]).toMatchObject({ bytes: { done: 445_709_011, total: 4_401_709_011 }, bytesPerSecond: 30_000_000 });
+      expect(publishedDownload(states[3]!).actions.pause.accepted).toBe(true);
+    });
+
+    test("while a restored download resumes, a small stage is still not the rest (#432, #449): one complete, one at 5 KB/s, or sizes that change", () => {
+      const restored = nextDownload(run({ type: "accepted" }, { type: "progress", progress: working(0.0988, 434_888_850) }), { type: "lost" });
+      const after = (...stages: [current: number, total: number][]) =>
+        stages.reduce((state, [current, total]) => nextDownload(state, { type: "progress", progress: working(current / total, current, total) }), restored);
+      const complete = after(...Array.from({ length: 60 }, (): [number, number] => [23_068_672, 23_068_672]));
+      // Two minutes of reads, one every 2 s.
+      const slow = after(...Array.from({ length: 60 }, (_, i): [number, number] => [22_500_000 + i * 2 * 5_805, 23_068_672]));
+      const changing = after([5_000_000, 3_000_000_000], [65_000_000, 2_000_000_000], [125_000_000, 1_000_000_000]);
+
+      for (const state of [complete, slow, changing]) {
+        expect(state).toMatchObject({ phase: "resuming", percent: 9.88, bytes: { done: 434_888_850, total: 4_401_709_011 } });
+      }
+    });
+
     test.each([
       ["a stage after the download", { ...working(1, 0, 0), stage: { state: 3, current: 0, total: 0 } }],
       ["a download stage not yet sized", { ...working(1, 0, 0), downloadRate: 5_805 }],
