@@ -40,7 +40,7 @@ export class CompanionSyncCoordinator {
    * False while the installation can't be reached: its folder isn't read.
    */
   async isCompanionInstalled(installation: WowInstallation): Promise<boolean> {
-    return (await this.service.installations.availabilityOf(installation)) === "available" && this.#hasCompanion(installation);
+    return this.service.installations.readIfAvailable(installation, (i) => this.#hasCompanion(i), false);
   }
 
   async #hasCompanion(installation: WowInstallation): Promise<boolean> {

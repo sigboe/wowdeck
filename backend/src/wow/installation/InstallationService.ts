@@ -222,6 +222,11 @@ export class InstallationService {
     }
   }
 
+  /** What `read` finds in the installation's folder; `otherwise` while it can't be reached, without reading its drive. */
+  async readIfAvailable<T>(installation: WowInstallation, read: (installation: WowInstallation) => T | Promise<T>, otherwise: T): Promise<T> {
+    return (await this.availabilityOf(installation)) === "available" ? read(installation) : otherwise;
+  }
+
   /** The ones of these installations whose folders can be reached now: the ones background work runs in. */
   async reachable(installations: WowInstallation[]): Promise<WowInstallation[]> {
     const availability = await Promise.all(installations.map((i) => this.availabilityOf(i)));

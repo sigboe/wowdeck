@@ -35,7 +35,7 @@ import { findOldScanner, OLD_SCANNER_FOLDER, prepareCarry, type Carry } from "./
 export interface ForeverWowCraftDeps {
   store: Pick<StateStore, "settings" | "updateSettings">;
   registry: Pick<ProviderRegistry, "setEnabled" | "usable">;
-  installations: Pick<InstallationService, "list" | "availabilityOf">;
+  installations: Pick<InstallationService, "list" | "readIfAvailable">;
   addons: Pick<AddonService, "addonList" | "install" | "removeEach">;
   /** ForeverWowCraft's state moved: the engine emits foreverwowcraft.changed. */
   changed: () => void;
@@ -111,7 +111,7 @@ export class ForeverWowCraft {
 
   /** The scanner under its old name; none while the installation can't be reached: its folder isn't read. */
   async #oldScanner(installation: WowInstallation): Promise<AddonFolder | undefined> {
-    return (await this.deps.installations.availabilityOf(installation)) === "available" ? findOldScanner(installation) : undefined;
+    return this.deps.installations.readIfAvailable(installation, findOldScanner, undefined);
   }
 
   /** ForeverWowCraft in diagnostics: on or off, the identity's presence, and each Forever installation's routes and scans. */

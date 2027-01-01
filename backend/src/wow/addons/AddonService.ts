@@ -1551,7 +1551,7 @@ export class AddonService {
 
   /** The installation's addon folders, for a read outside the gate: none while it can't be reached, without reading its drive. */
   async #foldersNow(installation: WowInstallation): Promise<AddonFolder[]> {
-    return (await this.installations.availabilityOf(installation)) === "available" ? scanAddons(installation) : [];
+    return this.installations.readIfAvailable(installation, scanAddons, []);
   }
 
   /** Ignore or stop ignoring one addon (WF-04); waits for a running install, like every record change. */
