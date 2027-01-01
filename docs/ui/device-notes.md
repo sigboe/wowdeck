@@ -184,7 +184,7 @@ Steam's plain Play button and its own menu, which keep working.
 | Wrapper: a `forwardRef` whose render source contains `navigator:` and `instance:` (`isPlayButtonWrapper`, `src/steamLaunchPatch.tsx`), exported on the webpack client, in module scope on the Vite client (§8.4f) | Finds the component that renders Steam's private Play button class | INFERRED on webpack. LIVE on Vite (2026-11-22: found by `findVar`, not by `findModuleExport`) | No patch. One warning ("no Play button wrapper"), and Steam's button |
 | `ShowStreamingMenu`, `GetTextForRemoteClientAction` and `render` on the class prototype (`isPlayButtonClass`) | Tells the Play button class from anything else the wrapper returns | INFERRED | The wrapper's element passes through unpatched, without a warning, and Steam's button stays |
 | mobx-react v9's class `render` installer: on first render it defines the instance's own `render` with `writable: false, configurable: false` (`hookObserverRender`, `src/observerRender.ts`) | WoWDeck replaces the prototype's render and wraps the instance's render as mobx defines it; an instance rendered earlier remounts through a new key on the wrapper's element | LIVE (2026-11-18: assigning to a mounted instance's `render` did nothing) | That button stays Steam's plain Play. A hook that throws logs one warning ("render not patchable") |
-| A component above the Play button re-renders Steam's wrapper, and React remounts the button when the wrapper's element gains or loses WoWDeck's key (`remountPlayButton`, `src/steamLaunchPatch.tsx`) | Applies Options' "Choose the WoW version from Play" (#286) to an open game page: on remounts Play through the patch, off disposes the patch and remounts Steam's own. WoWDeck unloading does the same as off (#569). Focus on the button that goes moves to its replacement (`src/gamePageFocus.ts`, §8.4h) | LIVE for the keyed remount on plugin load (2026-11-18). INFERRED for the unkeyed remount after disposal until the L-27 run | One warning ("no component above the Play button to remount it"). Turned on, Play stays Steam's until the page reopens. Turned off, the patched button stops reading launch state and draws Steam's tree on its next render |
+| A component above the Play button re-renders Steam's wrapper, and React remounts the button when the wrapper's element gains or loses WoWDeck's key (`remountPlayButton`, `src/steamLaunchPatch.tsx`) | Applies Options' "Choose the WoW version from Play" (#286) to an open game page: on remounts Play through the patch, off disposes the patch and remounts Steam's own. WoWDeck unloading does the same as off (#569). Focus on the button that goes moves to its replacement (`src/gamePageFocus.ts`, §8.4h) | LIVE for the keyed remount on plugin load (2026-11-18). LIVE for the unkeyed remount after disposal (kaptan, 2027-01-01) | One warning ("no component above the Play button to remount it"). Turned on, Play stays Steam's until the page reopens. Turned off, the patched button stops reading launch state and draws Steam's tree on its next render |
 | `overview.appid` on the instance's props | Decides whether the page is a linked WoW entry | INFERRED | The button stays Steam's |
 | `overview.BIsSelectedClientLocal()` | Tells a stream target from this Deck: Steam's labels while streaming, and the checkmark on our row only while local | INFERRED | WoWDeck treats this Deck as selected, so its label replaces Steam's Stream label even with a stream target |
 | `ShowStreamingMenu(event)` on the instance (`openMenu`) | Opens Steam's own "Play from…" menu, anchored to Play | INFERRED | One warning ("no Play from menu"). The chevron does nothing, Play still works |
@@ -338,16 +338,17 @@ draws the open page itself (`src/openGamePage.ts`). After Decky has put the
 patch in the route list, WoWDeck looks for an open game page. Once it has a
 box to show there, it calls `forceUpdate` on the components above the page,
 one after the other, until Steam has drawn the page with the patch. React
-Router's switch, which reads the route list, should be the one that does it
-(INFERRED). Another game's page isn't drawn again. The whole page mounts
-anew, so focus that was on it goes to Play.
+Router's `Router` (props `history` and `children`) is the one that does it,
+the eleventh component asked; the ten below it change nothing (DEVICE,
+kaptan, 2027-01-01, 100 of 100 reloads). Another game's page isn't drawn
+again. The whole page mounts anew, so focus that was on it goes to Play.
 
 This reads the following undocumented properties:
 
 | Property | What WoWDeck uses it for | Evidence | When it is missing |
 | --- | --- | --- | --- |
-| The React root on `#root` (`getReactRoot`), and `child`, `sibling`, `return`, `type`, `stateNode` and `memoizedProps` on its fibers | Finding the open page from its Play section provider, the app in `overview.appid`, and the components above it | LIVE for the provider and `return`. INFERRED for the search down from the root to a game page | The boxes show after the first press, or once the page is reopened |
-| `forceUpdate` on a class component above the page's route | Has Steam draw the route again | INFERRED | The same, and one warning ("the open page can't be drawn again") |
+| The React root on `#root` (`getReactRoot`), and `child`, `sibling`, `return`, `type`, `stateNode` and `memoizedProps` on its fibers | Finding the open page from its Play section provider, the app in `overview.appid`, and the components above it | LIVE (kaptan, 2027-01-01) | The boxes show after the first press, or once the page is reopened |
+| `forceUpdate` on a class component above the page's route | Has Steam draw the route again | LIVE (kaptan, 2027-01-01: React Router's `Router`) | The same, and one warning ("the open page can't be drawn again") |
 
 Stable Steam (the webpack client with Decky 3, on DroidDeck) builds the
 page the same way: the same provider with a function component as its
@@ -362,7 +363,7 @@ goes (S34). It reads these undocumented properties:
 
 | Property | What WoWDeck uses it for | Evidence | When it is missing |
 | --- | --- | --- | --- |
-| `getFocusNavController().GetActiveNavTree().m_Root.m_element` | The document of the window the controller is in. Another document than the page's, such as the Quick Access menu's, means WoWDeck leaves focus alone | LIVE in a modal (2026-11-04, `docs/hardware/2026-11-04-pr116`). INFERRED for the game page | WoWDeck takes the page to have the controller, so a box that goes behind the Quick Access menu may pull focus back to the page |
+| `getFocusNavController().GetActiveNavTree().m_Root.m_element` | The document of the window the controller is in. Another document than the page's, such as the Quick Access menu's, means WoWDeck leaves focus alone | LIVE in a modal (2026-11-04, `docs/hardware/2026-11-04-pr116`) and on the game page with the Quick Access menu open (kaptan, 2027-01-01) | WoWDeck takes the page to have the controller, so a box that goes behind the Quick Access menu may pull focus back to the page |
 | The `gpfocus` class | The element with gamepad focus, also while `activeElement` is `<body>` (§8.4c) | LIVE ([§3.1](general.md#31-platform-model)) | `activeElement` counts instead |
 | `appDetailsClasses.InnerContainer` | The container of the Play bar and the sections under it, where the next focus stop is looked for | INFERRED | The element WoWDeck's section was put in |
 | The class `Focusable` with a `tabindex`, or on a `<button>` | The page's first focus stop, when Steam's Play classes are missing | LIVE (`src/focusMemory.ts`) | Focus stays where Steam leaves it |
