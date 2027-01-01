@@ -8,9 +8,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { localPrefixRunner, prefixProcesses, type RunnerHost } from "../src/wow/install/PrefixRunner";
+import { localPrefixRunner, prefixProcesses, type RunnerHost, runtimeDirsInUse } from "../src/wow/install/PrefixRunner";
 
 const ROOT = "/tmp/opencode/wowdeck-tests/prefix-runner";
 const STEAM = join(ROOT, "home/.local/share/Steam");
@@ -47,12 +47,14 @@ function runner({
   gamescope = "/usr/bin/gamescope" as string | null,
   exit = { code: 0, diagnostic: "" },
   running = [] as FakeProcess[],
+  runtimeDirsInUse = async () => new Set<string>(),
 }: {
   fhs?: boolean;
   steamRun?: string | null;
   gamescope?: string | null;
   exit?: { code: number; diagnostic: string };
   running?: FakeProcess[];
+  runtimeDirsInUse?: RunnerHost["runtimeDirsInUse"];
 } = {}) {
   const spawned: Spawned[] = [];
   const signals: string[] = [];
@@ -81,6 +83,7 @@ function runner({
         .filter((p) => p.compatData === compatData)
         .map(({ pid, command, name, state }) => ({ pid, command, ...(name ? { name } : {}), ...(state ? { state } : {}) }));
     },
+    runtimeDirsInUse,
     kill: (pid, signal) => {
       signals.push(`${signal} ${pid}`);
       const at = running.findIndex((p) => p.pid === pid);
@@ -196,6 +199,59 @@ describe("a headless run (Battle.net's setup)", () => {
     expect(readdirSync(join(ROOT, "tmp"))).toEqual([]);
   });
 
+  describe("the runtime folders of runs whose engine ended before them (a plugin reload)", () => {
+    const TMP = join(ROOT, "tmp");
+    const LEFT = join(TMP, "wowdeck-headless-aB3xY9");
+    /** A folder last written to `minutes` ago. */
+    const folder = (path: string, minutes: number) => {
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, "gamescope-0.lock"), "");
+      const then = Date.now() / 1000 - minutes * 60;
+      utimesSync(path, then, then);
+      return path;
+    };
+
+    test("the next headless run removes them", async () => {
+      folder(LEFT, 10);
+
+      await runner().runner.run(HEADLESS);
+
+      expect(readdirSync(TMP)).toEqual([]);
+    });
+
+    test("one a process still uses stays, and so does one just made", async () => {
+      folder(LEFT, 10);
+      folder(join(TMP, "wowdeck-headless-justNw"), 0);
+
+      await runner({ runtimeDirsInUse: async () => new Set([LEFT]) }).runner.run(HEADLESS);
+
+      expect(readdirSync(TMP).sort()).toEqual(["wowdeck-headless-aB3xY9", "wowdeck-headless-justNw"]);
+    });
+
+    test("all stay when what runs can't be told", async () => {
+      folder(LEFT, 10);
+
+      await runner({ runtimeDirsInUse: async () => null }).runner.run(HEADLESS);
+
+      expect(readdirSync(TMP)).toEqual(["wowdeck-headless-aB3xY9"]);
+    });
+
+    test("nothing else in the temp folder goes: another name, a file, or a link and what it points at", async () => {
+      folder(join(TMP, "wowdeck-headless-"), 10);
+      folder(join(TMP, "wowdeck-headless-notes-of-mine"), 10);
+      folder(join(TMP, "nix-shell.aB3xY9"), 10);
+      writeFileSync(join(TMP, "wowdeck-headless-aFile1"), "");
+      const target = folder(join(ROOT, "elsewhere"), 10);
+      symlinkSync(target, join(TMP, "wowdeck-headless-aLink1"));
+      const before = readdirSync(TMP).sort();
+
+      await runner().runner.run(HEADLESS);
+
+      expect(readdirSync(TMP).sort()).toEqual(before);
+      expect(readdirSync(target)).toEqual(["gamescope-0.lock"]);
+    });
+  });
+
   test("on NixOS gamescope starts steam-run, which starts the runtime", async () => {
     const { runner: r, spawned } = runner({ fhs: false, steamRun: "/bin/steam-run" });
 
@@ -290,6 +346,32 @@ describe("the processes of a prefix", () => {
     expect(await prefixProcesses(proc, COMPAT)).toEqual([
       { pid: 10, command: "C:\\windows\\system32\\services.exe", name: "services.exe", state: "D" },
     ]);
+  });
+
+  describe("the runtime folders in use", () => {
+    const proc = join(ROOT, "proc");
+    const fake = (pid: number, environ: string[] | null, cmdline: string[]) => {
+      mkdirSync(join(proc, String(pid)), { recursive: true });
+      // gamescope may run with a capability, which hides its environment from its own user.
+      if (environ) writeFileSync(join(proc, String(pid), "environ"), environ.map((e) => `${e}\0`).join(""));
+      writeFileSync(join(proc, String(pid), "cmdline"), cmdline.map((c) => `${c}\0`).join(""));
+    };
+
+    test("are read from each process's environment", async () => {
+      fake(10, ["HOME=/h", "XDG_RUNTIME_DIR=/tmp/wowdeck-headless-aB3xY9"], ["gamescope", "--backend", "headless"]);
+      fake(11, ["XDG_RUNTIME_DIR=/run/user/1000"], ["steam"]);
+      fake(12, null, ["gamescope", "--steam"]);
+      fake(13, ["HOME=/h"], ["bash"]);
+
+      expect(await runtimeDirsInUse(proc)).toEqual(new Set(["/tmp/wowdeck-headless-aB3xY9", "/run/user/1000"]));
+    });
+
+    test("can't be told while a headless gamescope's environment can't be read, nor without the processes", async () => {
+      expect(await runtimeDirsInUse(proc)).toBeNull();
+      fake(12, null, ["/usr/bin/gamescope", "--backend", "headless", "-w", "640"]);
+
+      expect(await runtimeDirsInUse(proc)).toBeNull();
+    });
   });
 
   test("a compat data under a home with non-ASCII letters is found by its UTF-8 bytes", async () => {
