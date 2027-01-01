@@ -135,12 +135,21 @@ function warnOnce(what: string, err?: unknown): void {
 }
 
 /**
+ * Steam's focus glow: a blurred copy of the art behind a home tile, in the
+ * page with and without focus (DEVICE, 2026-12-31, big tile: z-index -1 and
+ * blur(3px)). Told by both, as Steam puts other filters on real tiles.
+ */
+function isGlow(style: CSSStyleDeclaration): boolean {
+  return Number(style.zIndex) < 0 && style.filter.includes("blur(");
+}
+
+/**
  * The elements framing the game's tile images: of the ancestors whose box is
  * still the image's own box (DEVICE, 2026-10-20: four of them), the outermost
  * one Steam already positions; that is the one ProtonDB Badges uses, and it
  * zooms with the focused tile. The earlier "about the image's size" walk
  * reached the 124 x 215 Panel around the art, so the badge sat off the art's
- * corner (PC-05).
+ * corner (PC-05). Steam's focus glow shows the same image and is no tile.
  */
 function findTiles(doc: Document, appId: number): HTMLElement[] {
   const pattern = new RegExp(`/customimages/${appId}p?\\.(png|jpe?g|webp)(\\?|$)`);
@@ -158,7 +167,13 @@ function findTiles(doc: Document, appId: number): HTMLElement[] {
     const view = doc.defaultView;
     let tile: HTMLElement = img.parentElement ?? img;
     let positioned: HTMLElement | null = null;
+    let glow = false;
     for (let e: HTMLElement | null = tile; e && e !== doc.body; e = e.parentElement) {
+      const style = view?.getComputedStyle(e);
+      if (style && isGlow(style)) {
+        glow = true;
+        break;
+      }
       const b = e.getBoundingClientRect();
       if (
         Math.abs(b.left - r.left) > SAME_BOX_PX ||
@@ -169,9 +184,12 @@ function findTiles(doc: Document, appId: number): HTMLElement[] {
         break;
       }
       tile = e;
-      if (view && view.getComputedStyle(e).position !== "static") {
+      if (style && style.position !== "static") {
         positioned = e;
       }
+    }
+    if (glow) {
+      continue;
     }
     tile = positioned ?? tile;
     if (!tiles.includes(tile)) {
