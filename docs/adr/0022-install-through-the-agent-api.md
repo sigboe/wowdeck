@@ -107,3 +107,16 @@ A new Battle.net's setup joined the install run (#441, 2026-12-08). A
 setup that fails isn't a handoff, because no Battle.net exists to hand
 off to. The run ends with the setup's error, the engine removes the
 half-made prefix, and the wizard offers Try again.
+
+A start without a connection names the connection (#577, 2027-01-01). On
+kaptan, with the network cut after the client was picked, the Agent answered
+the install form with status 500, and on 1.7.0 the install with state 1200.
+Neither says why, and the handoff sent the player to Battle.net, which needs
+the same connection. Now a start that fails with an unexpected answer makes
+the engine ask Blizzard's patch service for the client once. While it waits,
+the download reads "Checking the connection" and the player can cancel it. If
+the service can't be reached, the cleanup runs as before, but the page says
+that Blizzard's servers didn't answer and offers Try again, which starts a new
+install run with the same client, folder and Battle.net. If the service
+answers, the handoff is unchanged. A download whose install has begun gets no
+such check, because the Agent waits out a lost connection by itself.

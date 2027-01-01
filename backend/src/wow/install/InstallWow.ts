@@ -54,8 +54,6 @@ export interface InstallWowDeps extends ClientDownloadDeps {
   steamShortcuts: () => Promise<{ appId: number; name?: string }[]>;
   /** Save Blizzard's installer at this path (BattleNetInstaller); throws an EngineError. */
   fetchInstaller: (destination: string) => Promise<void>;
-  /** A patch product live or retired on Blizzard's patch service (PatchVersions.patchStatus). */
-  patchStatus: (patchProduct: string) => Promise<PatchStatus>;
   /**
    * The card module as Install WoW asks it (InstallCards, ADR 0025): each
    * card Battle.net's shortcut's card, its marker and whether it is in, the

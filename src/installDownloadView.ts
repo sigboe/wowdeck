@@ -10,10 +10,11 @@
  * The phase only picks words.
  */
 
-import type {
-  DownloadAction,
-  InstallDownload,
-  InstallDownloadPhase,
+import {
+  START_UNREACHABLE_CODE,
+  type DownloadAction,
+  type InstallDownload,
+  type InstallDownloadPhase,
 } from "../backend/src/api/contracts";
 import { installableWowClient } from "../backend/src/wow/clients";
 import type { BoxText } from "./gamePageBox";
@@ -36,6 +37,7 @@ export interface DownloadProgressView {
 const STATUS: Record<InstallDownloadPhase, string> = {
   starting: "Starting",
   preparing: "Preparing",
+  checkingConnection: "Checking the connection",
   downloading: "Downloading",
   paused: "Paused",
   resuming: "Resuming",
@@ -122,16 +124,36 @@ export function refusalTitle(action: DownloadAction): string {
 export interface HandoffText {
   title: string;
   text: string;
-  /** The button's label: it starts the download's Battle.net shortcut. */
+  /** What its button does: start the download's Battle.net shortcut, or the same install again. */
+  does: "openBattleNet" | "tryAgain";
   button: string;
   /** Steam refused to start that shortcut: what to do instead; null otherwise. */
   refused: string | null;
 }
 
-export function handoffText(openRefused: boolean): HandoffText {
+/**
+ * The handoff's words for the download's `error`. One whose start failed
+ * because Blizzard couldn't be reached (#577) names the connection and
+ * offers Try again: Battle.net's window would fail the same way.
+ */
+export function handoffText(
+  error: { code: string } | null,
+  openRefused: boolean = false,
+): HandoffText {
+  const title = "Couldn't start the download";
+  if (error?.code === START_UNREACHABLE_CODE) {
+    return {
+      title,
+      text: "Blizzard's servers didn't answer. Check your connection and try again.",
+      does: "tryAgain",
+      button: "Try again",
+      refused: null,
+    };
+  }
   return {
-    title: "Couldn't start the download",
+    title,
     text: "Open Battle.net and install World of Warcraft there.",
+    does: "openBattleNet",
     button: "Open Battle.net",
     refused: openRefused ? "Couldn't open Battle.net. Start it from your library." : null,
   };
@@ -147,8 +169,8 @@ export interface DownloadButton {
    * and "pause" is a second Pause beside a Resume (a gameplay pause takes
    * both). The QAM keys focus memory by it.
    */
-  slot: "toggle" | "pause" | "cancel" | "openBattleNet";
-  does: DownloadAction | "openBattleNet";
+  slot: "toggle" | "pause" | "cancel" | HandoffText["does"];
+  does: DownloadAction | HandoffText["does"];
   label: string;
   primary: boolean;
   /** A does nothing: the engine refuses it now, or a call is out. Still a focus stop. */
@@ -167,6 +189,8 @@ export interface DownloadViewInput {
   refusal: { action: DownloadAction; reason: string } | null;
   /** Steam refused to start the handoff's Battle.net. */
   openRefused: boolean;
+  /** Try again runs the install now; `reason`: why the last one started nothing. */
+  again: { working: boolean; reason: string | null };
 }
 
 export type DownloadView =
@@ -187,21 +211,24 @@ export function downloadView(
   input: DownloadViewInput,
   surface: DownloadSurface,
 ): DownloadView | null {
-  const { download, busy, refusal, openRefused } = input;
+  const { download, busy, refusal, openRefused, again } = input;
   if (download?.phase === "handoff") {
-    const handoff = handoffText(openRefused);
+    const text = handoffText(download.error, openRefused);
+    const tryAgain = text.does === "tryAgain";
+    const handoff = tryAgain ? { ...text, refused: again.reason } : text;
+    const working = tryAgain && again.working;
     return {
       kind: "handoff",
       handoff,
       buttons: [
         {
-          slot: "openBattleNet",
-          does: "openBattleNet",
-          label: handoff.button,
+          slot: handoff.does,
+          does: handoff.does,
+          label: working ? "Trying again…" : handoff.button,
           primary: true,
-          inert: false,
+          inert: working,
           faded: false,
-          working: false,
+          working,
         },
       ],
     };
@@ -276,7 +303,8 @@ export interface DownloadBoxView {
  * the facts or who paused it, the bar while it downloads or is paused.
  * Its buttons keep their places in every phase, faded when they do
  * nothing, so focus never falls off a button that went (S34). The handoff
- * shows ADR 0022's message with Open Battle.net. Null: nothing to show.
+ * shows ADR 0022's message with Open Battle.net, or Try again after a start
+ * without a connection (#577). Null: nothing to show.
  */
 export function downloadBoxView(input: DownloadViewInput): DownloadBoxView | null {
   const view = downloadView(input, "page");
@@ -318,7 +346,7 @@ export interface DownloadTileMark {
  */
 export function downloadTileMark(download: InstallDownload | null): DownloadTileMark | null {
   if (download?.phase === "handoff") {
-    return { state: "handoff", percent: null, label: handoffText(false).title };
+    return { state: "handoff", percent: null, label: handoffText(download.error).title };
   }
   if (!download?.running) return null;
   const view = downloadProgressView(download);

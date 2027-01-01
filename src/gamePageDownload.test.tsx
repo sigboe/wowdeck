@@ -30,6 +30,7 @@ const { settingsStore } = await import("./settings");
 const { linkedGamesStore } = await import("./linkedGames");
 const { createInstallDownload } = await import("./installDownload");
 const { createEventRouter } = await import("./engineLink");
+const { installWow } = await import("./installWow");
 
 /** The new Battle.net shortcut the download runs in (kaptan, #416). */
 const SHORTCUT = DOWNLOAD_APP_ID;
@@ -86,6 +87,7 @@ async function pageOf(
     "settings.get": { settings: { ...defaultSettings(), steamAutoCheck: false } },
     "linkedGames.get": linked,
     "install.downloadState": { download },
+    "install.runState": { run: null },
   });
   disconnect = connectEngine(fake);
   const router = createEventRouter();
@@ -268,6 +270,39 @@ describe("the download's phases on its new shortcut's page", () => {
     expect(buttons()).toEqual(["Open Battle.net"]);
     await press("Open Battle.net");
     expect(opened).toEqual([SHORTCUT]);
+  });
+
+  test("a start that failed without a connection: the page checks it, names it, and Try again runs the same install again (#577)", async () => {
+    const { emit, opened } = await pageOf(SHORTCUT, {
+      download: DOWNLOADING,
+      linked: linkedTo(LINKED),
+    });
+    await emit(downloadStates.checkingConnection());
+    expect(text()).toContain("Classic Era · Checking the connection");
+    expect(buttons()).toEqual(["Pause", "Cancel"]);
+    expect(inert("Pause")).toBe(true);
+    expect(inert("Cancel")).toBe(false);
+
+    await emit(downloadStates.startUnreachable());
+    expect(text()).toContain("Couldn't start the download");
+    expect(text()).toContain(
+      "Blizzard's servers didn't answer. Check your connection and try again.",
+    );
+    expect(buttons()).toEqual(["Try again"]);
+
+    await press("Try again");
+    expect(buttons()).toEqual(["Trying again…"]);
+    expect(inert("Trying again…")).toBe(true);
+    await act(async () => {});
+    expect(fake.paramsOf("install.run")).toMatchObject([
+      { versionUid: "wow_classic_era", battleNet: SHORTCUT },
+    ]);
+    expect(opened).toEqual([]);
+    const refused = { code: "has_client", message: "x" };
+    await act(async () => fake.next("install.run").resolve({ result: null, error: refused }));
+    expect(text()).toContain("Already has Classic Era");
+    expect(buttons()).toEqual(["Try again"]);
+    await act(async () => installWow.run.reset());
   });
 
   test("a cancelled download leaves the page as Steam drew it", async () => {

@@ -22,7 +22,9 @@
  * ends the run in the client download's handoff (ADR 0022), the one every
  * view shows: the helper is stopped first when the failure left it
  * running, then the download is handed off, unless the download's own
- * start already did. The run is saved while it runs (SavedRun), so an
+ * start already did. An unexpected answer of the Agent's has the connection
+ * checked before the handoff (#577); a cancel meanwhile ends the run
+ * "unstarted" ("cancelled"). The run is saved while it runs (SavedRun), so an
  * engine restarted mid-run (a plugin reload) carries it on: mid-setup, the
  * setup starts again over what the earlier one left; past it, from the
  * Agent step, whose start stops the helper the earlier engine left (#433).
@@ -103,8 +105,13 @@ export interface RunSteps {
   runningDownload(): InstallDownload | null;
   /** A mark of the client download as it is now, for `handOffUnstarted`. */
   downloadMark(): DownloadMark;
-  /** The handoff of `start`, a download that never started; nothing when the download changed since `mark` (its start handed off itself). */
-  handOffUnstarted(start: DownloadStart, error: EngineError, mark: DownloadMark): void;
+  /**
+   * The handoff of `start`, a download that never started; nothing when the
+   * download changed since `mark` (its start handed off itself). Answers the
+   * handoff's error: `error`, or the connection's (#577); "cancelled" when
+   * the player cancelled while the connection was checked.
+   */
+  handOffUnstarted(start: DownloadStart, error: EngineError, mark: DownloadMark): Promise<EngineError>;
 }
 
 export interface InstallRunDeps {
@@ -225,8 +232,9 @@ export class InstallRun {
         this.#end("unstarted", { code: error.code, message: error.message });
         return;
       }
-      this.steps.handOffUnstarted({ appId, versionUid, folder }, error, (asked ?? { mark: this.steps.downloadMark() }).mark);
-      this.#end("handoff");
+      const { mark } = asked ?? { mark: this.steps.downloadMark() };
+      const { code, message } = await this.steps.handOffUnstarted({ appId, versionUid, folder }, error, mark);
+      this.#end(code === "cancelled" ? "unstarted" : "handoff", { code, message });
     }
   }
 
@@ -322,7 +330,7 @@ export function runAt(run: InstallRunState, step: InstallRunStep): InstallRunSta
   return { ...run, step, setupProgress: null };
 }
 
-/** The run ended (InstallRunEnd), on the step it was on; `error` says why a setup failed. */
+/** The run ended (InstallRunEnd), on the step it was on; `error` says why it failed. */
 export function runEnded(
   run: InstallRunState,
   ended: InstallRunEnd,

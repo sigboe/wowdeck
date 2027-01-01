@@ -310,7 +310,7 @@ describe("a card's Battle.net, set up by an install run onto the card", () => {
   test("goes in <card>/WoWDeck/prefix, never in Steam's compatdata", async () => {
     const e = engine();
 
-    expect(await e.start()).toMatchObject({ step: "agent", error: null });
+    expect(await e.start()).toMatchObject({ step: "agent", ended: "handoff", error: { code: "no_battle_net" } });
 
     expect(e.runs.map((run) => run.compatData)).toEqual([PREFIX, PREFIX]);
     expect(existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"))).toBe(true);
@@ -382,7 +382,7 @@ describe("a WoW folder the player picked elsewhere on the card (Custom)", () => 
       return run(proton);
     };
 
-    expect(await e.start({ folder: PICKED })).toMatchObject({ step: "agent", error: null });
+    expect(await e.start({ folder: PICKED })).toMatchObject({ step: "agent", ended: "handoff", error: { code: "no_battle_net" } });
 
     expect(e.runs.map((run) => run.compatData)).toEqual([PREFIX, PREFIX]);
     expect(JSON.parse(configAtSetup!)).toEqual({ Client: { Install: { DefaultInstallPath: "W:/Games/WoW" } } });

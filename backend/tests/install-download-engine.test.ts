@@ -878,7 +878,7 @@ describe("a client download an install run starts", () => {
       const answer = await e.install("wow_classic_era");
 
       expect(answer.error?.code).toBe("agent_unexpected");
-      expect(e.events.map((event) => event.phase)).toEqual(["starting", "stopping", "handoff"]);
+      expect(e.events.map((event) => event.phase)).toEqual(["starting", "checkingConnection", "stopping", "handoff"]);
       expect(await e.state()).toMatchObject({ phase: "handoff", appId: APPID, error: { code: "agent_unexpected" } });
       expect(wowFolder()).toEqual([]);
       expect(battleNetKept()).toBe(true);

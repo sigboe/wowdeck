@@ -14,7 +14,7 @@
 
 import { mkdir, readdir, stat } from "../fs/disk";
 import { dirname, join, relative } from "node:path";
-import type { BlizzardRegion, DownloadAction, GameplayReport, InstallDownload, PlayOwner } from "../../api/contracts";
+import { type BlizzardRegion, type DownloadAction, type GameplayReport, type InstallDownload, type PlayOwner, START_UNREACHABLE_CODE } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
 import { installableWowClient } from "../clients";
 import { AgentHelper } from "./AgentHelper";
@@ -69,6 +69,7 @@ import {
 import { finalizeInstall, readInstallForm } from "./InstallForm";
 import { type LeftClient, type LeftClientStore, LeftClients, type LeftFiles } from "./LeftClients";
 import { assertWowFolder, existingSharedEntries, NotAFolder, removePartialClient } from "./PartialClient";
+import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { PrefixRunner } from "./PrefixRunner";
 import { isFolder, LOCALE } from "./Shapes";
 
@@ -102,6 +103,8 @@ export interface ClientDownloadDeps {
     forget(client: ClientFolder): Promise<void>;
   };
   wait: (ms: number) => Promise<void>;
+  /** A patch product live or retired on Blizzard's patch service (PatchVersions.patchStatus). */
+  patchStatus: (patchProduct: string) => Promise<PatchStatus>;
   playOwner: PlayOwner;
   /**
    * The player's home folder. A WoW folder that doesn't exist yet is
@@ -234,6 +237,11 @@ export interface RunningAgent {
   forms: Map<string, { folder: string; region: BlizzardRegion | null }>;
 }
 
+/** Why a start failed when Blizzard can't be reached (#577). */
+const startUnreachable = () => new EngineError(START_UNREACHABLE_CODE, "Blizzard's servers didn't answer. Check your connection and try again.");
+/** A start the player cancelled while the connection was checked. */
+const cancelledStart = () => new EngineError("cancelled", "The download was cancelled");
+
 /** What #restartAgentAndFollow came to: following, superseded by a cancel, or failed in its start or its `POST /update`. */
 type Restart =
   | { outcome: "following" }
@@ -312,6 +320,8 @@ export class ClientDownloadRunner {
   #pausing: Promise<void> | null = null;
   /** A resume or a recovery starting the Agent and asking it to carry on; a cancel waits for it, then stops what it started. */
   #restarting: Promise<unknown> | null = null;
+  /** A check of the connection after a failed start (#connectionFailure) waits for an answer: a cancel ends the wait. */
+  #stopChecking: (() => void) | null = null;
   /** How often the drives were looked at again (#mounts), and whether a registration waits for the next look (#register). */
   #looks = 0;
   #registerWaits = false;
@@ -578,6 +588,11 @@ export class ClientDownloadRunner {
         await this.#stopAndRemove(null);
         this.#apply({ type: "cleaned" });
         return;
+      case "checkingConnection":
+        await this.#stopLeftHelper(appId);
+        // A cancel meanwhile owns the download.
+        if (this.#download?.phase === "checkingConnection") await this.#failStart(null, asEngineError(null));
+        return;
       case "paused":
         await this.#stopLeftHelper(appId);
         return;
@@ -727,8 +742,7 @@ export class ClientDownloadRunner {
     try {
       await finalize();
     } catch (err) {
-      await this.#handOff(agent, asEngineError(err));
-      throw err;
+      throw await this.#failStart(agent, asEngineError(err));
     }
     this.#apply({ type: "accepted" });
     // A 5016 before the install begins: the form read again and finalized once more, in this start (TACT_RETRY_MS).
@@ -751,15 +765,67 @@ export class ClientDownloadRunner {
    * download is in "handoff" through `start.appId`, with nothing removed
    * and nothing for the Agent to forget. Nothing changes when the download
    * changed since `mark` (the download's start handed off itself) or one
-   * runs.
+   * runs. Answers why, as #failStart does; the download stands in
+   * "checkingConnection" while that is asked, so every view shows it and the
+   * player can cancel.
    */
-  handOffUnstarted(start: DownloadStart, error: EngineError, mark: DownloadMark): void {
-    if (this.#current !== mark || downloadRunning(this.#download)) return;
+  async handOffUnstarted(start: DownloadStart, error: EngineError, mark: DownloadMark): Promise<EngineError> {
+    if (this.#current !== mark || downloadRunning(this.#download)) return error;
     const client = installableClient(start.versionUid);
     this.#wowFolder = { there: true };
-    log({ download: "handoff", client: start.versionUid, code: error.code, started: false });
     const target = { wowFolder: start.folder, clientFolder: client.folder, existed: true, sharedExisted: [], folderLost: false };
-    this.#publish(unstartedHandoff(start, error), target);
+    let reason = error;
+    if (error.code === "agent_unexpected") {
+      this.#publish(nextDownload(startDownload(start), { type: "unanswered" }), target);
+      const found = await this.#connectionFailure(error);
+      if (!found) return cancelledStart();
+      reason = found;
+    }
+    log({ download: "handoff", client: start.versionUid, code: reason.code, started: false });
+    this.#publish(unstartedHandoff(start, reason), target);
+    return reason;
+  }
+
+  /**
+   * A new download's start failed: hand it off. Answers why: `error`; the
+   * connection, when the Agent's answer was unexpected and Blizzard can't be
+   * reached either (#connectionFailure); or "cancelled", when the player
+   * cancelled meanwhile, which owns the cleanup. Never throws.
+   */
+  async #failStart(agent: RunningAgent | null, error: EngineError): Promise<EngineError> {
+    const reason = error.code === "agent_unexpected" ? await this.#connectionFailure(error) : error;
+    if (!reason) return cancelledStart();
+    await this.#handOff(agent, reason);
+    return reason;
+  }
+
+  /**
+   * Whether a start's unexpected Agent answer `error` was the connection
+   * (#577): ask Blizzard's patch service about the client once, in the phase
+   * "checkingConnection". Answers the connection's error when the service
+   * can't be reached, else `error`; null once a cancel came, which doesn't
+   * wait for the service.
+   */
+  async #connectionFailure(error: EngineError): Promise<EngineError | null> {
+    if (this.#download!.phase !== "checkingConnection") this.#apply({ type: "unanswered" });
+    const { versionUid } = this.#download!;
+    const superseded = this.#superseded();
+    const cancelled = new Promise<void>((resolve) => (this.#stopChecking = resolve));
+    let unreachable: PatchServiceUnreachable | null = null;
+    const asked = this.deps.patchStatus(installableClient(versionUid).patchProduct).then(
+      () => {},
+      (err) => {
+        // Any other failure says nothing about the connection.
+        if (err instanceof PatchServiceUnreachable) unreachable = err;
+      },
+    );
+    await Promise.race([asked, cancelled]);
+    if (superseded()) return null;
+    this.#stopChecking = null;
+    // Set by the service's answer; TypeScript can't see that.
+    const failed = unreachable as PatchServiceUnreachable | null;
+    log({ connection: failed ? "unreachable" : "answered", client: versionUid, lost: error.code, reason: failed?.why });
+    return failed ? startUnreachable() : error;
   }
 
   /**
@@ -1178,11 +1244,15 @@ export class ClientDownloadRunner {
     // First, so the progress read or the resume under way stops reading and never hands off when the Agent goes.
     this.#generation++;
     this.#apply({ type: "cancelled" });
+    this.#stopChecking?.();
+    this.#stopChecking = null;
     await this.#pausing;
     await this.#restarting?.catch(() => {});
     const running = this.agents.running();
     const agent = running?.appId === appId ? running : null;
-    if (download!.phase === "paused" && !agent?.helper) await this.#removeAfterPause();
+    // A start that failed before the install call stopped its Agent and wrote nothing: what runs in the prefix now isn't the download's.
+    const unstarted = download!.phase === "checkingConnection" && this.#current!.target.existed;
+    if ((download!.phase === "paused" || unstarted) && !agent?.helper) await this.#removeAfterPause();
     else await this.#stopAndRemove(agent);
     this.#apply({ type: "cleaned" });
     log({ cancel: "cancelled", client: versionUid });
@@ -1200,6 +1270,8 @@ export class ClientDownloadRunner {
    * `finalizeAgain` (a new download's install only): a 5016 before the
    * install's first progress has it read the form and finalize once more
    * after TACT_RETRY_MS, in the same Agent start; a second one hands off.
+   * A new download that fails before its install began is a failed start
+   * (#failStart).
    */
   async #follow(agent: RunningAgent, versionUid: string, operation: string, finalizeAgain?: () => Promise<void>): Promise<void> {
     const helper = agent.helper!;
@@ -1255,6 +1327,7 @@ export class ClientDownloadRunner {
       // An SD card out fails the Agent too: that waits for the folder rather than a recovery or a handoff.
       if ((await this.#waitIfWowFolderMissing(superseded)) !== "there") return;
       if (downloadRecoverable(this.#download, error)) await this.#recover(agent, versionUid, error);
+      else if (finalizeAgain && !begun) await this.#failStart(agent, error);
       else await this.#handOff(agent, error);
       return;
     }

@@ -8,7 +8,7 @@
  * a view can only be tested on states the engine actually sends.
  */
 
-import type { InstallDownload } from "../../backend/src/api/contracts";
+import { START_UNREACHABLE_CODE, type InstallDownload } from "../../backend/src/api/contracts";
 import { EngineError } from "../../backend/src/bridge/jsonl";
 import {
   type DownloadEvent,
@@ -100,6 +100,18 @@ export const downloadStates = {
       after(
         downloading(),
         { type: "failed", error: new EngineError("agent_lost", "The Agent kept stopping") },
+        { type: "cleaned" },
+      ),
+    ),
+  /** The start failed, and the engine asks whether Blizzard can be reached (#577). */
+  checkingConnection: () => shown(after(preparing(), { type: "unanswered" })),
+  /** The handoff of a start that failed without a connection (#577). */
+  startUnreachable: () =>
+    shown(
+      after(
+        preparing(),
+        { type: "unanswered" },
+        { type: "failed", error: new EngineError(START_UNREACHABLE_CODE, "No answer") },
         { type: "cleaned" },
       ),
     ),

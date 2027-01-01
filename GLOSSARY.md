@@ -671,7 +671,8 @@ The player giving up a client download. WoWDeck stops Blizzard's Agent, then
 removes the partial client from the WoW folder, as the handoff does, and keeps
 Battle.net and its shortcut, so a new download can start right away. A
 client download can be cancelled while the Agent downloads, while it is
-paused and while it resumes. During a resume, WoWDeck stops the Agent's start
+paused, while it resumes and while WoWDeck checks the connection of a failed
+start. During a resume, WoWDeck stops the Agent's start
 at once instead of waiting for it. It removes the partial client only once
 nothing runs in the Battle.net's prefix, and keeps the files otherwise. With
 the WoW folder's SD card out, WoWDeck removes the partial client once the card
@@ -716,7 +717,10 @@ helper's start or the install form, ends in the same handoff, with nothing
 to remove. WoWDeck stops the Agent, removes the partial client from the
 WoW folder and keeps Battle.net and its shortcut. It then tells the player to
 open Battle.net and install World of Warcraft there, with a button that
-starts the shortcut. A client that is fully downloaded but stays unplayable
+starts the shortcut. When a start fails this way, WoWDeck first asks Blizzard's
+patch service once. If that can't be reached either, the player is told to
+check the connection instead, and Try again starts the same install run
+through the same Battle.net. A client that is fully downloaded but stays unplayable
 keeps its files, and the player repairs it in Battle.net with Scan and Repair. So
 does a download whose SD card was pulled while the Agent wrote, when the Agent
 won't carry it on after the card is back, so Battle.net can reuse what was

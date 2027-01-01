@@ -44,7 +44,11 @@ export type PatchStatus = "live" | "retired";
 
 /** The patch service gave no usable answer for `product`. */
 export class PatchServiceUnreachable extends Error {
-  constructor(readonly product: string, why: string) {
+  constructor(
+    readonly product: string,
+    /** Why, for the log: never a URL. */
+    readonly why: string,
+  ) {
     super(`Blizzard's patch service gave no answer for ${product}: ${why}`);
     this.name = "PatchServiceUnreachable";
   }

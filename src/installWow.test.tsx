@@ -1662,6 +1662,50 @@ describe("Start's failures", () => {
     expect(modal()).toBeNull();
   });
 
+  const UNREACHABLE = { code: "patch_unreachable", message: "x" };
+  const NO_CONNECTION = "Blizzard's servers didn't answer. Check your connection and try again.";
+
+  test("a start that failed without a connection names it, and Try again runs the same install through the Battle.net the first one set up (#577)", async () => {
+    const { wizard, fake, log } = wizardOn(running());
+    await toStart(wizard);
+    await press("Start");
+
+    await engineRun(fake).end("handoff", "form", UNREACHABLE);
+
+    expect(description(startRow("Couldn't start the download")!)).toBe(NO_CONNECTION);
+    expect(modal()!.textContent).not.toContain("Open Battle.net");
+    // Its shortcut stays, so it gets its art now: the next run uses it as an existing one.
+    expect(shortcutLog(log)).toEqual([
+      "shortcut.create World of Warcraft Classic",
+      `shortcut.artwork ${APP_ID} world-of-warcraft-classic/alliance`,
+    ]);
+
+    await press("Try again");
+
+    expect(shortcutLog(log)).toHaveLength(2);
+    expect(fake.paramsOf("install.run")[1]).toEqual(existingRun(APP_ID));
+    expect(runSteps()[0]).toBe("Start Blizzard's downloader: Working…");
+    await engineRun(fake).end("started");
+    expect(modal()).toBeNull();
+    expect(navigated).toEqual([`/library/app/${APP_ID}`]);
+  });
+
+  test("a Try again that starts nothing stays on the page with the reason, never offering a second Battle.net", async () => {
+    const { wizard, fake } = wizardOn(running());
+    await toStart(wizard);
+    await press("Start");
+    await engineRun(fake).end("handoff", "form", UNREACHABLE);
+
+    await press("Try again");
+    await engineRun(fake).end("unstarted", "agent", { code: "forget_held", message: "x" });
+
+    expect(description(startRow("Couldn't try again")!)).toBe(
+      "Battle.net is still removing an earlier download. Try again in a moment.",
+    );
+    await press("Try again");
+    expect(fake.paramsOf("install.run")).toHaveLength(3);
+  });
+
   test("when Steam can't start Battle.net, the page says so and the wizard stays", async () => {
     const { wizard, fake } = wizardOn(running());
     await toStart(wizard);

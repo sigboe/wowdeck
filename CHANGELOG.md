@@ -17,6 +17,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - WoWDeck no longer adds a WoW version to your installations before its download finishes.
 - A WoW download shows its progress again after WoWDeck reloads or updates.
 - Cancelling a WoW download right after pausing or resuming it now works.
+- Install WoW now says so when your connection is the problem, and offers Try again.
 
 ## [1.7.1] - 2026-12-31
 

@@ -11,6 +11,7 @@
  *   starting    --accepted-->  preparing
  *   preparing   --progress-->  preparing | downloading | checking
  *   downloading --progress-->  preparing | downloading | checking
+ *   starting | preparing --unanswered--> checkingConnection
  *   preparing | downloading --paused{by}--> paused (pausedBy: by)
  *   paused (gameplay) --paused{player}--> paused (player)
  *   resuming    --paused{agent, error}--> paused (agent, error kept)
@@ -23,8 +24,8 @@
  *   checking    --checked--->  registering (playable) | repairing (not)
  *   repairing   --checked--->  registering (playable) | repairing (not)
  *   registering --registered-> finished
- *   starting … repairing, resuming --failed--> stopping
- *   preparing | downloading | paused | resuming --cancelled--> stopping (no error)
+ *   starting … repairing, resuming, checkingConnection --failed--> stopping
+ *   preparing | checkingConnection | downloading | paused | resuming --cancelled--> stopping (no error)
  *   stopping    --cleaned--->  handoff      (stopping with an error)
  *   stopping    --cleaned--->  cancelled    (stopping with no error)
  *
@@ -57,6 +58,8 @@
  * engine's is half done that a stop would leave unclear:
  * - preparing, downloading, resuming: the Agent downloads (or is being
  *   started again to); the cleanup stops it, then removes the files.
+ * - checkingConnection: the start failed already; the cleanup it would
+ *   come to runs at once, without waiting for the patch service.
  * - paused: the Agent is already stopped; the cleanup only removes them.
  * - starting: refused. The install call is in flight and the download's
  *   start returns once the Agent took it (or once a refusal is handed off), so
@@ -69,6 +72,14 @@
  * - registering: refused (#389): the client is playable; nothing may
  *   remove it.
  * - stopping: refused; it is already ending.
+ *
+ * A start that failed with an unexpected answer of the Agent's (#577):
+ * without a network the Agent answers the install form with status 500, or
+ * the install with state 1200 (kaptan, 2026-12-31), and neither says why. So
+ * "checkingConnection" asks Blizzard's patch service first, and the failure
+ * names the connection when that can't be reached (ClientDownloadRunner's
+ * #failStart). It is the one failure the player can cancel meanwhile. After
+ * an engine restart the check runs again.
  *
  * Pause and resume, by the player (install.pause, install.resume).
  * DEVICE (spike #366, kaptan): no pause call of the Agent's was recorded:
@@ -204,6 +215,8 @@ export interface AgentProgress {
 
 export type DownloadEvent =
   | { type: "accepted" }
+  /** The start failed with an unexpected answer of the Agent's: the engine asks whether Blizzard can be reached. */
+  | { type: "unanswered" }
   | { type: "progress"; progress: AgentProgress }
   /** The player or gameplay paused it: the Agent is being stopped (or, from paused, already is). */
   | { type: "paused"; by: "player" | "gameplay" }
@@ -231,8 +244,8 @@ const DONE = 1004;
 /** The Agent's stage while it downloads the client's files. */
 const DOWNLOADING = 500;
 
-/** The Agent works on the download: a failure from these stops it. */
-const ACTIVE: readonly InstallDownloadPhase[] = ["starting", "preparing", "downloading", "resuming", "checking", "repairing"];
+/** The Agent works on the download, or its start's failure is being looked into: a failure from these stops it. */
+const ACTIVE: readonly InstallDownloadPhase[] = ["starting", "preparing", "checkingConnection", "downloading", "resuming", "checking", "repairing"];
 const RUNNING: readonly InstallDownloadPhase[] = [...ACTIVE, "paused", "registering", "stopping"];
 /** The Agent reports the download's progress. */
 const PROGRESSING: readonly InstallDownloadPhase[] = ["preparing", "downloading", "resuming"];
@@ -240,8 +253,8 @@ const PROGRESSING: readonly InstallDownloadPhase[] = ["preparing", "downloading"
 /** The Agent works on the download: a failure with the WoW folder missing waits for the folder in these. */
 const AGENT_AT_WORK: readonly InstallDownloadPhase[] = ["preparing", "downloading", "resuming", "checking", "repairing"];
 
-/** The player may cancel: the Agent downloads, is stopped for a pause, or is started again. */
-const CANCELLABLE: readonly InstallDownloadPhase[] = ["preparing", "downloading", "paused", "resuming"];
+/** The player may cancel: the Agent downloads, is stopped for a pause, or is started again, or the start failed and the connection is checked. */
+const CANCELLABLE: readonly InstallDownloadPhase[] = ["preparing", "checkingConnection", "downloading", "paused", "resuming"];
 
 /**
  * How the Agent is lost under a download: the helper ended or stops
@@ -408,6 +421,7 @@ function folderMissing(download: DownloadState, card: string | null): EngineErro
 const DOING: Partial<Record<InstallDownloadPhase, string>> = {
   starting: "It's starting",
   preparing: "It isn't paused",
+  checkingConnection: "It's checking the connection",
   downloading: "It isn't paused",
   paused: "It's paused already",
   resuming: "It's resuming",
@@ -494,7 +508,8 @@ export function savedDownload(
  * that error, so it ends in the handoff. A WoW folder that is missing
  * (`wowFolderMissing`: an SD card out, or not mounted yet) turns one the
  * Agent worked on to "paused" for the folder, so no Agent starts until it
- * is back. A pause stays whoever's it was. A cancel that was stopping
+ * is back. A pause stays whoever's it was, and a check of the connection
+ * is made again. A cancel that was stopping
  * stays a cancel, and a registration stays one: its client is downloaded
  * and playable, so nothing may remove it.
  */
@@ -516,7 +531,8 @@ export function restoreDownload(saved: SavedDownload, gone: EngineError | null, 
   };
   if (saved.phase === "registering" || saved.phase === "stopping") return download;
   if (gone) return { ...download, phase: "stopping", pausedBy: null, error: { code: gone.code, message: gone.message } };
-  if (saved.phase === "paused") return download;
+  // A check of the connection runs again: the install never began, so there is nothing for an Agent to carry on.
+  if (saved.phase === "paused" || saved.phase === "checkingConnection") return download;
   if (wowFolderMissing) {
     const { code, message } = wowFolderUnavailable();
     return { ...download, phase: "paused", pausedBy: "wow_folder", error: { code, message } };
@@ -579,6 +595,9 @@ export function nextDownload(current: DownloadState, event: DownloadEvent): Down
   }
   if (event.type === "cleaned" && phase === "stopping") return { ...download, phase: download.error ? "handoff" : "cancelled" };
   if (event.type === "accepted" && phase === "starting") return { ...download, phase: "preparing" };
+  if (event.type === "unanswered" && (phase === "starting" || phase === "preparing")) {
+    return { ...download, phase: "checkingConnection", bytesPerSecond: 0, secondsLeft: null };
+  }
   if (event.type === "progress" && phase === "resuming" && !resumedDownloading(event.progress)) {
     return { ...download, bytesPerSecond: 0, secondsLeft: null, playable: event.progress.playable };
   }

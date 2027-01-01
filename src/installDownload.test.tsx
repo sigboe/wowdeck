@@ -342,6 +342,64 @@ describe("each phase of the client download in the widget", () => {
     expect(text()).toContain("Couldn't open Battle.net. Start it from your library.");
   });
 
+  const NO_CONNECTION =
+    "Couldn't start the downloadBlizzard's servers didn't answer. Check your connection and try again.";
+
+  test("while the engine checks the connection of a failed start, it says so and offers Cancel", async () => {
+    const widget = widgetOn(downloadStates.checkingConnection());
+    await widget.render();
+
+    expect(text()).toContain("Checking the connection");
+    expect(buttons()).toEqual(["Cancel", "Find WoW installations", "Add WoW folder"]);
+  });
+
+  test("a start that failed without a connection names it, and Try again runs the same install again (#577)", async () => {
+    const widget = widgetOn(downloadStates.startUnreachable());
+    await widget.render();
+
+    expect(text()).toContain(NO_CONNECTION);
+    expect(buttons()).toEqual([
+      "Install WoW",
+      "Try again",
+      "Find WoW installations",
+      "Add WoW folder",
+    ]);
+
+    await press("Try again");
+    // The row keeps its place, with Steam's spinner; A on it waits.
+    expect(spinning("Trying again…")).toBe(true);
+    await press("Trying again…");
+    expect(widget.fake.paramsOf("install.run")).toEqual([
+      {
+        versionUid: "wow_classic_era",
+        folder: "/home/deck/Games/World of Warcraft",
+        lang: "enUS",
+        region: "us",
+        battleNet: APP_ID,
+      },
+    ]);
+    expect(widget.opened).toEqual([]);
+
+    await widget.emit(downloadStates.starting());
+    expect(text()).not.toContain("Couldn't start the download");
+    expect(text()).toContain("Starting");
+  });
+
+  test("a Try again that starts nothing says why under it, and can be pressed again", async () => {
+    const widget = widgetOn(downloadStates.startUnreachable(), {
+      "install.run": new Error("Request install.run timed out"),
+    });
+    await widget.render();
+
+    await press("Try again");
+
+    expect(buttons()).toContain("Try again");
+    expect(container.querySelector("[role=alert]")?.textContent).toBeTruthy();
+    expect(text()).not.toContain("install.run");
+    await press("Try again");
+    expect(widget.fake.paramsOf("install.run")).toHaveLength(2);
+  });
+
   test("the handoff stays until a new download starts", async () => {
     const widget = widgetOn(downloadStates.handoff());
     await widget.render();

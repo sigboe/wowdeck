@@ -16,15 +16,16 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { refusalText, type InstallRunView } from "../installRun";
 import { FaCheck } from "react-icons/fa";
-import type {
-  ArtworkSlot,
-  ExistingBattleNet,
-  ShortcutBranding,
-  WowFolderChoice,
+import {
+  START_UNREACHABLE_CODE,
+  type ArtworkSlot,
+  type ExistingBattleNet,
+  type ShortcutBranding,
+  type WowFolderChoice,
 } from "../../backend/src/api/contracts";
 import { brandingChoices } from "../../backend/src/wow/install/Brandings";
 import { localeName } from "../blizzardLocale";
-import { handoffText } from "../installDownloadView";
+import { handoffText, type HandoffText } from "../installDownloadView";
 import { registerFocusElement, rememberFocus, requestFocus } from "../focusMemory";
 import {
   brandingKey,
@@ -797,17 +798,18 @@ function SetupFailedPage({ reason }: { reason: string }) {
 /**
  * The handoff (ADR 0022): the download couldn't start, so the player
  * installs WoW in Battle.net's own window. Open Battle.net (the footer)
- * starts its shortcut through Steam and closes the wizard.
+ * starts its shortcut through Steam and closes the wizard. Without a
+ * connection (#577) the footer's Try again runs the same install instead;
+ * `reason` is why the last one started nothing.
  */
-function HandoffPage({ refused }: { refused: boolean }) {
-  // The same handoff as the QAM, the game page and the tile (installDownloadView).
-  const handoff = handoffText(refused);
+function HandoffPage({ handoff, reason }: { handoff: HandoffText; reason: string | null }) {
   return (
     <DialogControlsSection>
       <InfoRow label={handoff.title} description={handoff.text} />
       {handoff.refused && (
         <InfoRow label="Couldn't open Battle.net" description={handoff.refused} />
       )}
+      {reason && <InfoRow label="Couldn't try again" description={reason} />}
     </DialogControlsSection>
   );
 }
@@ -970,12 +972,15 @@ export function InstallWowModal({
     body = <SetupFailedPage reason={run.reason} />;
     primary = { label: "Try again", onClick: () => void wizard.run.retry() };
   } else if (run.phase === "handoff") {
-    const appId = run.appId;
-    body = <HandoffPage refused={openRefused} />;
+    const { appId, again } = run;
+    // The same handoff as the QAM, the game page and the tile (installDownloadView).
+    const handoff = handoffText(again && { code: START_UNREACHABLE_CODE }, openRefused);
+    body = <HandoffPage handoff={handoff} reason={run.reason} />;
     primary = {
-      label: handoffText(false).button,
+      label: handoff.button,
       onClick: () => {
-        if (wizard.openBattleNet(appId)) closeModal();
+        if (again) void wizard.tryAgain(again);
+        else if (wizard.openBattleNet(appId)) closeModal();
         else setOpenRefused(true);
       },
     };

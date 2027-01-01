@@ -1423,7 +1423,8 @@ export type InstallRunStep = InstallStep | "agent" | "form" | "download";
  * nothing; "unstarted" when the Agent still held a client it was asked to
  * forget after the run started it twice (InstallRunState `error`,
  * "forget_held", #447): the run started no download, and the player's next
- * Start asks again; "handoff" when a step after Battle.net's setup failed: the
+ * Start asks again; or when the player cancelled the download while the
+ * engine checked the connection ("cancelled", #577); "handoff" when a step after Battle.net's setup failed: the
  * client download is in the ADR 0022 handoff, through the run's Battle.net;
  * "setupFailed" when a new Battle.net's setup failed (InstallRunState
  * `error`): its prefix is gone, and the shortcut is the frontend's to
@@ -1448,8 +1449,9 @@ export type InstallRunEnd = "started" | "refused" | "unstarted" | "handoff" | "s
  * machine) only. `onCard`: the Battle.net is a card's own (ADR 0025), so the
  * wizard warns about lending the card. `step` is where it is, or where it
  * ended; `ended` is null while it runs. `error`: why the setup failed, set
- * when it ended "setupFailed", or why it started nothing, when it ended
- * "unstarted". `setupProgress`: Battle.net's own install
+ * when it ended "setupFailed", why it started nothing, when it ended
+ * "unstarted", or the download's own `error` when it ended "handoff".
+ * `setupProgress`: Battle.net's own install
  * progress while the step is "setup" (SetupProgress), null on any other
  * step and until the Agent reports one.
  */
@@ -1628,7 +1630,10 @@ export type ClientSize = {
  * Where WoWDeck's one client download is (GLOSSARY: Client download):
  * "starting" while the Agent takes the install call; "preparing" while the
  * Agent reads the client's file lists (about 190 MB for Classic Era, before
- * the download's size is known); "downloading"; "checking" once the Agent
+ * the download's size is known); "checkingConnection" when the start failed
+ * with an unexpected answer of the Agent's, while the engine asks Blizzard's
+ * patch service whether it can be reached (#577, up to about 47 s when
+ * nothing answers); "downloading"; "checking" once the Agent
  * reports the client downloaded, while the engine reads whether it is
  * playable (`GET /game/<uid>`); "repairing" when it wasn't, while Blizzard's
  * update repairs it (`POST /update`, spike #366: a flipped `playable` fixed
@@ -1649,7 +1654,10 @@ export type ClientSize = {
  * "wow_folder_lost"), then ends in "handoff" (ADR 0022): the
  * player opens Battle.net and installs World of Warcraft there. Battle.net
  * and its shortcut stay; `appId` is that shortcut, so a surface offers a
- * button that starts it. Never retried, with one exception: when the Agent
+ * button that starts it. With `error` START_UNREACHABLE_CODE it was the
+ * connection: the surface names it and offers Try again instead, a new
+ * install.run of the same client and folder through that shortcut.
+ * Never retried by the engine, with one exception: when the Agent
  * helper or the Agent is lost while "preparing", "downloading" or
  * "resuming" (killed, or ended with Steam or a suspend), or the Agent lost
  * the download's operation, the engine starts it again and asks it to
@@ -1663,8 +1671,8 @@ export type ClientSize = {
  * downloads; install.resume moves it to "resuming" while the engine starts
  * the Agent again and the Agent picks the download up where it stopped,
  * then on to "downloading" (or "checking" when it was done).
- * The player can cancel it while "preparing", "downloading", "paused" or
- * "resuming" (install.cancel): "stopping" with no `error` while the engine
+ * The player can cancel it while "preparing", "checkingConnection",
+ * "downloading", "paused" or "resuming" (install.cancel): "stopping" with no `error` while the engine
  * stops the Agent (already stopped when paused) and removes the partial
  * client, then "cancelled". Battle.net and its shortcut stay, and a new
  * download can start.
@@ -1684,6 +1692,7 @@ export type ClientSize = {
 export type InstallDownloadPhase =
   | "starting"
   | "preparing"
+  | "checkingConnection"
   | "downloading"
   | "paused"
   | "resuming"
@@ -1708,7 +1717,7 @@ export type InstallDownloadPhase =
  * (Classic Era: at 13 %, spike #366), but the client is ready only once
  * `phase` is "finished", which is always playable. `error` is set in "stopping" and "handoff":
  * one of AGENT_HANDOFF_CODES, why the download ended in the ADR 0022
- * handoff; in "paused" with `pausedBy` "agent": why the engine couldn't
+ * handoff, or START_UNREACHABLE_CODE; in "paused" with `pausedBy` "agent": why the engine couldn't
  * start the Agent again; and in "paused" with `pausedBy` "wow_folder":
  * "wow_folder_unavailable", the folder it waits for. In "handoff", `appId` is the Battle.net shortcut to start.
  * `installationId` is set in "finished" only: the installation the client
@@ -1762,7 +1771,8 @@ export interface DownloadActionState {
  * - resume: while "paused", unless the WoW folder is missing
  *   ("wow_folder_unavailable", naming the card to insert when it is on a
  *   card). Refused otherwise ("not_paused"; "no_download").
- * - cancel: while "preparing", "downloading", "paused" or "resuming".
+ * - cancel: while "preparing", "checkingConnection", "downloading",
+ *   "paused" or "resuming".
  *   Refused otherwise ("not_cancellable"; "no_download").
  * The engine checks whether the WoW folder is there whenever a drive is
  * mounted or unmounted, and at each resume, so a card pulled or put back
@@ -1834,6 +1844,14 @@ export const AGENT_HANDOFF_CODES = [
   "wow_folder_lost",
 ] as const;
 export type AgentHandoffCode = (typeof AGENT_HANDOFF_CODES)[number];
+
+/**
+ * The handoff's `error` when a start failed with "agent_unexpected" and
+ * Blizzard's patch service couldn't be reached right after (#577): the
+ * connection is what failed, so trying again is what helps, not Battle.net's
+ * window.
+ */
+export const START_UNREACHABLE_CODE = "patch_unreachable";
 
 export interface MethodMap {
   // ── Install WoW (GLOSSARY) ──────────────────────────────────────────────
@@ -2135,7 +2153,8 @@ export interface MethodMap {
 
   /**
    * Install WoW: cancel WoWDeck's client download while it is
-   * "preparing", "downloading", "paused" or "resuming". The engine stops
+   * "preparing", "checkingConnection", "downloading", "paused" or
+   * "resuming". The engine stops
    * the Agent first (a paused download's Agent is already stopped; in a
    * card's prefix the stop waits for the Agent's last writes, as
    * install.pause's does, #452), then
@@ -2270,7 +2289,12 @@ export interface MethodMap {
    * (the Battle.net is gone by Start), "not_a_folder" (the WoW folder is a
    * symlink or a file: a cleanup could never remove a partial client from
    * it safely) or "wow_folder_unavailable" (it couldn't be created: outside
-   * the home folder its parent, a drive, isn't there). The download's own
+   * the home folder its parent, a drive, isn't there). A step that fails
+   * with "agent_unexpected" has the engine ask Blizzard's patch service for
+   * the client once, in the download's phase "checkingConnection"; when that
+   * can't be reached, the error is START_UNREACHABLE_CODE (#577). So does a
+   * download that fails so before its install begins, after the run ended
+   * "started". The download's own
    * failure removes the partial client; an earlier one removes nothing.
    *
    * The run is saved until it ends: an engine restarted mid-run (a plugin
