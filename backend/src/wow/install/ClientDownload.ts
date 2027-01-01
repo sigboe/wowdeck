@@ -165,6 +165,7 @@ import type {
   InstallDownloadPhase,
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
+import { type Filesystem, isFilesystem } from "../cards/Filesystem";
 import { installableWowClient } from "../clients";
 import { SHARED_ROOT_ENTRIES } from "./PartialClient";
 import { type AgentAnswer, isFolder, isRecord, isShortcutAppId, unexpected as unexpectedAnswer } from "./Shapes";
@@ -342,6 +343,8 @@ export interface SavedDownload {
   pausedBy: DownloadPauser | null;
   /** The WoW folder went away while the Agent wrote, and the Agent hasn't carried on since (ClientDownloadRunner's DownloadTarget); a record saved before this field has none, read as false. */
   folderLost: boolean;
+  /** The filesystem the WoW folder was on at the start (ClientDownloadRunner's DownloadTarget); a record saved before this field has none. */
+  filesystem?: Filesystem;
 }
 
 const PAUSERS: readonly DownloadPauser[] = ["player", "gameplay", "agent", "wow_folder"];
@@ -450,6 +453,7 @@ export function savedDownload(
   existed: boolean,
   sharedExisted: readonly string[],
   folderLost = false,
+  filesystem?: Filesystem,
 ): SavedDownload | null {
   if (!RUNNING.includes(download.phase)) return null;
   const { appId, versionUid, folder, phase, percent, bytes, playable, error, pausedBy } = download;
@@ -466,6 +470,7 @@ export function savedDownload(
     error: error && { ...error },
     pausedBy,
     folderLost,
+    ...(filesystem === undefined ? {} : { filesystem }),
   };
 }
 
@@ -509,7 +514,7 @@ export function restoreDownload(saved: SavedDownload, gone: EngineError | null, 
 /** A stored record as saved, or null when anything in it is off: it names no installable client, or isn't one. */
 export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (!isRecord(stored)) return null;
-  const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy, folderLost } = stored;
+  const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy, folderLost, filesystem } = stored;
   if (!isShortcutAppId(appId)) return null;
   if (!installableWowClient(versionUid)) return null;
   if (!isFolder(folder)) return null;
@@ -523,6 +528,7 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
   }
   if (pausedBy !== undefined && pausedBy !== null && !PAUSERS.includes(pausedBy as DownloadPauser)) return null;
   if (folderLost !== undefined && typeof folderLost !== "boolean") return null;
+  if (filesystem !== undefined && !isFilesystem(filesystem)) return null;
   return {
     appId: appId as number,
     versionUid: versionUid as string,
@@ -536,6 +542,7 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
     error: error === null ? null : { code: error.code as string, message: error.message as string },
     pausedBy: phase !== "paused" ? null : ((pausedBy as DownloadPauser | null | undefined) ?? "player"),
     folderLost: folderLost ?? false,
+    ...(filesystem === undefined ? {} : { filesystem }),
   };
 }
 

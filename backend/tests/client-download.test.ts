@@ -511,6 +511,15 @@ describe("the saved download: what an engine restart reads back (#393)", () => {
     expect(restoreDownload(saved, new EngineError("battle_net_gone", "gone"), true)).toMatchObject({ phase: "stopping", error: { code: "battle_net_gone" } });
   });
 
+  test("the record keeps the filesystem the download went to; one 1.7.1 or older saved has none and still loads, a damaged one doesn't", () => {
+    const saved = savedDownload(downloading, false, [], false, "1A2B-3C4D")!;
+    expect(saved.filesystem).toBe("1A2B-3C4D");
+    expect(readSavedDownload(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+    const { filesystem: _, ...older } = saved;
+    expect(readSavedDownload(older)).toEqual(older);
+    for (const filesystem of [null, 7, "", "/dev/sda1"]) expect(readSavedDownload({ ...saved, filesystem })).toBeNull();
+  });
+
   test("an ended phase restores nothing", () => {
     for (const phase of ["finished", "handoff", "cancelled"] as const) {
       expect(restoreDownload({ ...savedDownload(downloading, false, [])!, phase }, null)).toBeNull();

@@ -52,6 +52,7 @@
 
 import { lstat, readdir, rmdir, unlink } from "../fs/disk";
 import { join } from "node:path";
+import { type Filesystem, isFilesystem } from "../cards/Filesystem";
 import { type FolderMove, movedPath } from "../cards/FolderMove";
 import { installableWowClient } from "../clients";
 import { errorCode, log } from "./InstallCommon";
@@ -73,6 +74,8 @@ export interface LeftClient {
   agent: "left" | "asked" | "forgot";
   /** The cleanup couldn't reach the WoW folder (its card out): the partial client is still in it, for removeFiles. Absent once it isn't. */
   filesLeft?: true;
+  /** The filesystem the download went to (DownloadTarget `filesystem`). */
+  filesystem?: Filesystem;
 }
 
 /** Where the records are kept across engine restarts (StateStore `installWowLeftClients`). */
@@ -83,7 +86,7 @@ export interface LeftClientStore {
 
 /**
  * What to do with files a cleanup couldn't reach (removeFiles): "out" while
- * the WoW folder isn't there, which leaves them for the next call; "wait"
+ * the WoW folder isn't there, or is another drive's, which leaves them for the next call; "wait"
  * for the next call; "remove"; or keep them for good, and why:
  * - "agent_running": something runs in the client's prefix, as the cleanup
  *   keeps them (the player may carry the client on in Battle.net);
@@ -121,14 +124,15 @@ export function readLeftClients(stored: unknown): LeftClient[] {
   if (!Array.isArray(stored)) return [];
   return stored.flatMap((entry): LeftClient[] => {
     if (!isRecord(entry)) return [];
-    const { appId, versionUid, wowFolder, clientFolder, sharedExisted, agent, filesLeft } = entry;
+    const { appId, versionUid, wowFolder, clientFolder, sharedExisted, agent, filesLeft, filesystem } = entry;
     const client = installableWowClient(versionUid);
     if (!isShortcutAppId(appId) || !client || client.folder !== clientFolder || !isFolder(wowFolder)) return [];
     if (!Array.isArray(sharedExisted) || !sharedExisted.every((name) => SHARED_ROOT_ENTRIES.includes(name))) return [];
     if (!STATES.includes(agent as LeftClient["agent"])) return [];
     if (filesLeft !== undefined && filesLeft !== true) return [];
+    if (filesystem !== undefined && !isFilesystem(filesystem)) return [];
     const read: LeftClient = { appId, versionUid: client.versionUid, wowFolder, clientFolder: client.folder, sharedExisted: [...sharedExisted], agent: agent as LeftClient["agent"] };
-    return [filesLeft ? { ...read, filesLeft } : read];
+    return [{ ...read, ...(filesLeft ? { filesLeft } : {}), ...(filesystem === undefined ? {} : { filesystem }) }];
   });
 }
 
@@ -186,7 +190,12 @@ export class LeftClients {
   #memory: LeftClient[] = [];
 
   constructor(
-    private deps: { wait: (ms: number) => Promise<void>; store?: LeftClientStore },
+    private deps: {
+      wait: (ms: number) => Promise<void>;
+      store?: LeftClientStore;
+      /** Whether the drive the client's download went to is the one at its WoW folder now (Cards.onFilesystem). Absent: always. */
+      onItsDrive?: (client: LeftClient) => Promise<boolean>;
+    },
   ) {}
 
   #load(): LeftClient[] {
@@ -334,7 +343,9 @@ export class LeftClients {
    * download's own), within FORGET_POLLS. Answers the clients the Agent
    * still holds: it took the uninstall but hasn't done it, or kept
    * refusing it as busy. Never throws: a client not forgotten stays
-   * recorded for the next start. One whose answer was unexpected, or an
+   * recorded for the next start, and so does one not asked for because
+   * another drive, or none, is at its WoW folder: the Agent would remove the
+   * client folder there. One whose answer was unexpected, or an
    * Agent call that failed, isn't counted as held: nothing says the Agent
    * holds it.
    */
@@ -350,6 +361,11 @@ export class LeftClients {
       for (let poll = 0; poll < FORGET_POLLS && pending.size > 0; poll++) {
         if (poll > 0) await this.deps.wait(FORGET_POLL_MS);
         for (const [uid, entry] of pending) {
+          if (entry.step === "ask" && !(await this.#onItsDrive(entry.client))) {
+            log({ forget: "skipped", reason: "drive_not_confirmed", client: uid });
+            pending.delete(uid);
+            continue;
+          }
           const answer =
             entry.step === "ask"
               ? readAsk(await call("POST", "/uninstall", JSON.stringify({ uid, run_compaction: true })), uid)
@@ -376,12 +392,17 @@ export class LeftClients {
     return [...pending.keys()];
   }
 
+  #onItsDrive(client: LeftClient): Promise<boolean> {
+    return this.deps.onItsDrive?.(client) ?? Promise.resolve(true);
+  }
+
   /** The Agent no longer holds `client`: take away what its uninstall left in the client folder, and the folder once empty. */
   async #forgot(client: LeftClient): Promise<void> {
     this.#update(client, { agent: "forgot" });
     const folder = join(client.wowFolder, client.clientFolder);
     try {
-      const names = await entries(folder);
+      // Another drive mounted meanwhile: what is there is that drive's.
+      const names = (await this.#onItsDrive(client)) ? await entries(folder) : null;
       if (names !== null && onlyLeftovers(names)) {
         for (const name of names) {
           // A leftover name that is a folder isn't the Agent's leftover file.

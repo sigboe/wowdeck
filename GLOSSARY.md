@@ -678,6 +678,10 @@ client as not installed: the player may have finished it on another machine
 meanwhile. The files stay for good when Battle.net lists the client as
 installed, which it already does from 1 to 2 % of a download on, when WoWDeck
 can't tell, or when something runs in the Battle.net's prefix at that moment.
+On a drive without WoWDeck's marker, a cancel deletes only on the filesystem the
+download went to, which WoWDeck knows by its UUID. Another drive at the same
+path counts as the right one being out. When WoWDeck can't read the UUID, it
+deletes nothing.
 The Agent still knows the client after that, so the next time WoWDeck starts the
 Agent in that Battle.net, it has the Agent forget the client before the
 install form. When the Agent holds on to the client, it blocks every new
@@ -764,7 +768,8 @@ WoWDeck knows a card by its card id, not by its label or mount path: another
 card at the same path isn't that card, and counts as out. Two such cards with
 the same client are two installations with the same path. A card with no marker
 has no id: WoWDeck tells it from every card with one, but not from another card
-with none.
+with none. Only the cleanup after a cancel or a handoff does, before it deletes
+anything.
 While the card is out, the shortcut stays in the library and WoWDeck's Play on
 its page reads "Insert card" with the card's name; pressing it starts nothing.
 _Avoid_: removable drive, external drive, SD (in UI text)

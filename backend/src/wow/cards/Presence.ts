@@ -6,7 +6,8 @@
  *
  * **Which card.** A card is known by the card id in its marker, never by
  * its mount path: another card mounted in its place isn't it. A folder on a
- * drive without a marker has only its path.
+ * drive without a marker has only its path, except for a cleanup: what it
+ * deletes is told by the drive's filesystem (`filesystem`, #532).
  *
  * **In time.** A card pulled without unmounting can leave a dead mount
  * whose reads block. So each read gets a time limit from its own start, and
@@ -31,7 +32,8 @@ import { lstat, readlink } from "../fs/disk";
 import { isDirectory, listDirectory } from "../fs/safe-fs";
 import { systemClock, type Clock } from "../utils/clock";
 import { findCardMarker, type ReadCardMarker } from "./CardMarker";
-import { CARD_DEVICES, mountIdAt } from "./CardName";
+import { CARD_DEVICES, type CardDevices, mountIdAt } from "./CardName";
+import { type Filesystem, filesystemAt, UNKNOWN } from "./Filesystem";
 
 /** Where removable drives mount (SteamOS: /run/media/<user>/<label>, older builds /run/media/mmcblk0p1). */
 export const REMOVABLE_MEDIA_ROOT = "/run/media";
@@ -52,6 +54,8 @@ export interface PresenceOptions {
   clock?: Clock;
   /** The id of the mount `path` is on, new for each mount; the kernel's (mountIdAt) unless tests say otherwise. */
   mountId?: (path: string) => Promise<string | null>;
+  /** Where the mount table and udev's UUID links are read; the system's own unless tests say otherwise. */
+  devices?: Pick<CardDevices, "mountinfo" | "byUuid">;
 }
 
 /** A card in now with WoWDeck's marker, by its mount path, with its WoW folder. */
@@ -114,6 +118,12 @@ export class Presence {
     });
   }
 
+  /** The filesystem `path` is on (Filesystem); "unknown" when its drive doesn't answer. */
+  async filesystem(path: string): Promise<Filesystem> {
+    const places = { homeDir: this.options.homeDir, media: this.#media, devices: this.options.devices ?? CARD_DEVICES };
+    return (await this.#ask(path, `filesystem ${path}`, () => filesystemAt(path, places))) ?? UNKNOWN;
+  }
+
   /** Each card in now that answers, by mount path. Read all at once, so dead mounts cost one time limit together. */
   async cards(): Promise<CardIn[]> {
     const found = await Promise.all((await this.#mounts()).map((mount) => this.cardOn(mount)));
@@ -174,7 +184,7 @@ export class Presence {
   }
 
   #mountId(drive: string): Promise<string | null> {
-    return this.options.mountId?.(drive) ?? mountIdAt(drive, CARD_DEVICES.mountinfo);
+    return this.options.mountId?.(drive) ?? mountIdAt(drive, (this.options.devices ?? CARD_DEVICES).mountinfo);
   }
 
   #late(): void {

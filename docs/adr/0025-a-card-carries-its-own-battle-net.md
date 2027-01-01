@@ -104,7 +104,19 @@ Steam shortcut counts as a link only for its own card's installations.
 Entries from 1.7.0 and before learn their card at the first scan
 or mount with their card in (`docs/installation-detection.md`, "Identity").
 
-Two cards that both have no marker can't be told apart. When Install WoW sets
+Two cards that both have no marker can't be told apart. Deleting is stricter
+(#532). A client download remembers the filesystem it went to, and a cleanup
+deletes only there. It also holds for the uninstall that WoWDeck asks the Agent
+for, since the Agent removes the client folder at the path it knows. The
+filesystem is known by its UUID, which the mount table and udev's links in
+`/dev/disk/by-uuid` give without root. The filesystem of the home folder or of
+`/` counts as internal storage and needs no UUID, so a container without those
+links still cleans up. Every other mounted drive counts as removable, also a
+second internal one, because nothing tells for sure that it can't be swapped.
+When its UUID can't be read, or 1.7.1 or older saved the download, nothing is
+deleted there. The cost is a partial client that the player has to delete.
+
+When Install WoW sets
 up a card that had no marker, the installations already on it take its new card
 id. When another machine sets up such a card, this machine sees a new card, and
 its old installations stay as Not inserted.

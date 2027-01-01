@@ -153,7 +153,7 @@ export interface EngineConfig {
   /** Ledger watcher timers and process observation, overridable in fixture tests. */
   ledgerWatch?: LedgerWatchOptions;
   /** How a folder is checked and how long a drive gets to answer (Presence); overridable in fixture tests. */
-  availability?: Pick<PresenceOptions, "isDirectory" | "timeoutMs" | "clock">;
+  availability?: Pick<PresenceOptions, "isDirectory" | "timeoutMs" | "clock" | "devices">;
   /**
    * The removable media folder (/run/media when unset), its directory watch
    * and timers, overridable in fixture tests. Find WoW looks for cards in
