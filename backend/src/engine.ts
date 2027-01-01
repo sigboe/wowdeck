@@ -284,6 +284,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       server.emit("linkedGames.changed", linkedGames.get());
     },
     presence,
+    () => installWow.unfinishedClients(),
   );
   const service: AddonService = new AddonService(
     store,
@@ -537,6 +538,14 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       const installation = await installationService.register(homeDir, download);
       server.emit("installations.changed", { installations: await installationService.listed() });
       return installation && installation.id;
+    },
+    installations: {
+      lists: (client) => installationService.lists(client),
+      forget: async (client) => {
+        if (await installationService.forget(client)) {
+          server.emit("installations.changed", { installations: await installationService.listed() });
+        }
+      },
     },
     shortcuts: shortcutReadBack,
     steamShortcuts: () => steam.steamShortcuts(),

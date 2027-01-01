@@ -2728,7 +2728,9 @@ export interface MethodMap {
    * Find WoW installations: detect, bringing back every removed
    * installation found (GLOSSARY: Removed installation). One whose folder
    * isn't found stays removed. `restored` counts those brought back. The
-   * engine's startup scan leaves removed installations out.
+   * engine's startup scan leaves removed installations out. Both leave out
+   * a client Install WoW hasn't finished downloading, or still has to remove
+   * after a cancel; the finished download adds it.
    */
   "installations.detect": {
     params: Record<string, never>;
@@ -2742,6 +2744,11 @@ export interface MethodMap {
     params: { installationId: string };
     result: { installation: Installation | null };
   };
+  /**
+   * Add the installations a folder holds. A client Install WoW hasn't
+   * finished downloading, or still has to remove after a cancel, is refused
+   * with the reason as the message; beside another new one it is left out.
+   */
   "installations.add": {
     params: {
       /** WoW root, flavor dir, or prefix root (same rules as custom scan paths). */
@@ -2758,7 +2765,9 @@ export interface MethodMap {
    * found there (the folder itself or flavors below a game root). Fills in
    * Add installation's display name and game version as soon as a folder is
    * picked. Offers a removed installation's saved name; a custom layout
-   * with WoW markers also offers its saved game type. Empty when nothing is recognised.
+   * with WoW markers also offers its saved game type. Names a client
+   * installations.add would leave out only when that is the folder's only
+   * new one, so the add says why. Empty when nothing is recognised.
    */
   "installations.inspect": {
     params: { path: string };

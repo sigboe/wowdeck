@@ -29,7 +29,7 @@ import type { CardBattleNetOn, MountedCard } from "../cards/Cards";
 import { installableWowClient, installableWowClients } from "../clients";
 import { installedProducts } from "../launch/BattleNetInstalls";
 import { AgentHelper } from "./AgentHelper";
-import { type ClientDownloadDeps, ClientDownloadRunner, type OutsideFact, type RunningAgent } from "./ClientDownloadRunner";
+import { type ClientDownloadDeps, ClientDownloadRunner, type OutsideFact, type RunningAgent, type UnfinishedClient } from "./ClientDownloadRunner";
 import type { InstallCards } from "./InstallCards";
 import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import { type InstallForm, readInstallForm } from "./InstallForm";
@@ -470,6 +470,11 @@ export class InstallWow {
   async restore(): Promise<void> {
     await this.#downloads.restore();
     this.#run.restore();
+  }
+
+  /** The clients scans leave out (ClientDownloadRunner.unfinishedClients). */
+  unfinishedClients(): Promise<UnfinishedClient[]> {
+    return this.#downloads.unfinishedClients();
   }
 
   /**

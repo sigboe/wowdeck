@@ -11,7 +11,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { InstallDownload, InstallRunState, RpcEvent } from "../src/api/contracts";
+import type { InstallDownload, Installation, InstallRunState, RpcEvent } from "../src/api/contracts";
 import { assembleEngine, configFromEnv } from "../src/engine";
 import { FILESYSTEM } from "../src/wow/install/WowFolders";
 import { mediaWatch } from "./helpers/card";
@@ -193,6 +193,9 @@ async function fixture(setup: Setup = {}) {
       writeFileSync(stateFile, JSON.stringify(saved));
       await start();
     },
+    /** Find WoW installations, and the folders of what is in the list then. */
+    find: async () => ((await call("installations.detect")).installations as Installation[]).map((i) => i.path),
+    client: client(),
     downloadState: async () => (await call("install.downloadState")).download as InstallDownload | null,
     partialClient: () => existsSync(client()),
     /** Everything the other drive came with is still on it, whether it is in or out. */
@@ -289,6 +292,84 @@ describe("another drive without a marker at the path of the one a download went 
     await f.cancel();
 
     expect(f.othersKept()).toBe(true);
+  });
+});
+
+describe("Find WoW installations, with a client on the drive that isn't finished", () => {
+  /** A download that waits for its drive, which is out. */
+  const waiting = async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.restart((state) => Object.assign(state.installWowDownload as object, { pausedBy: "gameplay" }));
+    await f.eject();
+    await f.call("install.gameplay", { gameRunning: false, downloadsAllowed: true });
+    await waitUntil(async () => (await f.downloadState())?.pausedBy === "wow_folder");
+    return f;
+  };
+
+  test("a download waiting for its drive: not added, with the drive out, at the next engine start, or once the drive is in", async () => {
+    const f = await waiting();
+    expect(await f.find()).toEqual([]);
+    // A game holds downloads, so the download stays unfinished once the drive is back.
+    await f.call("install.gameplay", { gameRunning: true, downloadsAllowed: false });
+    await f.insert("own");
+    expect(f.partialClient()).toBe(true);
+    expect(await f.find()).toEqual([]);
+    await f.restart();
+    expect((await f.call("installations.list")).installations).toEqual([]);
+  });
+
+  test("another drive at its path: that drive's own client is added", async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.insert("other");
+
+    expect(await f.find()).toEqual([f.client]);
+  });
+
+  test("a cancelled client whose files still wait: not added, and refused by hand with a reason", async () => {
+    const f = await fixture();
+    await f.paused();
+    // Cancelled before; its files wait for a download of Retail into the same WoW folder to end.
+    await f.restart((state) => {
+      const { appId, folder, filesystem } = state.installWowDownload as Record<string, unknown>;
+      Object.assign(state.installWowDownload as object, { versionUid: "wow" });
+      state.installWowLeftClients = [
+        { appId, versionUid: "wow_classic_era", wowFolder: folder, clientFolder: CLIENT, sharedExisted: [], agent: "left", filesLeft: true, filesystem },
+      ];
+    });
+    expect(f.partialClient()).toBe(true);
+
+    expect(await f.find()).toEqual([]);
+    await expect(f.call("installations.add", { path: f.client })).rejects.toThrow(
+      "This WoW client's download didn't finish, and WoWDeck still has to remove its files",
+    );
+  });
+
+  test("a cancelled client WoWDeck may never remove, its drive not being told apart: not added, but the player may by hand", async () => {
+    const f = await fixture({ noUuids: true });
+    await f.paused();
+    await f.cancel();
+    expect(f.partialClient()).toBe(true);
+
+    expect(await f.find()).toEqual([]);
+    await f.restart();
+    expect((await f.call("installations.list")).installations).toEqual([]);
+    expect((await f.call("installations.add", { path: f.client })).installations).toMatchObject([{ path: f.client }]);
+    expect(await f.find()).toEqual([f.client]);
+  });
+
+  test("a cancel with another drive in leaves that drive's client in the list", async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.insert("other");
+    await f.find();
+    // As 1.7.1 saved it: the list may hold the download's client or another drive's, and nothing tells which.
+    await f.restart((state) => void delete (state.installWowDownload as Record<string, unknown>).listed);
+
+    await f.cancel();
+
+    expect((await f.call("installations.list")).installations).toMatchObject([{ path: f.client }]);
   });
 });
 

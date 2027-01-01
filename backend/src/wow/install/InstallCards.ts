@@ -10,7 +10,7 @@ import type { CardAdopt } from "./CardAdopt";
 import type { WowFolders } from "./WowFolders";
 
 export interface InstallCards
-  extends Pick<Cards, "of" | "out" | "inserted" | "folderThere" | "filesystemOf" | "onFilesystem" | "mark" | "brand" | "battleNetOn" | "ready" | "adoptableAt"> {
+  extends Pick<Cards, "of" | "out" | "inserted" | "folderThere" | "filesystemOf" | "onFilesystem" | "anotherDriveAt" | "mark" | "brand" | "battleNetOn" | "ready" | "adoptableAt"> {
   /** The card WoW folder `folder` is on, any folder on a card formatted for Linux (WowFolders.card); null for any other folder. */
   cardAt(folder: string): Promise<MountedCard | null>;
   /** Adopt the card whose WoW folder is `folder` into shortcut `appId` (CardAdopt.adopt with findWow), as an install run's setup. */
@@ -30,6 +30,7 @@ export function installCards(
     folderThere: (appId, folder) => cards.folderThere(appId, folder),
     filesystemOf: (appId, folder) => cards.filesystemOf(appId, folder),
     onFilesystem: (appId, folder, filesystem) => cards.onFilesystem(appId, folder, filesystem),
+    anotherDriveAt: (appId, folder, filesystem) => cards.anotherDriveAt(appId, folder, filesystem),
     mark: (appId, card, wowFolder, branding) => cards.mark(appId, card, wowFolder, branding),
     brand: (appId, branding) => cards.brand(appId, branding),
     battleNetOn: (card) => cards.battleNetOn(card),

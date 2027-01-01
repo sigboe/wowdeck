@@ -119,6 +119,21 @@ takes it off the list. One it doesn't find stays on the list, whether its
 drive is unmounted or its folder is gone. A manual add takes the
 installations it adds off the list. Nothing else prunes the list.
 
+Install WoW's own client isn't added while its files aren't a whole client
+(`ClientDownloadRunner.unfinishedClients`, #546). Its folder holds the game's
+program from early in the download, so the validity tiers can't tell. Battle.net's
+`installed` flag can't either, because it turns on at 1 to 2 %. Scans leave out
+the folder of a running, paused or waiting download, and that of a cancelled
+client whose files still wait to be removed. The registration then adds the
+finished client. Folders are compared with their links followed, and only on the
+card or drive the download went to. An installation already on the list stays
+there. A manual add of such a folder is refused with the reason. When the folder
+also holds another client that isn't on the list, only that one is added. One
+case is allowed by hand. When WoWDeck can't tell a cancelled client's drive
+apart, it may never remove the files, so the player can still add the folder.
+A client handed off to Battle.net with its files kept is Battle.net's to finish,
+and scans add it as they add any other client.
+
 Two scans can run at once, for example when a client download finishes during
 Find WoW installations. A scan looks at the disk again when one that started
 later has already saved its result. An installation the player removes while a

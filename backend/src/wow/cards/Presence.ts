@@ -33,7 +33,7 @@ import { isDirectory, listDirectory } from "../fs/safe-fs";
 import { systemClock, type Clock } from "../utils/clock";
 import { findCardMarker, type ReadCardMarker } from "./CardMarker";
 import { CARD_DEVICES, type CardDevices, mountIdAt } from "./CardName";
-import { type Filesystem, filesystemAt, UNKNOWN } from "./Filesystem";
+import { type Filesystem, filesystemAt, realPathOf, UNKNOWN } from "./Filesystem";
 
 /** Where removable drives mount (SteamOS: /run/media/<user>/<label>, older builds /run/media/mmcblk0p1). */
 export const REMOVABLE_MEDIA_ROOT = "/run/media";
@@ -122,6 +122,11 @@ export class Presence {
   async filesystem(path: string): Promise<Filesystem> {
     const places = { homeDir: this.options.homeDir, media: this.#media, devices: this.options.devices ?? CARD_DEVICES };
     return (await this.#ask(path, `filesystem ${path}`, () => filesystemAt(path, places))) ?? UNKNOWN;
+  }
+
+  /** `path` with its links followed as far as it is there, to compare with another; `path` itself when its drive doesn't answer. */
+  async realPath(path: string): Promise<string> {
+    return (await this.#ask(path, `real path ${path}`, () => realPathOf(path))) ?? path;
   }
 
   /** Each card in now that answers, by mount path. Read all at once, so dead mounts cost one time limit together. */

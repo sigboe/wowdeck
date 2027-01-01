@@ -213,6 +213,11 @@ export class LeftClients {
     this.#save(change ? [...rest, { ...client, ...change }] : rest);
   }
 
+  /** The cancelled clients whose files still wait to be removed (`filesLeft`). */
+  waiting(): LeftClient[] {
+    return this.#load().filter((client) => client.filesLeft);
+  }
+
   /**
    * A cleanup removed `client` from its WoW folder, or, with `filesLeft`,
    * couldn't reach the folder to: the Agent still holds it. Replaces an

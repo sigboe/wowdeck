@@ -345,6 +345,8 @@ export interface SavedDownload {
   folderLost: boolean;
   /** The filesystem the WoW folder was on at the start (ClientDownloadRunner's DownloadTarget); a record saved before this field has none. */
   filesystem?: Filesystem;
+  /** The client was in the installation list before the download (ClientDownloadRunner's DownloadTarget). */
+  listed?: true;
 }
 
 const PAUSERS: readonly DownloadPauser[] = ["player", "gameplay", "agent", "wow_folder"];
@@ -454,6 +456,7 @@ export function savedDownload(
   sharedExisted: readonly string[],
   folderLost = false,
   filesystem?: Filesystem,
+  listed?: true,
 ): SavedDownload | null {
   if (!RUNNING.includes(download.phase)) return null;
   const { appId, versionUid, folder, phase, percent, bytes, playable, error, pausedBy } = download;
@@ -471,6 +474,7 @@ export function savedDownload(
     pausedBy,
     folderLost,
     ...(filesystem === undefined ? {} : { filesystem }),
+    ...(listed ? { listed } : {}),
   };
 }
 
@@ -514,7 +518,7 @@ export function restoreDownload(saved: SavedDownload, gone: EngineError | null, 
 /** A stored record as saved, or null when anything in it is off: it names no installable client, or isn't one. */
 export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (!isRecord(stored)) return null;
-  const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy, folderLost, filesystem } = stored;
+  const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy, folderLost, filesystem, listed } = stored;
   if (!isShortcutAppId(appId)) return null;
   if (!installableWowClient(versionUid)) return null;
   if (!isFolder(folder)) return null;
@@ -529,6 +533,7 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (pausedBy !== undefined && pausedBy !== null && !PAUSERS.includes(pausedBy as DownloadPauser)) return null;
   if (folderLost !== undefined && typeof folderLost !== "boolean") return null;
   if (filesystem !== undefined && !isFilesystem(filesystem)) return null;
+  if (listed !== undefined && listed !== true) return null;
   return {
     appId: appId as number,
     versionUid: versionUid as string,
@@ -543,6 +548,7 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
     pausedBy: phase !== "paused" ? null : ((pausedBy as DownloadPauser | null | undefined) ?? "player"),
     folderLost: folderLost ?? false,
     ...(filesystem === undefined ? {} : { filesystem }),
+    ...(listed ? { listed } : {}),
   };
 }
 

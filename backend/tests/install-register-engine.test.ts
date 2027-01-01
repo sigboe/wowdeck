@@ -8,15 +8,16 @@
  * network, no wall clock (AGENTS.md rule 7).
  */
 
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { EngineEvent, InstallDownload, Installation, InstallRunState, LinkedGames } from "../src/api/contracts";
 import { configFromEnv, startEngine, type Engine } from "../src/engine";
 import type { LaunchWorld } from "../src/wow/launch/LaunchService";
 import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
 import { writeShortcuts } from "./helpers/steamShortcuts";
+import { WowClientType } from "../src/wow/types";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
 const APPID = 3434826859;
@@ -72,6 +73,8 @@ async function fixture(options: FakeAgentOptions & { inGames?: boolean } = { wri
     events.push(message as EngineEvent);
     for (const listener of listeners) listener();
   };
+  /** While set, the engine's waits hold: the download stays in the phase it reached. */
+  let held: ReturnType<typeof Promise.withResolvers<void>> | null = null;
   const start = async () =>
     startEngine({
       ...configFromEnv({ HOME: home, WOWDECK_DATA_DIR: data }, "9.9.9"),
@@ -81,11 +84,16 @@ async function fixture(options: FakeAgentOptions & { inGames?: boolean } = { wri
       launchWorld: idleWorld,
       removableMedia: { root: join(root, "media") },
       prefixRunner: agent.runner,
-      installWait: (ms) => agent.advance(ms),
+      installWait: async (ms) => {
+        while (held) await held.promise;
+        return agent.advance(ms);
+      },
     });
+  const stateFile = join(data, "state.json");
   const f = {
     engine: (await start()) as Engine,
     agent,
+    home,
     data,
     folder,
     clientFolder: join(folder, "_classic_era_"),
@@ -118,11 +126,60 @@ async function fixture(options: FakeAgentOptions & { inGames?: boolean } = { wri
     },
     list: async () => (await f.engine.call("installations.list", {})).installations,
     linked: async () => (await f.engine.call("linkedGames.get", {})) as LinkedGames,
-    restart: async () => {
+    restart: async (change: (state: StateFile) => void = () => {}) => {
+      const state = f.state();
+      change(state);
+      writeFileSync(stateFile, JSON.stringify(state));
       f.engine = await start();
+    },
+    state: () => JSON.parse(readFileSync(stateFile, "utf8")) as StateFile,
+    hold: () => void (held ??= Promise.withResolvers<void>()),
+    release: () => {
+      held?.resolve();
+      held = null;
+    },
+    find: async () => (await f.engine.call("installations.detect", {})).installations,
+    /** A download that stays in "downloading" until release. */
+    downloading: async () => {
+      await f.install();
+      await f.until((d) => d.phase === "downloading");
+      f.hold();
+    },
+    paused: async () => {
+      await f.install();
+      await f.until((d) => d.phase === "downloading");
+      expect((await f.engine.call("install.pause", {})).error).toBeNull();
+    },
+    cancel: async () => {
+      expect(await f.engine.call("install.cancel", {})).toMatchObject({ result: { download: { phase: "cancelled" } }, error: null });
     },
   };
   return f;
+}
+
+interface StateFile {
+  installations: Record<string, unknown>[];
+  removedInstallations?: Record<string, unknown>[];
+  installWowDownload?: Record<string, unknown>;
+  settings?: Record<string, unknown>;
+}
+
+/** A client the player has, not from the download. */
+function writeClient(folder: string, executable: string): void {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, executable), "MZ");
+}
+
+/** The download's client in the list, as 1.7.0's scan put it there, and the download as 1.7.0 saved it. */
+function listedBy170(clientFolder: string) {
+  return (state: StateFile) => {
+    state.installations.push({
+      id: "0123456789ab", clientType: WowClientType.ClassicEra, location: clientFolder, label: "_classic_era_", displayName: "Classic Era",
+      selected: false, defaultAddonChannelType: 0, source: "detected", autoUpdateEnabled: true, hidden: false, steamGames: [],
+    });
+    delete state.installWowDownload?.listed;
+    delete state.installWowDownload?.filesystem;
+  };
 }
 
 const ended = (download: InstallDownload) => download.phase === "finished" || download.phase === "handoff";
@@ -161,21 +218,156 @@ test("a finished, playable download registers the installation, linked to the Ba
   expect((f.events[linkedAt]!.params as LinkedGames).games).toEqual([{ appId: APPID, name: NAME, source: "found" }]);
 });
 
-test("an installation Find WoW already registered during the download is linked, never registered twice", async () => {
-  const f = await fixture({ writesClient: true, inGames: true });
-  await f.install();
-  await f.until((d) => d.phase === "downloading");
-  // Spike #366 step 9: Find WoW mid-download finds the client folder, linked to nothing here.
-  const found = (await f.engine.call("installations.detect", {})).installations;
-  expect(found).toHaveLength(1);
-  expect(found[0]).toMatchObject({ path: f.clientFolder, steamGames: [] });
+describe("a client whose download isn't finished", () => {
+  test("a scan while it runs leaves it out, and the finished download adds it once", async () => {
+    const f = await fixture({ writesClient: true, inGames: true });
+    await f.downloading();
 
+    expect(await f.find()).toEqual([]);
+
+    f.release();
+    const last = await f.until(ended);
+    const installations = await f.list();
+    expect(installations).toMatchObject([{ id: last.installationId, path: f.clientFolder, steamGames: [{ appId: APPID, name: NAME }] }]);
+  });
+
+  test("a scan while it is paused, and the one at engine start, leave it out", async () => {
+    const f = await fixture({ writesClient: true, inGames: true });
+    await f.paused();
+
+    expect(await f.find()).toEqual([]);
+    await f.restart();
+
+    expect(await f.list()).toEqual([]);
+    expect(f.state().installWowDownload).toMatchObject({ phase: "paused" });
+  });
+
+  test("a scan that finds it through a link leaves it out", async () => {
+    const f = await fixture();
+    await f.paused();
+    const linked = join(f.home, "linked");
+    symlinkSync(dirname(f.folder), linked);
+    writeClient(join(f.folder, "_retail_"), "Wow.exe");
+    await f.restart((state) => void (state.settings = { ...state.settings, customWowPaths: [linked] }));
+
+    expect(await f.find()).toMatchObject([{ path: join(linked, "World of Warcraft/_retail_") }]);
+  });
+
+  test("another client in the same WoW folder is added", async () => {
+    const f = await fixture({ writesClient: true, inGames: true });
+    writeClient(join(f.folder, "_retail_"), "Wow.exe");
+    await f.paused();
+
+    expect(await f.find()).toMatchObject([{ gameType: "retail" }]);
+  });
+
+  test("an installation in the list before the download stays, also after a cancel removed its files", async () => {
+    const f = await fixture({ writesClient: true, inGames: true });
+    writeClient(f.clientFolder, "WowClassic.exe");
+    const [known] = await f.find();
+    // Uninstalled since, outside WoWDeck: the entry waits in the list.
+    rmSync(f.clientFolder, { recursive: true });
+
+    await f.paused();
+    expect(await f.find()).toMatchObject([{ id: known!.id, availability: "available" }]);
+    await f.restart();
+    await f.cancel();
+
+    expect(existsSync(f.clientFolder)).toBe(false);
+    expect(await f.list()).toMatchObject([{ id: known!.id, availability: "unavailable" }]);
+  });
+
+  test("the player's own client that was there before the download stays in the list after a cancel", async () => {
+    const f = await fixture({ writesClient: true, inGames: true });
+    writeClient(f.clientFolder, "WowClassic.exe");
+    const [own] = await f.find();
+    await f.paused();
+
+    await f.cancel();
+
+    expect(await f.find()).toMatchObject([{ id: own!.id, availability: "available" }]);
+  });
+});
+
+describe("after a cancel", () => {
+  test("the client isn't in the list, nor added by a scan", async () => {
+    const f = await fixture({ writesClient: true, inGames: true });
+    await f.downloading();
+    await f.find();
+    f.release();
+
+    await f.cancel();
+
+    expect(await f.list()).toEqual([]);
+    expect(await f.find()).toEqual([]);
+  });
+
+  test("an entry 1.7.0's scan added during the download is gone, and isn't a removed installation", async () => {
+    const f = await fixture({ writesClient: true, inGames: true });
+    await f.paused();
+    await f.restart(listedBy170(f.clientFolder));
+    expect(await f.list()).toMatchObject([{ id: "0123456789ab", selected: true }]);
+
+    await f.cancel();
+
+    expect(await f.list()).toEqual([]);
+    expect(f.state().removedInstallations ?? []).toEqual([]);
+    expect(f.events.filter((e) => e.event === "installations.changed").at(-1)!.params).toEqual({ installations: [] });
+    // The client the player installs there later is added as any other.
+    writeClient(f.clientFolder, "WowClassic.exe");
+    expect(await f.find()).toMatchObject([{ path: f.clientFolder }]);
+  });
+});
+
+describe("adding a folder by hand", () => {
+  const unfinished = "WoWDeck is still downloading this WoW client. It's added when the download finishes";
+
+  test("the client a download isn't finished with is refused with a reason, by its own folder, the WoW folder and a link", async () => {
+    const f = await fixture();
+    await f.paused();
+    const link = join(f.home, "classic");
+    symlinkSync(f.clientFolder, link);
+
+    await expect(f.engine.call("installations.add", { path: f.clientFolder })).rejects.toThrow(unfinished);
+    await expect(f.engine.call("installations.add", { path: f.folder })).rejects.toThrow(unfinished);
+    await expect(f.engine.call("installations.add", { path: link, clientType: "classic_era" })).rejects.toThrow(unfinished);
+    expect(await f.list()).toEqual([]);
+  });
+
+  test("a WoW folder that holds another client too adds that one alone, then is refused", async () => {
+    const f = await fixture();
+    writeClient(join(f.folder, "_retail_"), "Wow.exe");
+    await f.paused();
+
+    expect((await f.engine.call("installations.inspect", { path: f.folder })).found).toMatchObject([{ gameType: "retail" }]);
+    const { installations } = await f.engine.call("installations.add", { path: f.folder, displayName: "Main" });
+    expect(installations).toMatchObject([{ gameType: "retail", displayName: "Main" }]);
+    expect(await f.list()).toHaveLength(1);
+
+    await expect(f.engine.call("installations.add", { path: f.folder })).rejects.toThrow(unfinished);
+  });
+
+  test("once the download is cancelled, the client the player has there is added", async () => {
+    const f = await fixture();
+    await f.paused();
+    await f.cancel();
+    writeClient(f.clientFolder, "WowClassic.exe");
+
+    expect((await f.engine.call("installations.add", { path: f.clientFolder })).installations).toHaveLength(1);
+  });
+});
+
+test("an installation 1.7.0's scan added during the download is linked when it finishes, never registered twice", async () => {
+  const f = await fixture({ writesClient: true, inGames: true });
+  await f.paused();
+  await f.restart(listedBy170(f.clientFolder));
+  expect((await f.list()).map((i) => i.id)).toEqual(["0123456789ab"]);
+
+  await f.engine.call("install.resume", {});
   const last = await f.until(ended);
 
-  const installations = await f.list();
-  expect(installations).toHaveLength(1);
-  expect(installations[0]).toMatchObject({ id: found[0]!.id, steamGames: [{ appId: APPID, name: NAME }] });
-  expect(last.installationId).toBe(found[0]!.id);
+  expect(await f.list()).toMatchObject([{ id: "0123456789ab", steamGames: [{ appId: APPID, name: NAME }] }]);
+  expect(last.installationId).toBe("0123456789ab");
 });
 
 test("the link outlasts later scans and a restart: detection keeps the download's WoW folder for its shortcut", async () => {
@@ -196,16 +388,17 @@ test("the link outlasts later scans and a restart: detection keeps the download'
 
 test("a removed installation in the folder the player just downloaded into comes back", async () => {
   const f = await fixture({ writesClient: true, inGames: true });
-  await f.install();
-  await f.until((d) => d.phase === "downloading");
-  const [found] = (await f.engine.call("installations.detect", {})).installations;
-  await f.engine.call("installations.remove", { installationId: found!.id });
-  expect(await f.list()).toEqual([]);
+  await f.paused();
+  await f.restart(listedBy170(f.clientFolder));
+  await f.engine.call("installations.remove", { installationId: "0123456789ab" });
+  // Find WoW installations brings a removed one back, but not while its client isn't finished.
+  expect(await f.find()).toEqual([]);
 
+  await f.engine.call("install.resume", {});
   const last = await f.until(ended);
 
-  expect(last.installationId).toBe(found!.id);
-  expect((await f.list()).map((i) => i.id)).toEqual([found!.id]);
+  expect(last.installationId).toBe("0123456789ab");
+  expect((await f.list()).map((i) => i.id)).toEqual(["0123456789ab"]);
 });
 
 test("a client detection doesn't recognise is still finished and playable, with no installation", async () => {

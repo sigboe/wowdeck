@@ -606,6 +606,9 @@ of its own or its own rules.
 The download also survives an engine restart or a reboot: the engine saves it
 in the plugin's data at every step and picks it up at its next start. A
 running download gets an Agent recovery, and a paused one stays paused.
+The client joins the installation list only at the registration. Until then
+every scan leaves it out, and WoWDeck refuses to add its folder by hand. An
+installation that was in the list before the download stays there.
 _Avoid_: install job, download task
 
 **Playable check**:
@@ -682,6 +685,9 @@ On a drive without WoWDeck's marker, a cancel deletes only on the filesystem the
 download went to, which WoWDeck knows by its UUID. Another drive at the same
 path counts as the right one being out. When WoWDeck can't read the UUID, it
 deletes nothing.
+A cancelled client whose files still wait for that removal stays out of the
+installation list. If WoWDeck added it to the list during the download, as 1.7.1 and older
+did, the cancel takes it off.
 The Agent still knows the client after that, so the next time WoWDeck starts the
 Agent in that Battle.net, it has the Agent forget the client before the
 install form. When the Agent holds on to the client, it blocks every new

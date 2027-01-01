@@ -26,7 +26,7 @@
  * A UUID is personal data, as a path is: never logged.
  */
 
-import { basename, dirname } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { realpath, stat } from "../fs/disk";
 import { type CardDevices, linkTo, mountAt } from "./CardName";
 
@@ -48,6 +48,11 @@ export function isFilesystem(value: unknown): value is Filesystem {
  */
 export function sameFilesystem(then: Filesystem | undefined, now: Filesystem): boolean {
   return now !== UNKNOWN && now === (then ?? INTERNAL);
+}
+
+/** Whether a folder on filesystem `now` is surely not where a download that remembered `then` went: both are known, and differ. */
+export function otherFilesystem(then: Filesystem | undefined, now: Filesystem): boolean {
+  return then !== undefined && then !== UNKNOWN && now !== UNKNOWN && then !== now;
 }
 
 export interface FilesystemPlaces {
@@ -81,9 +86,19 @@ export async function filesystemAt(path: string, { homeDir, media, devices }: Fi
 
 /** `path` with its links followed, or the nearest folder above it that is there. */
 async function nearestReal(path: string): Promise<string> {
+  return (await nearest(path)).real;
+}
+
+/** `path` with its links followed as far as it is there: two paths to one folder read the same. */
+export async function realPathOf(path: string): Promise<string> {
+  const { at, real } = await nearest(path);
+  return join(real, relative(at, path));
+}
+
+async function nearest(path: string): Promise<{ at: string; real: string }> {
   for (let at = path; ; at = dirname(at)) {
     try {
-      return await realpath(at);
+      return { at, real: await realpath(at) };
     } catch (err) {
       const { code } = err as NodeJS.ErrnoException;
       if ((code !== "ENOENT" && code !== "ENOTDIR") || at === dirname(at)) throw err;

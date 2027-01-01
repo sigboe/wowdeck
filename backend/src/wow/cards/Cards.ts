@@ -59,7 +59,7 @@ import { installedProducts } from "../launch/BattleNetInstalls";
 import { CardBattleNet } from "./CardBattleNet";
 import type { CardBattleNetFacts } from "./CardChoice";
 import { findCardMarker, newCardId, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
-import { type Filesystem, sameFilesystem } from "./Filesystem";
+import { type Filesystem, otherFilesystem, sameFilesystem } from "./Filesystem";
 import type { FolderMove } from "./FolderMove";
 import type { Presence } from "./Presence";
 
@@ -186,6 +186,20 @@ export class Cards {
    */
   async onFilesystem(appId: number, folder: string, filesystem: Filesystem | undefined): Promise<boolean> {
     return this.deps.store.installWowCard(appId) ? true : sameFilesystem(filesystem, await this.deps.presence.filesystem(folder));
+  }
+
+  /**
+   * Whether the drive at `folder` now is surely another than the one a
+   * download of `appId`'s Battle.net went to. Not the opposite of
+   * folderThere and onFilesystem, which ask before anything is deleted:
+   * a drive that doesn't answer, or can't be told apart, isn't another.
+   */
+  async anotherDriveAt(appId: number, folder: string, filesystem: Filesystem | undefined): Promise<boolean> {
+    const record = this.deps.store.installWowCard(appId);
+    const card = await this.deps.presence.cardOn(folder);
+    if (card === undefined) return false;
+    if (record) return record.cardId !== undefined && card?.marker.cardId !== record.cardId;
+    return card !== null || otherFilesystem(filesystem, await this.deps.presence.filesystem(folder));
   }
 
   /** The card shortcut `appId` belongs to while it is out, by name (launch.state's `cardOut`); null otherwise. */
