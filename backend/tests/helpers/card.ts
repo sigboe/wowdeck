@@ -21,7 +21,8 @@ import { waitUntil } from "./wait-until";
 export const CARD_ID = "5f0c1d2e-8a4b-4c6d-9e7f-0a1b2c3d4e5f";
 
 const BATTLE_NET_DIR = "pfx/drive_c/Program Files (x86)/Battle.net";
-const BATTLE_NET_CONFIG = "pfx/drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config";
+/** Battle.net's settings file, from the prefix. */
+export const BATTLE_NET_CONFIG = "pfx/drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config";
 const PRODUCT: Record<Flavor, string> = { _retail_: "wow", _classic_era_: "wow_classic_era" };
 const VERSION: Record<Flavor, string> = { _retail_: "11.0.2", _classic_era_: "1.15.7" };
 const ADDON: Record<Flavor, string> = { _retail_: "RetailOnly", _classic_era_: "EraOnly" };

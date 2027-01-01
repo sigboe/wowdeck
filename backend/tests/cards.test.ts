@@ -9,18 +9,19 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { CardGettingReady, SavedShortcut } from "../src/api/contracts";
 import { mountIdAt } from "../src/wow/cards/CardName";
 import { CardBattleNet } from "../src/wow/cards/CardBattleNet";
+import { findCardMarker } from "../src/wow/cards/CardMarker";
 import { Cards } from "../src/wow/cards/Cards";
 import { Presence, type PresenceOptions } from "../src/wow/cards/Presence";
 import type { FolderMove } from "../src/wow/cards/FolderMove";
 import type { ProtonRun, RunOutcome } from "../src/wow/install/PrefixRunner";
 import { StateStore } from "../src/wow/storage/StateStore";
-import { card, CARD_ID, type CardOptions } from "./helpers/card";
+import { BATTLE_NET_CONFIG, card, CARD_ID, type CardOptions } from "./helpers/card";
 
 const APP_ID = 3434826859;
 const OTHER_APP_ID = 3971243381;
@@ -247,6 +248,42 @@ describe("the card's Battle.net", () => {
     const f = cardsOver({ records: recorded("WoWCard"), wowAt: "Games/WoW" });
 
     expect(await f.cards.inserted(APP_ID)).toEqual({ wowFolder: join(f.card.mount, "Games/WoW") });
+  });
+
+  describe("when the marker is looked for through Battle.net.config", () => {
+    /** The card with its config replaced by what `write` makes. */
+    const withConfig = (options: Pick<CardOptions, "wowAt">, write: (config: string) => void) => {
+      const f = cardsOver(options);
+      const config = join(f.card.prefix, BATTLE_NET_CONFIG);
+      rmSync(config, { force: true });
+      mkdirSync(dirname(config), { recursive: true });
+      write(config);
+      return f.card;
+    };
+    // Reading a process's memory at 0 fails with EIO, as a failing card does.
+    const failing = (config: string) => symlinkSync("/proc/self/mem", config);
+
+    test("a drive that fails gives no answer, never \"no marker\"", async () => {
+      const c = withConfig({ wowAt: "Games/WoW" }, failing);
+
+      await expect(findCardMarker(c.mount)).rejects.toMatchObject({ code: "EIO" });
+    });
+
+    test("a marker at the top of the card is found without it", async () => {
+      const c = withConfig({}, failing);
+
+      expect(await findCardMarker(c.mount)).toMatchObject({ wowFolder: c.wowFolder, marker: { cardId: CARD_ID } });
+    });
+
+    test.each([
+      ["a missing one", () => {}],
+      ["one that isn't JSON", (config: string) => writeFileSync(config, "{\"Client\": {")],
+      ["one that names no folder on the card", (config: string) => writeFileSync(config, "{\"Client\": {}}")],
+    ])("%s leads to no marker", async (_, write) => {
+      const c = withConfig({ wowAt: "Games/WoW" }, write);
+
+      expect(await findCardMarker(c.mount)).toBeNull();
+    });
   });
 });
 
