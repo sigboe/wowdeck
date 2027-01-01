@@ -625,6 +625,26 @@ describe("focus as the download moves on", () => {
     expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow");
   });
 
+  test("a retry that fails again puts focus back on Try again, not on Install WoW (#577)", async () => {
+    const widget = widgetOn(downloadStates.startUnreachable());
+    await widget.render();
+    rememberFocus(QAM_VIEW.setup, "installWow.tryAgain");
+
+    await widget.emit(downloadStates.checkingConnection());
+    expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow");
+    await widget.emit(downloadStates.startUnreachable());
+    expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow.tryAgain");
+  });
+
+  test("a failed start leaves focus on Install WoW when the player went there", async () => {
+    const widget = widgetOn(downloadStates.startUnreachable());
+    await widget.render();
+    rememberFocus(QAM_VIEW.setup, "installWow");
+
+    await widget.emit({ ...downloadStates.startUnreachable() });
+    expect(rememberedFocus(QAM_VIEW.setup)).toBe("installWow");
+  });
+
   test("focus on a button that stays is left where it is", async () => {
     const widget = widgetOn(DOWNLOADING);
     await widget.render();

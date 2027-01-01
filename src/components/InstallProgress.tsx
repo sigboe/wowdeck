@@ -1,5 +1,5 @@
 import { ConfirmModal, Field, PanelSectionRow, showModal, Spinner } from "@decky/ui";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FaPause, FaPlay } from "react-icons/fa";
 import { battleNetShortcut } from "../battleNetShortcut";
 import {
@@ -146,13 +146,19 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
   const controls = useDownloadControls(props);
   const view = downloadView(controls, "qam");
   // A button that goes with the state takes focus memory with it: the row
-  // left in its place takes it, so focus doesn't fall to nothing (S21).
+  // left in its place takes it, so focus doesn't fall to nothing (S21). So
+  // does the progress row, whose own key Install WoW has after a handoff.
+  const shownKind = useRef(view?.kind);
   const shownKeys = view ? view.buttons.map((b) => `.${b.slot}`) : [];
   useEffect(() => {
+    const before = shownKind.current;
+    shownKind.current = view?.kind;
     if (!focus) return;
     const remembered = rememberedFocus(focus.view);
     const prefix = `${focus.key}.`;
-    if (!remembered?.startsWith(prefix)) return;
+    const onProgressRow =
+      remembered === focus.key && before === "progress" && view?.kind === "handoff";
+    if (!remembered || !(onProgressRow || remembered.startsWith(prefix))) return;
     if (shownKeys.includes(remembered.slice(focus.key.length))) return;
     rememberFocus(
       focus.view,
