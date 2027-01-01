@@ -1652,8 +1652,12 @@ export type ClientSize = {
  * its files kept (#388): it is fully downloaded, so Battle.net's Scan and
  * Repair reuses them.
  * When the Agent answers
- * something WoWDeck doesn't expect (`error`, one of AGENT_HANDOFF_CODES),
- * the download goes "stopping" while the engine stops the Agent and
+ * something WoWDeck doesn't expect (`error`, one of AGENT_HANDOFF_CODES)
+ * and something was downloaded already, the download goes "paused" with
+ * `pausedBy` "agent" and that `error`, its files kept; START_UNREACHABLE_CODE
+ * instead when Blizzard can't be reached, whatever was downloaded.
+ * With nothing downloaded,
+ * it goes "stopping" while the engine stops the Agent and
  * removes the partial client (except after "not_playable" and
  * "wow_folder_lost"), then ends in "handoff" (ADR 0022): the
  * player opens Battle.net and installs World of Warcraft there. Battle.net
@@ -1666,8 +1670,8 @@ export type ClientSize = {
  * "resuming" (killed, or ended with Steam or a suspend), or the Agent lost
  * the download's operation, the engine starts it again and asks it to
  * carry on, as install.resume does: the download goes "resuming" with no
- * `error`, then on. A few recoveries in a row that fail end in the handoff
- * with "agent_lost"; one the Agent can't be started for on WoWDeck's side
+ * `error`, then on. A few recoveries in a row that fail end as an unexpected
+ * answer does, with "agent_lost"; one the Agent can't be started for on WoWDeck's side
  * (e.g. `agent_dat_missing`, `prefix_busy`) leaves it "paused" with
  * `pausedBy` "agent" and that `error`, until install.resume.
  * The player can pause it while "preparing" or "downloading"
@@ -1722,7 +1726,7 @@ export type InstallDownloadPhase =
  * `phase` is "finished", which is always playable. `error` is set in "stopping" and "handoff":
  * one of AGENT_HANDOFF_CODES, why the download ended in the ADR 0022
  * handoff, or START_UNREACHABLE_CODE; in "paused" with `pausedBy` "agent": why the engine couldn't
- * start the Agent again; and in "paused" with `pausedBy` "wow_folder":
+ * start the Agent again, or why the download can't go on; and in "paused" with `pausedBy` "wow_folder":
  * "wow_folder_unavailable", the folder it waits for. In "handoff", `appId` is the Battle.net shortcut to start.
  * `installationId` is set in "finished" only: the installation the client
  * became (installations.list), linked to shortcut `appId`; null when
@@ -1793,7 +1797,10 @@ export type DownloadActions = Record<DownloadAction, DownloadActionState>;
  * restart) couldn't start the Agent helper again for a reason of
  * WoWDeck's side; `error` says why (e.g. "prefix_busy": something, such as
  * Battle.net, runs in the prefix; "agent_dat_missing"; "another_drive",
- * InstallRunEnd, also when gameplay's or the folder's own resume met it). It waits for
+ * InstallRunEnd, also when gameplay's or the folder's own resume met it).
+ * Or the download can't go on with something downloaded: `error` is
+ * START_UNREACHABLE_CODE, or the code of AGENT_HANDOFF_CODES that the same
+ * failure has in the handoff. It waits for
  * install.resume; gameplay reports never resume it. "wow_folder" (#393):
  * the WoW folder is missing, usually an SD card that is out or not
  * mounted yet; `error` is "wow_folder_unavailable", with a message a
@@ -1855,7 +1862,8 @@ export type AgentHandoffCode = (typeof AGENT_HANDOFF_CODES)[number];
  * "agent_unreachable", "agent_no_answer" or "agent_gone", or the Agent went
  * on holding an earlier download's client, and Blizzard's patch service
  * couldn't be reached (#577): the connection is what failed, so trying again
- * is what helps, not Battle.net's window.
+ * is what helps, not Battle.net's window. Also the `error` of a download
+ * paused because it can't go on without a connection (DownloadPauser "agent").
  */
 export const START_UNREACHABLE_CODE = "patch_unreachable";
 
@@ -2127,8 +2135,9 @@ export interface MethodMap {
    * "proton_missing", "gamescope_missing") or "another_drive" (the Agent
    * isn't started, InstallRunEnd), which leave it paused,
    * "wow_folder_unavailable" (the folder went while it resumed: it waits
-   * for it), or one of AGENT_HANDOFF_CODES, which ends it in the ADR 0022
-   * handoff.
+   * for it), START_UNREACHABLE_CODE or one of AGENT_HANDOFF_CODES, which
+   * leave it paused by the "agent", or end it in the ADR 0022 handoff with
+   * nothing downloaded (InstallDownloadPhase).
    * It resumes a pause for gameplay too: the player then chose to
    * download during this game, so the download isn't paused for gameplay
    * again until no game runs.

@@ -18,6 +18,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - A WoW download shows its progress again after WoWDeck reloads or updates.
 - Cancelling a WoW download right after pausing or resuming it now works.
 - WoWDeck now says so when a WoW download can't start without a connection.
+- A WoW download that can't go on now pauses and keeps what it downloaded.
 - When a page of Install WoW can't load, the controller now starts on Try again.
 - Your other WoW installations keep working when an SD card stops answering.
 

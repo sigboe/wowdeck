@@ -622,7 +622,7 @@ describe("a start that fails without a connection (#577): the handoff names it, 
     expect(line.asked).toEqual([]);
   });
 
-  test("an unexpected answer once the client downloads asks nothing: a connection lost then is the Agent's", async () => {
+  test("an unexpected answer once the client downloads keeps what was downloaded, and the pause names the connection", async () => {
     const { line, options } = network("install");
     line.up = true;
     const e = engine(options);
@@ -630,8 +630,10 @@ describe("a start that fails without a connection (#577): the handoff names it, 
     await e.download((download) => download.phase === "downloading");
     line.up = false;
 
-    expect(await e.download(finished)).toMatchObject({ phase: "handoff", error: { code: "agent_unexpected" } });
-    expect(line.asked).toEqual([]);
+    expect(await e.download((download) => download.phase === "paused")).toMatchObject({ pausedBy: "agent", error: UNREACHABLE });
+    expect(line.asked).toEqual(["wow_classic_era"]);
+    // The pause shows before the Agent's stop ends, which takes the helper's mailbox away last: the next test uses the same one.
+    while (existsSync(join(PREFIX, "wowdeck-agent"))) await new Promise((resolve) => setImmediate(resolve));
   });
 
   test.each(["form", "finalize", "install"] as const)("the same run again, with the connection back (%s), starts the download from a clean folder", async (at) => {

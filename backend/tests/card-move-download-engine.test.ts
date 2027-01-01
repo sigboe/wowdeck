@@ -510,9 +510,9 @@ describe("a card mounted after the engine started, before its mount watch began 
     });
 
     expect(f.downloads().find((event) => event.phase === "paused")).toMatchObject({ pausedBy: "wow_folder" });
-    // This fake Agent never installed the client, so only the resume itself is looked at, not how it ends.
+    // This fake Agent never installed the client, so only the resume itself is looked at: it can't go on, and is paused.
     expect(await f.until((event) => event.phase === "resuming")).toMatchObject({ folder: f.wowFolder });
-    await f.until(ended);
+    await f.until((event) => event.phase === "paused" && event.pausedBy === "agent");
     expect(f.agent.runs.map((run) => run.compatData)).toContain(f.prefixOf(f.card));
     await f.stop();
   });

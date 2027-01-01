@@ -18,7 +18,7 @@ import {
 } from "../backend/src/api/contracts";
 import { installableWowClient } from "../backend/src/wow/clients";
 import type { BoxText } from "./gamePageBox";
-import { downloadReason } from "./installDownload";
+import { downloadReason, stoppedShort } from "./installDownload";
 import { formatBytes, plural } from "./text";
 
 export interface DownloadProgressView {
@@ -81,6 +81,7 @@ function pausedNote(download: InstallDownload): string {
       // Its folder is back (Resume is taken): the engine resumes it next.
       return "Waiting for the WoW folder";
     case "agent":
+      if (download.error && stoppedShort(download.error)) return downloadReason(download.error);
       return download.error
         ? `Couldn't start Blizzard's downloader. ${downloadReason(download.error)}`
         : "Couldn't start Blizzard's downloader. Resume to try again.";

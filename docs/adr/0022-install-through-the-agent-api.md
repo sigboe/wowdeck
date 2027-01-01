@@ -25,7 +25,7 @@ DroidDeck's code, and the README credits DroidDeck for working out the
 protocol.
 
 The API is undocumented. It has been stable for years, but Blizzard can
-change it. When a call fails, Install WoW stops cleanly: it keeps
+change it. When a call fails before anything is downloaded, Install WoW stops cleanly: it keeps
 Battle.net, removes the partial download, and tells the player to open
 Battle.net and install World of Warcraft there, with a button that starts
 it. We don't fall back to driving Battle.net's window.
@@ -63,7 +63,7 @@ clean unmount or a pause doesn't cause it. Install WoW then hands off with
 `wow_folder_lost` and leaves the partial client in the WoW folder, so
 Battle.net can reuse what was downloaded instead of starting over. This
 applies only until the Agent reports progress again after the folder comes
-back; a later failure removes the files as before.
+back.
 
 The Agent forgets a removed client (#436, 2026-12-08). After a cancel or a
 handoff that removed the partial client, Blizzard's Agent still knew the
@@ -158,8 +158,25 @@ that Blizzard's servers didn't answer and offers Try again, which starts a new
 install run with the same client, folder and Battle.net. If the service
 answers, the handoff is unchanged, and an Agent lost after it took the install
 call is started again as before. The check makes three tries of 6 s, so it adds
-about 20 s at most to a start that failed already. A download whose install has
-begun gets no such check, because the Agent waits out a lost connection by itself.
+about 20 s at most to a start that failed already.
+
+A download keeps what it downloaded (#577, 2027-01-01). The handoff used to
+remove the partial client whatever the Agent had answered. On kaptan, Resume
+without a connection deleted about 700 MB four times out of four. The Agent took
+`POST /update`, then answered state 1200, or never began when packets were
+dropped. An engine restart with the network cut ended the same way. Now a
+download with something on disk that can't go on is paused, and its files stay.
+WoWDeck asks the patch service the same question, so the page can name the
+connection. The download never resumes by itself, and the player presses Resume
+or Cancel.
+
+This also holds when the service answers and the Agent's answer was merely
+unexpected. The connection can come back before WoWDeck asks, so an answer
+doesn't prove that the connection wasn't the cause. An Agent that refuses for good
+costs the player a Resume that fails again, and Cancel is beside it. The handoff
+still ends a download that has nothing on disk while the service answers, one whose
+Battle.net is gone, and the two that keep their files, `not_playable` and
+`wow_folder_lost`.
 
 An Agent without a connection also keeps holding a client from an earlier
 download. On kaptan with packets dropped, WoWDeck waited for it in two Agent

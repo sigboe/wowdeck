@@ -25,6 +25,7 @@ import { type FolderMove, movedPath } from "../cards/FolderMove";
 import {
   agentDownloading,
   downloadActions,
+  downloadedSome,
   type DownloadEvent,
   type DownloadMark,
   type DownloadStart,
@@ -197,14 +198,14 @@ const REPAIR_POLLS = 150;
 
 /**
  * How many recoveries in a row (ClientDownload "lost") the engine tries
- * before it ends the download in the handoff with "agent_lost". In a row:
+ * before it gives up with "agent_lost" (#cantGoOn). In a row:
  * a progress answer read between two of them starts the count over. One
  * kill, Steam restart or suspend needs one recovery. A second covers a
  * recovery that the same event's aftermath ends (Steam still ending what
  * runs in the prefix as it restarts). A third lost with no progress read
  * between means this prefix can't keep an Agent running, so more would
  * only loop. Each try is bounded by the helper's start (about 100 s) and
- * one `POST /update`, so the handoff comes within about 5 minutes.
+ * one `POST /update`, so it gives up within about 5 minutes.
  */
 const RECOVERIES = 3;
 /** How long a recovery waits before it starts the Agent again, so a Steam restart or a wake from suspend settles first. */
@@ -245,7 +246,7 @@ export interface RunningAgent {
   forms: Map<string, { folder: string; region: BlizzardRegion | null }>;
 }
 
-/** Why a start failed when Blizzard can't be reached (#577). */
+/** Why a start failed, or a download can't go on, when Blizzard can't be reached (#577). */
 const startUnreachable = () => new EngineError(START_UNREACHABLE_CODE, "Blizzard's servers didn't answer. Check your connection and try again.");
 
 /** What #restartAgentAndFollow came to: following, superseded by a cancel, or failed in its start or its `POST /update`. */
@@ -324,7 +325,7 @@ export class ClientDownloadRunner {
   #pausing: Promise<void> | null = null;
   /** A resume or a recovery starting the Agent and asking it to carry on; a cancel waits for it, then stops what it started. */
   #restarting: Promise<unknown> | null = null;
-  /** A check of the connection after a failed start (#connectionFailure) waits for an answer: a cancel ends the wait. */
+  /** A check of the connection (#whyFailed) waits for an answer: a cancel ends the wait. */
   #stopChecking: (() => void) | null = null;
   /**
    * The drive may have been away since the Agent last wrote there: the
@@ -388,7 +389,6 @@ export class ClientDownloadRunner {
       if (!(await this.#anotherDriveAt(appId, wowFolder, filesystem))) continue;
       // A fixed mount point with nothing mounted: internal storage, with no WoW folder of anyone's.
       if ((await this.deps.cards!.filesystemOf(appId, wowFolder)) === INTERNAL && !(await isDirectory(wowFolder))) continue;
-      log({ agent: "refused", reason: ANOTHER_DRIVE_CODE, client: versionUid });
       const compatData = await this.agents.compatData(appId).catch(() => null);
       if (compatData !== null && (await agentDropped(join(compatData, "pfx"), versionUid))) {
         // An Agent started with no drive there forgot the download: nothing is left to carry on.
@@ -396,6 +396,7 @@ export class ClientDownloadRunner {
         log({ interrupted: "dropped", client: versionUid });
         continue;
       }
+      log({ agent: "refused", reason: ANOTHER_DRIVE_CODE, client: versionUid });
       throw new EngineError(
         ANOTHER_DRIVE_CODE,
         `Battle.net would carry on an unfinished ${installableClient(versionUid).shortName} download on the wrong drive. ` +
@@ -893,6 +894,11 @@ export class ClientDownloadRunner {
    */
   async #connectionFailure(error: EngineError): Promise<EngineError | null> {
     if (this.#download!.phase !== "checkingConnection") this.#apply({ type: "unanswered" });
+    return this.#whyFailed(error);
+  }
+
+  /** The connection's error when Blizzard can't be reached, else `error`; null once a pause or a cancel came, which doesn't wait for the answer. */
+  async #whyFailed(error: EngineError): Promise<EngineError | null> {
     const { versionUid } = this.#download!;
     const superseded = this.#superseded();
     const cancelled = new Promise<void>((resolve) => (this.#stopChecking = resolve));
@@ -900,6 +906,28 @@ export class ClientDownloadRunner {
     if (superseded()) return null;
     this.#stopChecking = null;
     return unreachable ? startUnreachable() : error;
+  }
+
+  /**
+   * A download whose install had begun, or that was resumed, can't go on
+   * (`error`): it is paused with its files, for the player to resume, rather
+   * than handed off, which would delete them (ClientDownload, "Kept"). Blizzard's
+   * patch service is asked once, so the pause can name the connection. Still
+   * handed off, with the service answering: one with nothing downloaded, and
+   * one whose WoW folder went away, which keeps its files too. So is a client
+   * that stayed unplayable. Answers why, or DownloadCancelled when a pause or
+   * a cancel came meanwhile, which then owns the download. Never throws.
+   */
+  async #cantGoOn(agent: RunningAgent | null, error: EngineError): Promise<EngineError> {
+    const reason = error.code === "not_playable" ? error : await this.#whyFailed(error);
+    if (!reason) return new DownloadCancelled();
+    const { download, target } = this.#current!;
+    if (reason === error && (error.code === "not_playable" || target.folderLost || !downloadedSome(download))) {
+      await this.#handOff(agent, error);
+    } else {
+      await this.#pause({ type: "paused", by: "agent", error: reason });
+    }
+    return reason;
   }
 
   /** Ask Blizzard's patch service about the client once: true when it can't be reached. `lost`: what failed, for the log. */
@@ -1013,8 +1041,8 @@ export class ClientDownloadRunner {
     return { download: this.#shown() };
   }
 
-  /** Pause the download for the player, for gameplay or for its WoW folder: stop the Agent, keep the files. Never throws. */
-  async #pause(pause: DownloadEvent & { type: "paused"; by: "player" | "gameplay" | "wow_folder" }): Promise<void> {
+  /** Pause the download, for whoever it is: stop the Agent, keep the files. Never throws. */
+  async #pause(pause: DownloadEvent & { type: "paused" }): Promise<void> {
     const { appId } = this.#download!;
     // First, so the progress read under way can't hand off when the Agent goes.
     this.#generation++;
@@ -1229,9 +1257,9 @@ export class ClientDownloadRunner {
    * the one the player started in the download's prefix), ask Blizzard's
    * update to carry the client on (`POST /update`, spike #366), then follow
    * `GET /update/<uid>` as the download was followed. A helper that can't
-   * start for a reason of WoWDeck's side leaves it paused; anything the
-   * Agent answers unexpectedly ends it in the handoff (ADR 0022). With the
-   * WoW folder missing it is refused, and stays paused.
+   * start for a reason of WoWDeck's side leaves it paused, and so does
+   * anything the Agent answers unexpectedly once something was downloaded
+   * (#cantGoOn). With the WoW folder missing it is refused, and stays paused.
    */
   async resume(): Promise<{ download: InstallDownload }> {
     // A fresh look at the WoW folder first: the rule refuses a resume while it is missing.
@@ -1282,32 +1310,28 @@ export class ClientDownloadRunner {
         throw new DownloadCancelled();
       case "start_failed": {
         const error = asEngineError(restart.error);
-        if (isHandoffCode(error)) {
-          await this.#failedResume(null, error, superseded);
-        } else {
-          // Nobody asked for the folder's own resume, and gameplay's would be tried again at every report: they say why.
-          const tells = by === "wow_folder" || (by === "gameplay" && error.code === ANOTHER_DRIVE_CODE);
-          this.#apply(tells ? { type: "paused", by: "agent", error } : { type: "paused", by });
-          log({ resume: "failed", code: error.code });
-        }
+        if (isHandoffCode(error)) throw await this.#failedResume(null, error, superseded);
+        // Nobody asked for the folder's own resume, and gameplay's would be tried again at every report: they say why.
+        const tells = by === "wow_folder" || (by === "gameplay" && error.code === ANOTHER_DRIVE_CODE);
+        this.#apply(tells ? { type: "paused", by: "agent", error } : { type: "paused", by });
+        log({ resume: "failed", code: error.code });
         throw restart.error;
       }
       case "update_failed":
-        await this.#failedResume(restart.agent, asEngineError(restart.error), superseded);
-        throw restart.error;
+        throw await this.#failedResume(restart.agent, asEngineError(restart.error), superseded);
     }
   }
 
-  /** A resume's handoff, unless the WoW folder is missing: then it waits for it and answers so. */
-  async #failedResume(agent: RunningAgent | null, error: EngineError, superseded: () => boolean): Promise<void> {
+  /** A resume the Agent failed (#cantGoOn), unless the WoW folder is missing: then the download waits for it. Answers, or throws, what the resume answers. */
+  async #failedResume(agent: RunningAgent | null, error: EngineError, superseded: () => boolean): Promise<EngineError> {
     const folder = await this.#waitIfWowFolderMissing(superseded);
-    if (folder === "superseded") throw new DownloadCancelled();
+    if (folder === "superseded") return new DownloadCancelled();
     if (folder === "waiting") {
       // The refusal the download now publishes: the card to insert.
       this.#refuseUnless("resume");
-      throw wowFolderStillMissing();
+      return wowFolderStillMissing();
     }
-    await this.#handOff(agent, error);
+    return this.#cantGoOn(agent, error);
   }
 
   /**
@@ -1351,8 +1375,8 @@ export class ClientDownloadRunner {
    * was lost while it downloads. Stop what is left of it (the files stay),
    * wait RECOVERY_WAIT_MS, start the helper again and send `POST /update`,
    * as install.resume does, then follow `/update/<uid>`. Another loss on
-   * the way tries again, up to RECOVERIES in a row, then hands off with
-   * "agent_lost". Any other Agent answer hands off; a helper that can't
+   * the way tries again, up to RECOVERIES in a row, then gives up with
+   * "agent_lost". Any other Agent answer gives up too (#cantGoOn); a helper that can't
    * start for a reason of WoWDeck's side leaves it paused. A cancel that
    * comes meanwhile (superseded) owns the cleanup. Never throws.
    */
@@ -1375,7 +1399,7 @@ export class ClientDownloadRunner {
       if (++this.#recoveries > RECOVERIES) {
         log({ recover: "gave_up", client: versionUid, code: error.code });
         if ((await this.#waitIfWowFolderMissing(superseded)) !== "there") return;
-        await this.#handOff(current, new EngineError("agent_lost", "The Agent kept stopping during the download"));
+        await this.#cantGoOn(current, new EngineError("agent_lost", "The Agent kept stopping during the download"));
         return;
       }
       log({ recover: "lost", client: versionUid, code: error.code, attempt: this.#recoveries });
@@ -1397,7 +1421,7 @@ export class ClientDownloadRunner {
       }
       if (failed || isHandoffCode(failure)) {
         if ((await this.#waitIfWowFolderMissing(superseded)) !== "there") return;
-        await this.#handOff(failed, failure);
+        await this.#cantGoOn(failed, failure);
       } else {
         this.#apply({ type: "paused", by: "agent", error: failure });
         log({ recover: "paused", client: versionUid, code: failure.code });
@@ -1442,8 +1466,8 @@ export class ClientDownloadRunner {
    * Read the Agent's progress from its operation (`/install/<uid>`, or
    * `/update/<uid>` once resumed) until it reports the download done, then
    * check the client is playable. A lost Agent while it downloads is
-   * recovered (#recover); any other failure ends it in the handoff
-   * (ADR 0022: never retried). Either waits for the WoW folder instead
+   * recovered (#recover); any other failure keeps what was downloaded or
+   * ends in the handoff (#cantGoOn, ADR 0022: never retried). Either waits for the WoW folder instead
    * when it is missing (#waitIfWowFolderMissing). A pause ends the reading: what was being
    * read when the Agent stopped is dropped, never handed off.
    * `finalizeAgain` (a new download's install only): a 5016 before the
@@ -1517,7 +1541,7 @@ export class ClientDownloadRunner {
         if (reason === error) await this.#recover(agent, versionUid, error);
         else if (reason) await this.#handOff(agent, reason);
       } else if (starting) await this.#failStart(agent, error);
-      else await this.#handOff(agent, error);
+      else await this.#cantGoOn(agent, error);
       return;
     }
     if (this.#download?.phase !== "registering") return;

@@ -3,7 +3,7 @@ import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { deckyUiStub } from "./deckyUiStub";
-import type { InstallDownload } from "../backend/src/api/contracts";
+import { START_UNREACHABLE_CODE, type InstallDownload } from "../backend/src/api/contracts";
 import { CARD, DOWNLOAD_APP_ID, downloadStates } from "./testSupport/downloadStates";
 import { createFakeEngine, engineFailure, type Answers } from "./testSupport/fakeEngine";
 import { createManualClock } from "./testSupport/manualClock";
@@ -318,6 +318,35 @@ describe("each phase of the client download in the widget", () => {
     );
     expect(text()).not.toContain("prefix");
   });
+
+  test.each([
+    [
+      "the connection",
+      START_UNREACHABLE_CODE,
+      "Blizzard's servers didn't answer. Check your connection, then resume.",
+    ],
+    [
+      "the Agent's answer",
+      "agent_unexpected",
+      "Blizzard's downloader stopped unexpectedly. Resume to try again.",
+    ],
+    [
+      "an Agent that kept stopping",
+      "agent_lost",
+      "Blizzard's downloader stopped unexpectedly. Resume to try again.",
+    ],
+  ])(
+    "a download that can't go on because of %s stays, says so, and offers Resume",
+    async (_, code, note) => {
+      const { render } = widgetOn(downloadStates.pausedByEngine(code));
+      await render();
+
+      expect(text()).toContain("Paused · 43%");
+      expect(text()).toContain(note);
+      expect(text()).not.toContain("Couldn't start Blizzard's downloader");
+      expect(buttons()).toEqual(["Resume", "Cancel", "Find WoW installations", "Add WoW folder"]);
+    },
+  );
 
   test("the handoff shows ADR 0022's message, and its button starts the Battle.net shortcut", async () => {
     const widget = widgetOn(downloadStates.handoff());

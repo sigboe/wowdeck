@@ -640,6 +640,9 @@ registration or a handoff. A paused download still holds its place, so no
 other starts. A player's pause never resumes by itself. While the WoW folder
 is missing, WoWDeck refuses Resume and names the card to insert. It looks at
 the folder at each gameplay report and at each Resume.
+WoWDeck also pauses a client download itself when it can't go on but has
+something on disk, for example after a Resume without a connection. It says why,
+keeps the files, and waits for Resume or Cancel.
 _Avoid_: suspend, hold
 
 **Gameplay pause**:
@@ -717,13 +720,15 @@ stop it. WoWDeck starts the Agent again and asks Blizzard's update to carry
 the client on from the files on disk, as a resume after a pause does. It
 never sends the install call a second time, because the Agent refuses it. If
 the Agent stops again three times in a row before it reports any progress,
-the download ends in the handoff. When the Agent survives a Steam restart or
+WoWDeck pauses the download with its files, or hands it off when nothing was
+downloaded. When the Agent survives a Steam restart or
 a suspend, WoWDeck has nothing to recover and the download goes on.
 _Avoid_: retry, restart, recovery (that word names the plugin's own repair)
 
 **Handoff**:
 How a client download ends when Blizzard's Agent answers something WoWDeck
-doesn't expect. An install run whose earlier step fails, such as the Agent
+doesn't expect and nothing was downloaded yet. With something downloaded, WoWDeck
+pauses it instead (see Pause). An install run whose earlier step fails, such as the Agent
 helper's start or the install form, ends in the same handoff, with nothing
 to remove. WoWDeck stops the Agent, removes the partial client from the
 WoW folder and keeps Battle.net and its shortcut. It then tells the player to
@@ -738,8 +743,8 @@ does a download whose SD card was pulled while the Agent wrote, when the Agent
 won't carry it on after the card is back, so Battle.net can reuse what was
 downloaded. WoWDeck never retries the download, and it doesn't drive
 Battle.net's window instead. An Agent that stops while it downloads gets an
-Agent recovery first, and only a recovery that keeps failing ends in the
-handoff. A saved download whose Battle.net is gone when the engine starts
+Agent recovery first, and only a recovery that keeps failing with nothing
+downloaded ends in the handoff. A saved download whose Battle.net is gone when the engine starts
 also ends in the handoff. A missing WoW folder never does (see Folder wait).
 When the handoff removed the partial client, the Agent forgets the client
 at its next start, as after a cancel, so a later download of it starts. When

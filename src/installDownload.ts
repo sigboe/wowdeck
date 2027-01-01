@@ -11,7 +11,12 @@
  * download stays as the engine reports it.
  */
 
-import type { DownloadAction, InstallDownload } from "../backend/src/api/contracts";
+import {
+  AGENT_HANDOFF_CODES,
+  START_UNREACHABLE_CODE,
+  type DownloadAction,
+  type InstallDownload,
+} from "../backend/src/api/contracts";
 import { engine, type EventRouter } from "./engineLink";
 import { backendErrorMessage } from "./errors";
 import type { Rpc } from "./services/envelope";
@@ -48,6 +53,13 @@ const INITIAL: InstallDownloadState = {
 
 /** Why the engine refused an action or paused the download, in a player's words (C05, C06). */
 const REASONS: Record<string, string> = {
+  ...Object.fromEntries(
+    AGENT_HANDOFF_CODES.map((code) => [
+      code,
+      "Blizzard's downloader stopped unexpectedly. Resume to try again.",
+    ]),
+  ),
+  [START_UNREACHABLE_CODE]: "Blizzard's servers didn't answer. Check your connection, then resume.",
   prefix_busy: "Battle.net is running. Close it, then resume.",
   agent_dat_missing: "Couldn't find Blizzard's downloader in Battle.net.",
   runtime_missing:
@@ -60,6 +72,14 @@ const REASONS: Record<string, string> = {
 /** An engine error (`{ code, message }`) in a player's words. */
 export function downloadReason(error: { code: string; message: string }): string {
   return REASONS[error.code] ?? backendErrorMessage(error.message);
+}
+
+/** The engine paused the download because it couldn't go on, not because Blizzard's downloader didn't start: the reason says it all. */
+export function stoppedShort(error: { code: string }): boolean {
+  return (
+    error.code === START_UNREACHABLE_CODE ||
+    (AGENT_HANDOFF_CODES as readonly string[]).includes(error.code)
+  );
 }
 
 /** What a refusal is about: the download's state, not its progress. */
