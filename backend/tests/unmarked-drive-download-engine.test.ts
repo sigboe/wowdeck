@@ -17,7 +17,7 @@ import { writeCardMarker } from "../src/wow/cards/CardMarker";
 import { FILESYSTEM } from "../src/wow/install/WowFolders";
 import { WowClientType } from "../src/wow/types";
 import { CARD_ID, mediaWatch } from "./helpers/card";
-import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
+import { FakeAgent, type FakeAgentOptions, resumeRecording } from "./helpers/fakeAgent";
 import { writeShortcuts } from "./helpers/steamShortcuts";
 import { waitUntil } from "./helpers/wait-until";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
@@ -45,6 +45,13 @@ afterEach(async () => {
   console.error = consoleError;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+
+/**
+ * A resumed download that goes on until the test ends it. The recording's
+ * third answer is the done one, so on a busy machine the download was over
+ * before a test saw it run.
+ */
+const STAYS_RESUMED: FakeAgentOptions = { update: { wow_classic_era: resumeRecording.sequences.wow_classic_era!.slice(0, 2) } };
 
 interface Setup {
   agent?: FakeAgentOptions;
@@ -406,7 +413,7 @@ describe("another drive without a marker at the path of the one a download went 
   });
 
   test("a paused download isn't resumed onto the other drive: it waits for its own", async () => {
-    const f = await fixture({ agent: { leftovers: { refills: true } } });
+    const f = await fixture({ agent: { ...STAYS_RESUMED, leftovers: { refills: true } } });
     await f.paused();
     await f.insert("other");
     const before = f.othersFiles();
@@ -515,7 +522,7 @@ describe("a client the player finished on another PC, whose drive comes back to 
   });
 
   test("the drive went while the Agent still wrote, and came back with the client played: a cancel after the resume leaves it alone", async () => {
-    const f = await fixture();
+    const f = await fixture({ agent: STAYS_RESUMED });
     await f.paused();
     await f.restart((state) => {
       const download = state.installWowDownload as Record<string, unknown>;
@@ -621,7 +628,7 @@ describe("the untouched partial client of a cancel with the drive out", () => {
   });
 
   test("goes when the drive couldn't tell its filesystem as the download started, and could while it ran", async () => {
-    const f = await fixture({ noUuids: true });
+    const f = await fixture({ noUuids: true, agent: STAYS_RESUMED });
     await f.paused();
     expect(f.state().installWowDownload).toMatchObject({ filesystem: "unknown" });
     f.linkUuids();
@@ -686,7 +693,7 @@ describe("the untouched partial client of a cancel with the drive out", () => {
   });
 
   test("goes after a resume that a pause ended again", async () => {
-    const f = await fixture();
+    const f = await fixture({ agent: STAYS_RESUMED });
     await f.paused();
     expect((await f.call("install.resume")).error ?? null).toBeNull();
     await waitUntil(async () => (await f.downloadState())?.phase === "downloading");
