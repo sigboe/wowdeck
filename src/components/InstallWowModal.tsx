@@ -13,7 +13,14 @@ import {
   showModal,
   Spinner,
 } from "@decky/ui";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { refusalText, type InstallRunView } from "../installRun";
 import { FaCheck } from "react-icons/fa";
 import {
@@ -27,6 +34,7 @@ import { brandingChoices } from "../../backend/src/wow/install/Brandings";
 import { localeName } from "../blizzardLocale";
 import { handoffText, type HandoffText } from "../installDownloadView";
 import { registerFocusElement, rememberFocus, requestFocus } from "../focusMemory";
+import { usePageFocus, type PageFocus, type PageStop } from "../pageFocus";
 import {
   brandingKey,
   previewKey,
@@ -158,18 +166,43 @@ function LoadingRow({ label }: { label: string }) {
   );
 }
 
-/** A failed read: why, and Try again, the one action. */
-function ReadFailed({ label, error, retry }: { label: string; error: string; retry: () => void }) {
+/** The Try again of the failed read `read`, as its page's stop (usePageFocus). */
+const tryAgain = (read: "clients" | "clientSize" | "wowFolders" | "battleNets"): PageStop => ({
+  view: `installWow.tryAgain.${read}`,
+  key: "tryAgain",
+});
+
+/** A failed read: why, and Try again, the one action. Its page's `focus` starts on it. */
+function ReadFailed({
+  label,
+  error,
+  retry,
+  stop,
+  focus,
+}: {
+  label: string;
+  error: string;
+  retry: () => void;
+  stop: PageStop;
+  focus: PageFocus;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  // Before the row goes: Steam may put focus elsewhere once it has.
+  useLayoutEffect(() => {
+    const here = row.current;
+    return () => focus.going(here);
+  }, []);
   return (
     <>
       <InfoRow label={label} description={error} />
-      <div className="wowdeck-choice">
+      <div className="wowdeck-choice" ref={row}>
         <Field
           label="Try again"
           bottomSeparator="none"
           focusable
           highlightOnFocus
           preferredFocus
+          ref={(el: HTMLDivElement | null) => registerFocusElement(stop.view, stop.key, el)}
           onClick={retry}
         />
       </div>
@@ -188,9 +221,9 @@ function ClientPage({ wizard }: { wizard: InstallWowStore }) {
   // Steam's preferredFocus counts only when the modal opens, not when B
   // brings this page back (DEVICE kaptan 2026-12-03), so focus it here.
   const chosenUid = chosen?.versionUid;
-  useEffect(() => {
-    if (chosenUid) requestFocus(CLIENT_ROWS, chosenUid);
-  }, [chosenUid !== undefined]);
+  const focus = usePageFocus(
+    !data && error ? tryAgain("clients") : chosenUid ? { view: CLIENT_ROWS, key: chosenUid } : null,
+  );
 
   if (!data && error) {
     return (
@@ -199,6 +232,8 @@ function ClientPage({ wizard }: { wizard: InstallWowStore }) {
           label="Couldn't load the WoW clients"
           error={error}
           retry={() => void refresh()}
+          stop={tryAgain("clients")}
+          focus={focus}
         />
       </DialogControlsSection>
     );
@@ -259,7 +294,7 @@ function spaceFacts(choice: WowFolderChoice, needs: number | null, room: Room): 
  * Above the folders: the room the client needs is still being read, or its
  * read failed (why, and Try again). No folder can be chosen meanwhile.
  */
-function ClientSizeStatus({ wizard }: { wizard: InstallWowStore }) {
+function ClientSizeStatus({ wizard, focus }: { wizard: InstallWowStore; focus: PageFocus }) {
   const client = wizard.client();
   const { data, error, refresh } = useResource(wizard.clientSize, client?.versionUid ?? null);
   if (!client || data !== null) return null;
@@ -269,6 +304,8 @@ function ClientSizeStatus({ wizard }: { wizard: InstallWowStore }) {
         label={`Couldn't read how much room ${client.name} needs`}
         error={error}
         retry={() => void refresh()}
+        stop={tryAgain("clientSize")}
+        focus={focus}
       />
     );
   }
@@ -296,14 +333,21 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
     wizard.wowFolders,
     wizard.client()?.versionUid ?? null,
   );
-  const needs = useResource(wizard.clientSize, wizard.client()?.versionUid ?? null).data;
+  const size = useResource(wizard.clientSize, wizard.client()?.versionUid ?? null);
+  const needs = size.data;
   const { refusal } = useSyncExternalStore(wizard.subscribe, wizard.get);
   const chosen = wizard.wowFolder();
   const chosenFolder = chosen?.folder;
   // As on the client page: B from the next page brings this one back.
-  useEffect(() => {
-    if (chosenFolder) requestFocus(FOLDER_ROWS, chosenFolder);
-  }, [chosenFolder !== undefined]);
+  const focus = usePageFocus(
+    needs === null && size.error
+      ? tryAgain("clientSize")
+      : !data && error
+        ? tryAgain("wowFolders")
+        : chosenFolder
+          ? { view: FOLDER_ROWS, key: chosenFolder }
+          : null,
+  );
 
   const pickCustom = async () => {
     const picked = await openFolderPicker();
@@ -322,12 +366,14 @@ function LocationPage({ wizard }: { wizard: InstallWowStore }) {
   return (
     <DialogControlsSection>
       <SectionHeader>WoW folder</SectionHeader>
-      <ClientSizeStatus wizard={wizard} />
+      <ClientSizeStatus wizard={wizard} focus={focus} />
       {!data && error && (
         <ReadFailed
           label="Couldn't read where WoW can go"
           error={error}
           retry={() => void refresh()}
+          stop={tryAgain("wowFolders")}
+          focus={focus}
         />
       )}
       {!data && !error && <LoadingRow label="Loading where WoW can go…" />}
@@ -650,13 +696,15 @@ function BrandingPage({ wizard }: { wizard: InstallWowStore }) {
  * choose (S21): Start, Try again, Open Battle.net, OK.
  */
 export const PRIMARY_BUTTON = { view: "installWow.primary", key: "primary" } as const;
+/** The footer's other button: Cancel, Back or Close. */
+const SECONDARY_BUTTON = { view: "installWow.secondary", key: "secondary" } as const;
 
 /**
  * The Battle.net line: whether WoWDeck is still checking for a Battle.net,
  * couldn't (why, and Try again), uses the player's own (on a card, the
  * card's own), or sets up a new one, on the card when the location is one.
  */
-function BattleNetLine({ wizard }: { wizard: InstallWowStore }) {
+function BattleNetLine({ wizard, focus }: { wizard: InstallWowStore; focus: PageFocus }) {
   const { data, error, refresh } = useResource(wizard.battleNets, MACHINE_KEY);
   const choice = wizard.battleNet();
   const card = wizard.card();
@@ -666,6 +714,8 @@ function BattleNetLine({ wizard }: { wizard: InstallWowStore }) {
         label="Couldn't check for Battle.net"
         error={error}
         retry={() => void refresh()}
+        stop={tryAgain("battleNets")}
+        focus={focus}
       />
     );
   }
@@ -715,7 +765,10 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
   const folder = wizard.wowFolder();
   const needs = useResource(wizard.clientSize, client?.versionUid ?? null).data;
   // Re-render as the Battle.net check answers: it decides whether Start can run.
-  useResource(wizard.battleNets, MACHINE_KEY);
+  const battleNets = useResource(wizard.battleNets, MACHINE_KEY);
+  const focus = usePageFocus(
+    !battleNets.data && battleNets.error ? tryAgain("battleNets") : PRIMARY_BUTTON,
+  );
   const inferred = useResource(wizard.locale, MACHINE_KEY).data;
   const run = useSyncExternalStore(wizard.run.subscribe, wizard.run.get);
   const branding = wizard.steps().includes("branding") ? wizard.branding() : null;
@@ -743,7 +796,7 @@ function StartPage({ wizard }: { wizard: InstallWowStore }) {
       {brandingLabel && (
         <InfoRow label={brandingLabel} description="Name and artwork in your library" />
       )}
-      <BattleNetLine wizard={wizard} />
+      <BattleNetLine wizard={wizard} focus={focus} />
       {run.phase === "refused" && (
         <InfoRow
           label="Couldn't start the download"
@@ -997,15 +1050,16 @@ export function InstallWowModal({
     };
   }
 
-  // A page with nothing to choose focuses its primary button (S21).
+  // A page with nothing to choose focuses its primary button (S21). The
+  // start page does so itself: its Battle.net check can fail (usePageFocus).
   const focusPrimary =
-    (!afterStart && step === "start") ||
-    run.phase === "setupFailed" ||
-    run.phase === "handoff" ||
-    run.phase === "started";
+    run.phase === "setupFailed" || run.phase === "handoff" || run.phase === "started";
+  // A run takes the button that started it (Start, Try again) off the page,
+  // which leaves Close as its one stop (#578).
+  const button = focusPrimary ? PRIMARY_BUTTON : run.phase === "running" ? SECONDARY_BUTTON : null;
   useEffect(() => {
-    if (focusPrimary) requestFocus(PRIMARY_BUTTON.view, PRIMARY_BUTTON.key);
-  }, [focusPrimary, step, run.phase]);
+    if (button) requestFocus(button.view, button.key);
+  }, [button, run.phase]);
 
   const buttonStyle = { flex: 1, minWidth: 0 };
   return (
@@ -1046,7 +1100,14 @@ export function InstallWowModal({
           {...backOnB}
         >
           {secondary && (
-            <DialogButton style={buttonStyle} {...backOnB} onClick={secondary.onClick}>
+            <DialogButton
+              style={buttonStyle}
+              {...backOnB}
+              ref={(el: HTMLDivElement | null) =>
+                registerFocusElement(SECONDARY_BUTTON.view, SECONDARY_BUTTON.key, el)
+              }
+              onClick={secondary.onClick}
+            >
               {secondary.label}
             </DialogButton>
           )}

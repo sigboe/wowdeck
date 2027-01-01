@@ -109,6 +109,11 @@ export function registerFocusElement(
   }
 }
 
+/** The mounted element registered for `key`; null when there is none. */
+export function focusElement(view: string, key: string): FocusableElement | null {
+  return elements.get(slot(view, key))?.el ?? null;
+}
+
 /**
  * Remember `key` for `view` and focus it now when it can take focus;
  * otherwise as soon as it can, for PENDING_RESTORE_MS. Returns true when an

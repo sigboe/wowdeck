@@ -1,7 +1,8 @@
-import { appDetailsClasses, getFocusNavController } from "@decky/ui";
+import { appDetailsClasses } from "@decky/ui";
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { steamPlayClasses } from "./components/WowPlayButton";
 import { FOCUSABLE_INSIDE } from "./focusMemory";
+import { playersFocus } from "./playersFocus";
 
 /**
  * Keeps the player's focus on Steam's game page when what had it goes: one
@@ -27,26 +28,10 @@ export function gamePageContainer(inside: Element): Element | null {
   );
 }
 
-/** The document the controller is in; undefined when Steam doesn't say. */
-function controllerDocument(): Document | undefined {
-  try {
-    return getFocusNavController?.()?.GetActiveNavTree?.()?.m_Root?.m_element?.ownerDocument;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * The element in `page` the player is on. Null when they are elsewhere on
- * Steam's page, or in another window such as the Quick Access menu: the page
- * keeps its `activeElement` behind that one.
- */
-function playersFocus(page: Element): Element | null {
-  const doc = page.ownerDocument;
-  if ((controllerDocument() ?? doc) !== doc) return null;
-  // Steam marks the element itself: `activeElement` can be <body> (§8.4c).
-  const focused = doc.querySelector(".gpfocus") ?? doc.activeElement;
-  return page.contains(focused) ? focused : null;
+/** The element in `page` the player is on; null when they are elsewhere on Steam's page or in another window. */
+function focusIn(page: Element): Element | null {
+  const focused = playersFocus(page.ownerDocument);
+  return focused !== "elsewhere" && page.contains(focused) ? focused : null;
 }
 
 /**
@@ -67,7 +52,7 @@ export function keepFocusOnPage(inside: Element): () => void {
  * `redrawn` finds the container of the page that came in its place.
  */
 export function keepFocus(page: Element, redrawn: () => Element | null): () => void {
-  const focused = playersFocus(page);
+  const focused = focusIn(page);
   if (!focused) return () => {};
   const box = focused.closest(".wowdeck-page-box");
   return () => {

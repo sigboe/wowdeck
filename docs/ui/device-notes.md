@@ -359,7 +359,10 @@ build the box sat in the same slot at 76 px, and focus moved the same way
 ### Focus on the page
 
 `src/gamePageFocus.ts` keeps focus on the page when the element that has it
-goes (S34). It reads these undocumented properties:
+goes (S34). It reads these undocumented properties, the first two through
+`src/playersFocus.ts`. Install WoW's pages read those two as well, to leave a
+player who moved away from a failed read where they are (#578, not yet run on
+a device):
 
 | Property | What WoWDeck uses it for | Evidence | When it is missing |
 | --- | --- | --- | --- |

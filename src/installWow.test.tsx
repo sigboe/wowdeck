@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { ReactNode } from "react";
-import { act } from "react";
+import type { ComponentProps, HTMLAttributes, ReactNode, Ref } from "react";
+import { act, cloneElement, useLayoutEffect, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { deckyUiStub } from "./deckyUiStub";
@@ -36,25 +36,61 @@ mock.module("@decky/api", () => ({
   openFilePicker: (type: number, start: string) => picker(type, start),
 }));
 type CancelProps = { children?: ReactNode; onCancelButton?: () => void };
+type ButtonProps = {
+  children?: ReactNode;
+  disabled?: boolean;
+  onClick?: () => void;
+  ref?: Ref<HTMLButtonElement>;
+};
+type FieldProps = ComponentProps<typeof deckyUiStub.Field> & {
+  focusable?: boolean;
+  ref?: Ref<HTMLDivElement>;
+};
+
+/**
+ * Steam's Field as a focus stop. When the one with focus goes, Steam may
+ * put focus on a neighbour by itself (docs/ui/device-notes.md §8.4h): here
+ * the footer's first button.
+ */
+function FocusField({ focusable, ref, ...field }: FieldProps) {
+  const row = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(
+    () => () => {
+      if (row.current?.contains(document.activeElement)) footerButton()?.focus();
+    },
+    [],
+  );
+  return cloneElement(deckyUiStub.Field(field), {
+    className: focusable ? "Focusable" : undefined,
+    tabIndex: focusable ? -1 : undefined,
+    ref: (el: HTMLDivElement | null) => {
+      if (el) row.current = el;
+      if (typeof ref === "function") ref(el);
+    },
+  } as HTMLAttributes<HTMLDivElement>);
+}
 // B is Escape (recipe R8). It goes up Steam's nav tree from the focused row:
 // the first node with onCancelButton takes it; otherwise ModalRoot runs its
 // onCancel and closes the modal (DEVICE kaptan 2026-12-03).
 mock.module("@decky/ui", () => ({
   ...deckyUiStub,
-  // Steam's primary (blue) button, told apart from its plain one.
-  DialogButtonPrimary: ({
-    children,
-    disabled,
-    onClick,
-  }: {
-    children?: ReactNode;
-    disabled?: boolean;
-    onClick?: () => void;
-  }) => (
-    <button data-primary="" disabled={disabled} onClick={onClick}>
+  Field: FocusField,
+  DialogButton: ({ children, disabled, onClick, ref }: ButtonProps) => (
+    <button ref={ref} className="Focusable" disabled={disabled} onClick={onClick}>
       {children}
     </button>
   ),
+  // Steam's primary (blue) button, told apart from its plain one.
+  DialogButtonPrimary: ({ children, disabled, onClick, ref }: ButtonProps) => (
+    <button ref={ref} className="Focusable" data-primary="" disabled={disabled} onClick={onClick}>
+      {children}
+    </button>
+  ),
+  // The window the controller is in, when a test says so.
+  getFocusNavController: () =>
+    controllerWindow && {
+      GetActiveNavTree: () => ({ m_Root: { m_element: controllerWindow } }),
+    },
   // The game page a started download opens (InstallWowModal).
   Navigation: { Navigate: (path: string) => void navigated.push(path) },
   ModalRoot: ({
@@ -107,6 +143,10 @@ let container: HTMLElement;
 /** Where showModal puts the modal: Steam draws it outside the QAM panel. */
 let modalRoot: Root | null;
 let modalContainer: HTMLElement;
+/** An element in the window the controller is in; null when Steam doesn't say. */
+let controllerWindow: HTMLElement | null = null;
+/** The dialog footer's first button (Cancel, Back or Close). */
+const footerButton = () => modalContainer.querySelector<HTMLElement>("footer button.Focusable");
 const env = globalThis as { window?: unknown; document?: unknown };
 const old = { window: env.window, document: env.document };
 
@@ -122,6 +162,7 @@ beforeEach(() => {
   modalContainer = dom.window.document.createElement("div");
   dom.window.document.body.append(modalContainer);
   modalRoot = null;
+  controllerWindow = null;
   steamStarts = true;
   navigated.length = 0;
 });
@@ -924,6 +965,184 @@ describe("Install WoW's start page", () => {
   });
 });
 
+/** What the player is on: a row's label, or a footer button's text. Null for nothing. */
+const focused = () => {
+  const { activeElement: el, body } = dom.window.document;
+  if (!el || el === body) return null;
+  return (el.querySelector("b") ?? el).textContent;
+};
+
+/** Move the player to the row labelled `label`, or without one to the footer's first button. */
+const moveTo = (label?: string) =>
+  act(async () =>
+    (label === undefined
+      ? footerButton()!
+      : [...modalContainer.querySelectorAll<HTMLElement>(".Focusable")].find(
+          (el) => el.querySelector("b")?.textContent === label,
+        )!
+    ).focus(),
+  );
+
+describe("focus while a wizard page's read fails and is tried again (#578)", () => {
+  type Fake = ReturnType<typeof wizardOn>["fake"];
+  const unreachable = { code: "patch_unreachable", message: "Couldn't reach Blizzard" };
+  const clientsFail = (fake: Fake) =>
+    act(() => fake.next("install.clients").resolve({ result: null, error: unreachable }));
+  const clientsLoad = (fake: Fake) =>
+    act(() =>
+      fake
+        .next("install.clients")
+        .resolve({ result: { clients: [RETAIL, CLASSIC_ERA] }, error: null }),
+    );
+  const sizeFails = (fake: Fake) =>
+    act(() => fake.next("install.clientSize").resolve({ result: null, error: unreachable }));
+  const sizeLoads = (fake: Fake) =>
+    act(() =>
+      fake.next("install.clientSize").resolve({
+        result: { size: { versionUid: "wow", needsUpTo: NEEDS.wow! } },
+        error: null,
+      }),
+    );
+
+  /** The wizard with its client list unread, on the one stop it has then: Cancel. */
+  async function loadingClients() {
+    const { wizard, fake } = wizardOn({ "install.available": { available: true } });
+    await openFromWidget(wizard);
+    // showModal unmounts the panel, which would take lost focus back (G4).
+    await act(async () => root.render(null));
+    await moveTo();
+    expect(focused()).toBe("Cancel");
+    return fake;
+  }
+
+  test("a client list that can't be loaded puts focus on Try again, not on Cancel", async () => {
+    const fake = await loadingClients();
+    await clientsFail(fake);
+    expect(focused()).toBe("Try again");
+  });
+
+  test("a retry keeps focus on Try again while it loads and when it fails too", async () => {
+    const fake = await loadingClients();
+    await clientsFail(fake);
+    await press("Try again");
+    expect(focused()).toBe("Try again");
+
+    await clientsFail(fake);
+    expect(focused()).toBe("Try again");
+  });
+
+  test("a retry that succeeds moves focus to the chosen client", async () => {
+    const fake = await loadingClients();
+    await clientsFail(fake);
+    await press("Try again");
+    await clientsLoad(fake);
+    expect(focused()).toBe("Retail");
+  });
+
+  test("a player who moved to Cancel stays there, whether the retry fails or succeeds", async () => {
+    const fake = await loadingClients();
+    await clientsFail(fake);
+    await press("Try again");
+    await moveTo();
+
+    await clientsFail(fake);
+    expect(focused()).toBe("Cancel");
+    // A tap on Try again leaves the controller where it is.
+    await press("Try again");
+    await clientsLoad(fake);
+    expect(focused()).toBe("Cancel");
+  });
+
+  // Steam's own focus is a class: the browser's can be on nothing (docs/ui/device-notes.md §8.4c).
+  test("a player on Cancel by Steam's focus alone stays there", async () => {
+    const fake = await loadingClients();
+    await clientsFail(fake);
+    await press("Try again");
+    await act(async () => {
+      (dom.window.document.activeElement as HTMLElement).blur();
+      footerButton()!.classList.add("gpfocus");
+    });
+
+    await clientsLoad(fake);
+    expect(focused()).toBeNull();
+  });
+
+  test("a player in another window, such as the Quick Access menu, isn't pulled back", async () => {
+    const fake = await loadingClients();
+    await clientsFail(fake);
+    await press("Try again");
+    controllerWindow = new JSDOM("").window.document.body;
+
+    await clientsLoad(fake);
+    expect(focused()).not.toBe("Retail");
+  });
+
+  /** The location page for Retail, its room unread, with focus on the chosen folder. */
+  async function readingRoom() {
+    const { wizard, fake } = wizardOn({
+      ...offering([HOME_WOW, SD_WOW]),
+      "install.clientSize": undefined,
+    });
+    await toLocation(wizard, "Retail");
+    expect(focused()).toBe(HOME_WOW.folder);
+    return fake;
+  }
+
+  test("on the location page, focus goes from the chosen folder to Try again, and back when the retry succeeds", async () => {
+    const fake = await readingRoom();
+    await sizeFails(fake);
+    expect(focused()).toBe("Try again");
+
+    await press("Try again");
+    expect(focused()).toBe("Try again");
+    await sizeLoads(fake);
+    expect(focused()).toBe(HOME_WOW.folder);
+  });
+
+  test("on the location page, a player who moved to another folder stays there", async () => {
+    const fake = await readingRoom();
+    await moveTo("SD card");
+    await sizeFails(fake);
+    expect(focused()).toBe("SD card");
+
+    // Then goes to Try again by hand: a retry that succeeds still hands focus on.
+    await moveTo("Try again");
+    await press("Try again");
+    await sizeLoads(fake);
+    expect(focused()).toBe(HOME_WOW.folder);
+  });
+
+  test("folders that arrive while Try again shows leave focus on it", async () => {
+    const { wizard, fake } = wizardOn({
+      ...live([RETAIL]),
+      "install.battleNets": { result: { battleNets: [] }, error: null },
+    });
+    await toLocation(wizard, "Retail");
+    await sizeFails(fake);
+    expect(focused()).toBe("Try again");
+
+    await act(() =>
+      fake.next("install.wowFolders").resolve({ result: { choices: [HOME_WOW] }, error: null }),
+    );
+    expect(focused()).toBe("Try again");
+  });
+
+  test("on the start page, a failed Battle.net check has focus on Try again, then on Start once it succeeds", async () => {
+    const { wizard, fake } = wizardOn({ ...ready(), "install.battleNets": undefined });
+    await toStart(wizard);
+    await moveTo();
+    expect(focused()).toBe("Back");
+    await act(() => fake.next("install.battleNets").reject("steam_missing", "no Steam"));
+    expect(focused()).toBe("Try again");
+
+    await press("Try again");
+    await act(() =>
+      fake.next("install.battleNets").resolve({ result: { battleNets: [] }, error: null }),
+    );
+    expect(focused()).toBe("Start");
+  });
+});
+
 /** The branding page's heading (#408), which a new Battle.net's run shows before the last page. */
 const BRANDING_PAGE = "Library name and artwork";
 
@@ -1704,6 +1923,19 @@ describe("Start's failures", () => {
     );
     await press("Try again");
     expect(fake.paramsOf("install.run")).toHaveLength(3);
+  });
+
+  test("a start that failed without a connection has focus on Try again, on Close while the retry runs, and back on Try again when it fails (#578)", async () => {
+    const { wizard, fake } = wizardOn(running());
+    await toStart(wizard);
+    await press("Start");
+    await engineRun(fake).end("handoff", "form", UNREACHABLE);
+    expect(focused()).toBe("Try again");
+
+    await press("Try again");
+    expect(focused()).toBe("Close");
+    await engineRun(fake).end("handoff", "form", UNREACHABLE);
+    expect(focused()).toBe("Try again");
   });
 
   test("when Steam can't start Battle.net, the page says so and the wizard stays", async () => {

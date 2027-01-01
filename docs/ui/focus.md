@@ -98,6 +98,10 @@ something else, such as going back a page in Install WoW, put
 the page. Steam's nav tree runs that handler first. Steam ignores
 `preferredFocus` on a page that comes back while the modal stays open, so
 focus the row with `requestFocus`. (DEVICE, kaptan, 2026-12-03, `InstallWowModal.tsx`.)
+The same goes for a page whose content changes while the modal is open, such
+as a read that fails: a focus stop that shows up later gets no focus by itself
+(DEVICE, kaptan, 2026-12-31, #578). `usePageFocus` (`src/pageFocus.ts`) moves
+it there, and leaves a player who moved to another button where they are.
 
 **F3 SHOULD** keep modal focus management to `ModalRoot`'s own behavior.
 Commit 7370532 records (LIVE) that focus returns to the opener on close; no
