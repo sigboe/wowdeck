@@ -1,9 +1,10 @@
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { settingsStore, steamLaunchMenuOn } from "../settings";
 import { openPanel } from "../openPanel";
 import { addonSession } from "../session";
 import { steamUpdates } from "../steamUpdates";
 import { steamLaunchState } from "../steamLaunchActions";
+import { keepFocusOnPage } from "../steamPlayFocus";
 import { useResource } from "../useResource";
 import { gamePageBoxView } from "../gamePageBox";
 import { checkProgress } from "../checkProgress";
@@ -64,6 +65,18 @@ export function WowGameSection({
     const lost = !doc?.activeElement || doc.activeElement === doc.body;
     if (lost) anchor.current?.querySelector<HTMLElement>(".wowdeck-page-box-button")?.focus();
   }, [hasBoxAbove]);
+
+  // Focus in the section when all of it goes (WoWDeck unloads, a new
+  // shortcut's download ends) moves to Steam's Play button. The first
+  // cleanup runs while the boxes are still on the page, the second after.
+  const keepFocus = useRef<() => void>(undefined);
+  useLayoutEffect(() => {
+    const section = anchor.current;
+    return () => {
+      keepFocus.current = section ? keepFocusOnPage(section) : undefined;
+    };
+  }, []);
+  useEffect(() => () => keepFocus.current?.(), []);
 
   return (
     <div ref={anchor} className="wowdeck-game-section">

@@ -599,13 +599,17 @@ focus never falls off a button that went. When the whole box goes on a
 linked page, focus in it moves to the addons box's first button
 (`WowGameSection`). DEVICE (kaptan, 2026-12-04): without that, focus fell
 to nothing and Down skipped the addons box; a DOM `.focus()` on the button
-gave it Steam's focus ring and Down went on from there.
+gave it Steam's focus ring and Down went on from there. When the whole
+section goes, as when WoWDeck unloads (#569), focus in it moves to Steam's
+Play button (`src/steamPlayFocus.ts`, not yet run on a device).
 Why: it lives on Steam's React internals; a Steam update can move them
 (protondb-decky, which used the same patch, is archived). How:
 `steamGamePage.tsx` patches `/library/app/:appid` like protondb-decky and
 game-glance. In renderFunc's output it finds the context provider whose
 `value` is the page's Play section component, and wraps that component to
-put our section after the Play bar. Every step is in a guard that logs once and leaves the
+put our section after the Play bar. What it puts there is a slot the
+loaded plugin fills, so an open page follows a reload
+([device-notes.md](device-notes.md) §8.4h). Every step is in a guard that logs once and leaves the
 page as Steam drew it, keyed so a re-render never adds a second box. State it needs comes from module scope (the QAM is
 closed there). The engine decides which games are linked
 (`linkedGames.get`). `linkedGames.ts` holds its answer, and the engine's

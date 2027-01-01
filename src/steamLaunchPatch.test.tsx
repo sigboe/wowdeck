@@ -389,8 +389,8 @@ async function setLaunchMenu(on: boolean) {
 
 describe("Choose the WoW version from Play", () => {
   let launchSwitch: ReturnType<typeof createSteamLaunchSwitch> | undefined;
-  afterEach(() => {
-    launchSwitch?.dispose();
+  afterEach(async () => {
+    await act(async () => launchSwitch?.dispose());
     launchSwitch = undefined;
   });
 
@@ -672,7 +672,7 @@ describe("Play while Install WoW's client download runs (#414)", () => {
       await setLaunchMenu(true);
       expect(playText()).toBe("Installing…");
     } finally {
-      launchSwitch.dispose();
+      await act(async () => launchSwitch.dispose());
     }
   });
 });

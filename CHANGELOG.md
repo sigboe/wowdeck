@@ -9,6 +9,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 ### Fixed
 
 - Reloading or updating WoWDeck no longer takes several seconds longer now and then.
+- WoWDeck's boxes on WoW's page in Steam keep working after WoWDeck reloads or updates.
 
 ## [1.7.1] - 2026-12-31
 
