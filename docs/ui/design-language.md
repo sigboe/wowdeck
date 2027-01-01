@@ -595,11 +595,12 @@ the download finishes. The download's mark shows on that shortcut's tile
 (#415, `homeBadge.ts`), and, with Play starts WoW on, its Play reads
 "Installing…" and does nothing while the download runs (#414, ADR 0016). All three ask
 `steamPagesDownload` in `linkedGames.ts`. The box's buttons keep their places in every phase, faded when they do nothing, so
-focus never falls off a button that went. When the whole box goes on a
-linked page, focus in it moves to the addons box's first button
-(`WowGameSection`). DEVICE (kaptan, 2026-12-04): without that, focus fell
+focus never falls off a button that went. When the download's box or the
+launch status box goes on a linked page, focus in it moves to the addons
+box's first button (`PassingBox` in `WowGameSection.tsx`). DEVICE (kaptan, 2026-12-04): without that, focus fell
 to nothing and Down skipped the addons box; a DOM `.focus()` on the button
-gave it Steam's focus ring and Down went on from there. When the whole
+gave it Steam's focus ring and Down went on from there. That was the
+download's box; the launch status box (#560) has not yet run on a device. When the whole
 section goes, as when WoWDeck unloads (#569), focus in it moves to Steam's
 Play button (`src/steamPlayFocus.ts`, not yet run on a device).
 Why: it lives on Steam's React internals; a Steam update can move them

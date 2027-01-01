@@ -364,6 +364,15 @@ describe("focus as WoWDeck's boxes go", () => {
     expect(focused()).toBe(play());
   });
 
+  test("so does focus on Retry", async () => {
+    fake.answers["launch.state"] = new Error("bridge disconnected");
+    await load(first);
+    await open();
+    await act(async () => button("Retry")!.focus());
+    await unloaded();
+    expect(focused()).toBe(play());
+  });
+
   test("focus on Play stays on Play through a reload", async () => {
     await load(first);
     await open();
