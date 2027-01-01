@@ -40,7 +40,7 @@ import type {
 import { brandingName } from "../backend/src/wow/install/Brandings";
 import type { ShortcutRequest, ShortcutResult } from "./battleNetShortcut";
 import type { EventRouter } from "./engineLink";
-import { clientName as nameOf, handoffText } from "./installDownloadView";
+import { canTryAgain, clientName as nameOf } from "./installDownloadView";
 import { backendErrorMessage, errorText } from "./errors";
 import type { Rpc } from "./services/envelope";
 
@@ -367,7 +367,7 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
       set({ phase: "started", versionUid, appId: run.appId, branded: null, onCard: run.onCard });
     } else if (run.ended === "handoff") {
       const { appId, folder } = run;
-      const tryAgain = handoffText(run.error).does === "tryAgain";
+      const tryAgain = canTryAgain(run.error);
       set({
         phase: "handoff",
         appId,
@@ -379,9 +379,10 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
     } else if (run.ended === "setupFailed") {
       set({ phase: "setupFailed", reason: setupReason(run.error) });
     } else if (run.ended === "unstarted") {
+      notStarted(unstartedReason(run.error, tried !== null), tried);
+    } else if (run.ended === "cancelled") {
       // The player's own cancel, from the download's view, needs no reason.
-      if (run.error?.code === "cancelled") set({ phase: "idle" });
-      else notStarted(unstartedReason(run.error, tried !== null), tried);
+      set({ phase: "idle" });
     } else {
       const other = await runningDownload();
       set({ phase: "refused", versionUid: other?.versionUid ?? versionUid });

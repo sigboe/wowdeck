@@ -1925,6 +1925,17 @@ describe("Start's failures", () => {
     expect(fake.paramsOf("install.run")).toHaveLength(3);
   });
 
+  test("a run the player cancelled while the connection was checked puts the wizard back at its start page, with no reason (#577)", async () => {
+    const { wizard, fake } = wizardOn(running());
+    await toStart(wizard);
+    await press("Start");
+
+    await engineRun(fake).end("cancelled", "form");
+
+    expect(modal()!.textContent).toContain("4 of 4");
+    expect(startRow("Couldn't start the download")).toBeUndefined();
+  });
+
   test("a start that failed without a connection has focus on Try again, on Close while the retry runs, and back on Try again when it fails (#578)", async () => {
     const { wizard, fake } = wizardOn(running());
     await toStart(wizard);

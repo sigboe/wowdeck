@@ -47,6 +47,13 @@ export function asEngineError(err: unknown): EngineError {
   return err instanceof EngineError ? err : new EngineError("agent_unexpected", "The Agent answered with something unexpected");
 }
 
+/** The player cancelled the client download while a start or a resume of it was under way: nothing failed, and the cancel owns the cleanup. */
+export class DownloadCancelled extends EngineError {
+  constructor() {
+    super("cancelled", "The download was cancelled");
+  }
+}
+
 /** DroidDeck sets up Battle.net and its clients itself: Install WoW refuses there, saying why. */
 export function refuseOnDroidDeck(playOwner: PlayOwner, why: string): void {
   if (playOwner === "droiddeck") throw new EngineError("not_on_droiddeck", why);

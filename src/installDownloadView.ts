@@ -132,18 +132,21 @@ export interface HandoffText {
 }
 
 /**
- * The handoff's words for the download's `error`. One whose start failed
- * because Blizzard couldn't be reached (#577) names the connection and
- * offers Try again: Battle.net's window would fail the same way.
+ * Whether the handoff with the download's `error` takes Try again: its start
+ * failed because Blizzard couldn't be reached (#577), and Battle.net's
+ * window would fail the same way.
  */
-export function handoffText(
-  error: { code: string } | null,
-  openRefused: boolean = false,
-): HandoffText {
-  const title = "Couldn't start the download";
-  if (error?.code === START_UNREACHABLE_CODE) {
+export function canTryAgain(error: { code: string } | null): boolean {
+  return error?.code === START_UNREACHABLE_CODE;
+}
+
+const HANDOFF_TITLE = "Couldn't start the download";
+
+/** The handoff's words: the connection and Try again when it can (`canTryAgain`), else Battle.net. */
+export function handoffText(tryAgain: boolean, openRefused: boolean): HandoffText {
+  if (tryAgain) {
     return {
-      title,
+      title: HANDOFF_TITLE,
       text: "Blizzard's servers didn't answer. Check your connection and try again.",
       does: "tryAgain",
       button: "Try again",
@@ -151,7 +154,7 @@ export function handoffText(
     };
   }
   return {
-    title,
+    title: HANDOFF_TITLE,
     text: "Open Battle.net and install World of Warcraft there.",
     does: "openBattleNet",
     button: "Open Battle.net",
@@ -213,8 +216,8 @@ export function downloadView(
 ): DownloadView | null {
   const { download, busy, refusal, openRefused, again } = input;
   if (download?.phase === "handoff") {
-    const text = handoffText(download.error, openRefused);
-    const tryAgain = text.does === "tryAgain";
+    const tryAgain = canTryAgain(download.error);
+    const text = handoffText(tryAgain, openRefused);
     const handoff = tryAgain ? { ...text, refused: again.reason } : text;
     const working = tryAgain && again.working;
     return {
@@ -346,7 +349,7 @@ export interface DownloadTileMark {
  */
 export function downloadTileMark(download: InstallDownload | null): DownloadTileMark | null {
   if (download?.phase === "handoff") {
-    return { state: "handoff", percent: null, label: handoffText(download.error).title };
+    return { state: "handoff", percent: null, label: HANDOFF_TITLE };
   }
   if (!download?.running) return null;
   const view = downloadProgressView(download);

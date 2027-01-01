@@ -61,6 +61,7 @@ import {
   agentFolder,
   asEngineError,
   BATTLE_NET_DIR,
+  DownloadCancelled,
   errorCode,
   installableClient,
   isHandoffCode,
@@ -241,8 +242,6 @@ export interface RunningAgent {
 
 /** Why a start failed when Blizzard can't be reached (#577). */
 const startUnreachable = () => new EngineError(START_UNREACHABLE_CODE, "Blizzard's servers didn't answer. Check your connection and try again.");
-/** A start the player cancelled while the connection was checked. */
-const cancelledStart = () => new EngineError("cancelled", "The download was cancelled");
 
 /** What #restartAgentAndFollow came to: following, superseded by a cancel, or failed in its start or its `POST /update`. */
 type Restart =
@@ -799,7 +798,7 @@ export class ClientDownloadRunner {
     if (error.code === "agent_unexpected") {
       this.#publish(nextDownload(startDownload(start), { type: "unanswered" }), target);
       const found = await this.#connectionFailure(error);
-      if (!found) return cancelledStart();
+      if (!found) return new DownloadCancelled();
       reason = found;
     }
     log({ download: "handoff", client: start.versionUid, code: reason.code, started: false });
@@ -810,12 +809,12 @@ export class ClientDownloadRunner {
   /**
    * A new download's start failed: hand it off. Answers why: `error`; the
    * connection, when the Agent's answer was unexpected and Blizzard can't be
-   * reached either (#connectionFailure); or "cancelled", when the player
+   * reached either (#connectionFailure); or DownloadCancelled, when the player
    * cancelled meanwhile, which owns the cleanup. Never throws.
    */
   async #failStart(agent: RunningAgent | null, error: EngineError): Promise<EngineError> {
     const reason = error.code === "agent_unexpected" ? await this.#connectionFailure(error) : error;
-    if (!reason) return cancelledStart();
+    if (!reason) return new DownloadCancelled();
     await this.#handOff(agent, reason);
     return reason;
   }
@@ -1201,7 +1200,7 @@ export class ClientDownloadRunner {
    * The resume's Agent work: start the helper, `POST /update`, then follow.
    * A cancel that comes meanwhile (superseded) owns the cleanup: the
    * resume then neither hands off nor waits paused again, and answers
-   * "cancelled".
+   * DownloadCancelled.
    */
   async #resume(appId: number, versionUid: string, by: "player" | "gameplay" | "wow_folder"): Promise<void> {
     const superseded = this.#superseded();
@@ -1213,7 +1212,7 @@ export class ClientDownloadRunner {
       case "following":
         return;
       case "superseded":
-        throw new EngineError("cancelled", "The download was cancelled");
+        throw new DownloadCancelled();
       case "start_failed": {
         const error = asEngineError(restart.error);
         if (isHandoffCode(error)) {
@@ -1233,7 +1232,7 @@ export class ClientDownloadRunner {
   /** A resume's handoff, unless the WoW folder is missing: then it waits for it and answers so. */
   async #failedResume(agent: RunningAgent | null, error: EngineError, superseded: () => boolean): Promise<void> {
     const folder = await this.#waitIfWowFolderMissing(superseded);
-    if (folder === "superseded") throw new EngineError("cancelled", "The download was cancelled");
+    if (folder === "superseded") throw new DownloadCancelled();
     if (folder === "waiting") {
       // The refusal the download now publishes: the card to insert.
       this.#refuseUnless("resume");

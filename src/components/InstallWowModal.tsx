@@ -24,7 +24,6 @@ import {
 import { refusalText, type InstallRunView } from "../installRun";
 import { FaCheck } from "react-icons/fa";
 import {
-  START_UNREACHABLE_CODE,
   type ArtworkSlot,
   type ExistingBattleNet,
   type ShortcutBranding,
@@ -1027,7 +1026,7 @@ export function InstallWowModal({
   } else if (run.phase === "handoff") {
     const { appId, again } = run;
     // The same handoff as the QAM, the game page and the tile (installDownloadView).
-    const handoff = handoffText(again && { code: START_UNREACHABLE_CODE }, openRefused);
+    const handoff = handoffText(again !== null, openRefused);
     body = <HandoffPage handoff={handoff} reason={run.reason} />;
     primary = {
       label: handoff.button,

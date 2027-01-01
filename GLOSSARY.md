@@ -556,8 +556,9 @@ Agent helper, reads the install form, picks the client's language and
 starts the client download. It keeps the run's state: the step it is on,
 and how it ended. The run ends when the download starts, when another
 download already runs, when Battle.net is still removing an earlier
-download after two Agent starts, when a new Battle.net's setup fails, or in
-the handoff. A run that ended because Battle.net was still removing a
+download after two Agent starts, when a new Battle.net's setup fails, when
+the player cancels while WoWDeck checks the connection of a failed start, or in
+the handoff. After such a cancel the wizard shows its start page again. A run that ended because Battle.net was still removing a
 download starts again when the player presses Start. Onto a card, the
 engine picks the Battle.net: the card's own, or a
 new one on the card. When this machine has no shortcut for the card's own,

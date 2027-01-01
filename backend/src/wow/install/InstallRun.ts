@@ -24,7 +24,7 @@
  * running, then the download is handed off, unless the download's own
  * start already did. An unexpected answer of the Agent's has the connection
  * checked before the handoff (#577); a cancel meanwhile ends the run
- * "unstarted" ("cancelled"). The run is saved while it runs (SavedRun), so an
+ * "cancelled". The run is saved while it runs (SavedRun), so an
  * engine restarted mid-run (a plugin reload) carries it on: mid-setup, the
  * setup starts again over what the earlier one left; past it, from the
  * Agent step, whose start stops the helper the earlier engine left (#433).
@@ -51,7 +51,7 @@ import { EngineError } from "../../bridge/jsonl";
 import { isShortcutBranding } from "./Brandings";
 import type { DownloadMark, DownloadStart } from "./ClientDownload";
 import { clientLanguage } from "./ClientLanguage";
-import { asEngineError, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
+import { asEngineError, DownloadCancelled, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import type { InstallForm } from "./InstallForm";
 import { isBlizzardRegion, isFolder, isRecord, isShortcutAppId, LOCALE } from "./Shapes";
 
@@ -108,8 +108,8 @@ export interface RunSteps {
   /**
    * The handoff of `start`, a download that never started; nothing when the
    * download changed since `mark` (its start handed off itself). Answers the
-   * handoff's error: `error`, or the connection's (#577); "cancelled" when
-   * the player cancelled while the connection was checked.
+   * handoff's error: `error`, or the connection's (#577); DownloadCancelled
+   * when the player cancelled while the connection was checked.
    */
   handOffUnstarted(start: DownloadStart, error: EngineError, mark: DownloadMark): Promise<EngineError>;
 }
@@ -233,8 +233,9 @@ export class InstallRun {
         return;
       }
       const { mark } = asked ?? { mark: this.steps.downloadMark() };
-      const { code, message } = await this.steps.handOffUnstarted({ appId, versionUid, folder }, error, mark);
-      this.#end(code === "cancelled" ? "unstarted" : "handoff", { code, message });
+      const reason = await this.steps.handOffUnstarted({ appId, versionUid, folder }, error, mark);
+      if (reason instanceof DownloadCancelled) this.#end("cancelled");
+      else this.#end("handoff", { code: reason.code, message: reason.message });
     }
   }
 

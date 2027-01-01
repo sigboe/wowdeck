@@ -579,7 +579,7 @@ describe("a start that fails without a connection (#577): the handoff names it, 
 
     expect(cancelled.error).toBeNull();
     expect(cancelled.result!.download).toMatchObject({ phase: "cancelled", error: null });
-    expect(await e.ended()).toMatchObject(at === "install" ? { ended: "started" } : { ended: "unstarted", error: { code: "cancelled" } });
+    expect(await e.ended()).toMatchObject(at === "install" ? { ended: "started" } : { ended: "cancelled", error: null });
     expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(false);
     expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
     line.up = true;

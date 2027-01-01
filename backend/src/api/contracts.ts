@@ -1423,14 +1423,14 @@ export type InstallRunStep = InstallStep | "agent" | "form" | "download";
  * nothing; "unstarted" when the Agent still held a client it was asked to
  * forget after the run started it twice (InstallRunState `error`,
  * "forget_held", #447): the run started no download, and the player's next
- * Start asks again; or when the player cancelled the download while the
- * engine checked the connection ("cancelled", #577); "handoff" when a step after Battle.net's setup failed: the
- * client download is in the ADR 0022 handoff, through the run's Battle.net;
+ * Start asks again; "cancelled" when the player cancelled the download while
+ * the engine checked the connection (#577), with no `error`; "handoff" when
+ * a step after Battle.net's setup failed: the client download is in the ADR 0022 handoff, through the run's Battle.net;
  * "setupFailed" when a new Battle.net's setup failed (InstallRunState
  * `error`): its prefix is gone, and the shortcut is the frontend's to
  * remove.
  */
-export type InstallRunEnd = "started" | "refused" | "unstarted" | "handoff" | "setupFailed";
+export type InstallRunEnd = "started" | "refused" | "unstarted" | "cancelled" | "handoff" | "setupFailed";
 
 /**
  * WoWDeck's install run (install.run, install.runState, the `install.run`
