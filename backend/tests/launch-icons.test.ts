@@ -1,9 +1,14 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import {
   ExecutableIconCache,
   iconDataUrl,
   readExecutableIcon,
 } from "../src/wow/launch/ExecutableIcon";
+import { LaunchIcons } from "../src/wow/launch/LaunchIcons";
 import { BMP, PNG, RESOURCE_FILE_OFFSET, syntheticPe } from "./helpers/syntheticPe";
 
 function entryAt(ico: Uint8Array, index: number) {
@@ -201,3 +206,45 @@ describe("the executable icon cache", () => {
     expect([...Buffer.from(url.split(",")[1], "base64")]).toEqual([...ico]);
   });
 });
+
+test("artwork is looked for only in a prefix that can be reached, and is once it is back", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wowdeck-launch-icons-"));
+  try {
+    const catalogue = "{}";
+    const name = createHash("md5").update(catalogue).digest("hex");
+    const folder = join(root, "pfx/drive_c/users/steamuser/AppData/Local/Battle.net/Cache", name.slice(0, 2), name.slice(2, 4));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, name), catalogue);
+    let asked!: () => void;
+    let read!: (path: string) => void;
+    let reachable = false;
+    const reads: string[] = [];
+    const icons = new LaunchIcons(
+      join(root, "data"),
+      async (path) => {
+        if (path.startsWith(join(root, "pfx"))) read(path);
+        return undefined;
+      },
+      undefined,
+      undefined,
+      async () => {
+        setImmediate(asked);
+        return reachable;
+      },
+    );
+    icons.register({ appId: 42, prefix: join(root, "pfx"), target: "retail", product: "WoW", directory: join(root, "WoW/_retail_") });
+    read = (path) => void reads.push(path);
+    await new Promise<void>((resolve) => {
+      asked = resolve;
+      icons.retryMissing();
+    });
+    reachable = true;
+    await new Promise<void>((resolve) => {
+      read = (path) => resolve(void reads.push(path));
+      icons.retryMissing();
+    });
+    expect(reads).toEqual([join(folder, name)]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 2_000);

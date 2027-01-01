@@ -22,8 +22,8 @@
  *
  * Paths and file contents are personal data: never log them.
  */
-import { lstat, readFile, realpath, stat } from "../fs/disk";
-import { join } from "node:path";
+import { lstat, readFile, readlink, realpath, stat } from "../fs/disk";
+import { dirname, join, resolve } from "node:path";
 
 export interface BattleNetInstall {
   uid: string;
@@ -47,8 +47,13 @@ const PRODUCT_DB = "drive_c/ProgramData/Battle.net/Agent/product.db";
 /**
  * The game clients Battle.net has installed in this prefix. Null when the
  * prefix has no readable product.db; an empty list when it lists no client.
+ * A client can be on another drive than the prefix, which may not answer:
+ * `canonical` (Presence.canonical) follows its path, undefined for none.
  */
-export async function battleNetInstalls(prefix: string): Promise<BattleNetInstall[] | null> {
+export async function battleNetInstalls(
+  prefix: string,
+  canonical: (path: string) => Promise<string | undefined>,
+): Promise<BattleNetInstall[] | null> {
   let installs: ProductDbInstall[];
   try {
     const file = join(prefix, PRODUCT_DB);
@@ -60,8 +65,8 @@ export async function battleNetInstalls(prefix: string): Promise<BattleNetInstal
   const resolved = await Promise.all(installs.map(async ({ uid, installPath, subfolder }) => {
     // A subfolder is one folder name; Battle.net never writes a path there.
     if (!subfolder || /[\\/]/.test(subfolder) || subfolder === "." || subfolder === "..") return;
-    const root = windowsPath(prefix, installPath);
-    const path = root && await realpath(join(root, subfolder)).catch(() => undefined);
+    const root = await linuxPath(prefix, installPath);
+    const path = root && await canonical(join(root, subfolder));
     return path ? { uid, path } : undefined;
   }));
   return resolved.filter((install) => install !== undefined);
@@ -128,10 +133,23 @@ function missing(err: NodeJS.ErrnoException): false {
 
 /** A drive-letter path through the prefix's own dosdevices links. */
 function windowsPath(prefix: string, path: string): string | undefined {
+  const parts = driveLetter(prefix, path);
+  return parts && join(parts.link, parts.rest);
+}
+
+/** The same path with its letter's link followed, by reading the link only: it then names the drive it is on. */
+async function linuxPath(prefix: string, path: string): Promise<string | undefined> {
+  const parts = driveLetter(prefix, path);
+  if (!parts) return;
+  const target = await readlink(parts.link).catch(() => parts.link);
+  return join(resolve(dirname(parts.link), target), parts.rest);
+}
+
+/** A drive-letter path's link in the prefix's dosdevices, and the path below it. */
+function driveLetter(prefix: string, path: string): { link: string; rest: string } | undefined {
   const match = /^([a-z]):(?:[\\/](.*))?$/i.exec(path);
   if (!match) return;
-  const rest = (match[2] ?? "").replaceAll("\\", "/");
-  return join(prefix, "dosdevices", `${match[1]!.toLowerCase()}:`, rest);
+  return { link: join(prefix, "dosdevices", `${match[1]!.toLowerCase()}:`), rest: (match[2] ?? "").replaceAll("\\", "/") };
 }
 
 /** Throws on malformed input. */

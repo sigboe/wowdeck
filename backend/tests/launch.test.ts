@@ -53,6 +53,17 @@ test("a late renderer gets three asks at fifteen-second intervals inside the win
   expect((await f.service.state(123))?.busy).toBe(false);
 });
 
+test("only a launch under way waits for a slow drive: the page's reads and the press itself don't", async () => {
+  const f = fixture();
+  const launching: unknown[] = [];
+  const { observe } = f.world;
+  f.world.observe = (entry, options) => (launching.push(options?.launching ?? false), observe(entry));
+  await f.service.state(123);
+  await f.service.start(123);
+  await f.at(1_000);
+  expect(launching).toEqual([false, false, true]);
+});
+
 test("a launcher that never draws a renderer ends with one readiness failure", async () => {
   const f = fixture();
   await f.service.start(123);

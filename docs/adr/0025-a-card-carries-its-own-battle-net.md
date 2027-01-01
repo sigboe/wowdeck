@@ -69,8 +69,11 @@ wrote such records. The read gets 2 s, as an installation's availability
 check does: a card pulled without unmounting can leave a mount whose reads
 block, and then the card counts as out. A read that never answers keeps one of
 the engine's file threads, and it has only one per CPU. So WoWDeck has at most
-one read under way on each mounted drive. The others wait their turn, and the
-2 s of each start with its own read.
+one such read under way on each mounted drive. The others wait their turn, and
+the 2 s of each start with its own read. A call that reads an installation's or
+a shortcut's files asks here first, and doesn't read them when the drive gives
+no answer (#556). Only the calls already reading when a drive dies hold more
+threads.
 
 A card that is slow, not dead, can also miss the 2 s, for example while the
 Agent writes to a USB stick. When it answers later, WoWDeck checks again as it

@@ -479,7 +479,7 @@ export class AddonService {
     if (!folderName) {
       throw new ValidationError(`${addon.name} has no folders`);
     }
-    const folder = (await scanAddons(installation)).find((f) => f.name === folderName);
+    const folder = (await this.#foldersNow(installation)).find((f) => f.name === folderName);
     const toc = folder && getTocForGameType2(folder, installation.clientType);
     return { installation, folderName, toc, queries: [toc?.title, addon.name, folderName], ownProvider: addon.providerName };
   }
@@ -547,7 +547,7 @@ export class AddonService {
     if (records.some((a) => a.installedFolderList?.includes(folderName))) {
       throw new ValidationError(`${folderName} is a managed addon folder, not unmanaged`);
     }
-    const folder = unmanagedFolders(await scanAddons(installation), records).find((f) => f.name === folderName);
+    const folder = unmanagedFolders(await this.#foldersNow(installation), records).find((f) => f.name === folderName);
     if (!folder || folder.ignoreReason !== undefined) {
       throw new ValidationError(`${folderName} isn't an unmanaged addon folder`);
     }
@@ -1241,8 +1241,9 @@ export class AddonService {
     }
   }
 
+  /** The kept previous versions; those of an installation that can't be reached don't count. */
   async rollbackStatus(): Promise<{ bytes: number; count: number }> {
-    return cacheUsage(this.installations.list());
+    return cacheUsage(await this.installations.reachable(this.installations.list()));
   }
 
   /**
@@ -1279,7 +1280,7 @@ export class AddonService {
     if (changed.length) {
       this.events.addonsChanged(changed);
     }
-    return cacheUsage(this.installations.list());
+    return this.rollbackStatus();
   }
 
   /**
@@ -1516,7 +1517,8 @@ export class AddonService {
    * An addon's folders in this installation's AddOns (WF-20), main folder
    * first, each with its path and whether it is on disk: a managed record's
    * recorded folders, or an unmanaged addon's (`unmanaged:<folder>`) one
-   * folder, which must be an on-disk folder no record owns.
+   * folder, which must be an on-disk folder no record owns. None is on disk
+   * while the installation can't be reached.
    */
   async addonFolders(
     installation: WowInstallation,
@@ -1529,7 +1531,7 @@ export class AddonService {
       names = recordFolders(record);
     } else if (addonId.startsWith("unmanaged:")) {
       const folderName = addonId.slice("unmanaged:".length);
-      const unmanaged = unmanagedFolders(await scanAddons(installation), this.addonsFor(installation.id));
+      const unmanaged = unmanagedFolders(await this.#foldersNow(installation), this.addonsFor(installation.id));
       if (!unmanaged.some((f) => f.name === folderName)) {
         throw new NotFoundError("addon", addonId);
       }
@@ -1537,13 +1539,19 @@ export class AddonService {
     } else {
       throw new NotFoundError("addon", addonId);
     }
-    const folders = await Promise.all(
-      names.map(async (name) => {
-        const path = joinWithin(addonsPath, name);
-        return { name, path, present: await isDirectory(path) };
-      }),
-    );
+    const reachable = (await this.installations.availabilityOf(installation)) === "available";
+    const folders: Array<{ name: string; path: string; present: boolean }> = [];
+    // One at a time: a drive that dies meanwhile holds one file thread, not one per folder.
+    for (const name of names) {
+      const path = joinWithin(addonsPath, name);
+      folders.push({ name, path, present: reachable && (await isDirectory(path)) });
+    }
     return { addonsPath, folders };
+  }
+
+  /** The installation's addon folders, for a read outside the gate: none while it can't be reached, without reading its drive. */
+  async #foldersNow(installation: WowInstallation): Promise<AddonFolder[]> {
+    return (await this.installations.availabilityOf(installation)) === "available" ? scanAddons(installation) : [];
   }
 
   /** Ignore or stop ignoring one addon (WF-04); waits for a running install, like every record change. */

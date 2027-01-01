@@ -42,7 +42,12 @@ export interface Replay {
 export interface LaunchWorld {
   now(): number;
   wait(): Promise<void>;
-  observe(entry: LaunchEntry): Promise<Observation>;
+  /**
+   * `launching`: for a launch under way, which waits for a drive that is
+   * slow to answer, as one can be while Battle.net starts from it. Without
+   * an answer it would take the entry for closed. Any other caller doesn't wait.
+   */
+  observe(entry: LaunchEntry, options?: { launching: boolean }): Promise<Observation>;
   ask(replay: Replay | undefined): Promise<{ startupFailed: Promise<boolean> } | null>;
 }
 
@@ -229,7 +234,7 @@ export class LaunchService {
       }
 
       await this.world.wait();
-      observed = await this.world.observe(attempt.entry);
+      observed = await this.world.observe(attempt.entry, { launching: true });
     }
   }
 }

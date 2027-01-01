@@ -240,17 +240,27 @@ async function replayStartupFailed(
   }
 }
 
-export function localLaunchWorld(home: string, getSteamHomes: () => string[], host: ReplayHost = replayHost): LaunchWorld {
+/**
+ * `canonical` follows the paths running processes name, but for a launch
+ * under way (Presence.canonical): a game can run from a drive that doesn't answer.
+ */
+export function localLaunchWorld(
+  home: string,
+  getSteamHomes: () => string[],
+  host: ReplayHost = replayHost,
+  canonical: ResolvePath = resolveLocal,
+): LaunchWorld {
   return {
     now: () => performance.now(),
     wait: () => Bun.sleep(1000),
-    async observe(entry) {
+    async observe(entry, { launching } = { launching: false }) {
       const [processes, homes] = await Promise.all([
         readProcesses(),
         Promise.all(getSteamHomes().map(resolveLocal)),
       ]);
       if (!processes) return { entryRunning: false, renderer: null, targetRunning: null, gameRunning: "unknown" };
-      return observeLaunch(entry, processes, homes.filter((path) => path !== undefined), home, resolveLocal);
+      return observeLaunch(entry, processes, homes.filter((path) => path !== undefined), home, launching ? resolveLocal : async (path) =>
+        isAbsolute(path) ? canonical(path) : undefined);
     },
     async ask(replay) {
       if (!replay) return null;

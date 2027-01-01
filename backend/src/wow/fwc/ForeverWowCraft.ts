@@ -23,7 +23,7 @@ import { InstallError, NotFoundError, ValidationError } from "../errors";
 import { isDirectory } from "../fs/safe-fs";
 import { getAddonsPath } from "../installation/InstallationDetector";
 import type { InstallationService } from "../installation/InstallationService";
-import type { WowInstallation } from "../models";
+import type { AddonFolder, WowInstallation } from "../models";
 import type { ProviderRegistry } from "../providers/provider-registry";
 import type { StateStore } from "../storage/StateStore";
 import { WowClientType } from "../types";
@@ -35,7 +35,7 @@ import { findOldScanner, OLD_SCANNER_FOLDER, prepareCarry, type Carry } from "./
 export interface ForeverWowCraftDeps {
   store: Pick<StateStore, "settings" | "updateSettings">;
   registry: Pick<ProviderRegistry, "setEnabled" | "usable">;
-  installations: Pick<InstallationService, "list">;
+  installations: Pick<InstallationService, "list" | "availabilityOf">;
   addons: Pick<AddonService, "addonList" | "install" | "removeEach">;
   /** ForeverWowCraft's state moved: the engine emits foreverwowcraft.changed. */
   changed: () => void;
@@ -97,7 +97,7 @@ export class ForeverWowCraft {
     const { addons } = await this.deps.addons.addonList(installation);
     const scanner =
       addons.find((a) => a.providerId === PROVIDER_ID.ForeverWowCraft && a.folderName === FWC_SCANNER_FOLDER) ?? null;
-    const old = await findOldScanner(installation);
+    const old = await this.#oldScanner(installation);
     return {
       consented,
       client: "forever",
@@ -107,6 +107,11 @@ export class ForeverWowCraft {
       scans: await this.deps.scans(installation.id),
       identity,
     };
+  }
+
+  /** The scanner under its old name; none while the installation can't be reached: its folder isn't read. */
+  async #oldScanner(installation: WowInstallation): Promise<AddonFolder | undefined> {
+    return (await this.deps.installations.availabilityOf(installation)) === "available" ? findOldScanner(installation) : undefined;
   }
 
   /** ForeverWowCraft in diagnostics: on or off, the identity's presence, and each Forever installation's routes and scans. */
@@ -151,7 +156,7 @@ export class ForeverWowCraft {
     if (!this.deps.registry.usable(PROVIDER_ID.ForeverWowCraft)) {
       throw new ValidationError("Turn ForeverWowCraft on first");
     }
-    if (!(await findOldScanner(installation))) {
+    if (!(await this.#oldScanner(installation))) {
       throw new ValidationError(`There's no ${OLD_SCANNER_FOLDER} to replace`);
     }
     if ((await this.deps.gameStatus()) === "running") {

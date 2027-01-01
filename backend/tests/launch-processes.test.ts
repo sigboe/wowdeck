@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { localLaunchWorld, observeLaunch, type LaunchProcess } from "../src/wow/launch/LaunchProcesses";
 import type { LaunchEntry, Replay } from "../src/wow/launch/LaunchService";
+import { waitUntil } from "./helpers/wait-until";
 
 const home = "/home/deck";
 const steam = home + "/.local/share/Steam";
@@ -171,3 +172,23 @@ async function replayFixture(run: (
     await rm(root, { recursive: true, force: true });
   }
 }
+
+test("a running game's prefix is followed within a time limit, but for a launch under way, which waits for a slow drive", async () => {
+  const game = Bun.spawn(["bash", "-c", "exec -a battle.net.exe bash -c 'read _'"], {
+    stdin: "pipe",
+    env: { PATH: process.env.PATH, WINEPREFIX: "/run/media/deck/Card/pfx" },
+  });
+  try {
+    const asked: string[] = [];
+    const world = localLaunchWorld("/home/deck", () => [], undefined, async (path) => void asked.push(path));
+    const entry = { appId: 42, prefixes: ["/home/deck/pfx"], libraries: [] } as unknown as LaunchEntry;
+    await waitUntil(async () => (await world.observe(entry), asked.length > 0));
+    expect(asked).toContain("/run/media/deck/Card/pfx");
+    asked.length = 0;
+    await world.observe(entry, { launching: true });
+    expect(asked).toEqual([]);
+  } finally {
+    game.kill();
+    await game.exited;
+  }
+});

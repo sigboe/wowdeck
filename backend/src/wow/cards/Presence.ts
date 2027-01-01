@@ -17,6 +17,9 @@
  * The others wait their turn, off the clock. When a read runs out, whoever
  * waits for that drive gets no answer too, and so does whoever asks while it
  * still blocks. A drive mounted anew at the same path is another drive.
+ * Whoever reads an installation's or a shortcut's files asks here first and
+ * leaves them unread without an answer (#556), or reads through here
+ * (`canonical`): many such calls would hold every file thread.
  *
  * **Late.** A drive that answers after its limit was slow, not dead: onLate
  * hears it, whatever the answer, so whoever took it for out looks again. It
@@ -28,7 +31,7 @@
 
 import { basename, dirname, join, resolve } from "node:path";
 import type { InstallationAvailability } from "../../api/contracts";
-import { lstat, readlink } from "../fs/disk";
+import { lstat, readlink, realpath } from "../fs/disk";
 import { isDirectory, listDirectory } from "../fs/safe-fs";
 import { systemClock, type Clock } from "../utils/clock";
 import { findCardMarker, type ReadCardMarker } from "./CardMarker";
@@ -127,6 +130,11 @@ export class Presence {
   /** `path` with its links followed as far as it is there, to compare with another; `path` itself when its drive doesn't answer. */
   async realPath(path: string): Promise<string> {
     return (await this.#ask(path, `real path ${path}`, () => realPathOf(path))) ?? path;
+  }
+
+  /** The canonical path of `path`; undefined when nothing is there or its drive doesn't answer. */
+  async canonical(path: string): Promise<string | undefined> {
+    return this.#ask(path, `canonical ${path}`, () => realpath(path));
   }
 
   /** Each card in now that answers, by mount path. Read all at once, so dead mounts cost one time limit together. */

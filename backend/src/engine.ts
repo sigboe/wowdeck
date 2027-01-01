@@ -494,16 +494,19 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     heldClients: (appId) => heldClients(store.installWowLeftClients(), appId),
     gettingReadyChanged: (list) => server.emit("install.cardsGettingReady", { cards: list }),
   });
-  const launchIcons = new LaunchIcons(dataDir, config.launchIconRead, config.launchIconRename, (change) => server.emit("launch.iconChanged", change));
+  const launchIcons = new LaunchIcons(
+    dataDir, config.launchIconRead, config.launchIconRename, (change) => server.emit("launch.iconChanged", change),
+    async (prefix) => (await presence.folder(prefix)) === "available",
+  );
   installationService.foundListeners.add(() => launchIcons.retryMissing());
   const launch = new LaunchService(
     // Only a linked game's page launches through WoWDeck (Show in Steam on).
     async (appId, preferredId) => linkedGames.isLinked(appId)
       ? resolveLaunchEntry(
-        appId, await installationService.listed(), steam, launchIcons, preferredId ?? store.settings.steamLaunchTargets[appId],
+        appId, await installationService.listed(), steam, launchIcons, presence, preferredId ?? store.settings.steamLaunchTargets[appId],
       )
       : null,
-    config.launchWorld ?? localLaunchWorld(homeDir, () => steam.steamHomes()),
+    config.launchWorld ?? localLaunchWorld(homeDir, () => steam.steamHomes(), undefined, (path) => presence.canonical(path)),
     (completion) => server.emit("launch.completed", completion),
     playOwner,
     // Only a linked game's page says which card to insert, as only its page launches.
