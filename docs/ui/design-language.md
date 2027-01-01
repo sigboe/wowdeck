@@ -609,7 +609,9 @@ from there. DEVICE (kaptan, 2026-12-31, Retry in the launch status box,
 #560): focus landed on nothing or on Steam's Activity tab, so a place Steam
 chose by itself is overruled too. Focus on an element that stays is left
 alone, and so is the page while another window, such as the Quick Access
-menu, has the controller. The moves after Retry and on unload (#569) have
+menu, has the controller. DEVICE (kaptan, 2027-01-01): focus moved to the
+addons box after 3 of 3 working Retries, and to Play after 100 of 100
+unloads (#569). The move as a loading WoWDeck draws the open page again has
 not yet run on a device. What this reads of Steam is in
 [device-notes.md](device-notes.md) §8.4h.
 
@@ -618,8 +620,8 @@ Why: it lives on Steam's React internals; a Steam update can move them
 `steamGamePage.tsx` patches `/library/app/:appid` like protondb-decky and
 game-glance. In renderFunc's output it finds the context provider whose
 `value` is the page's Play section component, and wraps that component to
-put our section after the Play bar. What it puts there is a slot the
-loaded plugin fills, so an open page follows a reload
+put our section after the Play bar. A page that is open as WoWDeck loads
+is drawn again once, if it has a box to show
 ([device-notes.md](device-notes.md) §8.4h). Every step is in a guard that logs once and leaves the
 page as Steam drew it, keyed so a re-render never adds a second box. State it needs comes from module scope (the QAM is
 closed there). The engine decides which games are linked

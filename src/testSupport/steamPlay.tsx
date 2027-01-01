@@ -53,9 +53,18 @@ export interface SteamMenuEvent {
   preventDefault(): void;
 }
 
-/** Steam's Play button class; `showMenu` is what its `ShowStreamingMenu` does. */
-export function createSteamPlay(showMenu: (event: SteamMenuEvent) => void = () => {}) {
+/**
+ * Steam's Play button class; `showMenu` is what its `ShowStreamingMenu` does,
+ * `onMount` what Steam does as the button appears.
+ */
+export function createSteamPlay(
+  showMenu: (event: SteamMenuEvent) => void = () => {},
+  onMount: () => void = () => {},
+) {
   class SteamPlayButton extends Component<PlayProps> {
+    componentDidMount() {
+      onMount();
+    }
     ShowStreamingMenu(event: SteamMenuEvent) {
       showMenu(event);
     }

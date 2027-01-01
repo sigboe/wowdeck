@@ -6,12 +6,10 @@ import {
   act,
   Component,
   createContext,
-  createElement,
   useContext,
   useLayoutEffect,
   useRef,
   type ComponentType,
-  type ReactElement,
   type ReactNode,
 } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -21,6 +19,7 @@ import { deckyUiStub } from "./deckyUiStub";
 import { connectEngine } from "./engineLink";
 import { DOWNLOAD_APP_ID, downloadStates } from "./testSupport/downloadStates";
 import { createFakeEngine, type FakeEngine } from "./testSupport/fakeEngine";
+import { createSteamRouter, steamElement } from "./testSupport/steamRouter";
 import {
   createSteamPlay,
   getReactInstance,
@@ -31,31 +30,20 @@ import {
 /*
  * WoW's page in Steam's library staying open while Decky reloads WoWDeck
  * (#569). Steam's page is shaped as on the device (docs/ui/device-notes.md
- * §8.4e and §8.4h), and Decky's router as in its router-hook.tsx: a patch
- * counts for pages opened after it, and adding or removing one never redraws
- * the page that is open.
+ * §8.4e and §8.4h), in the router of testSupport/steamRouter.tsx. Steam draws
+ * the whole route again when its Play button mounts or gets focus (DEVICE
+ * kaptan 2027-01-01), so a page that was open as WoWDeck unloaded comes back
+ * without WoWDeck's patch.
  */
 
 const WOW = 42;
 
-type Patch = (tree: { children: ReactElement }) => { children: ReactElement };
-
-/** An element as Steam's production React makes it: React's development build freezes it, and patches write to it. */
-function steamElement(
-  type: unknown,
-  props: Record<string, unknown>,
-  ...children: ReactNode[]
-): ReactElement {
-  const element = createElement(type as ComponentType, props);
-  const kids =
-    children.length > 1 ? { children } : children.length ? { children: children[0] } : {};
-  return { ...element, props: { ...props, ...kids } } as ReactElement;
-}
-
-const { SteamPlayWrapper } = createSteamPlay();
+const { SteamPlayWrapper } = createSteamPlay(undefined, () => steam.redraw());
 /** Steam puts focus on its Activity tab when the element that has it goes. */
 let steamMovesFocus = false;
 const focusActivityTab = () => doc().querySelector<HTMLElement>(".tabs")!.focus();
+/** Steam puts focus on Play when it draws the page the player is on anew. */
+let steamFocusesPlay = true;
 
 class PlayBar extends Component<{ overview: Overview }> {
   componentDidUpdate() {
@@ -80,34 +68,37 @@ const PageBody = ({ overview }: { overview: Overview }) => {
 };
 /** The component under Steam's route: it draws the page through its `renderFunc` prop. */
 class GamePage extends Component<{ renderFunc: () => ReactNode }> {
+  static hadFocus = false;
+  componentDidMount() {
+    if (GamePage.hadFocus && steamFocusesPlay) play().focus();
+    GamePage.hadFocus = false;
+  }
+  componentWillUnmount() {
+    GamePage.hadFocus =
+      activeDocument === doc() && (!!doc().querySelector(".gpfocus") || focused() !== doc().body);
+  }
   render() {
     return this.props.renderFunc();
   }
 }
-
-const patches = new Set<Patch>();
-const routerHook = {
-  addPatch: (_path: string, patch: Patch) => (patches.add(patch), patch),
-  removePatch: (_path: string, patch: Patch) => void patches.delete(patch),
-};
-/** App `appId`'s page as Steam draws it when it opens, with the patches Decky has then. */
-function pageElement(appId: number): ReactElement {
-  const overview = { appid: appId, BIsSelectedClientLocal: () => true };
-  let tree = {
-    children: steamElement(GamePage, {
-      ref: (page: GamePage | null) => void (openPage = page),
-      renderFunc: () =>
-        steamElement(
-          PlaySectionContext.Provider,
-          { value: PlaySection },
-          steamElement(PageBody, { overview }),
-        ),
-    }),
-  };
-  for (const patch of patches) tree = patch(tree);
-  return tree.children;
-}
 let openPage: GamePage | null = null;
+/** The app whose page Steam is on. */
+let openApp = WOW;
+
+const steam = createSteamRouter(
+  "/library/app/:appid",
+  steamElement(GamePage, {
+    ref: (page: GamePage | null) => void (openPage = page),
+    renderFunc: () =>
+      steamElement(
+        PlaySectionContext.Provider,
+        { value: PlaySection },
+        steamElement(PageBody, {
+          overview: { appid: openApp, BIsSelectedClientLocal: () => true },
+        }),
+      ),
+  }),
+);
 
 const classNames = steamPlayClassNames();
 
@@ -168,13 +159,17 @@ mock.module("@decky/ui", () => ({
   findInReactTree,
   findSP: () => undefined,
   getReactInstance,
+  getReactRoot: (node: object) =>
+    (node as Record<string, unknown>)[
+      Object.keys(node).find((key) => key.startsWith("__reactContainer$")) ?? ""
+    ],
   findClassModule: (filter: (module: Record<string, unknown>) => boolean) =>
     filter(classNames) ? classNames : undefined,
   findModule: () => undefined,
   findModuleExport: (filter: (candidate: unknown) => boolean) =>
     [SteamPlayWrapper].find((candidate) => filter(candidate)),
 }));
-mock.module("@decky/api", () => ({ toaster: { toast: () => {} }, routerHook }));
+mock.module("@decky/api", () => ({ toaster: { toast: () => {} }, routerHook: steam.routerHook }));
 
 // Each load of the plugin evaluates its bundle again, so nothing in module scope survives a reload.
 const bundles = ["./steamGamePage", "./steamGamePage?reloaded"];
@@ -193,6 +188,9 @@ const launchState: LaunchState = {
   gameRunning: "not_running",
   busy: false,
 };
+
+/** A game that isn't linked when a test starts. */
+const other = { appId: 7, name: "Battle.net", source: "found" } as const;
 
 const env = globalThis as {
   window?: unknown;
@@ -215,8 +213,9 @@ beforeEach(async () => {
   env.IS_REACT_ACT_ENVIRONMENT = true;
   // Decky's patcher logs every patch and unpatch.
   console.debug = () => {};
-  patches.clear();
   steamMovesFocus = false;
+  steamFocusesPlay = true;
+  GamePage.hadFocus = false;
   activeDocument = dom.window.document;
   fake = createFakeEngine({
     "addons.updateSummary": { installations: [], failures: [] },
@@ -235,13 +234,18 @@ beforeEach(async () => {
   await settingsStore.load();
   await linkedGamesStore.load();
   await installDownload.load();
-  root = createRoot(dom.window.document.getElementById("root")!);
+  root = createRoot(doc().getElementById("root")!);
+  doc().addEventListener("focusin", (event) => {
+    if ((event.target as Element).closest(".PlayButton")) steam.redraw();
+  });
+  await act(async () => root.render(steam.element));
 });
 
 afterEach(async () => {
-  await act(async () => root.unmount());
-  unload?.();
+  // In this order, or the patch stays for the next test's page.
+  await act(async () => unload?.());
   unload = undefined;
+  await act(async () => root.unmount());
   disconnect();
   dom.window.close();
   env.window = oldWindow;
@@ -260,8 +264,9 @@ const unloaded = () =>
     unload = undefined;
   });
 const open = async (appId = WOW) => {
-  await act(async () => root.render(null));
-  await act(async () => root.render(pageElement(appId)));
+  await act(async () => steam.go(false));
+  openApp = appId;
+  await act(async () => steam.go(true));
 };
 
 const doc = () => dom.window.document;
@@ -329,6 +334,76 @@ describe("WoWDeck reloads with WoW's page open", () => {
     expect(isSteamsOwn()).toBe(true);
   });
 
+  test("the first press after a reload moves, on a page that stays as it is", async () => {
+    await load(first);
+    await open();
+    await act(async () => play().focus());
+    await unloaded();
+    await load(second);
+
+    const page = doc().querySelector(".InnerContainer");
+    await act(async () => button("Check for updates")!.focus());
+    await act(async () => play().focus());
+    await act(async () => button("Check for updates")!.focus());
+    expect(focused()).toBe(button("Check for updates")!);
+    expect(doc().querySelector(".InnerContainer")).toBe(page);
+    expect(boxes()).toHaveLength(1);
+  });
+
+  test("a page opened while WoWDeck was off gets the boxes and Play too", async () => {
+    await open();
+    expect(isSteamsOwn()).toBe(true);
+    await load(first);
+    expect(sections()).toHaveLength(1);
+    expect(boxes()).toHaveLength(1);
+    expect(play().textContent).toBe("PlayForever");
+  });
+
+  test("another game's open page is left alone until it is linked", async () => {
+    await open(other.appId);
+    const page = doc().querySelector(".InnerContainer");
+    await load(first);
+    expect(doc().querySelector(".InnerContainer")).toBe(page);
+
+    const linked = linkedGamesStore.get();
+    await act(async () =>
+      linkedGamesStore.changed({
+        ...linked,
+        games: [...linked.games, other],
+      }),
+    );
+    expect(sections()).toHaveLength(1);
+    expect(boxes()).toHaveLength(1);
+    expect(play().textContent).toBe("PlayForever");
+  });
+
+  test("nothing is drawn again once the player has left that page", async () => {
+    await open(other.appId);
+    await load(first);
+    await act(async () => steam.go(false));
+    const before = steam.draws();
+    await act(async () => linkedGamesStore.changed({ ...linkedGamesStore.get(), games: [other] }));
+    expect(steam.draws()).toBe(before);
+  });
+
+  test("with Play starts WoW off, unloading and loading change the boxes alone", async () => {
+    fake.answers["settings.get"] = {
+      settings: { ...defaultSettings(), steamAutoCheck: false, steamLaunchMenu: false },
+    };
+    await settingsStore.load();
+    await load(first);
+    await open();
+    const tabs = doc().querySelector<HTMLElement>(".tabs")!;
+    await act(async () => tabs.focus());
+    await unloaded();
+    expect(isSteamsOwn()).toBe(true);
+    expect(focused()).toBe(tabs);
+
+    await load(second);
+    expect(boxes()).toHaveLength(1);
+    expect(play().textContent).toBe("Play");
+  });
+
   test("a download cancelled after the reload leaves no download box", async () => {
     const running = { ...downloadStates.downloading(), appId: DOWNLOAD_APP_ID };
     fake.emit({ event: "install.download", params: running });
@@ -382,15 +457,17 @@ describe("focus as WoWDeck's boxes go", () => {
     expect(focused()).toBe(play());
   });
 
-  test("focus elsewhere on the page stays there", async () => {
-    await load(first);
-    await open();
-    const tabs = doc().querySelector<HTMLElement>(".tabs")!;
-    await act(async () => tabs.focus());
-    await unloaded();
-    await load(second);
-    expect(focused()).toBe(tabs);
-  });
+  test.each([[true], [false]])(
+    "focus elsewhere on the page goes to Play as the page is drawn again (Steam does it: %s)",
+    async (steams) => {
+      steamFocusesPlay = steams;
+      await open();
+      await act(async () => doc().querySelector<HTMLElement>(".tabs")!.focus());
+      await load(first);
+      expect(boxes()).toHaveLength(1);
+      expect(focused()).toBe(play());
+    },
+  );
 
   test("a page with no focus in it gets none", async () => {
     await load(first);

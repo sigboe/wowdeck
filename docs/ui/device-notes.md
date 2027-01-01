@@ -309,24 +309,53 @@ fibers read over CDP):
 
 `src/steamGamePage.tsx` therefore wraps the provider's `value` (#252).
 
-Decky's router doesn't redraw the page that is open. Adding or removing a
-route patch changes the route list in place, and its wrapper returns the
-same element, so React draws nothing again (read in Decky 3.3.1's
-`router-hook.tsx`). On kaptan with Decky 4.0.0 the same box stayed in the
-page through 22 of 22 reloads of WoWDeck (DEVICE, 2026-12-31, #569). The
-wrapper therefore adds a slot, `GamePageSlot`, that stays in the open page
-and draws the section from a store on `window`. Loading WoWDeck fills the
-store and unloading empties it, so the open page changes at once. Every
-later version has to keep the store's shape, because the page can hold an
-older version's slot. Without the slot in the page (WoWDeck wasn't loaded
-when it opened, or was 1.7.1 or older), the section shows once the page is
-reopened.
+### An open page and a reload of WoWDeck (#569)
+
+Decky doesn't redraw the page that is open. When a route patch comes or
+goes, Decky changes the route list in place and returns the same element,
+so React draws nothing again (read in Decky 3.3.1's `router-hook.tsx` and
+4.0.0's `hooks/router.tsx`, which do the same here). Each time Decky goes
+through the list it also gives a patched route a new component type, so the
+page mounts anew when the route is next drawn.
+
+Steam does redraw the open page, with the patches the list has at that
+moment. Measured on kaptan with Steam client 1797911173 and Decky 4.0.0
+(DEVICE, 2027-01-01):
+
+| With WoW's page open | Result |
+| --- | --- |
+| Add or remove a patch, then wait | The page stays |
+| Call `forceUpdate` on the five components nearest above Play | The page stays |
+| Remove the patch, then mount Steam's Play button or call `.focus()` on it | Steam draws the page again without the patch |
+| Reload WoWDeck, whose unload puts Steam's Play button back | Steam's own page, for 90 s without a press |
+| Press Down after that | Steam draws the page again with the patch. Focus stayed on Play in 99 of 100 |
+
+On 2026-12-31 the same box had stayed through 22 of 22 reloads. That was
+WoWDeck 1.7.1, which didn't put Steam's Play button back on unload.
+
+So nothing WoWDeck leaves in the page survives a reload, and each load
+draws the open page itself (`src/openGamePage.ts`). After Decky has put the
+patch in the route list, WoWDeck looks for an open game page. Once it has a
+box to show there, it calls `forceUpdate` on the components above the page,
+one after the other, until Steam has drawn the page with the patch. React
+Router's switch, which reads the route list, should be the one that does it
+(INFERRED). Another game's page isn't drawn again. The whole page mounts
+anew, so focus that was on it goes to Play.
+
+This reads the following undocumented properties:
+
+| Property | What WoWDeck uses it for | Evidence | When it is missing |
+| --- | --- | --- | --- |
+| The React root on `#root` (`getReactRoot`), and `child`, `sibling`, `return`, `type`, `stateNode` and `memoizedProps` on its fibers | Finding the open page from its Play section provider, the app in `overview.appid`, and the components above it | LIVE for the provider and `return`. INFERRED for the search down from the root to a game page | The boxes show after the first press, or once the page is reopened |
+| `forceUpdate` on a class component above the page's route | Has Steam draw the route again | INFERRED | The same, and one warning ("the open page can't be drawn again") |
 
 Stable Steam (the webpack client with Decky 3, on DroidDeck) builds the
 page the same way: the same provider with a function component as its
 `value`, and the same four children in the Play section. With the PR #337
 build the box sat in the same slot at 76 px, and focus moved the same way
 (DEVICE 2026-11-26, CDP and real pad presses through `droiddeckctl`).
+
+### Focus on the page
 
 `src/gamePageFocus.ts` keeps focus on the page when the element that has it
 goes (S34). It reads these undocumented properties:

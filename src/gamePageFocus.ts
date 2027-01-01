@@ -59,17 +59,26 @@ function playersFocus(page: Element): Element | null {
  */
 export function keepFocusOnPage(inside: Element): () => void {
   const page = gamePageContainer(inside);
-  const focused = page && playersFocus(page);
+  return page ? keepFocus(page, () => (page.isConnected ? page : null)) : () => {};
+}
+
+/**
+ * `keepFocusOnPage` for a change that has Steam draw all of `page` anew:
+ * `redrawn` finds the container of the page that came in its place.
+ */
+export function keepFocus(page: Element, redrawn: () => Element | null): () => void {
+  const focused = playersFocus(page);
   if (!focused) return () => {};
   const box = focused.closest(".wowdeck-page-box");
   return () => {
-    if (focused.isConnected || !page.isConnected) return;
+    const now = focused.isConnected ? null : redrawn();
+    if (!now) return;
     const play = steamPlayClasses()?.PlayButton;
     const next =
       (box?.isConnected && box.querySelector(BUTTON)) ||
-      (box && page.querySelector(`.wowdeck-addons-box ${BUTTON}`)) ||
-      (play && page.getElementsByClassName(play)[0]) ||
-      page.querySelector(FOCUSABLE_INSIDE);
+      (box && now.querySelector(`.wowdeck-addons-box ${BUTTON}`)) ||
+      (play && now.getElementsByClassName(play)[0]) ||
+      now.querySelector(FOCUSABLE_INSIDE);
     (next as HTMLElement | null)?.focus();
   };
 }
