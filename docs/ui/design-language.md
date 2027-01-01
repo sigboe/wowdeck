@@ -636,7 +636,8 @@ Home-tile badge (owner, 2026-10-16: glyphs and colours only): green with a
 download arrow when updates wait, dark with a check when current, blue
 while checking, pinned to the top-right of the element framing the tile
 image (`steamDom/homeBadge.ts`; DOM, because no Decky plugin patches home tiles;
-`pointer-events: none`, never focusable). The band and the badge share one
+`pointer-events: none`, never focusable). Steam's blurred copy of the art
+behind a tile gets none ([device-notes.md](device-notes.md) §8.4i). The band and the badge share one
 summary (`steamUpdates.ts`); appearing shows the last counts and, with
 "Check for updates" on, checks in the background at most every
 15 minutes. "Tile badge" is the badge's kill switch and turns off

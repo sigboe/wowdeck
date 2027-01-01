@@ -337,3 +337,16 @@ goes (S34). It reads these undocumented properties:
 | The `gpfocus` class | The element with gamepad focus, also while `activeElement` is `<body>` (§8.4c) | LIVE ([§3.1](general.md#31-platform-model)) | `activeElement` counts instead |
 | `appDetailsClasses.InnerContainer` | The container of the Play bar and the sections under it, where the next focus stop is looked for | INFERRED | The element WoWDeck's section was put in |
 | The class `Focusable` with a `tabindex`, or on a `<button>` | The page's first focus stop, when Steam's Play classes are missing | LIVE (`src/focusMemory.ts`) | Focus stays where Steam leaves it |
+
+## 8.4i Steam's home tiles: the focus glow (2026-12-31)
+
+Steam's home screen draws the big tile's art a second time behind the tile,
+as the tile's focus glow. Measured on kaptan (DEVICE, CDP computed styles,
+2026-12-31, #561): the copy sits in an element with `z-index: -1` and a
+filter with `blur(3px)`. It is in the page with and without focus, at
+opacity 0 without. It shows the same `customimages/<appid>.png`, so the
+badge was drawn on it too, about 1008×168 px and blurred.
+
+| Property | What WoWDeck uses it for | Evidence | When it is missing |
+| --- | --- | --- | --- |
+| A negative `z-index` and a `blur()` filter together on the copy's element (`isGlow`, `src/steamDom/homeBadge.ts`) | Tells the glow from a tile, so only the tile gets a badge. Both are needed, as Steam puts other filters on real tiles | DEVICE (2026-12-31) | The glow counts as a tile and gets a blurred second badge. The tile's own badge stays |

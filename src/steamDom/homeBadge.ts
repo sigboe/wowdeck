@@ -137,7 +137,9 @@ function warnOnce(what: string, err?: unknown): void {
 /**
  * Steam's focus glow: a blurred copy of the art behind a home tile, in the
  * page with and without focus (DEVICE, 2026-12-31, big tile: z-index -1 and
- * blur(3px)). Told by both, as Steam puts other filters on real tiles.
+ * blur(3px)). Told by both, as Steam puts other filters on real tiles. If
+ * Steam drops either, the glow gets a blurred badge again and the tile keeps
+ * its own (G13, docs/ui/device-notes.md §8.4i).
  */
 function isGlow(style: CSSStyleDeclaration): boolean {
   return Number(style.zIndex) < 0 && style.filter.includes("blur(");

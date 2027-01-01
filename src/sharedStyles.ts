@@ -438,5 +438,5 @@ export const PLAY_CHECK = "wowdeck-play-check";
  * outside `.wowdeck-root`. Steam's own class gives the box and the check
  * in it 18×18 each, so labels line up with Steam's rows, checked or not.
  */
-export const PLAY_CHECK_CSS = `.wowdeck-play-check { width: 18px; height: 18px; flex-shrink: 0; }
-.wowdeck-play-check svg { width: 18px; height: 18px; }`;
+export const PLAY_CHECK_CSS = `.${PLAY_CHECK} { width: 18px; height: 18px; flex-shrink: 0; }
+.${PLAY_CHECK} svg { width: 18px; height: 18px; }`;
