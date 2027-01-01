@@ -13,12 +13,13 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - On WoW's page in Steam, a successful Retry no longer leaves the controller with nothing selected.
 - On Steam's home screen, WoW's tile no longer has a second, blurred badge behind it.
 - In "Play from…", WoW's rows now line up with Steam's own on newer Steam versions.
-- Cancelling a download no longer deletes a client you finished elsewhere or keep on another drive.
-- WoWDeck no longer adds a WoW version to your installations before its download finishes.
+- Cancelling a WoW download no longer deletes a WoW version on another drive or finished on another computer.
+- A WoW download no longer shows up in your installations before it finishes.
 - A WoW download shows its progress again after WoWDeck reloads or updates.
 - Cancelling a WoW download right after pausing or resuming it now works.
-- Install WoW now says so when your connection is the problem, and starts on Try again.
-- WoWDeck now keeps working in more cases when your SD card stops answering.
+- WoWDeck now says so when a WoW download can't start without a connection.
+- When a page of Install WoW can't load, the controller now starts on Try again.
+- Your other WoW installations keep working when an SD card stops answering.
 
 ## [1.7.1] - 2026-12-31
 
