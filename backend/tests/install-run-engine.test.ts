@@ -466,10 +466,12 @@ describe("a start that fails without a connection (#577): the handoff names it, 
    * it did on kaptan: the form with status 500 ("form"), the install call
    * with an error ("finalize"), or the install with state 1200 once the run
    * had started it ("install"; "tact" with error 5016, which reads the form
-   * once more first, ADR 0026). `asked`: each client the patch service was
-   * asked about.
+   * once more first, ADR 0026). `lost`: with packets dropped the same call
+   * never gets an answer, and the helper says the Agent couldn't be reached
+   * (kaptan, 2027-01-01). `asked`: each client the patch service was asked
+   * about.
    */
-  function network(at: "form" | "finalize" | "install" | "tact", patch?: (product: string) => Promise<PatchStatus>) {
+  function network(at: "form" | "finalize" | "install" | "tact", patch?: (product: string) => Promise<PatchStatus>, lost = false) {
     const line = { up: false, asked: [] as string[] };
     const failed = leftovers.tactInstanceFailed as RecordedAnswer;
     const answers = {
@@ -480,7 +482,11 @@ describe("a start that fails without a connection (#577): the handoff names it, 
     }[at];
     const options: EngineOptions = {
       writesClient: true,
-      answer: (request) => (!line.up && request.method === answers.method && request.path === answers.path ? answers.answer : undefined),
+      answer: (request) => {
+        if (line.up || request.method !== answers.method || request.path !== answers.path) return undefined;
+        if (lost) throw new Error("timed out");
+        return answers.answer;
+      },
       patchStatus: async (product) => {
         line.asked.push(product);
         if (patch) return patch(product);
@@ -519,6 +525,82 @@ describe("a start that fails without a connection (#577): the handoff names it, 
     expect(logged.join("\n")).not.toContain("http");
   });
 
+  test.each([
+    ["at the install form", "form", ["checkingConnection", "handoff"], "handoff"],
+    ["at the install call", "finalize", ["starting", "checkingConnection", "stopping", "handoff"], "handoff"],
+    ["one step later", "install", ["starting", "preparing", "checkingConnection", "stopping", "handoff"], "started"],
+  ] as const)("packets dropped %s: the Agent gives no answer at all, and the download ends naming the connection too", async (_, at, expected, end) => {
+    const { line, options } = network(at, undefined, true);
+    const e = engine(options);
+
+    await e.run();
+
+    expect(await e.download(handedOff)).toMatchObject({ error: UNREACHABLE });
+    expect(await e.ended()).toMatchObject({ ended: end, error: end === "handoff" ? UNREACHABLE : null });
+    expect(phases(e)).toEqual([...expected]);
+    expect(line.asked).toEqual(["wow_classic_era"]);
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(false);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(JSON.parse(logged.find((line) => line.includes('"connection"'))!)).toMatchObject({ connection: "unreachable", lost: "agent_unreachable" });
+  });
+
+  test("the Agent lost one step after the install call, with the patch service answering: it is started again, and the download goes on", async () => {
+    const { line, options } = network("install", async () => "live", true);
+    const e = engine(options);
+    await e.run();
+
+    const resuming = await e.download((download) => download.phase === "resuming");
+    line.up = true;
+
+    expect(resuming).toMatchObject({ running: true, error: null });
+    expect(await e.download(finished)).toMatchObject({ phase: "finished", error: null });
+    expect(phases(e).slice(0, 4)).toEqual(["starting", "preparing", "checkingConnection", "resuming"]);
+  });
+
+  /** A cancelled client the Agent still holds, as any cancel leaves one, and then a start. */
+  async function startWithHeld(patch: (product: string) => Promise<PatchStatus>) {
+    const asked: string[] = [];
+    const e = engine({
+      writesClient: true,
+      leftovers: { uninstallDeferred: "every start" },
+      patchStatus: (product) => {
+        asked.push(product);
+        return patch(product);
+      },
+    });
+    await e.run();
+    await e.ended();
+    await e.download((download) => download.phase === "downloading");
+    expect((await e.cancel()).error).toBeNull();
+    e.runs.length = 0;
+    e.downloads.length = 0;
+    const from = e.agent.now;
+    await e.run();
+    const ended = await e.ended();
+    return { e, asked, ended, tookMs: e.agent.now - from };
+  }
+
+  test("the Agent holding a cancelled client without a connection: the connection is named, not the earlier download, and soon", async () => {
+    const { e, asked, ended, tookMs } = await startWithHeld(async (product) => {
+      throw new PatchServiceUnreachable(product, "no connection");
+    });
+
+    expect(ended).toMatchObject({ step: "agent", ended: "handoff", error: UNREACHABLE });
+    expect(await e.downloadState()).toMatchObject({ phase: "handoff", running: false, error: UNREACHABLE });
+    expect(asked).toEqual(["wow_classic_era"]);
+    // The wait for the Agent to let go, which takes 50 s twice, ends with the check.
+    expect(tookMs).toBeLessThan(45_000);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+  });
+
+  test("the Agent holding a cancelled client with a connection is still what the run names", async () => {
+    const { ended, asked } = await startWithHeld(async () => "live");
+
+    expect(ended).toMatchObject({ ended: "unstarted", error: { code: "forget_held" } });
+    // Once in each of the two Agent starts.
+    expect(asked).toEqual(["wow_classic_era", "wow_classic_era"]);
+  });
+
   test.each(["form", "finalize", "install"] as const)("with the patch service answering, a start that fails (%s) ends in today's handoff", async (at) => {
     const { line, options } = network(at, async () => "live");
     const e = engine(options);
@@ -530,7 +612,7 @@ describe("a start that fails without a connection (#577): the handoff names it, 
     await e.ended();
   });
 
-  test("a failure that isn't the Agent's unexpected answer asks nothing", async () => {
+  test("a failure the connection can't cause asks nothing", async () => {
     const { line, options } = network("form");
     const e = engine({ ...options, answers: "host" });
 
@@ -568,8 +650,14 @@ describe("a start that fails without a connection (#577): the handoff names it, 
     expect(await e.download(finished)).toMatchObject({ phase: "finished", error: null });
   });
 
-  test.each(["form", "finalize", "install"] as const)("a cancel while the connection is checked (%s) doesn't wait for the answer, and another run can start", async (at) => {
-    const { line, options } = network(at, () => new Promise<never>(() => {}));
+  test.each([
+    ["form", false],
+    ["finalize", false],
+    ["install", false],
+    ["form", true],
+    ["install", true],
+  ] as const)("a cancel while the connection is checked (%s, packets dropped: %p) doesn't wait for the answer, and another run can start", async (at, lost) => {
+    const { line, options } = network(at, () => new Promise<never>(() => {}), lost);
     const e = engine(options);
     await e.run();
     const checking = await e.download((download) => download.phase === "checkingConnection");

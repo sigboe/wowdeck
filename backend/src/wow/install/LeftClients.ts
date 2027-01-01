@@ -134,6 +134,8 @@ const LEFTOVERS: readonly string[] = ["libxell.dll", "WowClassic_loader.dll"].ma
 const FORGET_POLL_MS = 2000;
 export const FORGET_WAIT_MS = 50_000;
 const FORGET_POLLS = FORGET_WAIT_MS / FORGET_POLL_MS;
+/** The read before which the connection is asked about: after twice those ten seconds, so a start that only takes its time doesn't hang on the answer. */
+const CONNECTION_POLL = 20_000 / FORGET_POLL_MS;
 
 /** The Agent's error codes for `/uninstall`: 2410 it has a job (spike #366), 2421 it holds no such client (spike #366, #435). */
 const BUSY = 2410;
@@ -461,8 +463,11 @@ export class LeftClients {
    * client folder there. One whose answer was unexpected, or an
    * Agent call that failed, isn't counted as held: nothing says the Agent
    * holds it.
+   * Without a connection an Agent holds them all the time (kaptan,
+   * 2027-01-01), so once they took longer than they do with one, `connected`
+   * is asked about one of them, and its false ends the wait.
    */
-  async forget(appId: number, call: AgentCall, running: string | null): Promise<string[]> {
+  async forget(appId: number, call: AgentCall, running: string | null, connected: (versionUid: string) => Promise<boolean>): Promise<string[]> {
     const pending = new Map<string, { client: LeftClient; step: "ask" | "follow" }>();
     for (const client of this.#load()) {
       if (client.appId !== appId || client.agent === "forgot" || client.versionUid === running) continue;
@@ -475,6 +480,7 @@ export class LeftClients {
     try {
       for (let poll = 0; poll < FORGET_POLLS && pending.size > 0; poll++) {
         if (poll > 0) await this.deps.wait(FORGET_POLL_MS);
+        if (poll === CONNECTION_POLL && !(await connected([...pending.keys()][0]!))) break;
         for (const [uid, entry] of pending) {
           if (entry.step === "ask" && !(await this.#onItsDrive(entry.client))) {
             log({ forget: "skipped", reason: "drive_not_confirmed", client: uid });

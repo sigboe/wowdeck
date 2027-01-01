@@ -1635,9 +1635,9 @@ export type ClientSize = {
  * "starting" while the Agent takes the install call; "preparing" while the
  * Agent reads the client's file lists (about 190 MB for Classic Era, before
  * the download's size is known); "checkingConnection" when the start failed
- * with an unexpected answer of the Agent's, while the engine asks Blizzard's
- * patch service whether it can be reached (#577, up to about 47 s when
- * nothing answers); "downloading"; "checking" once the Agent
+ * with an unexpected answer of the Agent's or none at all, while the engine
+ * asks Blizzard's patch service whether it can be reached (#577, up to about
+ * 20 s when nothing answers); "downloading"; "checking" once the Agent
  * reports the client downloaded, while the engine reads whether it is
  * playable (`GET /game/<uid>`); "repairing" when it wasn't, while Blizzard's
  * update repairs it (`POST /update`, spike #366: a flipped `playable` fixed
@@ -1851,10 +1851,11 @@ export const AGENT_HANDOFF_CODES = [
 export type AgentHandoffCode = (typeof AGENT_HANDOFF_CODES)[number];
 
 /**
- * The handoff's `error` when a start failed with "agent_unexpected" and
- * Blizzard's patch service couldn't be reached right after (#577): the
- * connection is what failed, so trying again is what helps, not Battle.net's
- * window.
+ * The handoff's `error` when a start failed with "agent_unexpected",
+ * "agent_unreachable", "agent_no_answer" or "agent_gone", or the Agent went
+ * on holding an earlier download's client, and Blizzard's patch service
+ * couldn't be reached (#577): the connection is what failed, so trying again
+ * is what helps, not Battle.net's window.
  */
 export const START_UNREACHABLE_CODE = "patch_unreachable";
 
@@ -2298,11 +2299,13 @@ export interface MethodMap {
    * symlink or a file: a cleanup could never remove a partial client from
    * it safely) or "wow_folder_unavailable" (it couldn't be created: outside
    * the home folder its parent, a drive, isn't there). A step that fails
-   * with "agent_unexpected" has the engine ask Blizzard's patch service for
-   * the client once, in the download's phase "checkingConnection"; when that
-   * can't be reached, the error is START_UNREACHABLE_CODE (#577). So does a
-   * download that fails so before its install begins, after the run ended
-   * "started". The download's own
+   * with "agent_unexpected", "agent_unreachable", "agent_no_answer" or
+   * "agent_gone" has the engine ask Blizzard's patch service for the client
+   * once, in the download's phase "checkingConnection"; when that can't be
+   * reached, the error is START_UNREACHABLE_CODE (#577). So does a download
+   * that fails so before its install begins, after the run ended "started".
+   * An Agent that holds on to an earlier download's client has the service
+   * asked too, during the step "agent". The download's own
    * failure removes the partial client; an earlier one removes nothing.
    *
    * The run is saved until it ends: an engine restarted mid-run (a plugin

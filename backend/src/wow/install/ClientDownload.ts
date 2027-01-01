@@ -18,7 +18,7 @@
  *   preparing … repairing, resuming, paused (gameplay) --paused{wow_folder, error}--> paused (wow_folder, error kept)
  *   paused (wow_folder) --paused{player | gameplay}--> paused (player | gameplay, error cleared)
  *   paused      --resumed--->  resuming (pausedBy cleared)
- *   preparing | downloading | resuming --lost--> resuming
+ *   preparing | checkingConnection | downloading | resuming --lost--> resuming
  *   resuming    --progress-->  resuming (no sized download yet, or one not taken for the rest yet) | downloading | checking
  *   resuming    --paused{by}-> paused       (the Agent helper didn't start)
  *   checking    --checked--->  registering (playable) | repairing (not)
@@ -73,13 +73,16 @@
  *   remove it.
  * - stopping: refused; it is already ending.
  *
- * A start that failed with an unexpected answer of the Agent's (#577):
- * without a network the Agent answers the install form with status 500, or
- * the install with state 1200 (kaptan, 2026-12-31), and neither says why. So
- * "checkingConnection" asks Blizzard's patch service first, and the failure
- * names the connection when that can't be reached (ClientDownloadRunner's
- * #failStart). It is the one failure the player can cancel meanwhile. After
- * an engine restart the check runs again.
+ * A start that failed in a way the connection can cause (#577,
+ * `maybeConnection`): without a network the Agent answers the install form
+ * with status 500, or the install with state 1200 (kaptan, 2026-12-31), and
+ * with packets dropped it doesn't answer the helper within 21 s (kaptan,
+ * 2027-01-01). None of them says why. So "checkingConnection" asks
+ * Blizzard's patch service first, and the failure names the connection when
+ * that can't be reached (ClientDownloadRunner's #failStart). It is the one
+ * failure the player can cancel meanwhile. After an engine restart the check
+ * runs again. With Blizzard answering, an Agent lost after it took the
+ * install call is recovered as any other ("lost").
  *
  * Pause and resume, by the player (install.pause, install.resume).
  * DEVICE (spike #366, kaptan): no pause call of the Agent's was recorded:
@@ -264,6 +267,18 @@ const CANCELLABLE: readonly InstallDownloadPhase[] = ["preparing", "checkingConn
  * download's operation (operation_lost, readAgentProgress's 404).
  */
 const LOST: readonly string[] = ["helper_exited", "agent_no_answer", "agent_gone", "agent_unreachable", "operation_lost"];
+
+/**
+ * How the Agent fails a start when it can't reach Blizzard (#577): an
+ * answer that says nothing, or none at all. Not the rest: a helper that
+ * ended, a prefix without an Agent, and what WoWDeck itself refuses.
+ */
+const MAYBE_CONNECTION: readonly string[] = ["agent_unexpected", "agent_unreachable", "agent_no_answer", "agent_gone"];
+
+/** A start's failure that a lost connection can cause: Blizzard is asked before the player is told why. */
+export function maybeConnection(error: EngineError): boolean {
+  return MAYBE_CONNECTION.includes(error.code);
+}
 
 /** An event the phase doesn't take: a bug in the caller, never an Agent answer. */
 export class IllegalTransition extends Error {
@@ -634,7 +649,7 @@ export function nextDownload(current: DownloadState, event: DownloadEvent): Down
     return { ...download, pausedBy: "player" };
   }
   if (event.type === "resumed" && phase === "paused") return { ...download, phase: "resuming", pausedBy: null, error: null };
-  if (event.type === "lost" && PROGRESSING.includes(phase)) {
+  if (event.type === "lost" && (PROGRESSING.includes(phase) || phase === "checkingConnection")) {
     return { ...download, phase: "resuming", bytesPerSecond: 0, secondsLeft: null };
   }
   if (event.type === "checked" && (phase === "checking" || phase === "repairing")) {

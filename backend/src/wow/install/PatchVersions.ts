@@ -39,6 +39,12 @@ export const PATCH_VERSIONS_URL = (product: string) =>
 /** A versions answer was about 1.2 KB in December 2026. */
 const MAX_BYTES = 256 * 1024;
 const TIMEOUT_MS = 15_000;
+/**
+ * The same for one try of a check whether there is a connection at all
+ * (ClientDownloadRunner's #unreachable): with NetworkClient's two retries
+ * the player waits at most about 20 s for it, not 46 s.
+ */
+export const CONNECTION_TIMEOUT_MS = 6_000;
 
 export type PatchStatus = "live" | "retired";
 
@@ -83,11 +89,11 @@ export function parsePatchVersions(text: string): PatchStatus | null {
   return rows.some((row) => row.buildConfig !== "" && row.versionsName !== "") ? "live" : "retired";
 }
 
-/** Ask the patch service about `product`. Throws PatchServiceUnreachable when it can't tell. */
-export async function patchStatus(network: NetworkClient, product: string): Promise<PatchStatus> {
+/** Ask the patch service about `product`, each try within `timeoutMs`. Throws PatchServiceUnreachable when it can't tell. */
+export async function patchStatus(network: NetworkClient, product: string, timeoutMs = TIMEOUT_MS): Promise<PatchStatus> {
   let text: string;
   try {
-    text = await network.getText(PATCH_VERSIONS_URL(product), { timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES });
+    text = await network.getText(PATCH_VERSIONS_URL(product), { timeoutMs, maxBytes: MAX_BYTES });
   } catch (err) {
     if (err instanceof NetworkError && err.status === 404) return "retired";
     const why = err instanceof NetworkError && err.status !== undefined ? `HTTP ${err.status}` : "no connection";

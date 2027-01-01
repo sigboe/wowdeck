@@ -141,11 +141,23 @@ A start without a connection names the connection (#577, 2027-01-01). On
 kaptan, with the network cut after the client was picked, the Agent answered
 the install form with status 500, and on 1.7.0 the install with state 1200.
 Neither says why, and the handoff sent the player to Battle.net, which needs
-the same connection. Now a start that fails with an unexpected answer makes
-the engine ask Blizzard's patch service for the client once. While it waits,
+the same connection. With packets dropped instead of refused, the call to the
+Agent fails after about 21 s with no answer at all. Now a start that fails
+either way makes the engine ask
+Blizzard's patch service for the client once. While it waits,
 the download reads "Checking the connection" and the player can cancel it. If
 the service can't be reached, the cleanup runs as before, but the page says
 that Blizzard's servers didn't answer and offers Try again, which starts a new
 install run with the same client, folder and Battle.net. If the service
-answers, the handoff is unchanged. A download whose install has begun gets no
-such check, because the Agent waits out a lost connection by itself.
+answers, the handoff is unchanged, and an Agent lost after it took the install
+call is started again as before. The check makes three tries of 6 s, so it adds
+about 20 s at most to a start that failed already. A download whose install has
+begun gets no such check, because the Agent waits out a lost connection by itself.
+
+An Agent without a connection also keeps holding a client from an earlier
+download. On kaptan with packets dropped, WoWDeck waited for it in two Agent
+starts and blamed the earlier download after 129 s. Now, once the Agent has held
+a client for 20 s, WoWDeck asks the patch service the same question. Without an
+answer it stops the Agent and names the connection. With one, it goes on waiting.
+With a connection the Agent lets go within about ten seconds, so most starts
+never ask.

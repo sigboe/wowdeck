@@ -556,7 +556,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     wait: config.installWait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     playOwner,
     homeDir,
-    patchStatus: (product) => patchStatus(network, product),
+    patchStatus: (product, timeoutMs) => patchStatus(network, product, timeoutMs),
     saved: { load: () => store.installWowDownload(), save: (saved) => store.setInstallWowDownload(saved) },
     leftClients: { load: () => store.installWowLeftClients(), save: (clients) => store.setInstallWowLeftClients(clients) },
     interrupted: { load: () => store.installWowInterrupted(), save: (clients) => store.setInstallWowInterrupted(clients) },

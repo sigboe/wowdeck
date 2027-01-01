@@ -45,6 +45,7 @@ import {
   savedDownload,
   startDownload,
   STARTING_READS,
+  maybeConnection,
   neverStarted,
   tactInstanceFailed,
   unstartedHandoff,
@@ -74,7 +75,7 @@ import { finalizeInstall, readInstallForm } from "./InstallForm";
 import { type InterruptedClientStore, InterruptedClients } from "./InterruptedClients";
 import { clientKey, type KeepFiles, type LeftClient, type LeftClientStore, LeftClients, type LeftFiles, onlyLeftovers } from "./LeftClients";
 import { assertWowFolder, existingSharedEntries, NotAFolder, removePartialClient } from "./PartialClient";
-import { PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
+import { CONNECTION_TIMEOUT_MS, PatchServiceUnreachable, type PatchStatus } from "./PatchVersions";
 import type { PrefixRunner } from "./PrefixRunner";
 import { isFolder, LOCALE } from "./Shapes";
 
@@ -108,8 +109,8 @@ export interface ClientDownloadDeps {
     forget(client: ClientFolder): Promise<void>;
   };
   wait: (ms: number) => Promise<void>;
-  /** A patch product live or retired on Blizzard's patch service (PatchVersions.patchStatus). */
-  patchStatus: (patchProduct: string) => Promise<PatchStatus>;
+  /** A patch product live or retired on Blizzard's patch service, each try within `timeoutMs` (PatchVersions.patchStatus). */
+  patchStatus: (patchProduct: string, timeoutMs?: number) => Promise<PatchStatus>;
   playOwner: PlayOwner;
   /**
    * The player's home folder. A WoW folder that doesn't exist yet is
@@ -417,14 +418,20 @@ export class ClientDownloadRunner {
    * One that still holds a client then throws "forget_held" with the helper
    * stopped: the run starts no download, and the player's next Start asks
    * again. No Agent starts while another drive is where one of them went
-   * (#refuseAnotherDrive).
+   * (#refuseAnotherDrive). One that holds them because it can't reach
+   * Blizzard throws the connection's error instead (#577), with the helper
+   * stopped too.
    */
   async startForgetting(appId: number, start: () => Promise<RunningAgent>, stop: () => Promise<void>): Promise<RunningAgent> {
     await this.#removeLeftFiles();
     await this.#left.check(appId);
     for (let starts = 1; ; starts++) {
       await this.#refuseAnotherDrive(appId);
-      const { agent, held } = await this.#startAndForget(appId, start);
+      const { agent, held, offline } = await this.#startAndForget(appId, start);
+      if (offline) {
+        await stop();
+        throw startUnreachable();
+      }
       if (held.length === 0) return agent;
       const last = starts === FORGET_STARTS;
       for (const uid of held) log({ forget: last ? "held" : "restart", client: uid });
@@ -433,16 +440,22 @@ export class ClientDownloadRunner {
     }
   }
 
-  /** One Agent start and its forget: the agent, and the clients it still holds. */
-  async #startAndForget(appId: number, start: () => Promise<RunningAgent>): Promise<{ agent: RunningAgent; held: string[] }> {
+  /** One Agent start and its forget: the agent, the clients it still holds, and whether Blizzard can't be reached. */
+  async #startAndForget(appId: number, start: () => Promise<RunningAgent>): Promise<{ agent: RunningAgent; held: string[]; offline: boolean }> {
     const agent = await start();
     const helper = agent.helper!;
     const download = this.#download;
     const running = downloadRunning(download) && download!.appId === appId ? download!.versionUid : null;
-    const held = await this.#left.forget(appId, (...args) => this.agents.through(agent, () => helper.call(...args)), running);
+    let offline = false;
+    const held = await this.#left.forget(
+      appId,
+      (...args) => this.agents.through(agent, () => helper.call(...args)),
+      running,
+      async (versionUid) => !(offline = await this.#unreachable(versionUid, "forget_held")),
+    );
     // The helper ended while the Agent forgot: the start has nothing running to answer with.
     if (this.agents.running() !== agent) throw new EngineError("helper_exited", "The Agent helper ended by itself");
-    return { agent, held };
+    return { agent, held, offline };
   }
 
   get #download(): DownloadState | null {
@@ -840,7 +853,7 @@ export class ClientDownloadRunner {
     this.#wowFolder = { there: true };
     const target = { wowFolder: start.folder, clientFolder: client.folder, existed: true, sharedExisted: [], folderLost: false };
     let reason = error;
-    if (error.code === "agent_unexpected") {
+    if (maybeConnection(error)) {
       this.#publish(nextDownload(startDownload(start), { type: "unanswered" }), target);
       const found = await this.#connectionFailure(error);
       if (!found) return new DownloadCancelled();
@@ -853,20 +866,19 @@ export class ClientDownloadRunner {
 
   /**
    * A new download's start failed: hand it off. Answers why: `error`; the
-   * connection, when the Agent's answer was unexpected and Blizzard can't be
-   * reached either (#connectionFailure); or DownloadCancelled, when the player
-   * cancelled meanwhile, which owns the cleanup. Never throws.
+   * connection, when that can be why and Blizzard can't be reached
+   * (#connectionFailure); or DownloadCancelled, when the player cancelled
+   * meanwhile, which owns the cleanup. Never throws.
    */
   async #failStart(agent: RunningAgent | null, error: EngineError): Promise<EngineError> {
-    const reason = error.code === "agent_unexpected" ? await this.#connectionFailure(error) : error;
+    const reason = maybeConnection(error) ? await this.#connectionFailure(error) : error;
     if (!reason) return new DownloadCancelled();
     await this.#handOff(agent, reason);
     return reason;
   }
 
   /**
-   * Whether a start's unexpected Agent answer `error` was the connection
-   * (#577): ask Blizzard's patch service about the client once, in the phase
+   * Whether a start's failure `error` was the connection (#577): ask Blizzard's patch service about the client once, in the phase
    * "checkingConnection". Answers the connection's error when the service
    * can't be reached, else `error`; null once a cancel came, which doesn't
    * wait for the service.
@@ -876,21 +888,23 @@ export class ClientDownloadRunner {
     const { versionUid } = this.#download!;
     const superseded = this.#superseded();
     const cancelled = new Promise<void>((resolve) => (this.#stopChecking = resolve));
-    let unreachable: PatchServiceUnreachable | null = null;
-    const asked = this.deps.patchStatus(installableClient(versionUid).patchProduct).then(
-      () => {},
-      (err) => {
-        // Any other failure says nothing about the connection.
-        if (err instanceof PatchServiceUnreachable) unreachable = err;
-      },
-    );
-    await Promise.race([asked, cancelled]);
+    const unreachable = await Promise.race([this.#unreachable(versionUid, error.code), cancelled]);
     if (superseded()) return null;
     this.#stopChecking = null;
-    // Set by the service's answer; TypeScript can't see that.
-    const failed = unreachable as PatchServiceUnreachable | null;
-    log({ connection: failed ? "unreachable" : "answered", client: versionUid, lost: error.code, reason: failed?.why });
-    return failed ? startUnreachable() : error;
+    return unreachable ? startUnreachable() : error;
+  }
+
+  /** Ask Blizzard's patch service about the client once: true when it can't be reached. `lost`: what failed, for the log. */
+  async #unreachable(versionUid: string, lost: string): Promise<boolean> {
+    let failed: PatchServiceUnreachable | null = null;
+    try {
+      await this.deps.patchStatus(installableClient(versionUid).patchProduct, CONNECTION_TIMEOUT_MS);
+    } catch (err) {
+      // Any other failure says nothing about the connection.
+      if (err instanceof PatchServiceUnreachable) failed = err;
+    }
+    log({ connection: failed ? "unreachable" : "answered", client: versionUid, lost, reason: failed?.why });
+    return failed !== null;
   }
 
   /**
@@ -1428,7 +1442,8 @@ export class ClientDownloadRunner {
    * install's first progress has it read the form and finalize once more
    * after TACT_RETRY_MS, in the same Agent start; a second one hands off.
    * A new download that fails before its install began is a failed start
-   * (#failStart).
+   * (#failStart); an Agent lost that early is recovered only once Blizzard
+   * answered (#connectionFailure).
    */
   async #follow(agent: RunningAgent, versionUid: string, operation: string, finalizeAgain?: () => Promise<void>): Promise<void> {
     const helper = agent.helper!;
@@ -1488,8 +1503,12 @@ export class ClientDownloadRunner {
       const error = asEngineError(err);
       // An SD card out fails the Agent too: that waits for the folder rather than a recovery or a handoff.
       if ((await this.#waitIfWowFolderMissing(superseded)) !== "there") return;
-      if (downloadRecoverable(this.#download, error)) await this.#recover(agent, versionUid, error);
-      else if (finalizeAgain && !begun) await this.#failStart(agent, error);
+      const starting = finalizeAgain && !begun;
+      if (downloadRecoverable(this.#download, error)) {
+        const reason = starting && maybeConnection(error) ? await this.#connectionFailure(error) : error;
+        if (reason === error) await this.#recover(agent, versionUid, error);
+        else if (reason) await this.#handOff(agent, reason);
+      } else if (starting) await this.#failStart(agent, error);
       else await this.#handOff(agent, error);
       return;
     }

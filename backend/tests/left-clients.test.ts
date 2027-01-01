@@ -20,7 +20,7 @@ test("a drive that wasn't there before the Agent start, and is by the ask, isn't
 
   await left.check(1);
   there = true;
-  const held = await left.forget(1, async (_method, path) => (asked.push(path), { status: 404, body: "" }), null);
+  const held = await left.forget(1, async (_method, path) => (asked.push(path), { status: 404, body: "" }), null, async () => true);
 
   expect(asked).toEqual([]);
   expect(held).toEqual([]);
@@ -28,6 +28,6 @@ test("a drive that wasn't there before the Agent start, and is by the ask, isn't
 
   // Looked at before the next start, it is asked about.
   await left.check(1);
-  await left.forget(1, async (_method, path) => (asked.push(path), { status: 200, body: '{"error":2421}' }), null);
+  await left.forget(1, async (_method, path) => (asked.push(path), { status: 200, body: '{"error":2421}' }), null, async () => true);
   expect(asked).toEqual(["/uninstall"]);
 });

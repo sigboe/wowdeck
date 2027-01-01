@@ -728,10 +728,11 @@ helper's start or the install form, ends in the same handoff, with nothing
 to remove. WoWDeck stops the Agent, removes the partial client from the
 WoW folder and keeps Battle.net and its shortcut. It then tells the player to
 open Battle.net and install World of Warcraft there, with a button that
-starts the shortcut. When a start fails this way, WoWDeck first asks Blizzard's
-patch service once. If that can't be reached either, the player is told to
-check the connection instead, and Try again starts the same install run
-through the same Battle.net. A client that is fully downloaded but stays unplayable
+starts the shortcut. When a start fails because the Agent gave no answer or an
+unexpected one, WoWDeck first asks Blizzard's patch service once. It also asks
+when the Agent keeps holding a client from an earlier download. If Blizzard
+can't be reached either, WoWDeck tells the player to check the connection
+instead, and Try again starts the same install run through the same Battle.net. A client that is fully downloaded but stays unplayable
 keeps its files, and the player repairs it in Battle.net with Scan and Repair. So
 does a download whose SD card was pulled while the Agent wrote, when the Agent
 won't carry it on after the card is back, so Battle.net can reuse what was

@@ -416,7 +416,7 @@ describe("the client download's transitions", () => {
       expect(again).toMatchObject({ phase: "downloading", percent: 30 });
     });
 
-    test("preparing and resuming are lost the same way; no other phase is", () => {
+    test("preparing, a start whose connection is checked, and resuming are lost the same way; no other phase is", () => {
       const preparing = run({ type: "accepted" });
       const resuming = nextDownload(downloading(), { type: "lost" });
       const paused = nextDownload(downloading(), { type: "paused", by: "player" });
@@ -424,6 +424,7 @@ describe("the client download's transitions", () => {
       const stopping = nextDownload(downloading(), { type: "cancelled" });
 
       expect(nextDownload(preparing, { type: "lost" }).phase).toBe("resuming");
+      expect(nextDownload(nextDownload(preparing, { type: "unanswered" }), { type: "lost" }).phase).toBe("resuming");
       expect(nextDownload(resuming, { type: "lost" })).toEqual(resuming);
       for (const state of [startDownload(start), paused, checking, stopping]) {
         expect(() => nextDownload(state, { type: "lost" })).toThrow(IllegalTransition);
