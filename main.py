@@ -23,10 +23,12 @@ import asyncio
 import contextlib
 import glob
 import importlib.util
+import inspect
 import json
 import os
 import platform
 import re
+import signal
 import stat
 import sys
 import tempfile
@@ -77,6 +79,9 @@ RESTART_MAX_DELAY = 30.0
 # they stay under the 5 s Decky waits before it SIGKILLs the plugin itself.
 ENGINE_STOP_TIMEOUT = 3.0
 ENGINE_KILL_TIMEOUT = 1.0
+# How long a closed socket waits for Decky's stop signal (_stop_at_closed_socket).
+# Decky sends the signal first, so it is normally there within a millisecond.
+STOP_SIGNAL_GRACE = 1.0
 # Largest single JSON line accepted from the engine (asyncio default: 64 KiB).
 ENGINE_LINE_LIMIT = 16 * 1024 * 1024
 
@@ -156,6 +161,43 @@ def _wait_for_exit(pid: int, timeout: float) -> bool:
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.01)
+
+
+def _stop_at_closed_socket(plugin: Plugin) -> None:
+    """Keeps Decky's read loop from spinning once Decky closed the socket.
+
+    Decky sends the stop signal and closes the plugin's socket a fraction of a
+    millisecond later. When this process sees the closed socket first, Decky's
+    read loop spins on empty reads, the signal is never handled, and Decky
+    SIGKILLs the plugin 5 s later (#570). Here such a read waits instead, and
+    when no signal has come after STOP_SIGNAL_GRACE, sends it itself.
+
+    Needed up to Decky v4.0.0; decky-loader#972 (first in v4.0.1-pre2) answers
+    None at end of file, which passes through. The reader is Decky's private
+    code, so one with another name or shape is left alone.
+    """
+    module = sys.modules.get("decky_loader.localplatform.localsocket")
+    socket_class = getattr(module, "UnixSocket", None)
+    read = getattr(socket_class, "_read_single_line", None)
+    if (
+        socket_class is None
+        or not inspect.iscoroutinefunction(read)
+        or list(inspect.signature(read).parameters) != ["self", "reader"]
+    ):
+        return
+
+    async def read_or_wait(self: Any, reader: Any) -> Any:
+        line = await read(self, reader)
+        if line == "" and reader.at_eof():
+            await asyncio.sleep(STOP_SIGNAL_GRACE)
+            if not plugin.stopping:
+                decky.logger.info("Decky closed its socket and no stop signal came; stopping")
+                os.kill(os.getpid(), signal.SIGTERM)
+            while True:
+                await asyncio.sleep(3600)
+        return line
+
+    socket_class._read_single_line = read_or_wait
 
 
 class BackendError(Exception):
@@ -335,9 +377,11 @@ class BackendProcess:
 
         Synchronous on purpose. Once Decky asks the plugin to stop, its socket
         listener in this process spins at EOF and starves the event loop
-        (decky-loader#975, still in v3.3.1). An `await` that suspends inside
-        `_unload` never resumes, and Decky SIGKILLs the plugin 5 s later
-        (#331). Blocking here is fine: the plugin is going away.
+        (decky-loader#975, in every stable Decky up to v4.0.0). An `await`
+        that suspends inside `_unload` never resumes, and Decky SIGKILLs the
+        plugin 5 s later (#331). `_stop_at_closed_socket` prevents that spin
+        where it knows Decky's reader; this must hold where it doesn't.
+        Blocking here is fine: the plugin is going away.
         """
         self._stopping = True
         proc = self.proc
@@ -506,8 +550,12 @@ class Plugin:
     # Where recovery builds are staged; None is the OS temp directory.
     recovery_temp_dir: str | None = None
     recovery_staging: bool = False
+    # Decky's stop signal has come: one of its shutdown hooks ran.
+    stopping: bool = False
 
     async def _main(self):
+        self.stopping = False
+        _stop_at_closed_socket(self)
         # Self-heal a reload that skipped `_unload` (seen with some
         # Decky Loader plugin-update paths, which can re-run `_main`
         # without reliably calling `_unload` first): without this, the
@@ -539,6 +587,7 @@ class Plugin:
 
     # Decky's shutdown hooks must not suspend: see BackendProcess.stop.
     async def _unload(self):
+        self.stopping = True
         if self.backend is not None:
             self.backend.stop()
         decky.logger.info("WoWDeck Addon Manager unloaded")
