@@ -105,10 +105,12 @@ function Content() {
       ownMove.current = false;
     }
   };
-  // Get Addons entered by L1/R1 lands on its Installation row (PC-04); entered
-  // from the tab bar, focus stays on the bar. A remount (modal round-trip)
-  // starts false, so it never pulls focus away from where the user was.
-  const bumperEntry = useRef(false);
+  // Get Addons entered by L1/R1 lands on its Installation row (PC-04), also
+  // when the panel still loads at that press, unless the player went on to
+  // something else meanwhile; entered from the tab bar, focus stays on the bar.
+  // A remount (modal round-trip) starts false, so it never pulls focus away
+  // from where the user was.
+  const bumperEntry = useRef<false | "now" | "ifOnNothing">(false);
   // Widened mode (Get Addons) is module state owned by the widening service;
   // the tab bar mirrors it to stay at its collapsed width instead of
   // stretching across the widened panel.
@@ -179,7 +181,7 @@ function Content() {
   // 8: "both clamp") like the friends nav does — no wrap past the edges.
   const stepTab = (direction: -1 | 1) => {
     setRestoreRows(true);
-    bumperEntry.current = true;
+    bumperEntry.current = hasInstallation === null ? "ifOnNothing" : "now";
     setTab(steppedTab(qamState.tab, hasInstallation, direction));
   };
   const stepTabRef = useRef(stepTab);

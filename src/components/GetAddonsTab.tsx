@@ -54,6 +54,7 @@ import {
   rememberedFocus,
   restoreFocus,
 } from "../focusMemory";
+import { focusWhenOnNothing } from "../firstFocus";
 import { activeInstallationId, addonSession } from "../session";
 import { InstallationSelect } from "./InstallationSelect";
 import { ListTab, ManualInstallTab, SearchTab, type SourceControls } from "./browseTabs";
@@ -109,9 +110,10 @@ export function GetAddonsTab({
   /**
    * Fresh entry by L1/R1 (PC-04): focus lands on the Installation row, not a
    * destination, so the QAM stays collapsed until a destination gets focus.
-   * Read once at mount.
+   * "ifOnNothing" when the panel was still loading at that press: a player
+   * who went on to something else by now stays there. Read once at mount.
    */
-  landOnInstallation?: boolean;
+  landOnInstallation?: false | "now" | "ifOnNothing";
   /** Put focus on the plugin-tab nav bar (B out of the widened session). */
   onExitToNav: () => void;
   /**
@@ -277,10 +279,14 @@ export function GetAddonsTab({
     if (!landingOnInstallation) {
       return;
     }
-    const timer = setTimeout(() => {
+    const row = () => {
       const slot = installationRef.current;
-      (slot?.querySelector<HTMLElement>(".Focusable[tabindex]") ?? slot)?.focus();
-    }, 0);
+      return slot?.querySelector<HTMLElement>(".Focusable[tabindex]") ?? slot;
+    };
+    if (landingOnInstallation === "ifOnNothing") {
+      return focusWhenOnNothing(row);
+    }
+    const timer = setTimeout(() => row()?.focus(), 0);
     return () => clearTimeout(timer);
   }, []);
 
@@ -583,7 +589,7 @@ export function GetAddonsTab({
               way whatever the count (PC-04). */}
           {(installations.length > 1 || installation) && (
             <PanelSectionRow>
-              <Focusable ref={installationRef} preferredFocus={landingOnInstallation}>
+              <Focusable ref={installationRef} preferredFocus={landingOnInstallation !== false}>
                 {installations.length > 1 ? (
                   <InstallationSelect
                     session={addonSession}

@@ -20,25 +20,25 @@ function playerIsOn(row: HTMLElement): Element | null | "elsewhere" {
 }
 
 /**
- * Focus `key`'s control in `view` once the player is on nothing; a player who
+ * Focus the control `find` gives once the player is on nothing; a player who
  * is on something by then, such as the tab bar, stays there. A control that
  * isn't ready, or a panel Steam hasn't given the controller yet, is looked at
  * again for PENDING_RESTORE_MS, as long as `wanted`. Returns the cancel.
  */
-function focusWhenOnNothing(
-  view: string,
-  key: string,
-  wanted: () => boolean,
+export function focusWhenOnNothing(
+  find: () => HTMLElement | null,
+  wanted: () => boolean = () => true,
   playerOn: typeof playerIsOn = playerIsOn,
+  onFocus: () => void = () => {},
 ): () => void {
   let timer: ReturnType<typeof setTimeout>;
   const look = (left: number) => {
     timer = setTimeout(() => {
       if (!wanted()) return;
-      const row = readyFocus(view, key) as HTMLElement | null;
+      const row = find();
       const on = row ? playerOn(row) : "elsewhere";
       if (row && on === null) {
-        rememberFocus(view, key);
+        onFocus();
         giveFocus(row);
       } else if (on === "elsewhere" && left > 1) {
         look(left - 1);
@@ -47,6 +47,21 @@ function focusWhenOnNothing(
   };
   look(PENDING_RESTORE_MS / LOOK_MS);
   return () => clearTimeout(timer);
+}
+
+/** The same for `key`'s control in `view`, which is then the remembered one. */
+function focusRowWhenOnNothing(
+  view: string,
+  key: string,
+  wanted: () => boolean,
+  playerOn?: typeof playerIsOn,
+): () => void {
+  return focusWhenOnNothing(
+    () => readyFocus(view, key) as HTMLElement | null,
+    wanted,
+    playerOn,
+    () => rememberFocus(view, key),
+  );
 }
 
 /**
@@ -59,7 +74,7 @@ export function useFirstFocus(view: string, enabled: boolean, first: string | nu
   const wanted = useRef(enabled);
   useEffect(() => {
     if (!wanted.current || first === null) return;
-    return focusWhenOnNothing(view, first, () => rememberedFocus(view) === undefined);
+    return focusRowWhenOnNothing(view, first, () => rememberedFocus(view) === undefined);
   }, [view, first]);
 }
 
@@ -90,7 +105,7 @@ export function useRemovedRowFocus(
     const next = rememberRows(view, rows, exists, noRows);
     if (next !== null && mayFocus.current) {
       cancel.current();
-      cancel.current = focusWhenOnNothing(
+      cancel.current = focusRowWhenOnNothing(
         view,
         next,
         () => rememberedFocus(view) === next,

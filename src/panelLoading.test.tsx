@@ -12,7 +12,7 @@ import { deckyUiStub } from "./deckyUiStub";
 import type { Addon, Installation } from "./types";
 import { createAddonSession, listRefreshing, type AddonSession } from "./addonSession";
 import { connectEngine, engine } from "./engineLink";
-import { createFakeEngine, type FakeEngine } from "./testSupport/fakeEngine";
+import { createFakeEngine, type FakeEngine, type PendingCall } from "./testSupport/fakeEngine";
 
 const dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true });
 Object.assign(globalThis, {
@@ -48,6 +48,8 @@ function newSession() {
 }
 
 const retail = { id: "i1", displayName: "Retail", selected: true } as Installation;
+const classic = { id: "i2", displayName: "Classic" } as Installation;
+const classicNow = { ...classic, selected: true } as Installation;
 const details = { id: "a1", name: "Details", providerId: "Curse", externalId: "1" } as Addon;
 let fake: FakeEngine;
 const readable = { installations: [], stateFile: { status: "readable" as const } };
@@ -231,7 +233,6 @@ test("a state file the engine can't read shows its notice, not Set up WoW", asyn
 });
 
 test("another installation's addons aren't counted until its own list is read", async () => {
-  const classic = { id: "i2", displayName: "Classic" } as Installation;
   const panel = load();
   await panel.open();
   await panel.list(retail, classic);
@@ -245,6 +246,99 @@ test("another installation's addons aren't counted until its own list is read", 
 
   await act(async () => fake.next("addons.list").resolve({ addons: [] }));
   expect(panel.text()).toContain("Installed (0)");
+});
+
+/** The panel with Retail active, its one addon read, and Classic beside it. */
+async function readRetail() {
+  const panel = load();
+  await panel.open();
+  await panel.list(retail, classic);
+  await act(async () => fake.next("addons.list").resolve({ addons: [details] }));
+  expect(panel.text()).toContain("Installed (1)");
+  return panel;
+}
+
+test("after the active installation is removed, its addons don't show under the next one", async () => {
+  const panel = await readRetail();
+  await act(async () => void session.removeInstallation("i1"));
+  await act(async () => fake.next("installations.remove").resolve({ installationId: "i1" }));
+  await panel.list(classicNow);
+  expect(panel.text()).not.toContain("Details");
+  expect(panel.text()).not.toContain("Installed (");
+
+  expect(fake.pending("addons.list").map((call) => call.params)).toEqual([
+    { installationId: "i2" },
+  ]);
+  await act(async () => fake.next("addons.list").reject("timeout"));
+  expect(panel.text()).toContain("Couldn't load addons");
+  expect(panel.text()).not.toContain("Details");
+});
+
+test("an engine that says another installation is active takes the old one's addons away", async () => {
+  const panel = await readRetail();
+  await act(async () => session.installationsChanged([classicNow]));
+  expect(panel.text()).not.toContain("Details");
+  expect(panel.text()).not.toContain("Installed (");
+
+  await act(async () => fake.next("addons.list").resolve({ addons: [] }));
+  expect(panel.text()).toContain("Installed (0)");
+});
+
+test("another active installation found by a read of the installations alone gets its addons read", async () => {
+  const panel = await readRetail();
+  await act(async () => void session.updateInstallation("i1", { hidden: true }));
+  await act(async () => fake.next("installations.update").resolve({ installation: retail }));
+  await panel.list(classicNow);
+  expect(panel.text()).not.toContain("Installed (");
+
+  await act(async () => fake.next("addons.list").resolve({ addons: [] }));
+  expect(panel.text()).toContain("Installed (0)");
+});
+
+test("the same installation keeps its addons while the installations are read again", async () => {
+  const panel = await readRetail();
+  await act(async () => void session.reloadInstallations());
+  await panel.list(retail, classic);
+  await act(async () => session.installationsChanged([retail]));
+  expect(panel.text()).toContain("Installed (1)");
+  expect(fake.pending("addons.list")).toEqual([]);
+});
+
+test("a retry after failed reads goes on loading until the state file is known to be unreadable", async () => {
+  const panel = load();
+  delete fake.answers["installations.recoveryStatus"];
+  const answerStatus = (answer: (call: PendingCall) => Promise<void>) =>
+    act(async () => {
+      for (const call of fake.pending("installations.recoveryStatus")) await answer(call);
+    });
+  // The plugin load's own reads.
+  await act(async () => void session.reloadInstallations());
+  await panel.failList();
+  await answerStatus((call) => call.reject("timeout"));
+
+  await panel.open();
+  await panel.list();
+  expect(panel.loading()).toBe(true);
+  expect(panel.text()).not.toContain("Set up WoW");
+
+  const stateFile = { status: "unreadable" as const, reason: "It is damaged", nextStep: "Fix it" };
+  await answerStatus((call) => call.resolve({ installations: [], stateFile }));
+  expect(panel.loading()).toBe(false);
+  expect(panel.text()).toContain("It is damaged");
+});
+
+test("one failed status read of two running says nothing about the state file yet", async () => {
+  const panel = load();
+  delete fake.answers["installations.recoveryStatus"];
+  await act(async () => void session.reloadInstallations());
+  await panel.open();
+  await panel.list();
+  const [first, second] = fake.pending("installations.recoveryStatus");
+  await act(async () => first!.reject("timeout"));
+  expect(panel.loading()).toBe(true);
+
+  await act(async () => second!.reject("timeout"));
+  expect(panel.text()).toContain("Set up WoW");
 });
 
 test("one failed read of two running is no failure yet", async () => {

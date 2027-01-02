@@ -29,6 +29,8 @@ const ROOT = "/tmp/opencode/wowdeck-tests/install-download";
 const COMPAT = join(ROOT, "steamapps/compatdata");
 const APPID = 3434826859;
 const PREFIX = join(COMPAT, String(APPID));
+const OTHER_APPID = 2789567361;
+const OTHER_PREFIX = join(COMPAT, String(OTHER_APPID));
 /** The WoW folder: under the test's root, since the handoff removes a partial client from it. */
 const HOME = join(ROOT, "home/deck");
 const FOLDER = join(HOME, "Games/World of Warcraft");
@@ -51,6 +53,8 @@ type EngineOptions = FakeAgentOptions & {
   registerFails?: boolean;
   /** The Agent of an engine before a restart: the same prefix, its helper maybe still running. */
   agent?: FakeAgent;
+  /** Another Battle.net of the player's, in its own prefix (OTHER_PREFIX). */
+  other?: FakeAgent;
   /** The state file an engine before a restart wrote. */
   saved?: SavedStore;
   /** The clients the Agent still holds, as the state file keeps them; absent: the engine's own memory. */
@@ -63,6 +67,8 @@ type EngineOptions = FakeAgentOptions & {
 
 function engine(options: EngineOptions = {}) {
   const agent = options.agent ?? new FakeAgent(PREFIX, options);
+  const { other } = options;
+  const runnerIn = (compatData: string) => (other?.compatData === compatData ? other : agent).runner;
   const saved: SavedStore = options.saved ?? { record: null, writes: [] };
   const events: InstallDownload[] = [];
   const listeners: ((event: InstallDownload) => void)[] = [];
@@ -77,16 +83,16 @@ function engine(options: EngineOptions = {}) {
   const alive = () => (exited ? new Promise<never>(() => {}) : Promise.resolve());
   const installWow = new InstallWow({
     runner: {
-      run: async (run) => (await alive(), agent.runner.run(run)),
+      run: async (run) => (await alive(), runnerIn(run.compatData).run(run)),
       processes: async (compatData) => {
         await alive();
-        const running = await agent.runner.processes(compatData);
+        const running = await runnerIn(compatData).processes(compatData);
         return options.onProcesses?.() ?? running;
       },
-      stop: async (compatData) => (await alive(), agent.runner.stop(compatData)),
+      stop: async (compatData) => (await alive(), runnerIn(compatData).stop(compatData)),
     },
     compatRoot: async () => COMPAT,
-    prefixes: { add: () => {}, has: (appId) => appId === APPID },
+    prefixes: { add: () => {}, has: (appId) => appId === APPID || (!!other && appId === OTHER_APPID) },
     download: (event) => {
       if (exited) return;
       events.push(event);
@@ -105,11 +111,11 @@ function engine(options: EngineOptions = {}) {
     },
     shortcuts: { find: async () => null },
     // The player's Battle.net: Battle.net is in its prefix.
-    steamShortcuts: async () => [{ appId: APPID, name: "Battle.net" }],
+    steamShortcuts: async () => [{ appId: APPID, name: "Battle.net" }, ...(other ? [{ appId: OTHER_APPID, name: "Battle.net 2" }] : [])],
     fetchInstaller: async () => {},
     wait: async (ms) => {
       while (held) await held.promise;
-      return agent.advance(ms);
+      await Promise.all([agent.advance(ms), other?.advance(ms)]);
     },
     playOwner: options.playOwner ?? "wowdeck",
     homeDir: HOME,
@@ -1150,6 +1156,38 @@ describe("pause and resume (install.pause, install.resume)", () => {
     expect((await resumed).error).toBeNull();
     expect(startedMeanwhile).toBe(false);
     expect(await e.until(endedOrKept)).toMatchObject({ phase: "finished" });
+  });
+
+  test("a helper's clearing that hangs, as on a card that stopped answering, holds up no install in another prefix", async () => {
+    mkdirSync(join(OTHER_PREFIX, "pfx/drive_c/Program Files (x86)/Battle.net"), { recursive: true });
+    writeFileSync(join(OTHER_PREFIX, "pfx/drive_c/Program Files (x86)/Battle.net/Battle.net Launcher.exe"), "MZ");
+    const other = new FakeAgent(OTHER_PREFIX, { writesClient: true });
+    const e = engine({ writesClient: true, other });
+    await e.install("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    const { runner } = e.agent;
+    const stop = runner.stop;
+    let clearing = false;
+    let answers = () => {};
+    const hung = new Promise<void>((resolve) => (answers = resolve));
+    runner.stop = async (compatData) => {
+      await stop(compatData);
+      if (clearing) return;
+      clearing = true;
+      await hung;
+    };
+    await stop(PREFIX);
+    while (!clearing) await new Promise((resolve) => setImmediate(resolve));
+    expect((await e.cancel()).error).toBeNull();
+
+    const installed = e.install("wow_classic_era", join(HOME, "Games/Other WoW"), "enUS", "us", OTHER_APPID);
+    for (let turn = 0; turn < 300 && other.runs.length < 1; turn++) await readdir(OTHER_PREFIX);
+    const startedMeanwhile = other.runs.length > 0;
+    answers();
+
+    expect((await installed).error).toBeNull();
+    expect(startedMeanwhile).toBe(true);
+    await e.until((event) => event.appId === OTHER_APPID && endedOrKept(event));
   });
 
   test("with no download, or once it finished, pause and resume are refused", async () => {

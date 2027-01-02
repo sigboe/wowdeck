@@ -111,11 +111,13 @@ export class InstallWow {
   /** The one Agent helper: starting (helper null) or running. */
   #agent: RunningAgent | null = null;
   /**
-   * A helper that ended by itself is being cleared away (#throughAgent),
-   * which ends what runs in its prefix and takes its mailbox: the next
-   * start waits for that, or it would lose its own helper and mailbox to it.
+   * By prefix (its compat data folder), the clearing away of the last
+   * helper that ended there by itself (#throughAgent). It ends what runs in
+   * the prefix and takes the mailbox: the next start there waits for it, or
+   * it would lose its own helper and mailbox to it. Another prefix's start
+   * doesn't wait: on a card that stopped answering the clearing can hang.
    */
-  #clearing: Promise<void> = Promise.resolve();
+  #clearing = new Map<string, Promise<void>>();
   /** WoWDeck's one client download, through this Agent helper. */
   #downloads: ClientDownloadRunner;
   /** Hears the running setup's steps: the install run that runs it, if any. */
@@ -458,7 +460,7 @@ export class InstallWow {
     const agent: RunningAgent = { appId, card, helper: null, forms: new Map() };
     this.#agent = agent;
     try {
-      await this.#clearing;
+      await this.#clearing.get(await this.#compatData(appId));
       agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId), card !== null, cutShort);
     } catch (err) {
       if (this.#agent === agent) this.#agent = null;
@@ -519,8 +521,9 @@ export class InstallWow {
     } catch (err) {
       if (agent.helper?.ended && this.#agent === agent) {
         this.#agent = null;
-        this.#clearing = agent.helper.shutDown().catch(() => {});
-        await this.#clearing;
+        const clearing = agent.helper.shutDown().catch(() => {});
+        this.#clearing.set(agent.helper.compatData, clearing);
+        await clearing;
       }
       throw err;
     }

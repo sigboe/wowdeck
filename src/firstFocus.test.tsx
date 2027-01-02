@@ -87,6 +87,7 @@ mock.module("./session", () => ({
 
 const { InstallationsGate } = await import("./components/InstallationsGate");
 const { InstalledView } = await import("./components/InstalledView");
+const { GetAddonsTab } = await import("./components/GetAddonsTab");
 const { SettingsView } = await import("./components/SettingsView");
 const { UnavailableNotice } = await import("./components/UnavailableNotice");
 const { forgetFocus, rememberFocus, resetFocusMemory } = await import("./focusMemory");
@@ -99,8 +100,10 @@ let fake: FakeEngine;
 let panel: HTMLElement;
 let close = async () => {};
 
-/** A tab under the tab bar's one stop, as in the panel. */
-function Panel({ tab, restoreRows }: { tab: "installed" | "settings"; restoreRows: boolean }) {
+type Tab = "installed" | "browse" | "settings";
+
+/** A tab under the tab bar's one stop, as in the panel. Get Addons is entered with R1 while the panel loads. */
+function Panel({ tab, restoreRows }: { tab: Tab; restoreRows: boolean }) {
   const state = useSyncExternalStore(session.subscribe, session.get);
   return (
     <>
@@ -112,6 +115,17 @@ function Panel({ tab, restoreRows }: { tab: "installed" | "settings"; restoreRow
             loading={listRefreshing(state)}
             restoreRows={restoreRows}
             multipleInstallations={state.installations.length > 1}
+          />
+        </InstallationsGate>
+      ) : tab === "browse" ? (
+        <InstallationsGate state={state} asked>
+          <GetAddonsTab
+            installations={state.installations}
+            selectedId={state.selectedId}
+            landOnInstallation="ifOnNothing"
+            onExitToNav={() => {}}
+            onOpenSources={() => {}}
+            onOpenInstallations={() => {}}
           />
         </InstallationsGate>
       ) : (
@@ -153,7 +167,7 @@ afterEach(async () => {
 });
 
 let show: (node: ReactNode) => Promise<void>;
-const open = async (tab: "installed" | "settings", restoreRows = true) => {
+const open = async (tab: Tab, restoreRows = true) => {
   await show(<Panel tab={tab} restoreRows={restoreRows} />);
 };
 const read = () => act(async () => void session.reloadAll());
@@ -274,6 +288,23 @@ test("R1 from My Addons' tab to Options moves focus from the bar to the first ro
   await open("settings");
   await wait();
   expect(ring()).toBe("Active installation");
+});
+
+test("R1 to Get Addons while the panel loads lands on the Installation row once it shows", async () => {
+  await open("browse");
+  await read();
+  await installationsAre(retail);
+  await wait();
+  expect(ring()).toBe("Installation");
+});
+
+test("a player who went from there to the tab bar stays on it when Get Addons shows", async () => {
+  await open("browse");
+  await read();
+  doc.getElementById("tab")!.focus();
+  await installationsAre(retail);
+  await wait(3000);
+  expect(ring()).toBe("tab");
 });
 
 /** My Addons with an update waiting: it would open on Update all. */
