@@ -998,19 +998,25 @@ export class AddonService {
   /**
    * Update one addon of a list picked before its turn (Update all,
    * automatic updates; AddonUpdates), in one gate turn, if it still
-   * qualifies when the turn comes: one ignored or paused meanwhile is left
-   * alone (null). A refusal (recovery required, provider gone) comes back
-   * as a failed operation, never a throw, so one addon never stops the
-   * rest of a run.
+   * qualifies when the turn comes. One left alone while its update is still
+   * on offer (paused meanwhile) is "skipped"; one without an update any more
+   * (ignored or removed meanwhile) answers null. A refusal (recovery
+   * required, provider gone) comes back as a failed operation, never a
+   * throw, so one addon never stops the rest of a run.
    */
   async updateIfStill(addonId: string, qualifies: (addon: AddonRecord) => boolean): Promise<OperationResult | null> {
     try {
       if (!this.#records.get(addonId)) {
         return null;
       }
-      const updated = await this.#gate.changeAddon(addonId, (records, addon, installation) =>
-        qualifies(addon) ? this.#updateUnlocked(records, addon, installation) : null);
-      return updated?.operation ?? null;
+      return await this.#gate.changeAddon(addonId, async (records, addon, installation) => {
+        if (qualifies(addon)) {
+          return (await this.#updateUnlocked(records, addon, installation)).operation;
+        }
+        return updateStatus(addon, this.registry).canUpdate
+          ? { operationId: this.#nextOperationId(), addonId, status: "skipped", error: null }
+          : null;
+      });
     } catch (err) {
       return failedOperation(this.#nextOperationId(), addonId, err);
     }

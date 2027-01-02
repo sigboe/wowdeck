@@ -3111,7 +3111,8 @@ export interface MethodMap {
     /**
      * allInstallations (WF-13): every installation, each first checked for
      * updates (its metadata may be old), failures isolated per installation
-     * and per addon. Otherwise the installation named.
+     * and per addon. Otherwise the installation named. An addon whose
+     * automatic updates were paused after the run started is "skipped".
      */
     params: { installationId: string } | { allInstallations: true };
     result: { operations: OperationResult[] };

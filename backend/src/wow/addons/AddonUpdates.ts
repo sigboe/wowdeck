@@ -28,7 +28,7 @@ import { SingleFlight } from "../utils/SingleFlight";
 import { detectGameRunning, type GameRunning } from "../wtf/GameProcessGuard";
 import type { AddonRecord } from "./AddonRecords";
 import type { AddonService } from "./AddonService";
-import { updateStatus } from "./addonStatus";
+import { isAutoUpdatePaused, updateStatus } from "./addonStatus";
 import { count, secondsText } from "./sourceCall";
 
 export interface AddonUpdatesEvents {
@@ -269,8 +269,9 @@ export class AddonUpdates {
 
   /** Update all in one installation, from what the last check found. Refused while its folder can't be reached. */
   async updateAll(installation: WowInstallation): Promise<OperationResult[]> {
+    const pausedBefore = this.#pausedIn([installation]);
     await this.service.installations.requireAvailable(installation);
-    return this.#updateCandidates(this.eligibleFor(installation));
+    return this.#updateCandidates(this.eligibleFor(installation), pausedBefore);
   }
 
   /**
@@ -282,18 +283,27 @@ export class AddonUpdates {
    * skipped, not failed: its addons wait until its folder is back.
    */
   async updateAllInstallations(): Promise<OperationResult[]> {
+    // The run starts with its check, which can take minutes: a pause set during it counts.
+    const pausedBefore = this.#pausedIn(this.service.installations.list());
     await this.checkAll({ autoUpdate: false, manual: true });
     const reachable = await this.service.installations.reachable(this.service.installations.list());
-    return this.#updateCandidates(reachable.flatMap((installation) => this.eligibleFor(installation)));
+    return this.#updateCandidates(reachable.flatMap((installation) => this.eligibleFor(installation)), pausedBefore);
+  }
+
+  /** The ids of these installations' addons whose automatic updates are paused now. */
+  #pausedIn(installations: WowInstallation[]): Set<string> {
+    return new Set(installations.flatMap((i) => this.service.addonsFor(i.id).filter(isAutoUpdatePaused).map((a) => a.id)));
   }
 
   /**
    * Update each candidate that still qualifies when its turn comes, as one
-   * run. Progress (addons.updateAllProgress) reports the total once, then a
-   * step as each turn ends, whatever its outcome. A failed update never
-   * stops the others.
+   * run. One paused since the run started is skipped (#576); one already
+   * paused then (`pausedBefore`) is updated, like Update on its row.
+   * Progress (addons.updateAllProgress) reports the total once, then a step
+   * as each turn ends, whatever its outcome. A failed update never stops the
+   * others.
    */
-  async #updateCandidates(candidates: AddonRecord[]): Promise<OperationResult[]> {
+  async #updateCandidates(candidates: AddonRecord[], pausedBefore: ReadonlySet<string>): Promise<OperationResult[]> {
     const operations: OperationResult[] = [];
     const total = candidates.length;
     const report = (done: number) => {
@@ -309,7 +319,10 @@ export class AddonUpdates {
     };
     report(0);
     for (const [index, candidate] of candidates.entries()) {
-      const operation = await this.service.updateIfStill(candidate.id, (a) => updateStatus(a, this.registry).canUpdate);
+      const operation = await this.service.updateIfStill(
+        candidate.id,
+        (a) => updateStatus(a, this.registry).canUpdate && (!isAutoUpdatePaused(a) || pausedBefore.has(a.id)),
+      );
       if (operation) {
         operations.push({ ...operation, addonName: candidate.name });
       }

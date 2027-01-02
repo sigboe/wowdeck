@@ -1750,6 +1750,52 @@ describe("automatic updates (WF-02)", () => {
     expect(f.store.addons.require(b.id)).toMatchObject({ isIgnored: true, installedVersion: "1.0.0" });
   });
 
+  /** AutoA and AutoB installed, each with its update found by a check. */
+  async function twoWaiting(name: string) {
+    const f = localFixture(name, catalog());
+    const { addon: a } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "810", installation: f.installation });
+    const { addon: b } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "811", installation: f.installation });
+    publish(f);
+    await f.updates.refresh(f.installation);
+    f.downloads.length = 0;
+    return { f, a, b };
+  }
+
+  test("Update all skips an addon paused while it runs: it keeps its pause and its update (#576)", async () => {
+    const { f, a, b } = await twoWaiting("update-all-paused-mid-run");
+    const run = f.updates.updateAll(f.installation);
+    while (f.downloads.length === 0) {
+      await Bun.sleep(0);
+    }
+    await f.service.setAutoUpdatePaused(b.id, true);
+    expect((await run).map((o) => [o.addonId, o.addonName, o.status, o.error])).toEqual([
+      [a.id, "AutoA", "updated", null],
+      [b.id, "AutoB", "skipped", null],
+    ]);
+    expect(f.progress.at(-1)).toEqual({ done: 2, total: 2, failed: 0, addonName: null });
+    expect(await listed(f, b.id)).toMatchObject({ autoUpdatePaused: true, updateAvailable: true, version: "1.0.0" });
+
+    // Paused before the next run, it is updated like any other.
+    expect((await f.updates.updateAll(f.installation)).map((o) => [o.addonId, o.status])).toEqual([[b.id, "updated"]]);
+    expect(await listed(f, b.id)).toMatchObject({ autoUpdatePaused: false, version: "2.0.0" });
+  });
+
+  test("Update all installations skips an addon paused during its check, not one paused before (#576)", async () => {
+    const { f, a, b } = await twoWaiting("update-all-paused-mid-check");
+    await f.service.setAutoUpdatePaused(a.id, true);
+    const refreshMetadata = f.service.refreshMetadata.bind(f.service);
+    f.service.refreshMetadata = async (...args) => {
+      const counts = await refreshMetadata(...args);
+      await f.service.setAutoUpdatePaused(b.id, true);
+      return counts;
+    };
+    expect((await f.updates.updateAllInstallations()).map((o) => [o.addonId, o.status])).toEqual([
+      [a.id, "updated"],
+      [b.id, "skipped"],
+    ]);
+    expect(await listed(f, b.id)).toMatchObject({ autoUpdatePaused: true, updateAvailable: true, version: "1.0.0" });
+  });
+
   test("never while WoW is running; the outcome says so", async () => {
     const f = localFixture("auto-running", catalog());
     const { addon } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "810", installation: f.installation });
