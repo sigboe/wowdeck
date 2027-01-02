@@ -673,7 +673,7 @@ describe("CurseForge provider", () => {
   test("a release named after the addon shows its version, and only a newer file is an update", async () => {
     const release = (id: number) => journal(id, { displayName: `Improved Forever 1.0.${id - 500}` });
     const scanned = async (onDisk: number, latest: number) => {
-      const addon = cfAddon({ id: 1707971, name: "Improved Forever", latestFiles: [release(latest)] });
+      const addon = cfAddon({ id: 1707971, name: "Improved Forever - Controller & Gamepad", latestFiles: [release(latest)] });
       const { net } = fakeNet({ mods: [addon], fingerprints: { isCacheBuilt: true, exactMatches: [{ id: 1707971, file: release(onDisk) }], partialMatches: [] } });
       const folder = fingerprintedFolder("DungeonJournal", onDisk * 10);
       const match = (await new CurseForgeProvider(net, () => key).scan(era, [folder])).get("DungeonJournal")!;

@@ -41,6 +41,11 @@ describe("curseForgeFileVersion", () => {
     ["DBM - Deadly Boss Mods (DBM-Core) 12.1.25-3-g9fea437", "DBM - Deadly Boss Mods (DBM-Core)", "12.1.25-3-g9fea437"],
     ["DungeonJournal3.0.15", "Dungeon Journal", "3.0.15"],
     ["LibSharedMedia-3.0-v12.1.3.zip", "LibSharedMedia-3.0", "12.1.3"],
+    // CurseForge's whole names, with a tagline the file leaves out (seen on kaptan, 2027-01-02).
+    ["ControllerForever4.2.14", "Controller Forever - Controller, Keyboard & Mouse UI for WoW Forever", "4.2.14"],
+    ["Improved Forever 1.0.1", "Improved Forever - Controller & Gamepad", "1.0.1"],
+    // Only the last part is the tagline.
+    ["Foo - Bars 1.2", "Foo - Bars - Action bars", "1.2"],
   ])("%p of %p shows only the version", (displayName, addonName, version) => {
     expect(curseForgeFileVersion(displayName, day, addonName)).toBe(version);
   });
@@ -62,6 +67,19 @@ describe("curseForgeFileVersion", () => {
     ["Details_TWW-v1.3.9.10", "Details! + Blizzard Damage Meters - Skin 'The War Within'"],
     ["Release-r1403", "Ace3"],
     ["1.0.1", "!!!"],
+    // Another addon's name, also when this one's name without its tagline starts it.
+    ["Improved Forever: Chat 0.7.0", "Improved Forever - Controller & Gamepad"],
+    ["Improved Forever 1.0.1", "Improved Forever: Chat"],
+    // The name without its tagline is all there is, or its number runs on.
+    ["Improved Forever", "Improved Forever - Controller & Gamepad"],
+    ["Foo 2.1.0", "Foo 2 - Action bars"],
+    // A number after the dash can be the name's own, not a tagline.
+    ["LibFoo-3.0-v12.1.3", "LibFoo - 3.0 Media"],
+    ["Foo 2.1.0", "Foo - 2"],
+    // Too short to tell from a version's own letter.
+    ["v1.2.3", "V - Voice lines"],
+    // A dash inside a word starts no tagline.
+    ["Foo 1.2", "Foo-Bars"],
   ])("%p of %p stays as it is", (displayName, addonName) => {
     expect(curseForgeFileVersion(displayName, day, addonName)).toBe(displayName);
   });

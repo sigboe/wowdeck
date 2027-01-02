@@ -4,8 +4,9 @@
  * file name ("ControllerForever.zip", "AtlasLootClassic-Continued-12488.zip",
  * "Peggle+ (Flight Minigames) 2.3.1.zip"; 6 of 17 addons in one real install,
  * 2026-10-17). The addon's own name in front of a version is left out
- * ("ControllerForever-4.2.11", #542). Any other display name that is not a
- * file name is the author's own version text and stays as it is
+ * ("ControllerForever-4.2.11", #542), with or without its tagline. Any
+ * other display name that is not a file name is the author's own version
+ * text and stays as it is
  * ("12.1.15-3-gc539b0a", "Details.20261015…" of Details! Damage Meter).
  * From a file name the trailing version is taken; when there is none, the
  * release day is the only honest label ("16 Oct release").
@@ -45,9 +46,24 @@ function afterAddonName(text: string, addonName: string): string | undefined {
   return matched > 0 && matched === name.length ? text.slice(end) : undefined;
 }
 
-/** The version in a text that is the addon's name and a version, or undefined for any other text. */
+/**
+ * A dash or bar between spaces, and words after it: the start of a tagline
+ * ("Improved Forever - Controller & Gamepad"). A colon starts none: it
+ * names another addon ("Improved Forever: Chat"). Nor does a number, which
+ * can be the name's own ("LibFoo - 3.0 Media").
+ */
+const TAGLINE = /\s+[-–—|]\s+(?=[^\p{L}\p{N}]*\p{L})/gu;
+
+/** The addon's whole name, then without its tagline, the longest first. One letter is no name: it can be a version's ("v1.2"). */
+function addonNames(addonName: string): string[] {
+  const shorter = [...addonName.matchAll(TAGLINE)].map((m) => addonName.slice(0, m.index)).reverse();
+  return [addonName, ...shorter.filter((name) => (name.match(/\p{L}/gu)?.length ?? 0) > 1)];
+}
+
+/** The version in a text that is the addon's name, with or without its tagline, and a version, or undefined for any other text. */
 function versionAfterAddonName(text: string, addonName: string): string | undefined {
-  const rest = afterAddonName(text, addonName);
+  // The longest name the text starts with decides: what follows a shorter one is still the name.
+  const rest = addonNames(addonName).map((name) => afterAddonName(text, name)).find((after) => after !== undefined);
   if (rest === undefined) {
     return undefined;
   }

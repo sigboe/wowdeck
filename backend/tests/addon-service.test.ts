@@ -249,6 +249,11 @@ describe("needsUpdate", () => {
     expect(needsUpdate({ ...curse, installedVersion: "ControllerForever-4.2.10", latestVersion: "4.2.11" })).toBe(true);
     // A label stored before the name was left out.
     expect(needsUpdate({ ...curse, installedVersion: "ControllerForever-4.2.11", latestVersion: "ControllerForever-4.2.11" })).toBe(false);
+    // The same with CurseForge's whole name, which the file leaves the tagline out of.
+    const whole = { ...curse, name: "Controller Forever - Controller, Keyboard & Mouse UI for WoW Forever" };
+    expect(needsUpdate({ ...whole, installedVersion: "4.2.14", latestVersion: "ControllerForever4.2.14" })).toBe(false);
+    expect(needsUpdate({ ...whole, installedVersion: "ControllerForever4.2.14", latestVersion: "4.2.14" })).toBe(false);
+    expect(needsUpdate({ ...whole, installedVersion: "4.2.13", latestVersion: "ControllerForever4.2.14" })).toBe(true);
     // Other sources' version texts compare as they are.
     expect(needsUpdate({ ...curse, providerName: "WowUpHub", installedVersion: "ControllerForever-4.2.11", latestVersion: "4.2.11" })).toBe(true);
   });
