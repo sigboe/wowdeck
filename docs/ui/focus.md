@@ -173,7 +173,9 @@ For two seconds after an opening, a popup without focus gets it on the entry
 Steam picked, else on its chosen entry, else on its first. What has focus
 keeps it. Read whether anything has focus with `steamFront()`
 (`src/playersFocus.ts`), not with `activeElement`, and use `giveFocus()` there
-when Steam's window may be inactive. Not yet run on a device.
+when Steam's window may be inactive. On kaptan the menu, the dropdown and the
+name dialog of test O-6a had focus in 10 of 10 openings each (DEVICE,
+2027-01-02).
 
 ## 6.4 Details modal: carousel and scrolling (workaround, not a pattern)
 

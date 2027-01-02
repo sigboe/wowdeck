@@ -404,7 +404,8 @@ press goes to an entry the player didn't see (#568). Measured on kaptan
   (read in Steam's bundle from 2026-12).
 
 `steamFront()` in `src/playersFocus.ts` reads the state below, and
-`src/popupFocus.ts` acts on it. WoWDeck's fix hasn't run on a device yet.
+`src/popupFocus.ts` acts on it. With that, 30 of 30 openings in three kinds of
+popup had focus (DEVICE, kaptan, 2027-01-02, test O-6a).
 
 | Property | What WoWDeck uses it for | Evidence | When it is missing |
 | --- | --- | --- | --- |

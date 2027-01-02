@@ -243,7 +243,9 @@ same spot"):
   `src/firstFocus.ts` focuses it only while the player is on nothing. Steam's
   disabled `DialogButton` still takes focus, so the view must leave it out
   itself, also when it is the remembered row: My Addons forgets an Update all
-  that is greyed out by the time the tab opens. Not yet run on a device.
+  that is greyed out by the time the tab opens. Each tab started with focus in
+  5 of 5 openings (DEVICE, kaptan, 2027-01-02). The greyed Update all has not
+  yet run on a device.
 - **A panel that is still loading has a focus stop too** (#554). With nothing
   focused, the first press goes to Decky's Back button in the panel's header
   (DEVICE, kaptan, 2027-01-02, 13 of 13), and A there leaves WoWDeck.
@@ -257,7 +259,7 @@ same spot"):
   (`src/firstFocus.ts`) which rows it shows, before its `useRestoreFocus`.
   Focus then goes to the row that took the removed one's place, to the new
   last row, or to the toolbar when no row is left. A player who has moved on
-  stays where they are. Not yet run on a device.
+  stays where they are (DEVICE, kaptan, 2027-01-02, 21 of 21).
 - **How Valve gets the scrolloff feel (DEVICE, 2026-10-15, synthetic arrow
   presses with per-press measurement in Steam's settings view and our QAM).**
   Steam's settings page keeps a resting zone for the focused row (there:
@@ -548,7 +550,7 @@ same choice behind a split button's arrow). The usual case stays one press.
 When only the main action is off, the button keeps its focus stop for ≡. While
 the active installation needs recovery, Update all has Steam's `Disabled`
 class instead of the `disabled` prop, which would drop A. A and a tap then
-say why in a toast (#544, `InstalledView.tsx`). Not yet run on a device.
+say why in a toast (#544, `InstalledView.tsx`; DEVICE, kaptan, 2027-01-02).
 
 **S31 [PROJECT] SHOULD** put a rarely used tool behind a glyph-only button
 and show its state on the glyph and in the heading, never as extra rows.
