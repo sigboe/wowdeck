@@ -15,13 +15,13 @@ in one line each; open the linked section when a rule applies to you.
 | --- | --- | --- |
 | Anything in `src/` | [Quick-start checklist](#2-quick-start-checklist) | G1, G2, P1, S3, S20 |
 | Which surface to use (QAM, modal, full-screen page) | [general.md](general.md), [architecture.md](architecture.md) | G11, P9, S18 |
-| A modal or dialog | [design-language.md](design-language.md), [recipes.md](recipes.md), [focus.md](focus.md) | G4, G5, G12, P6, P7, S8, S12, S36, S40, F2, F3, R5 |
+| A modal or dialog | [design-language.md](design-language.md), [recipes.md](recipes.md), [focus.md](focus.md) | G4, G5, G12, P6, P7, S8, S12, S36, S40, F2, F3, F11, R5 |
 | A list or list row | [components.md](components.md), [design-language.md](design-language.md) | S1, S9, S14, S23, S30, S33, S37 |
 | A QAM row or QAM view | [design-language.md](design-language.md), [recipes.md](recipes.md) | S16, S21, S25, S32, R1, R3 |
 | Scrolling | [design-language.md](design-language.md), [recipes.md](recipes.md), [focus.md](focus.md) | S21, F4, R2 |
 | A tab bar, filter bar or full-screen page | [design-language.md](design-language.md), [recipes.md](recipes.md) | S15, S18, S24, S26, R3, R4 |
 | A settings row, text field or warning | [design-language.md](design-language.md) | S19, S28, S38, S39, F10, R9 |
-| Focus, D-pad or button handling | [focus.md](focus.md), [architecture.md](architecture.md) | G2, G3, F1–F10, P8, S29, S36 |
+| Focus, D-pad or button handling | [focus.md](focus.md), [architecture.md](architecture.md) | G2, G3, F1–F11, P8, S29, S36 |
 | CSS, colours or text sizes | [components.md](components.md), [design-language.md](design-language.md), [lessons.md](lessons.md) case 1 | P3, P4, S3, S4, S10, S11, S20, S27 |
 | Loading, errors, toasts or long-running work | [feedback.md](feedback.md) | A1–A10, A5b, S17 |
 | Any text the player reads | [feedback.md](feedback.md) | C01–C12, S22 |
@@ -40,7 +40,7 @@ in one line each; open the linked section when a rule applies to you.
 | [components.md](components.md) | §5–§5.2 | Component inventory, S1–S7 |
 | [design-language.md](design-language.md) | §5.3 | Steam's design language, S8–S40 |
 | [recipes.md](recipes.md) | §5.4 | R1–R9 |
-| [focus.md](focus.md) | §6 | `Focusable` facts, F1–F10, details modal, nav contract, forms |
+| [focus.md](focus.md) | §6 | `Focusable` facts, F1–F11, details modal, nav contract, forms |
 | [feedback.md](feedback.md) | §7 | A1–A10, copy rules C01–C12 |
 | [verification.md](verification.md) | §8 (not §8.4a–c) | Tooling, test tiers, hardware-claim policy, report template |
 | [device-notes.md](device-notes.md) | §8.4a–§8.4e | Device measurements the rules cite |
@@ -160,6 +160,7 @@ table.
 | [F8](focus.md#63-rules--project-project) | SHOULD | treat `onGamepadFocus` as the only reliable per-element focus hook (the focus-scroll watcher that used it was removed with S14). |
 | [F9](focus.md#63-rules--project-project) | SHOULD | set `.focus()` on the element, not simulate input, when moving focus programmatically: SteamUI's nav tree picks up a real `.focus()` (LIVE). |
 | [F10](focus.md#64-details-modal-carousel-and-scrolling-workaround-not-a-pattern) | MUST | offer a Browse button (`openFilePicker` from `@decky/api`, `FileSelectionType.FOLDER` or `.FILE`) next to any text field that asks for a … |
+| [F11](focus.md#63-rules--project-project) | MUST | open dialogs and menus with `showModal` and `showContextMenu` from `src/popupFocus.ts`, and call `focusNextPopup()` for a dropdown or file picker over a dialog, so that they start with focus. |
 
 ### Async state and feedback
 

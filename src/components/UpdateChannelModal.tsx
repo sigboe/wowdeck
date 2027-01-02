@@ -1,3 +1,4 @@
+import { showModal } from "../popupFocus";
 import { RowGlyph } from "./RowGlyph";
 import {
   DialogBody,
@@ -6,7 +7,6 @@ import {
   Field,
   ModalRoot,
   ToggleField,
-  showModal,
 } from "@decky/ui";
 import { useState } from "react";
 import { FaCheck } from "react-icons/fa";

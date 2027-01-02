@@ -1,7 +1,8 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { FaCheck, FaTimes } from "react-icons/fa";
+import { showModal } from "../popupFocus";
 import { useNow } from "../useNow";
-import { ButtonItem, ConfirmModal, Field, PanelSectionRow, showModal } from "@decky/ui";
+import { ButtonItem, ConfirmModal, Field, PanelSectionRow } from "@decky/ui";
 import type { Addon } from "../types";
 import { engine } from "../engineLink";
 import { addonSession } from "../session";

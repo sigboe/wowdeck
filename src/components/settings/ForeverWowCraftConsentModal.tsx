@@ -11,9 +11,9 @@ import {
   GamepadButton,
   ModalRoot,
   Navigation,
-  showModal,
   type GamepadEvent,
 } from "@decky/ui";
+import { showModal } from "../../popupFocus";
 import { PROVIDER_ID } from "../../../backend/src/api/providers";
 import { STEAM } from "../../steamTheme";
 import { directScrollHandles, registerDirectScroll } from "../../valveScroll";

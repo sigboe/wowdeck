@@ -30,6 +30,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - Update all now leaves an addon alone if you pause it during the run.
 - Checking for updates and installing addons no longer hang for minutes on a dead connection.
 - Turning an addon source off or on now updates your addon list right away.
+- Menus and dialogs opened over another dialog now always start with something selected.
 
 ## [1.7.1] - 2026-12-31
 

@@ -2,7 +2,7 @@
 
 Part of the [UI guide](README.md). README.md explains the rule markers (MUST, SHOULD, [GENERAL], [PROJECT]) and the evidence tags (OFFICIAL, LIVE, DEVICE, …).
 
-Rules F1–F10 and the project's focus rules, the details-modal workaround, pagination, the navigation contract and forms.
+Rules F1–F11 and the project's focus rules, the details-modal workaround, pagination, the navigation contract and forms.
 
 ## Contents
 
@@ -162,6 +162,18 @@ when moving focus programmatically: SteamUI's nav tree picks up a real
 `.focus()` (LIVE). Always wait one `setTimeout` tick before correcting scroll
 afterward (60 ms in `resetListFocusAndScroll`), because Decky's native
 scroll-into-view runs after focus and will overwrite an earlier correction.
+
+**F11 [PROJECT] MUST** open every dialog and menu with `showModal` and
+`showContextMenu` from `src/popupFocus.ts`, never with Steam's own from
+`@decky/ui` (the linter checks this). Over a dialog, call `focusNextPopup()`
+from the same file right before `openFilePicker`, and pass it to a
+`DropdownItem` as `onMenuWillOpen`. Steam often shows no focus in what opens
+over a dialog that came from the panel (#568, [§8.4j](device-notes.md#84j-a-popup-over-a-dialog-from-the-panel-2027-01-02)).
+For two seconds after an opening, a popup without focus gets it on the entry
+Steam picked, else on its chosen entry, else on its first. What has focus
+keeps it. Read whether anything has focus with `steamFront()`
+(`src/playersFocus.ts`), not with `activeElement`, and use `giveFocus()` there
+when Steam's window may be inactive. Not yet run on a device.
 
 ## 6.4 Details modal: carousel and scrolling (workaround, not a pattern)
 

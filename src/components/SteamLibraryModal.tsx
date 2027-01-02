@@ -9,8 +9,8 @@ import {
   Field,
   ModalRoot,
   ToggleField,
-  showModal,
 } from "@decky/ui";
+import { showModal } from "../popupFocus";
 import type { LinkedGame, PluginSettings } from "../../backend/src/api/contracts";
 import { settingsStore } from "../settings";
 import { LOAD_FAILED, linkedGamesStore } from "../linkedGames";

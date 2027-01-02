@@ -2,6 +2,7 @@ import { FileSelectionType, openFilePicker } from "@decky/api";
 import { engine } from "../engineLink";
 import { pluginToast, toastError } from "../toast";
 import { rememberFocus, requestFocus } from "../focusMemory";
+import { focusNextPopup } from "../popupFocus";
 import { pickerStartPath } from "../pickerStart";
 import type { Installation } from "../types";
 import type { AddonSession } from "../addonSession";
@@ -14,6 +15,7 @@ import { openAddInstallationModal } from "./AddInstallationModal";
  */
 export async function openFolderPicker(): Promise<string | null> {
   try {
+    focusNextPopup();
     const picked = await openFilePicker(FileSelectionType.FOLDER, pickerStartPath(), false, true);
     return picked.path;
   } catch {

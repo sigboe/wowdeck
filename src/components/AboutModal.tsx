@@ -11,8 +11,8 @@ import {
   ModalRoot,
   NavEntryPositionPreferences,
   Navigation,
-  showModal,
 } from "@decky/ui";
+import { showModal } from "../popupFocus";
 import { fundingText, inPairs, SUPPORT_HINT, SUPPORT_NOTE } from "../about";
 import type { FundingLink } from "../types";
 import { QrCode } from "./QrCode";

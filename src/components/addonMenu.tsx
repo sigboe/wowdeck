@@ -1,4 +1,5 @@
-import { Menu, MenuItem, MenuSeparator, showContextMenu } from "@decky/ui";
+import { Menu, MenuItem, MenuSeparator } from "@decky/ui";
+import { showContextMenu } from "../popupFocus";
 import type { Addon, DetailsResult } from "../types";
 import { detailsExtras } from "../detailsExtras";
 import type { AddonAction, AddonActionId } from "../addonRow";

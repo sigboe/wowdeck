@@ -10,8 +10,8 @@ import {
   Field,
   Focusable,
   ModalRoot,
-  showModal,
 } from "@decky/ui";
+import { showModal } from "../popupFocus";
 import type {
   Installation,
   InstallationRecoveryDetails,

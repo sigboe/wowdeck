@@ -10,7 +10,6 @@ import {
   Focusable,
   ModalRoot,
   Navigation,
-  showModal,
   Spinner,
 } from "@decky/ui";
 import {
@@ -21,6 +20,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { showModal } from "../popupFocus";
 import { refusalText, type InstallRunView } from "../installRun";
 import { FaCheck } from "react-icons/fa";
 import {

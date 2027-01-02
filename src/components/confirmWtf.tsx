@@ -1,4 +1,5 @@
-import { ConfirmModal, showModal } from "@decky/ui";
+import { ConfirmModal } from "@decky/ui";
+import { showModal } from "../popupFocus";
 import type { GameRunning, WtfBackupInfo } from "../types";
 import { deleteConfirmation, type RestoreSource } from "../wtfText";
 import {

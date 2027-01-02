@@ -383,3 +383,33 @@ badge was drawn on it too, about 1008×168 px and blurred.
 | Property | What WoWDeck uses it for | Evidence | When it is missing |
 | --- | --- | --- | --- |
 | A negative `z-index` and a `blur()` filter together on the copy's element (`isGlow`, `src/steamDom/homeBadge.ts`) | Tells the glow from a tile, so only the tile gets a badge. Both are needed, as Steam puts other filters on real tiles | DEVICE (2026-12-31) | The glow counts as a tile and gets a blurred second badge. The tile's own badge stays |
+
+## 8.4j A popup over a dialog from the panel (2027-01-02)
+
+Steam keeps its own focus, in a tree per dialog, menu and panel, and shows it
+only while its window is active. When something opens over a dialog that came
+from the panel, Steam passes through the panel's tree on the way. Its window
+can then stay inactive: an entry is picked, nothing has the ring, and the next
+press goes to an entry the player didn't see (#568). Measured on kaptan
+(DEVICE, CDP and real pad presses, 2026-12-31 and 2027-01-01):
+
+- A plain Steam menu started without focus in 5 of 6 openings over Details and
+  4 of 6 over a plain dialog from the panel, but in 0 of 6 over the same dialog
+  from Steam's main page. Another parent for the menu changed nothing.
+- During the fault `m_ActiveContext` is empty and `GetActiveNavTree()` returns
+  nothing. `document.hasFocus()` is true. `activeElement` is the element in the
+  dialog underneath, or `<body>`.
+- With the menu's entry focused by `.focus()` right after it opened, 0 of 6
+  started without focus. Steam's window follows the page's `focusin` event
+  (read in Steam's bundle from 2026-12).
+
+`steamFront()` in `src/playersFocus.ts` reads the state below, and
+`src/popupFocus.ts` acts on it. WoWDeck's fix hasn't run on a device yet.
+
+| Property | What WoWDeck uses it for | Evidence | When it is missing |
+| --- | --- | --- | --- |
+| `GetActiveNavTree()` | Returns nothing while Steam's window is inactive, so nothing has focus | DEVICE (2027-01-01) | WoWDeck does nothing and popups open as Steam opens them |
+| `m_LastActiveContext.m_LastActiveFocusNavTree` | The tree the next press goes to, also while the window is inactive | DEVICE (2026-12-31) | `m_LastActiveNavTree`, then the active tree |
+| A tree's `m_ID` starting with `ModalDialogOverlay` | Tells a dialog or menu from the panel and Steam's pages | DEVICE (2026-12-31) | WoWDeck does nothing and popups open as Steam opens them |
+| A tree's `GetLastFocusedNode().m_element` | The entry Steam picked | INFERRED from Steam's bundle | The chosen entry, else the first. Whether one has focus is told by `gpfocus`, then by `activeElement` |
+| `aria-selected` on a menu's entry | The chosen entry, when Steam picked none | INFERRED from Steam's bundle | The first entry |

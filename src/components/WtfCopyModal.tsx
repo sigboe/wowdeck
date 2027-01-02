@@ -1,3 +1,4 @@
+import { focusNextPopup, showModal } from "../popupFocus";
 import { RowChevron } from "./RowGlyph";
 import { ScrollBuffer } from "./ScrollBuffer";
 import { useState } from "react";
@@ -11,7 +12,6 @@ import {
   Field,
   ModalRoot,
   Spinner,
-  showModal,
 } from "@decky/ui";
 
 import { wowupModalStyleCss } from "../sharedStyles";
@@ -167,6 +167,7 @@ function WtfCopyModal({ installation, closeModal }: ModalProps) {
                   description={copySourceStatus(source) ?? undefined}
                   rgOptions={sources!.map((s) => ({ data: s.flavor, label: copySourceOption(s) }))}
                   selectedOption={source.flavor}
+                  onMenuWillOpen={focusNextPopup}
                   onChange={(option) => setChosen(option.data as string)}
                 />
               </DialogControlsSection>

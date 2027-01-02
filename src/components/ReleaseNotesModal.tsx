@@ -1,12 +1,6 @@
 import { useSyncExternalStore } from "react";
-import {
-  DialogBody,
-  DialogButton,
-  DialogFooter,
-  DialogHeader,
-  ModalRoot,
-  showModal,
-} from "@decky/ui";
+import { DialogBody, DialogButton, DialogFooter, DialogHeader, ModalRoot } from "@decky/ui";
+import { showModal } from "../popupFocus";
 import type { ReleaseNotesAction } from "../pluginUpdate";
 import { selfUpdateStore } from "../selfUpdate";
 import { wowupModalStyleCss } from "../sharedStyles";

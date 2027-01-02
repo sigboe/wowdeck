@@ -1,3 +1,4 @@
+import { showModal } from "../popupFocus";
 import { backendErrorMessage } from "../errors";
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
 import { useNow } from "../useNow";
@@ -8,7 +9,6 @@ import {
   Focusable,
   ConfirmModal,
   PanelSectionRow,
-  showModal,
   ToggleField,
 } from "@decky/ui";
 import { engine } from "../engineLink";

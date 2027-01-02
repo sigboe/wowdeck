@@ -6,8 +6,8 @@ import {
   Field,
   ModalRoot,
   TextField,
-  showModal,
 } from "@decky/ui";
+import { showModal } from "../popupFocus";
 import { TextRow } from "./TextRow";
 import { ScrollBuffer } from "./ScrollBuffer";
 import { wowupModalStyleCss } from "../sharedStyles";

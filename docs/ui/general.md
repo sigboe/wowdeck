@@ -309,7 +309,8 @@ prove they **type-check**, not that they behave correctly on a Deck.
 Modal open with a late-bound close handle:
 
 ```tsx
-import { ModalRoot, showModal } from "@decky/ui";
+import { ModalRoot } from "@decky/ui";
+import { showModal } from "../popupFocus";
 
 interface DemoModalProps {
   title: string;
@@ -358,7 +359,8 @@ export function PollingGate() {
 Destructive confirmation:
 
 ```tsx
-import { ConfirmModal, showModal } from "@decky/ui";
+import { ConfirmModal } from "@decky/ui";
+import { showModal } from "../popupFocus";
 
 export function confirmRemove(name: string, onOK: () => void): void {
   showModal(

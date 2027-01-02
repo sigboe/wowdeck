@@ -1,6 +1,7 @@
-import { ConfirmModal, Field, PanelSectionRow, showModal, Spinner } from "@decky/ui";
+import { ConfirmModal, Field, PanelSectionRow, Spinner } from "@decky/ui";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FaPause, FaPlay } from "react-icons/fa";
+import { showModal } from "../popupFocus";
 import { battleNetShortcut } from "../battleNetShortcut";
 import {
   installDownload as defaultStore,

@@ -1,3 +1,4 @@
+import { showModal } from "../popupFocus";
 import { backendErrorMessage } from "../errors";
 import { useEffect, useState } from "react";
 import {
@@ -11,7 +12,6 @@ import {
   Focusable,
   ModalRoot,
   PanelSectionRow,
-  showModal,
 } from "@decky/ui";
 import type { TradeSkillMasterAccount } from "../../backend/src/api/contracts";
 import { engine } from "../engineLink";

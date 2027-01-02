@@ -8,8 +8,8 @@ import {
   Field,
   ModalRoot,
   ToggleField,
-  showModal,
 } from "@decky/ui";
+import { showModal } from "../popupFocus";
 import { settingsStore } from "../settings";
 import { ScrollBuffer } from "./ScrollBuffer";
 import { descriptionStyle } from "../steamTheme";
