@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { PanelSection, PanelSectionRow, Spinner } from "@decky/ui";
+import { PanelSection } from "@decky/ui";
 import { installationsKnown, stateFileRecoveryFor, type AddonSessionState } from "../addonSession";
-import { descriptionStyle, inlineSpinnerStyle } from "../steamTheme";
+import { PanelLoadingRow } from "./PanelLoadingRow";
 import { RecoveryScreen } from "./RecoverySection";
 
 /**
@@ -14,11 +14,14 @@ import { RecoveryScreen } from "./RecoverySection";
 export function InstallationsGate({
   state,
   asked,
+  onLoadingFocus,
   children,
 }: {
   state: AddonSessionState;
   /** This panel has asked for the installations. Before that a failure is the plugin load's own read, and this one decides. */
   asked: boolean;
+  /** The player waits on the loading line, so the content has to start with focus. */
+  onLoadingFocus?: () => void;
   children: ReactNode;
 }) {
   const known = installationsKnown(state);
@@ -33,13 +36,7 @@ export function InstallationsGate({
   }
   return (
     <PanelSection>
-      <PanelSectionRow>
-        {/* No focus stop: it goes away, and would leave focus on nothing. */}
-        <div role="status" style={descriptionStyle}>
-          <Spinner style={inlineSpinnerStyle} />
-          Loading…
-        </div>
-      </PanelSectionRow>
+      <PanelLoadingRow onFocus={onLoadingFocus} />
     </PanelSection>
   );
 }

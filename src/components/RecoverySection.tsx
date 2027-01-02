@@ -1,6 +1,8 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { ButtonItem, Field, Navigation, PanelSection, PanelSectionRow } from "@decky/ui";
 import type { UpdateChannel } from "../../backend/src/api/contracts";
+import { useFocusWhenOnNothing } from "../firstFocus";
+import { FOCUSABLE_INSIDE } from "../focusMemory";
 import { recoveryStore } from "../recoveryScreen";
 import { RECOVERY_RELEASES_PAGE, recoveryRow } from "../recoveryStore";
 import { STEAM } from "../steamTheme";
@@ -59,9 +61,11 @@ function RecoverySection() {
 
 /**
  * The Recovery screen (GLOSSARY): Retry, and below it a way out of a build
- * whose engine can't start that never calls the engine.
+ * whose engine can't start that never calls the engine. It starts on Retry.
  */
 export function RecoveryScreen() {
+  const retry = useRef<HTMLDivElement>(null);
+  useFocusWhenOnNothing(() => retry.current?.querySelector<HTMLElement>(FOCUSABLE_INSIDE) ?? null);
   return (
     <>
       <PanelSection>
@@ -72,9 +76,11 @@ export function RecoveryScreen() {
           />
         </PanelSectionRow>
         <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => window.location.reload()}>
-            Retry
-          </ButtonItem>
+          <div ref={retry}>
+            <ButtonItem layout="below" onClick={() => window.location.reload()}>
+              Retry
+            </ButtonItem>
+          </div>
         </PanelSectionRow>
       </PanelSection>
       <RecoverySection />

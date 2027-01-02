@@ -35,6 +35,11 @@ export function focusWhenOnNothing(
   });
 }
 
+/** The same once, as a component is built. */
+export function useFocusWhenOnNothing(find: () => HTMLElement | null): void {
+  useEffect(() => focusWhenOnNothing(find), []);
+}
+
 /** The same for `key`'s control in `view`, which is then the remembered one. */
 function focusRowWhenOnNothing(
   view: string,
@@ -53,15 +58,13 @@ function focusRowWhenOnNothing(
 /**
  * Where a view starts while none of its rows is remembered, as after a
  * plugin load (#554): on `first`, the key of its first control that can be
- * used. Null while the view can't tell yet. `enabled` counts as it was when
- * the view mounted.
+ * used. Null while the view can't tell yet.
  */
 export function useFirstFocus(view: string, enabled: boolean, first: string | null): void {
-  const wanted = useRef(enabled);
   useEffect(() => {
-    if (!wanted.current || first === null) return;
+    if (!enabled || first === null) return;
     return focusRowWhenOnNothing(view, first, () => rememberedFocus(view) === undefined);
-  }, [view, first]);
+  }, [view, enabled, first]);
 }
 
 /** `playerIsOn`; a closed panel or one under a dialog doesn't take the controller. */

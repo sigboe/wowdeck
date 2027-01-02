@@ -242,7 +242,15 @@ same spot"):
   the third argument of `useRestoreFocus`, or null while it can't tell yet.
   `src/firstFocus.ts` focuses it only while the player is on nothing. Steam's
   disabled `DialogButton` still takes focus, so the view must leave it out
-  itself. Not yet run on a device.
+  itself, also when it is the remembered row: My Addons forgets an Update all
+  that is greyed out by the time the tab opens. Not yet run on a device.
+- **A panel that is still loading has a focus stop too** (#554). With nothing
+  focused, the first press goes to Decky's Back button in the panel's header
+  (DEVICE, kaptan, 2027-01-02, 13 of 13), and A there leaves WoWDeck.
+  `PanelLoadingRow` therefore takes focus. When Steam removes a focused row it
+  leaves the player on nothing (`OnUnmount` in Steam's bundle from 2026-11),
+  so the view's first row takes over when the list arrives. The line isn't in
+  the focus memory. Not yet run on a device.
 - **The next row when the remembered one is removed** (#538). After Remove in
   My Addons nothing had focus until the next press (2 of 2 on 1.7.0 and
   1.7.1). A list whose rows can go tells `useRemovedRowFocus`

@@ -12,6 +12,7 @@ import { QAM_DROPDOWN_VALUE } from "../dropdownValue";
 import { FactLine } from "../FactLine";
 import { InstallationSelect } from "../InstallationSelect";
 import { FocusRow } from "../FocusSlot";
+import { PanelLoadingRow } from "../PanelLoadingRow";
 import { runAddWowFolder } from "../addWowFolderUi";
 import { SettingsRow, VIEW, busyIcon } from "./common";
 import {
@@ -38,10 +39,16 @@ interface Props {
   installations: Installation[];
   selectedId: string | null;
   session: InstallationsSession;
+  onLoadingFocus?: () => void;
 }
 
 /** The active installation (its details on the Options button), detection and Add WoW folder. */
-export function InstallationsSection({ installations, selectedId, session }: Props) {
+export function InstallationsSection({
+  installations,
+  selectedId,
+  session,
+  onLoadingFocus,
+}: Props) {
   const sessionState = useSyncExternalStore(session.subscribe, session.get);
   const { findingWow: detecting } = sessionState;
   const known = installationsKnown(sessionState);
@@ -132,6 +139,8 @@ export function InstallationsSection({ installations, selectedId, session }: Pro
             renderButtonValue={QAM_DROPDOWN_VALUE}
           />
         </FocusRow>
+      ) : known === "waiting" ? (
+        <PanelLoadingRow onFocus={onLoadingFocus} />
       ) : (
         <PanelSectionRow>
           {known === "failed" ? (
@@ -139,9 +148,7 @@ export function InstallationsSection({ installations, selectedId, session }: Pro
               Couldn&apos;t load your installations
             </div>
           ) : (
-            <div style={descriptionStyle}>
-              {known === "waiting" ? "Loading…" : "No installations yet. Find or add one below."}
-            </div>
+            <div style={descriptionStyle}>No installations yet. Find or add one below.</div>
           )}
         </PanelSectionRow>
       )}

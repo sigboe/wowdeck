@@ -5,7 +5,7 @@
  * session and the typed fake engine; Steam's focus is testSupport/steamFocus.ts.
  */
 import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
-import { act, type ReactNode, type Ref, useSyncExternalStore } from "react";
+import { act, type ReactNode, type Ref, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { deckyUiStub } from "./deckyUiStub";
@@ -58,6 +58,7 @@ mock.module("@decky/ui", () => ({
   Field: (props: Stop) => (props.focusable ? stop(props) : <div>{props.children}</div>),
   DropdownItem: stop,
   ToggleField: stop,
+  ButtonItem: ({ children }: Stop) => stop({ label: children }),
   // Steam tells a disabled button by a class only, and the controller still
   // stops on it (Steam's bundle from 2026-12; DEVICE 2026-11-24).
   DialogButton: ({ children, disabled, focusable, onGamepadFocus, ref, ...props }: Stop) => (
@@ -105,20 +106,23 @@ type Tab = "installed" | "browse" | "settings";
 /** A tab under the tab bar's one stop, as in the panel. Get Addons is entered with R1 while the panel loads. */
 function Panel({ tab, restoreRows }: { tab: Tab; restoreRows: boolean }) {
   const state = useSyncExternalStore(session.subscribe, session.get);
+  const [onLoading, setOnLoading] = useState(false);
+  const waitOn = { onLoadingFocus: () => setOnLoading(true) };
+  const restore = restoreRows || onLoading;
   return (
     <>
       <button key={tab} id="tab" className="Focusable" />
       {tab === "installed" ? (
-        <InstallationsGate state={state} asked>
+        <InstallationsGate state={state} asked {...waitOn}>
           <InstalledView
             addons={state.addons}
             loading={listRefreshing(state)}
-            restoreRows={restoreRows}
+            restoreRows={restore}
             multipleInstallations={state.installations.length > 1}
           />
         </InstallationsGate>
       ) : tab === "browse" ? (
-        <InstallationsGate state={state} asked>
+        <InstallationsGate state={state} asked {...waitOn}>
           <GetAddonsTab
             installations={state.installations}
             selectedId={state.selectedId}
@@ -133,7 +137,8 @@ function Panel({ tab, restoreRows }: { tab: Tab; restoreRows: boolean }) {
           installations={state.installations}
           selectedId={state.selectedId}
           session={session}
-          restoreRows={restoreRows}
+          restoreRows={restore}
+          {...waitOn}
         />
       )}
     </>
@@ -247,11 +252,11 @@ test("Options opens on the active installation", async () => {
   expect(ring()).toBe("Active installation");
 });
 
-test("Options waits for the installations to know its first row", async () => {
+test("Options waits on its loading line to know its first row", async () => {
   await open("settings");
   await read();
   await wait(3000);
-  expect(ring()).toBeNull();
+  expect(ring()).toBe("Loading…");
   await installationsAre(retail);
   await wait();
   expect(ring()).toBe("Active installation");
@@ -290,6 +295,55 @@ test("R1 from My Addons' tab to Options moves focus from the bar to the first ro
   expect(ring()).toBe("Active installation");
 });
 
+test("while the panel loads focus waits in it, and then goes to My Addons' first button", async () => {
+  await open("installed");
+  await read();
+  await wait();
+  expect(ring()).toBe("Loading…");
+  await readInstallations(outdated);
+  expect(ring()).toBe("Update all (1)");
+});
+
+test("R1 and L1 while the panel loads keep focus in it", async () => {
+  await open("installed");
+  await read();
+  await wait();
+  for (const tab of ["browse", "settings", "browse", "installed"] as const) {
+    await open(tab);
+    await wait(50);
+    expect(ring()).toBe("Loading…");
+  }
+  await readInstallations(outdated);
+  expect(ring()).toBe("Update all (1)");
+});
+
+test("a player who went down from a tab picked on the bar to the loading line goes on from there", async () => {
+  for (const [tab, first] of [
+    ["installed", "Update all (1)"],
+    ["settings", "Active installation"],
+  ] as const) {
+    session = newSession();
+    resetFocusMemory();
+    await show(null);
+    await open(tab, false);
+    doc.getElementById("tab")!.focus();
+    await read();
+    await wait();
+    await act(async () => panel.querySelector<HTMLElement>('[title="Loading…"]')!.focus());
+    await readInstallations(outdated);
+    expect(ring()).toBe(first);
+  }
+});
+
+test("a first read that fails goes on to Retry", async () => {
+  await open("installed");
+  await read();
+  await wait();
+  await act(async () => fake.next("installations.list").reject("timeout"));
+  await wait();
+  expect(ring()).toBe("Retry");
+});
+
 test("R1 to Get Addons while the panel loads lands on the Installation row once it shows", async () => {
   await open("browse");
   await read();
@@ -306,6 +360,13 @@ test("a player who went from there to the tab bar stays on it when Get Addons sh
   await wait(3000);
   expect(ring()).toBe("tab");
 });
+
+/** The engine lists Retail with these addons, and focus settles. */
+const readInstallations = async (...addons: Addon[]) => {
+  await installationsAre(retail);
+  await addonsAre(...addons);
+  await wait();
+};
 
 /** My Addons with an update waiting: it would open on Update all. */
 const readAll = async () => {
@@ -332,6 +393,51 @@ test("a remembered row that loads late wins too", async () => {
   await addonsAre(outdated);
   await wait(3000);
   expect(ring()).toBe("Details");
+});
+
+test("a remembered Update all that can't be used any more gives way to the first button", async () => {
+  const classic = { ...retail, id: "i2" };
+  await read();
+  await installationsAre(retail, { ...classic, selected: false });
+  await addonsAre(details);
+  await open("installed");
+  await wait();
+  // Usable with nothing to update here: ≡ updates the other installation.
+  expect(ring()).toBe("All up to date");
+
+  await open("settings");
+  await act(async () => void session.removeInstallation("i1"));
+  await act(async () => fake.next("installations.remove").resolve({ installationId: "i1" }));
+  await installationsAre(classic);
+  await addonsAre(details);
+  await open("installed");
+  await wait();
+  expect(ring()).toBe("Check for updates");
+});
+
+test("a remembered Update all waits for the list to say whether it can be used", async () => {
+  rememberFocus("qam.installed", "updateAll");
+  await read();
+  await installationsAre(retail);
+  await open("installed");
+  await wait();
+  await addonsAre(outdated);
+  await wait();
+  expect(ring()).toBe("Update all (1)");
+});
+
+test("a remembered Update all that is switched off for recovery keeps focus, for its ≡", async () => {
+  fake.answers["installations.recoveryStatus"] = {
+    installations: [{ installationId: "i1", status: "recoveryRequired" }],
+    stateFile: { status: "readable" },
+  };
+  await read();
+  await installationsAre(retail, { ...retail, id: "i2", selected: false });
+  await addonsAre(outdated);
+  rememberFocus("qam.installed", "updateAll");
+  await open("installed");
+  await wait();
+  expect(ring()).toBe("Update all (1)");
 });
 
 test("a player who moved to the tab bar while it loaded stays there", async () => {

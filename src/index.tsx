@@ -112,6 +112,12 @@ function Content() {
   // A remount (modal round-trip) starts false, so it never pulls focus away
   // from where the user was.
   const bumperEntry = useRef<false | "now" | "ifOnNothing">(false);
+  // A player waiting on the loading line starts on the tab's first row, also
+  // after picking the tab on the bar: that line goes when the list comes.
+  const onLoadingFocus = () => {
+    setRestoreRows(true);
+    bumperEntry.current = "ifOnNothing";
+  };
   // Widened mode (Get Addons) is module state owned by the widening service;
   // the tab bar mirrors it to stay at its collapsed width instead of
   // stretching across the widened panel.
@@ -279,7 +285,11 @@ function Content() {
 
       {/* Options works without the installations; the other tabs wait for them. */}
       {visibleTab !== "settings" && (
-        <InstallationsGate state={sessionState} asked={engineOk === true}>
+        <InstallationsGate
+          state={sessionState}
+          asked={engineOk === true}
+          onLoadingFocus={onLoadingFocus}
+        >
           {(visibleTab === "setup" || visibleTab === "installed") && (
             // Set up WoW on Set up; above My Addons only the cards getting ready (#422).
             <FindWowWidget
@@ -354,6 +364,7 @@ function Content() {
           selectedId={selectedId}
           session={addonSession}
           restoreRows={restoreRows}
+          onLoadingFocus={onLoadingFocus}
         />
       )}
     </Focusable>

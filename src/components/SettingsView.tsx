@@ -27,6 +27,8 @@ interface Props {
   session: InstallationsSession;
   /** Focus the last used row again on mount, or the first one (guide S21). */
   restoreRows: boolean;
+  /** The player waits on the loading line, so `restoreRows` has to become true. */
+  onLoadingFocus?: () => void;
 }
 
 /**
@@ -37,7 +39,13 @@ interface Props {
  * reads the companion status from them). The section order is the focus
  * order (FocusRow ids, guide S21).
  */
-export function SettingsView({ installations, selectedId, session, restoreRows }: Props) {
+export function SettingsView({
+  installations,
+  selectedId,
+  session,
+  restoreRows,
+  onLoadingFocus,
+}: Props) {
   // The first row (InstallationsSection), once it is known which one that is.
   const known = useSyncExternalStore(session.subscribe, () => installationsKnown(session.get()));
   useRestoreFocus(
@@ -96,6 +104,7 @@ export function SettingsView({ installations, selectedId, session, restoreRows }
         installations={installations}
         selectedId={selectedId}
         session={session}
+        onLoadingFocus={onLoadingFocus}
       />
       <AddonListSection installations={installations} selectedId={selectedId} />
       <WtfBackupSection installation={selected} />

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   DialogButton,
   Field,
@@ -32,6 +32,7 @@ import { addonSession } from "../session";
 import { recoveryNeededFor } from "../addonSession";
 import { settingsStore } from "../settings";
 import { useRemovedRowFocus } from "../firstFocus";
+import { forgetFocus, rememberedFocus } from "../focusMemory";
 import { FocusSlot, focusTarget, useRefocusWhenLost, useRestoreFocus } from "./FocusSlot";
 import { runAddonAction, showAddonMenu } from "./addonMenu";
 import { openFilterAddonsModal } from "./FilterAddonsModal";
@@ -96,6 +97,11 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
   const canUpdateAll = (updates.length > 0 && !locked) || multipleInstallations;
   // Reachable for ≡ alone: looks switched off, and A says why (#544).
   const switchedOff = locked && multipleInstallations;
+  // Left on Update all, which is greyed out by now: start as with no row
+  // remembered. Before the rows are built, so none of them is preferred.
+  useState(() => {
+    if (!canUpdateAll && !updatingAll && rememberedFocus(VIEW) === "updateAll") forgetFocus(VIEW);
+  });
   const firstStop = myAddonsFirstStop({
     updateAll: (canUpdateAll && !switchedOff) || updatingAll !== null,
     listKnown: addonList !== "waiting",
