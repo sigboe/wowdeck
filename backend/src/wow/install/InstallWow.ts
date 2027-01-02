@@ -110,6 +110,12 @@ export class InstallWow {
   #busy = false;
   /** The one Agent helper: starting (helper null) or running. */
   #agent: RunningAgent | null = null;
+  /**
+   * A helper that ended by itself is being cleared away (#throughAgent),
+   * which ends what runs in its prefix and takes its mailbox: the next
+   * start waits for that, or it would lose its own helper and mailbox to it.
+   */
+  #clearing: Promise<void> = Promise.resolve();
   /** WoWDeck's one client download, through this Agent helper. */
   #downloads: ClientDownloadRunner;
   /** Hears the running setup's steps: the install run that runs it, if any. */
@@ -452,6 +458,7 @@ export class InstallWow {
     const agent: RunningAgent = { appId, card, helper: null, forms: new Map() };
     this.#agent = agent;
     try {
+      await this.#clearing;
       agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId), card !== null, cutShort);
     } catch (err) {
       if (this.#agent === agent) this.#agent = null;
@@ -512,7 +519,8 @@ export class InstallWow {
     } catch (err) {
       if (agent.helper?.ended && this.#agent === agent) {
         this.#agent = null;
-        await agent.helper.shutDown().catch(() => {});
+        this.#clearing = agent.helper.shutDown().catch(() => {});
+        await this.#clearing;
       }
       throw err;
     }

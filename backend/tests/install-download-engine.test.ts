@@ -12,6 +12,7 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { AGENT_HANDOFF_CODES, type InstallDownload, type InstallRunState } from "../src/api/contracts";
 import { installHandlers } from "../src/api/handlers/install";
@@ -1117,6 +1118,38 @@ describe("pause and resume (install.pause, install.resume)", () => {
     for (const event of resuming) expect(event).toMatchObject({ percent: at.percent, bytes: at.bytes, bytesPerSecond: 0 });
     expect(sized).toMatchObject({ percent: 0.73, bytes: { done: 924_317_885, total: 126_475_650_452 } });
     expect(updateReads(e.agent, "wow")).toHaveLength(6);
+  });
+
+  test("a resume while the engine still clears a helper that ended by itself waits for it: that clearing can't take the new helper's mailbox", async () => {
+    const e = engine({ writesClient: true });
+    await e.install("wow_classic_era");
+    await e.until((event) => event.phase === "downloading");
+    // The lost helper's stop looks at the prefix again later than the pause's own does.
+    const { runner } = e.agent;
+    const stop = runner.stop;
+    let clearing = false;
+    let cleared = () => {};
+    const slow = new Promise<void>((resolve) => (cleared = resolve));
+    runner.stop = async (compatData) => {
+      await stop(compatData);
+      if (clearing) return;
+      clearing = true;
+      await slow;
+    };
+    // Everything in the prefix ends, and not by the engine.
+    await stop(PREFIX);
+    while (!clearing) await new Promise((resolve) => setImmediate(resolve));
+
+    expect((await e.pause()).error).toBeNull();
+    const resumed = e.resume();
+    // Time enough for the resume to start its helper, in file operations, which is what a start does.
+    for (let turn = 0; turn < 300 && e.agent.runs.length < 2; turn++) await readdir(PREFIX);
+    const startedMeanwhile = e.agent.runs.length > 1;
+    cleared();
+
+    expect((await resumed).error).toBeNull();
+    expect(startedMeanwhile).toBe(false);
+    expect(await e.until(endedOrKept)).toMatchObject({ phase: "finished" });
   });
 
   test("with no download, or once it finished, pause and resume are refused", async () => {
