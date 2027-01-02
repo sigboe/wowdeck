@@ -32,7 +32,7 @@ import { parseUrlAllowingMissingScheme } from "../url-parsing";
 import { bbcodeToText } from "./bbcode";
 import type { WowiFileDetailsV3, WowiFileDetailsV4 } from "./wowinterface-models";
 import { PROVIDER_ID } from "../../../api/providers";
-import { ProviderError } from "../../errors";
+import { ProviderError, unreadableAnswer } from "../../errors";
 
 const API_V4 = "https://api.mmoui.com/v4/game/WOW/filedetails";
 const API_V3 = "https://api.mmoui.com/v3/game/WOW/filedetails";
@@ -188,7 +188,7 @@ export class WowInterfaceProvider extends AddonProvider {
     try {
       const v3 = await this.network.getJson<WowiFileDetailsV3[]>(`${API_V3}/${leftOut.join(",")}.json`);
       if (!Array.isArray(v3)) {
-        throw new ProviderError(PROVIDER_ID.WowInterface, "WoWInterface's answer has no addon list");
+        throw unreadableAnswer(PROVIDER_ID.WowInterface, "addon list");
       }
       return { found: [...found, ...v3.map(v3ToV4)], unanswered: [] };
     } catch (err) {

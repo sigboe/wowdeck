@@ -33,7 +33,7 @@ import { AddonGate } from "./AddonGate";
 import { InstallationRecovery } from "./InstallationRecovery";
 import { RecoveryActions } from "./RecoveryActions";
 import { channelToWire, hasNewerPrerelease, installsFolder, latestFile } from "./releaseChannel";
-import { cacheUsage, clearAll, dropPrevious, keptRelease, readPrevious, restoredSource, undoesRollback, type PreviousVersion } from "./RollbackCache";
+import { cacheUsage, clearAll, dropPrevious, keptRelease, keptVersions, readPrevious, restoredSource, staleRollbackPatches, undoesRollback, type PreviousVersion } from "./RollbackCache";
 import { repairSharedFolders } from "./SharedFolderRepair";
 import { AddonListPortability } from "./AddonPortability";
 import { libraryFlagsAfterImport, libraryNeeds, type LibraryNeeds } from "./libraries";
@@ -157,19 +157,6 @@ function failedOperation(operationId: string, addonId: string | null, err: unkno
       ? { recoveryRequired: true as const }
       : {}),
   };
-}
-
-/**
- * Rollback labels with no kept copy behind them (#33): the label lives
- * on the record, but the cache decides whether Roll back can work.
- * Anything that loses the kept folders without clearing the label (the
- * cache folder moved, the dot folder deleted by hand, a keep that
- * failed after removing the old copy) leaves an offer that cannot
- * work; the list drops it instead of showing it — the same
- * reconciliation folderStatePatch runs for folder warnings.
- */
-function staleRollbackPatches(kept: ReadonlyMap<string, PreviousVersion | null>): { id: string; patch: AddonPatch }[] {
-  return [...kept].flatMap(([id, copy]) => (copy ? [] : [{ id, patch: { rollbackVersion: undefined } }]));
 }
 
 /**
@@ -363,7 +350,7 @@ export class AddonService {
   async #reconciledView(records: AddonRecords, installation: WowInstallation): Promise<AddonView> {
     await repairSharedFolders(records, installation);
     const folders = await scanAddons(installation);
-    const kept = await this.#keptVersions(records, installation);
+    const kept = await keptVersions(installation, records.forInstallation(installation.id));
     records.patchMany(this.#folderStatePatches(records, installation, folders, kept));
     return addonView({ installation, records: records.forInstallation(installation.id), folders, wire: (r) => this.#wire(r, kept.get(r.id)) });
   }
@@ -375,7 +362,7 @@ export class AddonService {
    */
   async #scannedView(records: AddonRecordReader, installation: WowInstallation): Promise<AddonView> {
     const folders = await scanAddons(installation);
-    const kept = await this.#keptVersions(records, installation);
+    const kept = await keptVersions(installation, records.forInstallation(installation.id));
     const pending = new Map<string, AddonPatch>();
     for (const { id, patch } of this.#folderStatePatches(records, installation, folders, kept)) {
       pending.set(id, { ...pending.get(id), ...patch });
@@ -401,18 +388,6 @@ export class AddonService {
       }),
       ...staleRollbackPatches(kept),
     ];
-  }
-
-  /**
-   * The kept copy behind each Roll back label, null when it is gone. Costs
-   * one small meta.json read per labelled record; records without a label
-   * (most of them) read nothing.
-   */
-  async #keptVersions(records: AddonRecordReader, installation: WowInstallation): Promise<Map<string, PreviousVersion | null>> {
-    const labeled = records.forInstallation(installation.id).filter((record) => record.rollbackVersion);
-    return new Map(
-      await Promise.all(labeled.map(async ({ id }): Promise<[string, PreviousVersion | null]> => [id, await readPrevious(installation, id)])),
-    );
   }
 
   /** A failed operation, broadcast like every finished one, and returned. */

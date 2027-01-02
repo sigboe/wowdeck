@@ -133,12 +133,13 @@ never read as the selected installation.
 Handlers only map params to calls. A reaction to a change is a subscription,
 wired in `engine.ts`: a settings write (`store.settingsListeners`) refreshes
 provider defaults and rechecks a new CurseForge key, a source turned on or
-off (`registry.enabledListeners`) regenerates the companion data, and a
-detection or manual add (`installationService.foundListeners`) starts an
-update check. A provider that needs more on the way on or off overrides
-`onEnable` and `onDisable`, which the registry runs on every path: the
-TradeSkillMaster source resumes or pauses its session there, whether the
-Sources toggle or a sign-in flipped it.
+off (`registry.enabledListeners`) regenerates the companion data and sends
+`addons.changed` with that source's addons, so the panel and Steam's pages
+read them again, and a detection or manual add
+(`installationService.foundListeners`) starts an update check. A provider
+that needs more on the way on or off overrides `onEnable` and `onDisable`,
+which the registry runs on every path: the TradeSkillMaster source resumes or
+pauses its session there, whether the Sources toggle or a sign-in flipped it.
 
 An update check asks the sources in a fixed order. When one hasn't answered
 after 3 s, WoWDeck asks the ones after it too, and still takes the answers

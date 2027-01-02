@@ -421,7 +421,9 @@ export interface OperationResult {
    * (a `ProviderError` code): "digest_mismatch" when the download didn't
    * match the SHA-256 its source published (a GitHub release asset's
    * digest), so nothing was changed; "no_version_for_client" when the source
-   * has the addon, but no release of it for the installation's WoW version.
+   * has the addon, but no release of it for the installation's WoW version;
+   * "source_timeout" when the source, or the connection to it, didn't answer
+   * in time, so nothing is known about the addon.
    * `error` stays the player's text.
    */
   errorCode?: string;

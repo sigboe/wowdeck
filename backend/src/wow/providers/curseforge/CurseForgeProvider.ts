@@ -57,7 +57,7 @@ import type {
   ScanRecord,
 } from "../addon-provider";
 import { AddonChannelType, AddonDependencyType, WowClientType } from "../../types";
-import { ProviderError } from "../../errors";
+import { ProviderError, unreadableAnswer } from "../../errors";
 import { CHANGELOG_ENTRY_COUNT, composeChangelog } from "../changelog";
 import { classifyCurseForgeError } from "./CurseForgeKeyAuth";
 import type {
@@ -335,7 +335,7 @@ export class CurseForgeProvider extends AddonProvider {
         },
       })));
       if (!Array.isArray(response?.data)) {
-        throw new ProviderError(PROVIDER_ID.Curse, "CurseForge's answer has no list");
+        throw unreadableAnswer(PROVIDER_ID.Curse, "list");
       }
       const files = response.data.filter(
         (f) => f.exposeAsAlternative !== true && this.isCfFileCompatible(f, clientType),
@@ -542,7 +542,7 @@ export class CurseForgeProvider extends AddonProvider {
     const addon = response?.data;
     if (!addon) {
       // Not an answer: read as one, it would say the addon is gone.
-      throw new ProviderError(PROVIDER_ID.Curse, "CurseForge's answer has no addon");
+      throw unreadableAnswer(PROVIDER_ID.Curse, "addon");
     }
     return this.toSearchResult(addon, await this.getLatestFilesAuthoritative(addon, addonId, installation.clientType));
   }
@@ -718,7 +718,7 @@ export class CurseForgeProvider extends AddonProvider {
     }
     if (!Array.isArray(response?.data)) {
       // Not an answer: read as an empty list, it would say every addon is gone.
-      throw new ProviderError(PROVIDER_ID.Curse, "CurseForge's answer has no list");
+      throw unreadableAnswer(PROVIDER_ID.Curse, "list");
     }
     return response.data;
   }

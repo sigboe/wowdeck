@@ -21,15 +21,15 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - A WoW download that can't go on now pauses and keeps what it downloaded.
 - When a page of Install WoW can't load, the controller now starts on Try again.
 - Your other WoW installations keep working when an SD card stops answering.
-- CurseForge addons no longer go missing during CurseForge problems or right after a new release.
+- CurseForge addons are no longer marked as gone, or left out of search, by mistake.
 - When an addon has no version for your WoW version, installing it now says so.
 - The next version of a CurseForge addon no longer repeats the addon's name.
-- WoWInterface's addon texts no longer show formatting codes such as [URL=.
+- WoWInterface's addon texts no longer show formatting codes.
 - Addons such as Plater now show the right version text for your WoW version.
-- Addons whose menu didn't offer "Undo rollback" after a rollback now do.
+- After a rollback, "Undo rollback" no longer goes missing from some addons' menus.
 - Update all now leaves an addon alone if you pause it during the run.
 - Checking for updates and installing addons no longer hang for minutes on a dead connection.
-- Turning an addon source off or on now shows in My Addons and on Steam's pages right away.
+- Turning an addon source off or on now updates your addon list right away.
 
 ## [1.7.1] - 2026-12-31
 

@@ -28,7 +28,7 @@ import type { NetworkClient } from "../../net/network";
 import { NetworkError, RequestTimeoutError } from "../../net/network";
 import { askGitHub, type GitHubRequest, type GitHubToken } from "../../net/github";
 import { AddonProvider, type DownloadAuth, type GetAllResult } from "../addon-provider";
-import { NoVersionError, ProviderError } from "../../errors";
+import { NoVersionError, ProviderError, unreadableAnswer } from "../../errors";
 import { CHANGELOG_ENTRY_COUNT, composeChangelog } from "../changelog";
 import { parseUrlAllowingMissingScheme } from "../url-parsing";
 import type { GhRelease, GhReleaseAsset, GhReleaseJson, GhRepo } from "./github-models";
@@ -453,7 +453,7 @@ export class GitHubProvider extends AddonProvider {
       const url = `${API_BASE}/repos/${owner}/${repo}`;
       const answer = await this.ask(url, (request) => this.network.getJson<GhRepo | null>(url, request));
       if (!answer) {
-        throw new ProviderError(PROVIDER_ID.GitHub, "GitHub's answer has no repository");
+        throw unreadableAnswer(PROVIDER_ID.GitHub, "repository");
       }
       return answer;
     } catch (err) {

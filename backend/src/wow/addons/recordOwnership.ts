@@ -111,7 +111,7 @@ interface Project {
   /** Some release lists its folders' fingerprints, of the kind the source scans by. */
   graded: boolean;
   /** Its record's release lists no fingerprints (CurseForge is still processing it), and no other release is wholly on disk: the record's may be. */
-  unknown?: boolean;
+  recordUngraded?: boolean;
   /** The release on disk: the best present or partly present one. */
   installed?: AddonSearchResultFile;
   /** The installed release is only partly present. */
@@ -200,9 +200,9 @@ export function ownershipChanges({ installation, folders, records, matches, sour
       }
     }
     const recorded = records.find((r) => addonKey(r) === project.key)?.installedExternalReleaseId;
-    project.unknown = recorded !== undefined && best?.presence !== "present" &&
+    project.recordUngraded = recorded !== undefined && best?.presence !== "present" &&
       project.releases.some((r) => r.externalId === recorded && !releasePresence(r, fingerprintOf));
-    if (best && best.presence !== "absent" && !project.unknown) {
+    if (best && best.presence !== "absent" && !project.recordUngraded) {
       const hits = best.folders;
       project.installed = best.release;
       project.partly = best.presence === "partly present";
@@ -227,7 +227,7 @@ export function ownershipChanges({ installation, folders, records, matches, sour
   /** A record whose addon was graded and has nothing on disk. */
   const hasNothingOnDisk = (record: AddonRecord): boolean => {
     const project = projects.get(addonKey(record));
-    return !record.isIgnored && !!project?.graded && !project.installed && !project.unknown;
+    return !record.isIgnored && !!project?.graded && !project.installed && !project.recordUngraded;
   };
   /** A folder's TOC names the addon. */
   const tocNames = (folder: AddonFolder, source: string | undefined, externalId: string | undefined): boolean =>
@@ -321,7 +321,7 @@ export function ownershipChanges({ installation, folders, records, matches, sour
       movedTo.get(key) ??
       records.find((r) => !(r.providerName === match.addon.providerName && gradedKeys.has(addonKey(r))) &&
         current(r).installedFolderList?.some((f) => folderNames.includes(f)));
-    const installedFile = project ? project.installed : projects.get(key)?.unknown ? undefined : match.installedFile;
+    const installedFile = project ? project.installed : projects.get(key)?.recordUngraded ? undefined : match.installedFile;
     const toc = project
       ? preferredToc(installation, groupFolders, (folder) => tocNames(folder, project.source, project.externalId), (name) => sharedElsewhere(name, key, project.source))
       : pickToc(installation, groupFolders);
@@ -354,7 +354,7 @@ export function ownershipChanges({ installation, folders, records, matches, sour
         // CurseForge release too).
         ...(installedFile && ownSource ? { installedExternalReleaseId: installedFile.externalId } : {}),
         // A graded addon with nothing on disk: the release the record knew isn't there.
-        ...(!project && ownSource && gradedKeys.has(key) && !projects.get(key)?.unknown ? { installedExternalReleaseId: undefined } : {}),
+        ...(!project && ownSource && gradedKeys.has(key) && !projects.get(key)?.recordUngraded ? { installedExternalReleaseId: undefined } : {}),
         installedFolderList,
         installedFolders: installedFolderList.join(", "),
         installedVersion: normalized(match.addon.providerName, toc?.version ?? existing.installedVersion ?? "") ?? toc?.version ?? existing.installedVersion,

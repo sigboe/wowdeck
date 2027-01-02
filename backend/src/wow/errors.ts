@@ -75,6 +75,17 @@ export class ProviderError extends Error {
 }
 
 /**
+ * A source's answer without what was asked for. Read as an empty one it
+ * would say the addon is gone. The player gets one plain sentence (C06);
+ * `missing` is for the log.
+ */
+export function unreadableAnswer(provider: string, missing: string): ProviderError {
+  const source = providerDisplayName(provider);
+  console.error(`[providers] ${source}'s answer has no ${missing}`);
+  return new ProviderError(provider, `${source} sent an answer WoWDeck can't read. Try again later`);
+}
+
+/**
  * The source, or the connection to it, never answered (#543): nothing is
  * known about the addon. Wire code `source_timeout`.
  */

@@ -305,7 +305,7 @@ describe("CurseForge's file list can't be read (#533)", () => {
     ["429", { status: 429 }, /HTTP 429/],
     ["503", { status: 503 }, /HTTP 503/],
     ["no network", { unreachable: true }, /^request to .* failed: /],
-    ["an answer without a list", { body: {} }, /^CurseForge's answer has no list$/],
+    ["an answer without a list", { body: {} }, /^CurseForge sent an answer WoWDeck can't read\. Try again later$/],
   ] as const;
 
   test.each(failures)("%s: Update fails with that reason and leaves the mark as it was", async (_name, answer, reason) => {
