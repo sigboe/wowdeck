@@ -537,6 +537,10 @@ after a pick, like its other actions. Verified on the device by the owner
 Second use: "Update all (N)" updates this installation on A, and with more
 than one installation ≡ "Update all installations" (WF-13; WowUp hides the
 same choice behind a split button's arrow). The usual case stays one press.
+When only the main action is off, the button keeps its focus stop for ≡. While
+the active installation needs recovery, Update all has Steam's `Disabled`
+class instead of the `disabled` prop, which would drop A. A and a tap then
+say why in a toast (#544, `InstalledView.tsx`). Not yet run on a device.
 
 **S31 [PROJECT] SHOULD** put a rarely used tool behind a glyph-only button
 and show its state on the glyph and in the heading, never as extra rows.

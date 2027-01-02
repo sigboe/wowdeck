@@ -188,6 +188,20 @@ test("with nothing to update, My Addons opens on Check for updates", async () =>
   expect(ring()).toBe("Check for updates");
 });
 
+test("an installation that needs recovery opens on Check for updates: Update all is switched off", async () => {
+  fake.answers["installations.recoveryStatus"] = {
+    installations: [{ installationId: "i1", status: "recoveryRequired" }],
+    stateFile: { status: "readable" },
+  };
+  await read();
+  // With a second installation Update all stays reachable, for ≡ (#544).
+  await installationsAre(retail, { ...retail, id: "i2", selected: false });
+  await addonsAre(outdated);
+  await open("installed");
+  await wait();
+  expect(ring()).toBe("Check for updates");
+});
+
 test("while a check runs with no update known, My Addons opens on the filter", async () => {
   await read();
   await installationsAre(retail);

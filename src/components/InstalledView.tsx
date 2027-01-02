@@ -22,7 +22,8 @@ import {
   rowQuickAction,
   sortAddons,
 } from "../addonRow";
-import { checkProgressFacts, updateAllRow } from "../text";
+import { checkProgressFacts, RECOVERY_NOTE, updateAllRow } from "../text";
+import { toastError } from "../toast";
 import { UpdateAllRow } from "./UpdateAllRow";
 import { STEAM, descriptionStyle } from "../steamTheme";
 import { MY_ADDONS_FIRST_ROW, QAM_VIEW } from "../qamState";
@@ -92,10 +93,12 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
   // Stays reachable with nothing to update here while ≡ can still update the
   // other installations.
   const canUpdateAll = (updates.length > 0 && !locked) || multipleInstallations;
+  // Reachable for ≡ alone: looks switched off, and A says why (#544).
+  const switchedOff = locked && multipleInstallations;
   // The first button that can be used. Whether Update all can isn't known
   // until the list is read; while a check runs, Check for updates can't.
   const firstStop =
-    canUpdateAll || updatingAll
+    (canUpdateAll && !switchedOff) || updatingAll
       ? "updateAll"
       : addonList === "waiting"
         ? null
@@ -182,9 +185,21 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
                 <FaFilter />
               </DialogButton>
               <DialogButton
-                style={{ minWidth: 0, flex: 1 }}
+                // Steam's own class for a disabled button gives its look (sp.css,
+                // 2026-10-27); `disabled` would drop A, and the class alone
+                // drops taps. Without the class only the look is lost (G13).
+                className={switchedOff ? "Disabled" : undefined}
+                style={{
+                  minWidth: 0,
+                  flex: 1,
+                  ...(switchedOff ? { pointerEvents: "auto" } : {}),
+                }}
                 disabled={!canUpdateAll}
-                onClick={() => !locked && void actions.updateAll("installation")}
+                onClick={() =>
+                  locked
+                    ? toastError("Couldn't update addons", RECOVERY_NOTE)
+                    : void actions.updateAll("installation")
+                }
                 {...(multipleInstallations
                   ? {
                       onMenuButton: () => void actions.updateAll("all"),
