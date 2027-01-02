@@ -9,7 +9,8 @@ import type { AddonFolder, AddonSearchResult, WowInstallation } from "../models"
 import { recordFolders, type AddonPatch, type AddonRecord } from "./AddonRecords";
 import { AddonChannelType, AddonDependencyType } from "../types";
 import { dateLabel } from "../providers/changelog";
-import { getTocForGameType2 } from "../utils/toc";
+import type { Toc } from "../toc/toc";
+import { getTocForGameType2, stripLoadConditions } from "../utils/toc";
 import { plainTextSummary } from "../utils/string";
 import { channelToWire, hasNewerPrerelease, latestFile } from "./releaseChannel";
 import { isAutoUpdatePaused } from "./addonStatus";
@@ -164,6 +165,23 @@ export function folderStatePatch(record: AddonRecord, presentFolders: Set<string
     return before === WARNING_FOLDERS_MISSING ? null : { warningType: WARNING_FOLDERS_MISSING };
   }
   return before === WARNING_FOLDERS_MISSING || before === LEGACY_WARNING_FOLDERS_MISSING ? { warningType: undefined } : null;
+}
+
+/**
+ * A version stored with its TOC condition ("… [AllowLoadGameType standard]")
+ * by WoWDeck 1.7.1 or older: the installed one is the TOC's for this client,
+ * and the kept one loses the condition. An update check does this only for a
+ * source that recognizes folders, which GitHub doesn't. Null when neither
+ * has one.
+ */
+export function storedConditionPatch(record: AddonRecord, toc: Toc | undefined): AddonPatch | null {
+  const without = (version: string | undefined) => version && stripLoadConditions(version);
+  const { installedVersion, rollbackVersion } = record;
+  const patch: AddonPatch = {
+    ...(without(installedVersion) !== installedVersion && { installedVersion: toc?.version ?? without(installedVersion) }),
+    ...(without(rollbackVersion) !== rollbackVersion && { rollbackVersion: without(rollbackVersion) }),
+  };
+  return Object.keys(patch).length > 0 ? patch : null;
 }
 
 /**

@@ -25,6 +25,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - When an addon has no version for your WoW version, installing it now says so.
 - The next version of a CurseForge addon no longer repeats the addon's name.
 - WoWInterface's addon texts no longer show formatting codes such as [URL=.
+- Addons such as Plater now show the right version text for your WoW version.
 
 ## [1.7.1] - 2026-12-31
 

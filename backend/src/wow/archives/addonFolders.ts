@@ -71,7 +71,7 @@ export async function readAddonToc(
   const tocs: Toc[] = [];
   for (const folder of folders) {
     for (const path of await listTocFiles(joinWithin(root, folder))) {
-      tocs.push(await parseTocFile(path));
+      tocs.push(await parseTocFile(path, clientType));
     }
   }
   const stub: AddonFolder = { name: folders[0] ?? "", path: "", status: "", tocs };

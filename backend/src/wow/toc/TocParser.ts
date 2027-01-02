@@ -3,7 +3,9 @@
  * Upstream: wowup-electron/src/app/services/toc/toc.service.ts
  * Commit: 4fdae600d94ad7dd187a6bc93b517e657100b01a
  * Modified: yes — converted Angular service to pure functions on Bun.file;
- *   FileService dependency removed; also reads `## OptionalDeps`.
+ *   FileService dependency removed; also reads `## OptionalDeps`; every
+ *   field is read for one client, by the load conditions on its lines
+ *   (upstream: the title only).
  * See docs/wowup-provenance.md.
  */
 
@@ -30,6 +32,8 @@ import {
   TOC_X_WOWI_ID,
 } from "./toc";
 import { bunFile } from "../fs/disk";
+import type { WowClientType } from "../types";
+import { isLoadConditionMet, stripLoadConditions } from "../utils/toc";
 
 export function stripColorCode(str: string): string {
   if (!str.includes("|c")) {
@@ -53,26 +57,53 @@ function stripNewLineChars(value: string): string {
   return value.replace(/\|r/g, "");
 }
 
-function getValue(key: string, tocText: string): string {
-  const match = new RegExp(`^## ${key}:(.*?)$`, "m").exec(tocText);
-  if (!match || match.length !== 2) {
-    return "";
-  }
-  return stripEncodedChars(match[1]!.trim());
+/** A TOC's text and the client it is read for. */
+interface TocSource {
+  text: string;
+  clientType: WowClientType;
 }
 
-function getValueArray(key: string, tocText: string): string[] {
-  const value = getValue(key, tocText);
+interface TocLine {
+  value: string;
+  /** Whether the line's load conditions hold for the client; undefined without any. */
+  met: boolean | undefined;
+}
+
+function getLines(key: string, toc: TocSource): TocLine[] {
+  return [...toc.text.matchAll(new RegExp(`^## ${key}:(.*?)$`, "gm"))].map(([, raw]) => ({
+    value: stripEncodedChars(stripLoadConditions(raw!.trim())),
+    met: isLoadConditionMet(raw!, toc.clientType),
+  }));
+}
+
+/** The values that apply to the client: the first line without a condition, then each line whose conditions hold. */
+function getApplying(key: string, toc: TocSource): string[] {
+  const lines = getLines(key, toc);
+  return [...lines.filter((l) => l.met === undefined).slice(0, 1), ...lines.filter((l) => l.met)].map((l) => l.value);
+}
+
+/** The client's value: of several lines that apply the last one, as in the game. With none, the first line's. */
+function getValue(key: string, toc: TocSource): string {
+  return getApplying(key, toc).at(-1) ?? getLines(key, toc)[0]?.value ?? "";
+}
+
+function getValueArray(key: string, toc: TocSource): string[] {
+  const value = getValue(key, toc);
   return [...new Set(value.split(",").map((x) => x.trim()))].filter((x) => x !== "");
 }
 
-function getWebsite(tocText: string): string {
-  return getValue(TOC_WEBSITE, tocText) || getValue(TOC_X_WEBSITE, tocText);
+function getWebsite(toc: TocSource): string {
+  return getValue(TOC_WEBSITE, toc) || getValue(TOC_X_WEBSITE, toc);
 }
 
-function getDependencyList(tocText: string, ...keys: string[]): string[] {
+/** Dependency lines add up, as in the game, and one for another client is no dependency here. */
+function getDependencies(key: string, toc: TocSource): string {
+  return getApplying(key, toc).join(", ");
+}
+
+function getDependencyList(toc: TocSource, ...keys: string[]): string[] {
   return keys
-    .flatMap((key) => getValue(key, tocText).split(","))
+    .flatMap((key) => getDependencies(key, toc).split(","))
     .map((dep) => dep.trim())
     .filter((dep) => !!dep);
 }
@@ -83,37 +114,36 @@ function maybe(value: string): string | undefined {
   return stripped === "" ? undefined : stripped;
 }
 
-/** Parse the `## Key: value` metadata of a TOC file from raw text. */
-export function parseTocText(tocPath: string, tocTextRaw: string): Toc {
-  const tocText = tocTextRaw.trim();
-  const dependencies =
-    getValue(TOC_DEPENDENCIES, tocText) || getValue(TOC_REQUIRED_DEPS, tocText);
+/** Parse the `## Key: value` metadata of a TOC file from raw text, as `clientType` reads it. */
+export function parseTocText(tocPath: string, tocTextRaw: string, clientType: WowClientType): Toc {
+  const toc: TocSource = { text: tocTextRaw.trim(), clientType };
+  const dependencies = getDependencies(TOC_DEPENDENCIES, toc) || getDependencies(TOC_REQUIRED_DEPS, toc);
 
   return {
     fileName: basename(tocPath),
     filePath: tocPath,
-    author: maybe(getValue(TOC_AUTHOR, tocText)),
-    curseProjectId: maybe(getValue(TOC_X_CURSE_PROJECT_ID, tocText)),
-    interface: getValueArray(TOC_INTERFACE, tocText),
-    title: maybe(getValue(TOC_TITLE, tocText)),
-    website: maybe(getWebsite(tocText)),
-    version: maybe(getValue(TOC_VERSION, tocText)),
-    partOf: maybe(getValue(TOC_X_PART_OF, tocText)),
-    wowInterfaceId: maybe(getValue(TOC_X_WOWI_ID, tocText)),
-    wagoAddonId: maybe(getValue(TOC_X_WAGO_ID, tocText)),
+    author: maybe(getValue(TOC_AUTHOR, toc)),
+    curseProjectId: maybe(getValue(TOC_X_CURSE_PROJECT_ID, toc)),
+    interface: getValueArray(TOC_INTERFACE, toc),
+    title: maybe(getValue(TOC_TITLE, toc)),
+    website: maybe(getWebsite(toc)),
+    version: maybe(getValue(TOC_VERSION, toc)),
+    partOf: maybe(getValue(TOC_X_PART_OF, toc)),
+    wowInterfaceId: maybe(getValue(TOC_X_WOWI_ID, toc)),
+    wagoAddonId: maybe(getValue(TOC_X_WAGO_ID, toc)),
     dependencies: maybe(dependencies),
-    dependencyList: getDependencyList(tocText, TOC_DEPENDENCIES, TOC_REQUIRED_DEPS),
-    optionalDependencyList: getDependencyList(tocText, TOC_OPTIONAL_DEPS),
-    tukUiProjectId: maybe(getValue(TOC_X_TUKUI_PROJECTID, tocText)),
-    tukUiProjectFolders: maybe(getValue(TOC_X_TUKUI_PROJECTFOLDERS, tocText)),
-    loadOnDemand: maybe(getValue(TOC_X_LOADONDEMAND, tocText)),
-    addonProvider: maybe(getValue(TOC_X_ADDON_PROVIDER, tocText)),
-    notes: maybe(getValue(TOC_NOTES, tocText)),
+    dependencyList: getDependencyList(toc, TOC_DEPENDENCIES, TOC_REQUIRED_DEPS),
+    optionalDependencyList: getDependencyList(toc, TOC_OPTIONAL_DEPS),
+    tukUiProjectId: maybe(getValue(TOC_X_TUKUI_PROJECTID, toc)),
+    tukUiProjectFolders: maybe(getValue(TOC_X_TUKUI_PROJECTFOLDERS, toc)),
+    loadOnDemand: maybe(getApplying(TOC_X_LOADONDEMAND, toc).at(-1) ?? ""),
+    addonProvider: maybe(getValue(TOC_X_ADDON_PROVIDER, toc)),
+    notes: maybe(getValue(TOC_NOTES, toc)),
   };
 }
 
-/** Read and parse a .toc file from disk. */
-export async function parseTocFile(tocPath: string): Promise<Toc> {
+/** Read and parse a .toc file from disk, as `clientType` reads it. */
+export async function parseTocFile(tocPath: string, clientType: WowClientType): Promise<Toc> {
   const text = await bunFile(tocPath).text();
-  return parseTocText(tocPath, text);
+  return parseTocText(tocPath, text, clientType);
 }

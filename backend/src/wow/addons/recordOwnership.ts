@@ -413,7 +413,7 @@ export function ownershipChanges({ installation, folders, records, matches, sour
 }
 
 /** The TOC a group's record takes its version from: the first of its folders' for the client. */
-function pickToc(installation: Pick<WowInstallation, "clientType">, folders: readonly AddonFolder[]): Toc | undefined {
+export function pickToc(installation: Pick<WowInstallation, "clientType">, folders: readonly AddonFolder[]): Toc | undefined {
   for (const folder of folders) {
     const toc = getTocForGameType2(folder, installation.clientType);
     if (toc) {

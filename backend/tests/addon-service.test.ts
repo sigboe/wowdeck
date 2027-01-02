@@ -296,6 +296,24 @@ describe("AddonService lifecycle", () => {
     expect(again.status).toBe("current");
   });
 
+  // #536: Plater names one version per game type.
+  const PLATER_VERSIONS = "Plater-v664-Retail [AllowLoadGameType standard]\n## Version: Plater-v664-Mists [AllowLoadGameType mists]";
+
+  test.each([
+    [WowClientType.Retail, "Plater-v664-Retail"],
+    [WowClientType.Classic, "Plater-v664-Mists"],
+  ])("an addon with a version per game type shows client %p's, and no update for the release it has", async (clientType, version) => {
+    installation.clientType = clientType;
+    versions["111"] = PLATER_VERSIONS;
+    provider.catalog[0]!.version = "Plater-v664";
+    const { addon } = await service.install({ intent: "install", providerId: "WowUpHub", externalId: "111", installation });
+    expect(addon.version).toBe(version);
+
+    await updates.refresh(installation);
+    const listed = (await service.listAddons(installation)).find((a) => a.id === addon.id)!;
+    expect(listed).toMatchObject({ version, updateAvailable: false });
+  });
+
   test("multi-folder suite installs all folders", async () => {
     const { addon } = await service.install({ intent: "install", providerId: "WowUpHub", externalId: "222", installation: installation });
     const addonsPath = join(installation.location, "Interface", "AddOns");
@@ -1402,6 +1420,24 @@ describe("previous version and rollback (BEYOND-02)", () => {
     expect(toc(f)).toContain("1.1.0");
     expect(forward.addon.autoUpdatePaused).toBe(false); // forward to the latest: resumed
     expect(forward.addon).toMatchObject({ version: "1.1.0", previousVersion: "1.0.0" });
+  });
+
+  // #536: what WoWDeck 1.7.1 stored for an addon with one version per game type.
+  test("versions stored with their TOC condition lose it when the list opens", async () => {
+    const condition = " [AllowLoadGameType standard]";
+    const f = localFixture("condition", [{ id: "800", name: "Roll", version: "v1-Retail", releaseId: "r1", folders: ["Roll"] }]);
+    f.installation.clientType = WowClientType.Classic;
+    const perClient = (v: string) => `${v}-Retail${condition}\n## Version: ${v}-Mists [AllowLoadGameType mists]`;
+    f.versions["800"] = perClient("v1");
+    const { addon } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "800", installation: f.installation });
+    bump(f, "v2", "r2");
+    f.versions["800"] = perClient("v2");
+    await f.updates.refresh(f.installation);
+    await f.service.updateAddon(addon.id);
+
+    f.store.addons.patch(addon.id, { installedVersion: `v2-Retail${condition}`, rollbackVersion: `v1-Retail${condition}` });
+    expect(await listed(f, addon.id)).toMatchObject({ version: "v2-Mists", previousVersion: "v1-Retail", updateAvailable: false });
+    expect(stored(f, addon.id)).toMatchObject({ installedVersion: "v2-Mists", rollbackVersion: "v1-Retail" });
   });
 
   test("a reinstall of the same release keeps the older version for rollback (WF-05)", async () => {

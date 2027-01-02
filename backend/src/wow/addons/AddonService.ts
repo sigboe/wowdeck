@@ -45,12 +45,12 @@ import { getTocForGameType2 } from "../utils/toc";
 import { addonView, unmanagedFolders, type AddonView } from "./AddonView";
 import { PROVIDER_ID, providerDisplayName } from "../../api/providers";
 import { folderOwner, isDeveloperAddon } from "./folderOwnership";
-import { ownershipChanges } from "./recordOwnership";
+import { ownershipChanges, pickToc } from "./recordOwnership";
 import { needsUpdate, updateStatus } from "./addonStatus";
 import { foundPatch, gonePatch } from "./sourceAnswer";
 import { traceSourceCall } from "./sourceCall";
 import { asCheckRequests, CHECK_REQUEST_TIMEOUT_MS } from "../net/checkRequests";
-import { folderStatePatch, toWireAddon } from "./wire";
+import { folderStatePatch, storedConditionPatch, toWireAddon } from "./wire";
 
 export interface ServiceEvents {
   addonsChanged: (addonIds: string[]) => void;
@@ -354,17 +354,19 @@ export class AddonService {
     return addonView({ installation, records: listed, folders, wire: (r) => this.#wire(r) });
   }
 
-  /** What the list reconciles: folder warnings from the scan, and Roll back labels with no kept copy. */
+  /** What the list reconciles: folder warnings and versions stored with a TOC condition from the scan, and Roll back labels with no kept copy. */
   async #folderStatePatches(
     records: AddonRecordReader,
     installation: WowInstallation,
     folders: AddonFolder[],
   ): Promise<{ id: string; patch: AddonPatch }[]> {
     const present = new Set(folders.map((f) => f.name));
+    const byName = new Map(folders.map((f) => [f.name, f]));
     return [
       ...records.forInstallation(installation.id).flatMap((record) => {
-        const patch = folderStatePatch(record, present);
-        return patch ? [{ id: record.id, patch }] : [];
+        const own = recordFolders(record).flatMap((name) => byName.get(name) ?? []);
+        const patch = { ...folderStatePatch(record, present), ...storedConditionPatch(record, pickToc(installation, own)) };
+        return Object.keys(patch).length > 0 ? [{ id: record.id, patch }] : [];
       }),
       ...await this.#staleRollbackPatches(records, installation),
     ];

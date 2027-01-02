@@ -189,7 +189,7 @@ export class ForeverWowCraft {
   /** Install the scanner, unless a copy is on disk already (adopted, or a developer's: left alone). */
   async #installScanner(installation: WowInstallation): Promise<void> {
     const addonsPath = getAddonsPath(installation);
-    if (await scanAddonFolder(FWC_SCANNER_FOLDER, join(addonsPath, FWC_SCANNER_FOLDER))) {
+    if (await scanAddonFolder(FWC_SCANNER_FOLDER, join(addonsPath, FWC_SCANNER_FOLDER), installation.clientType)) {
       return;
     }
     const { operation } = await this.deps.addons.install({
