@@ -4,7 +4,7 @@ import { open, rename, rm } from "../fs/disk";
 import { ProviderError } from "../errors";
 import { reportAttempt, type AttemptOutcome } from "./attempts";
 import { checkRequestTimeoutMs } from "./checkRequests";
-import { sourceIsSilent, sourceSilenceMs, sourceWentSilent } from "./silentSources";
+import { sourceCostAWait, sourceIsSilent, sourceSilenceMs, sourceWentSilent } from "./silentSources";
 import type { Clock } from "../utils/clock";
 
 /** The real timers; a running request keeps the process alive (systemClock's don't). */
@@ -388,10 +388,12 @@ export class NetworkClient {
           // The final retryable answer, already reported above.
           throw err;
         }
-        const willRetry = attempt < retries && !options.signal?.aborted;
+        const timedOut = err instanceof RequestTimeoutError;
+        const willRetry = attempt < retries && !options.signal?.aborted && !(timedOut && sourceCostAWait());
         report(failedOutcome(err), willRetry);
-        if (!willRetry && err instanceof RequestTimeoutError) {
+        if (!willRetry && timedOut) {
           sourceWentSilent();
+          throw err;
         }
         lastError = err;
       }

@@ -36,6 +36,7 @@
 
 import type { NetworkClient } from "../../net/network";
 import { NetworkError, type RequestOptions } from "../../net/network";
+import { askPart } from "../../net/silentSources";
 import { curseForgeFileVersion } from "./fileVersion";
 import type {
   AddonFolder,
@@ -326,13 +327,13 @@ export class CurseForgeProvider extends AddonProvider {
     clientType: WowClientType,
   ): Promise<CfFile[]> {
     try {
-      const response = await this.withKey((auth) => this.network.getJson<CfGetFilesResponse>(`${this.baseUrl}/mods/${addonId}/files`, {
+      const response = await askPart("file lists", () => this.withKey((auth) => this.network.getJson<CfGetFilesResponse>(`${this.baseUrl}/mods/${addonId}/files`, {
         ...auth,
         query: {
           gameVersionTypeId: String(gameVersionTypeIdFor(clientType)),
           pageSize: "50",
         },
-      }));
+      })));
       if (!Array.isArray(response?.data)) {
         throw new ProviderError(PROVIDER_ID.Curse, "CurseForge's answer has no list");
       }

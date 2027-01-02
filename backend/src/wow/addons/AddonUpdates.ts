@@ -309,7 +309,7 @@ export class AddonUpdates {
   async #updateAllInstallations(): Promise<OperationResult[]> {
     // The run starts with its check, which can take minutes: a pause set during it counts.
     const pausedBefore = this.#pausedIn(this.service.installations.list());
-    await this.checkAll({ autoUpdate: false, manual: true });
+    await this.#checkAll({ autoUpdate: false, manual: true });
     const reachable = await this.service.installations.reachable(this.service.installations.list());
     return this.#updateCandidates(reachable.flatMap((installation) => this.eligibleFor(installation)), pausedBefore);
   }

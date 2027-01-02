@@ -17,7 +17,7 @@ import { newAddonRecord } from "../models";
 import { AddonChannelType, AddonDependencyType, type AddonProviderType } from "../types";
 import type { AddonProvider, ScanMatch } from "../providers/addon-provider";
 import type { SourceRequest } from "../catalogue/Catalogue";
-import { InstallError, InstallationUnavailableError, NoVersionError, NotFoundError, ProviderError, RecoveryRequiredError, SourceSilentError, ValidationError } from "../errors";
+import { InstallError, InstallationUnavailableError, NoVersionError, NotFoundError, ProviderError, RecoveryRequiredError, ValidationError } from "../errors";
 import { gameFolderAway } from "./TransactionRecovery";
 import type { ProviderRegistry } from "../providers/provider-registry";
 import type { StateStore } from "../storage/StateStore";
@@ -49,8 +49,7 @@ import { ownershipChanges, pickToc } from "./recordOwnership";
 import { needsUpdate, updateStatus } from "./addonStatus";
 import { foundPatch, gonePatch } from "./sourceAnswer";
 import { traceSourceCall } from "./sourceCall";
-import { RequestTimeoutError } from "../net/network";
-import { askSource, rememberSilentSources } from "../net/silentSources";
+import { askForInstall, askSource, rememberSilentSources } from "../net/silentSources";
 import { askInOrder } from "./askInOrder";
 import { asCheckRequests, CHECK_REQUEST_TIMEOUT_MS } from "../net/checkRequests";
 import { systemClock, type Clock } from "../utils/clock";
@@ -185,14 +184,6 @@ const SCAN_ORDER: readonly AddonProviderType[] = [
   PROVIDER_ID.TukUI,
   PROVIDER_ID.WowInterface,
 ];
-
-/**
- * How long a source may take to begin each answer an install or update asks
- * it for, as in an update check (CHECK_REQUEST_TIMEOUT_MS): 37.5 s in all
- * for one that never answers, not 91.5 s. An answer that began has the
- * request's own timeout.
- */
-const INSTALL_SILENCE_MS = 12_000;
 
 export class AddonService {
   /**
@@ -721,10 +712,11 @@ export class AddonService {
     records: AddonRecords,
     request: InstallRequest,
     /**
-     * For a dependency: the provider's answer for `externalId`, already
-     * read, and a check of its archive's folders that throws to refuse it.
+     * For an update or a dependency: the provider's answer for `externalId`,
+     * already read, and for a dependency a check of its archive's folders
+     * that throws to refuse it.
      */
-    dependency?: { searchResult: AddonSearchResult; checkFolders: (folders: string[]) => void },
+    read?: { searchResult: AddonSearchResult; checkFolders?: (folders: string[]) => void },
   ): Promise<{ addon: AddonRecord; operation: OperationResult }> {
     const { providerId, externalId, installation } = request;
     const intent = INSTALL_INTENTS[request.intent];
@@ -739,7 +731,7 @@ export class AddonService {
     if (!provider.isValidAddonId(externalId)) {
       throw new ValidationError("That addon id isn't valid");
     }
-    const searchResult = dependency?.searchResult ?? (await this.#readAddon(provider, externalId, installation));
+    const searchResult = read?.searchResult ?? (await this.#readAddon(provider, externalId, installation));
     this.#requireFolderSource(providerId, (searchResult.files ?? []).flatMap((file) => file.folders));
 
     if (request.channel !== undefined && !provider.allowChannelChange) {
@@ -836,7 +828,7 @@ export class AddonService {
             intent.keepPrevious === "always" || (!!existing && this.store.settings.keepPreviousVersions),
           requiredFolder: mustInstall,
           validateFolders: (folders) => {
-            dependency?.checkFolders(folders);
+            read?.checkFolders?.(folders);
             return this.#validateInstallFolders(providerId, folders, installation);
           },
           archive: match.archive,
@@ -947,12 +939,8 @@ export class AddonService {
   }
 
   /** What the provider answers about one addon for an install or update. One that never answers fails as SourceSilentError. */
-  async #askAddon(provider: AddonProvider, externalId: string, installation: WowInstallation): Promise<AddonSearchResult | undefined> {
-    try {
-      return await askSource(provider.name, () => provider.getById(externalId, installation), INSTALL_SILENCE_MS);
-    } catch (err) {
-      throw err instanceof RequestTimeoutError ? new SourceSilentError(provider.name) : err;
-    }
+  #askAddon(provider: AddonProvider, externalId: string, installation: WowInstallation): Promise<AddonSearchResult | undefined> {
+    return askForInstall(provider.name, () => provider.getById(externalId, installation));
   }
 
   /** An addon as its provider lists it now, with a release for the installation; else the error says which of the two is missing. */
@@ -1113,7 +1101,7 @@ export class AddonService {
       providerId: provider.name,
       externalId: addon.externalId!,
       installation,
-    });
+    }, { searchResult });
   }
 
   /** A change of one installation (a gate turn) that answers with the changed addon's row. */

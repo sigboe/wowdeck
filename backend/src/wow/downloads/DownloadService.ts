@@ -27,7 +27,8 @@ export interface DownloadHandle {
  * and the body between two chunks. Three silent attempts and their backoff
  * are 20 + 0.5 + 20 + 1 + 20 = 61.5 s, which with the source's own silence
  * before it (INSTALL_SILENCE_MS) ends an install inside the plugin's 120 s
- * limit on a request (#543). One that keeps arriving has no limit.
+ * limit on a request (#543); once the source has cost the install a full
+ * wait, a silent attempt is the last one (silentSources.ts). One that keeps arriving has no limit.
  */
 export const DOWNLOAD_SILENCE_MS = 20_000;
 

@@ -144,7 +144,9 @@ An update check asks the sources in a fixed order. When one hasn't answered
 after 3 s, WoWDeck asks the ones after it too, and still takes the answers
 in order (`addons/askInOrder.ts`). A source whose request timed out isn't
 asked again in the same check, install or Update all
-(`net/silentSources.ts`). Both keep a check or an install on a dead network
+(`net/silentSources.ts`). A CurseForge file list that never comes only stops
+the other file lists, and it takes two stalled downloads in a row to stop a
+source's downloads. Both keep a check or an install on a dead network
 inside the 120 s `main.py` allows a request (#543).
 
 Everything WoWDeck knows about a card lives in one module, `Cards`

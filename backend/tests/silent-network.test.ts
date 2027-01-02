@@ -7,7 +7,7 @@
  * waits.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zipSync } from "fflate";
@@ -208,6 +208,16 @@ const curseMod = (files: unknown[] = [curseFile()]) => ({
   latestFiles: files,
   screenshots: [],
 });
+/** A release's archive: one folder with its TOC. */
+const archiveOf = (folder: string) =>
+  zipSync({ [`${folder}/${folder}.toc`]: new TextEncoder().encode(`## Interface: 120000\n## Title: ${folder}\n## Version: 2.0\n`) });
+/** CurseForge with a project per id in `folders`, each with release 2.0 in its short list and its archive; `needs`: the ids project 20 requires. */
+const curseWith = (folders: Record<string, string>, needs: number[] = []) => ({ host, path }: Asked): Response => {
+  if (host === CURSE_FILES) return new Response(archiveOf(/files\/(.+)-2\.0\.zip/.exec(path)![1]!));
+  const id = /^\/v1\/mods\/(\d+)/.exec(path)![1]!;
+  const file = { ...curseFile(folders[id]), modId: Number(id), dependencies: id === "20" ? needs.map((modId) => ({ modId, relationType: 3 })) : [] };
+  return Response.json({ data: path.endsWith("/files") ? [file] : { ...curseMod([file]), id: Number(id), name: folders[id] } });
+};
 const wowiFile = (id: number) => ({
   id,
   categoryId: 1,
@@ -225,6 +235,12 @@ const wowiFile = (id: number) => ({
   favorites: 1,
   images: [],
 });
+/** The same addon as WoWInterface's v3 address gives it. */
+const WOVEN_V3 = {
+  UID: "30", UICATID: "1", UIVersion: "2.0", UIDate: 1780000000000, UIMD5: "2", UIFileName: "Woven.zip",
+  UIDownload: "https://cdn.wowinterface.com/30.zip", UIName: "Woven", UIAuthorName: "someone", UIDescription: "",
+  UIChangeLog: "", UIHitCount: "1", UIHitCountMonthly: "1", UIFavoriteTotal: "1",
+};
 const hubAddon = (folder = "Hubbed", fingerprint = "f") => ({
   id: 10,
   repository_name: folder,
@@ -277,7 +293,7 @@ function working({ host, path, body }: Asked): Response {
           : { name: path.split("/")[3], full_name: path.slice("/repos/".length), owner: { login: "a", avatar_url: "" }, html_url: "", description: "" },
       );
     case CURSE_FILES:
-      return new Response(zipSync({ "Cursed/Cursed.toc": new TextEncoder().encode("## Interface: 120000\n## Title: Cursed\n## Version: 2.0\n") }));
+      return new Response(archiveOf("Cursed"));
     default:
       return new Response("", { status: 404 });
   }
@@ -354,6 +370,13 @@ describe("an update check with one silent source (#543)", () => {
       expect(clock.now).toBeLessThan(90_000);
     });
   }
+
+  test("WoWInterface's older address isn't asked when the newer one never answers", async () => {
+    answer = (request) => (request.path.startsWith("/v4/") ? "silent" : working(request));
+    const { failures } = await everySource().check();
+    expect(failures).toMatchObject([{ providerId: "WowInterface", reason: "timeout" }]);
+    expect(asked.filter((a) => a.path.startsWith("/v3/"))).toEqual([]);
+  });
 
   test("CurseForge's file lists (#557): an addon whose list never comes keeps its place, and the check ends", async () => {
     answer = (request) => {
@@ -485,6 +508,71 @@ describe("an install from a source that never answers (#543)", () => {
     expect(clock.now).toBeLessThan(40_000);
   });
 
+  const LIBRARIES = { 20: "Cursed", 21: "LibOne", 22: "LibTwo" };
+
+  test("Update works when only CurseForge's file list never comes and the short list has the release (#533)", async () => {
+    answer = (request) => (request.path.endsWith("/files") ? "silent" : curseWith(LIBRARIES)(request));
+    const { service, add, record } = stack({ folders: { Cursed: [] } });
+    add("Curse", "20", "Cursed", OFFER);
+    const { operation } = await clock.settle(service.updateAddon("i0 Curse 20"));
+    expect(operation).toMatchObject({ status: "updated", error: null });
+    expect(record("Curse", "20").installedExternalReleaseId).toBe("2");
+    expect(clock.now).toBeLessThan(40_000);
+  });
+
+  test("so does an install with its libraries, and the list is waited for once", async () => {
+    answer = (request) => (request.path.endsWith("/files") ? "silent" : curseWith(LIBRARIES, [21, 22])(request));
+    const { operation } = await stack().install("Curse", "20");
+    expect(operation).toMatchObject({ status: "installed" });
+    expect(operation.followUps?.map((o) => o.status)).toEqual(["installed", "installed"]);
+    expect(clock.now).toBeLessThan(40_000);
+  });
+
+  test("a library whose release is only in the file list fails as an unanswered one", async () => {
+    answer = (request) => {
+      if (request.path.endsWith("/files")) return "silent";
+      if (request.path === "/v1/mods/21") return Response.json({ data: { ...curseMod([]), id: 21 } });
+      return curseWith(LIBRARIES, [21])(request);
+    };
+    const { operation } = await stack().install("Curse", "20");
+    expect(operation).toMatchObject({ status: "installed", missingRequiredDependencies: ["21"] });
+    expect(operation.followUps).toMatchObject([{ status: "failed", error: SILENT, errorCode: "source_timeout" }]);
+  });
+
+  for (const [what, lists] of [
+    ["the file list, the libraries' archives", /\/files$/],
+    ["a library's archive, the next one's file list and archive", /2[23]\/files$/],
+  ] as const) {
+    test(`${what} and then CurseForge itself go silent: still in time`, async () => {
+      answer = (request) => {
+        if (lists.test(request.path) || request.path.includes("Lib") || request.path === "/v1/mods/23") return "silent";
+        return curseWith({ ...LIBRARIES, 23: "LibThree" }, [21, 22, 23])(request);
+      };
+      const { operation } = await stack().install("Curse", "20");
+      expect(operation).toMatchObject({ status: "installed", missingRequiredDependencies: ["21", "22", "23"] });
+      expect(clock.now).toBeLessThan(BRIDGE_LIMIT_MS - 10_000);
+    });
+  }
+
+  test("CurseForge answers Update once and never again: a failed update, not an error", async () => {
+    answer = (request) => (asked.filter((a) => a.path === request.path).length > 1 || request.host === CURSE_FILES ? "silent" : working(request));
+    const { service, add, record } = stack({ folders: { Cursed: [] } });
+    add("Curse", "20", "Cursed", OFFER);
+    const { operation } = await clock.settle(service.updateAddon("i0 Curse 20"));
+    expect(operation).toMatchObject({ status: "failed", error: SILENT, errorCode: "source_timeout" });
+    expect(record("Curse", "20")).toMatchObject({ ...OFFER, installedVersion: "1.0" });
+  });
+
+  test("WoWInterface: an install asks its older address when the newer one never answers", async () => {
+    answer = ({ host, path }) => {
+      if (host !== WOWI) return new Response(archiveOf("Woven"));
+      return path.startsWith("/v4/") ? "silent" : Response.json([WOVEN_V3]);
+    };
+    const { operation } = await stack().install("WowInterface", "30");
+    expect(operation).toMatchObject({ status: "installed" });
+    expect(clock.now).toBeLessThan(40_000);
+  });
+
   test("Update all waits for a silent source once, however many addons it has", async () => {
     const { updates, add, first } = stack({ folders: { A: [], B: [], C: [] } });
     add("Curse", "20", "A", OFFER);
@@ -499,7 +587,7 @@ describe("an install from a source that never answers (#543)", () => {
 describe("an addon's download (#543)", () => {
   /** The archive in `pieces` pieces, one every `everyMs`; `stopAfter`: nothing comes after that many. */
   function trickle(pieces: number, everyMs: number, stopAfter = pieces): Response {
-    const bytes = zipSync({ "Cursed/Cursed.toc": new TextEncoder().encode("## Interface: 120000\n## Title: Cursed\n## Version: 2.0\n") });
+    const bytes = archiveOf("Cursed");
     const size = Math.ceil(bytes.length / pieces);
     let sent = 0;
     return new Response(
@@ -533,4 +621,59 @@ describe("an addon's download (#543)", () => {
     expect(record("Curse", "20").installedVersion).toBe("1.0");
     expect(clock.now).toBeLessThan(30_000);
   });
+
+  const FIVE = { 20: "A", 21: "B", 22: "C", 23: "D", 24: "E" };
+  /** Five CurseForge addons with an update each, all of them updated in one run. */
+  async function updateFive() {
+    const { updates, add, first } = stack({ folders: Object.fromEntries(Object.values(FIVE).map((name) => [name, []])) });
+    for (const [id, name] of Object.entries(FIVE)) add("Curse", id, name, OFFER);
+    return (await clock.settle(updates.updateAll(first))).map((o) => o.status);
+  }
+  const archive = (...names: string[]) => (request: Asked) => names.some((name) => request.path.endsWith(`/${name}-2.0.zip`));
+
+  for (const [how, stalled] of [
+    ["stops halfway", () => trickle(10, 1_000, 5)],
+    ["never begins", () => "silent" as const],
+  ] as const) {
+    test(`Update all: one that ${how} fails its own addon, not the ones after it`, async () => {
+      answer = (request) => (archive("B", "D")(request) ? stalled() : curseWith(FIVE)(request));
+      expect(await updateFive()).toEqual(["updated", "failed", "updated", "failed", "updated"]);
+    });
+  }
+
+  test("Update all: two in a row that never come end the waiting for the rest", async () => {
+    answer = (request) => (request.host === CURSE_FILES ? "silent" : curseWith(FIVE)(request));
+    expect(await updateFive()).toEqual(Array(5).fill("failed"));
+    expect(new Set(asked.filter((a) => a.host === CURSE_FILES).map((a) => a.path)).size).toBe(2);
+    expect(clock.now).toBeLessThan(90_000);
+  });
+});
+
+describe("work that a check sets off (#543)", () => {
+  for (const [what, start] of [
+    ["a returned card's catch-up check", (updates: AddonUpdates) => updates.resume("i1")],
+    ["a check after a scan found an installation", (updates: AddonUpdates) => updates.checkAll()],
+  ] as const) {
+    test(`${what} asks a source again that was silent in that check`, async () => {
+      const { updates, service, record, first } = everySource({ count: 2 });
+      const second = service.installations.list()[1]!;
+      // The second installation's card is out for a check.
+      renameSync(second.location, `${second.location}-out`);
+      answer = working;
+      await clock.settle(updates.checkAll());
+      renameSync(`${second.location}-out`, second.location);
+      expect(record("Curse", "20", "i1").releasedAt).toBeUndefined();
+
+      // CurseForge goes silent, then the card's return is noticed from inside the check.
+      let follow: Promise<unknown> | undefined;
+      answer = (request) => {
+        if (follow) return working(request);
+        if (request.host === GITHUB) follow = start(updates);
+        return request.host === CURSE ? "silent" : working(request);
+      };
+      await clock.settle(updates.refresh(first));
+      await clock.settle(follow!);
+      expect(record("Curse", "20", "i1").releasedAt).toBeDefined();
+    });
+  }
 });

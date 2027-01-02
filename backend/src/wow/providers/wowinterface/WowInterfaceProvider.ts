@@ -24,8 +24,9 @@
 import type { AddonFolder, AddonSearchResult, AddonSearchResultFile, WowInstallation } from "../../models";
 import type { Toc } from "../../toc/toc";
 import { AddonChannelType } from "../../types";
-import type { NetworkClient } from "../../net/network";
+import type { NetworkClient, RequestOptions } from "../../net/network";
 import { NetworkError } from "../../net/network";
+import { askPart } from "../../net/silentSources";
 import { AddonProvider, type GetAllResult, type ScanMatch } from "../addon-provider";
 import { parseUrlAllowingMissingScheme } from "../url-parsing";
 import { bbcodeToText } from "./bbcode";
@@ -112,7 +113,7 @@ export class WowInterfaceProvider extends AddonProvider {
     if (!this.isValidAddonId(addonId)) {
       return undefined;
     }
-    const [details] = (await this.fetchDetails([addonId])).found;
+    const [details] = (await this.fetchDetails([addonId], true)).found;
     return details ? this.toSearchResult(details) : undefined;
   }
 
@@ -156,14 +157,20 @@ export class WowInterfaceProvider extends AddonProvider {
    * a 200 answer, or answer 404 when they have none of them. When v3 fails
    * or its answer is no list, the ids v4 left out are `unanswered`; with
    * nothing found either, it throws.
+   *
+   * In a check, a v4 that never answers counts as WoWInterface not
+   * answering, and v3 isn't asked (silentSources.ts). `v4IsPart` (an install
+   * or update) asks v3 all the same: v4 then gets one retry and v3 one
+   * attempt, so the two together fail in the time one source gets.
    */
-  private async fetchDetails(ids: string[]): Promise<{ found: WowiFileDetailsV4[]; unanswered: string[] }> {
+  private async fetchDetails(ids: string[], v4IsPart = false): Promise<{ found: WowiFileDetailsV4[]; unanswered: string[] }> {
     if (ids.length === 0) {
       return { found: [], unanswered: [] };
     }
+    const askV4 = (options?: RequestOptions) => this.network.getJson<WowiFileDetailsV4[]>(`${API_V4}/${ids.join(",")}.json`, options);
     let found: WowiFileDetailsV4[] = [];
     try {
-      const v4 = await this.network.getJson<WowiFileDetailsV4[]>(`${API_V4}/${ids.join(",")}.json`);
+      const v4 = await (v4IsPart ? askPart("v4", () => askV4({ retries: 1 })) : askV4());
       if (Array.isArray(v4)) {
         found = v4;
       }
