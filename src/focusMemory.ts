@@ -7,7 +7,8 @@
  * This module does the same for our rows: each focus target has a stable key
  * per view, the last focused key survives remounts in module scope, and the
  * remembered row is both Steam's `preferredFocus` and focused again after a
- * remount. Not yet verified on a Deck.
+ * remount. A view with nothing remembered starts on its first row:
+ * firstFocus.ts. Not yet verified on a Deck.
  */
 
 export interface FocusableElement {
@@ -114,6 +115,12 @@ export function focusElement(view: string, key: string): FocusableElement | null
   return elements.get(slot(view, key))?.el ?? null;
 }
 
+/** What takes focus for `key` in `view` right now; null while it isn't mounted or can't. */
+export function readyFocus(view: string, key: string): FocusableElement | null {
+  const entry = elements.get(slot(view, key));
+  return entry ? focusableTarget(entry) : null;
+}
+
 /**
  * Remember `key` for `view` and focus it now when it can take focus;
  * otherwise as soon as it can, for PENDING_RESTORE_MS. Returns true when an
@@ -121,8 +128,7 @@ export function focusElement(view: string, key: string): FocusableElement | null
  */
 export function requestFocus(view: string, key: string): boolean {
   rememberFocus(view, key);
-  const entry = elements.get(slot(view, key));
-  const target = entry ? focusableTarget(entry) : null;
+  const target = readyFocus(view, key);
   if (!target) {
     pending.set(view, { key, until: now() + PENDING_RESTORE_MS });
     return false;
@@ -147,8 +153,7 @@ export function requestFocus(view: string, key: string): boolean {
  * missing one changes nothing: the caller falls back to its own move.
  */
 export function focusIfReady(view: string, key: string): boolean {
-  const entry = elements.get(slot(view, key));
-  const target = entry ? focusableTarget(entry) : null;
+  const target = readyFocus(view, key);
   if (!target) {
     return false;
   }

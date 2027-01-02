@@ -140,6 +140,7 @@ describe("My Addons", () => {
   test("the message asks for the card, or says the folder can't be reached", () => {
     const notInserted = renderToStaticMarkup(
       <UnavailableNotice
+        restoreRows={false}
         view="qam.installed"
         installation={{ displayName: "Retail", availability: "notInserted" } as Installation}
         onCheckAgain={() => {}}
@@ -150,6 +151,7 @@ describe("My Addons", () => {
     expect(notInserted).toContain("Its addons and settings are kept until the card is back</span>");
     const unavailable = renderToStaticMarkup(
       <UnavailableNotice
+        restoreRows={false}
         view="qam.installed"
         installation={{ displayName: "Retail", availability: "unavailable" } as Installation}
         onCheckAgain={() => {}}

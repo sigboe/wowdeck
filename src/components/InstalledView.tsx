@@ -39,7 +39,7 @@ import { FactLine } from "./FactLine";
 interface Props {
   addons: Addon[];
   loading: boolean;
-  /** Focus the last used row again on mount (guide S21). */
+  /** Focus the last used row again on mount, or the first button (guide S21). */
   restoreRows: boolean;
   /** More than one installation: Update all offers "all installations" (WF-13). */
   multipleInstallations: boolean;
@@ -56,7 +56,6 @@ const VIEW = QAM_VIEW.installed;
  * needed. Not yet verified on a Deck.
  */
 export function InstalledView({ addons, loading, restoreRows, multipleInstallations }: Props) {
-  useRestoreFocus(VIEW, restoreRows);
   // Module scope (addonSession.ts): a context menu or modal unmounts the
   // panel (G4) while the action it started keeps running.
   const state = useSyncExternalStore(addonSession.subscribe, addonSession.get);
@@ -86,6 +85,20 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
       ),
     [addons, showIgnored, showLibraries, showUnmanaged, addonsUnverified],
   );
+  // Stays reachable with nothing to update here while ≡ can still update the
+  // other installations.
+  const canUpdateAll = (updates.length > 0 && !locked) || multipleInstallations;
+  // The first button that can be used. Whether Update all can isn't known
+  // until the list is read; while a check runs, Check for updates can't.
+  const firstStop =
+    canUpdateAll || updatingAll
+      ? "updateAll"
+      : addonList === "waiting"
+        ? null
+        : reading
+          ? "filter"
+          : MY_ADDONS_FIRST_ROW.refresh;
+  useRestoreFocus(VIEW, restoreRows, firstStop);
   const visible = useMemo(() => sortAddons(filterAddons(shown, filter)), [shown, filter]);
 
   const topRef = useRef<HTMLDivElement | null>(null);
@@ -159,9 +172,7 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
               </DialogButton>
               <DialogButton
                 style={{ minWidth: 0, flex: 1 }}
-                // Stays reachable with nothing to update here while ≡ can
-                // still update the other installations.
-                disabled={(updates.length === 0 || locked) && !multipleInstallations}
+                disabled={!canUpdateAll}
                 onClick={() => !locked && void actions.updateAll("installation")}
                 {...(multipleInstallations
                   ? {

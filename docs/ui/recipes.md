@@ -22,8 +22,9 @@ Copy these; each is the working pattern behind a rule. Names are real.
 <FocusRow view={QAM_VIEW.settings} id="gameVersion">
   <DropdownItem label="Game version" rgOptions={…} selectedOption={…} onChange={…} />
 </FocusRow>
-// The view: restore the last row on mount (or as soon as it loads).
-useRestoreFocus(QAM_VIEW.settings, restoreRows);
+// The view: restore the last row on mount (or as soon as it loads). With none
+// remembered, start on the first usable one (null while that isn't known).
+useRestoreFocus(QAM_VIEW.settings, restoreRows, known === "waiting" ? null : "detect");
 // After a picker/modal returns, decide where focus goes next:
 requestFocus(QAM_VIEW.settings, picked ? "displayName" : "browse");
 ```

@@ -85,8 +85,8 @@ function Content() {
   // (qamTabs.ts).
   const tab = useSyncExternalStore(subscribeQamTab, () => qamState.tab);
   // Like Steam's Tabs: switching with L1/R1 (or coming back after a modal)
-  // returns focus to the row last used on that tab; picking a tab on the tab
-  // bar itself leaves focus on the tab bar. A move the panel didn't make
+  // returns focus to the row last used on that tab, or puts it on the first
+  // one while there is none (firstFocus.ts); picking a tab on the tab bar itself leaves focus on the tab bar. A move the panel didn't make
   // (Set up giving way to My Addons) lands on the row qamTabs.ts asked for.
   const [restoreRows, setRestoreRows] = useState(true);
   const ownMove = useRef(false);
@@ -297,6 +297,7 @@ function Content() {
                 <UnavailableNotice
                   view={QAM_VIEW.installed}
                   installation={unavailable}
+                  restoreRows={restoreRows}
                   onCheckAgain={() => void addonSession.reloadAll()}
                 />
               )}

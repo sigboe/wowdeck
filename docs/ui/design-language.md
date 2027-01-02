@@ -236,6 +236,13 @@ same spot"):
   `FocusSlot` / `FocusRow` with a stable key; the remembered row is Steam's
   `preferredFocus` and is focused again on mount (`useRestoreFocus`), or as soon
   as it loads (2 s). Steam does the same per tab in its own `Tabs`.
+- **A first row while none is remembered** (#554). After a plugin load no row
+  is remembered, and nothing had focus until the next press (DEVICE, kaptan,
+  2026-12-31, 6 of 6). So a view names its first control that can be used as
+  the third argument of `useRestoreFocus`, or null while it can't tell yet.
+  `src/firstFocus.ts` focuses it only while the player is on nothing. Steam's
+  disabled `DialogButton` still takes focus, so the view must leave it out
+  itself. Not yet run on a device.
 - **How Valve gets the scrolloff feel (DEVICE, 2026-10-15, synthetic arrow
   presses with per-press measurement in Steam's settings view and our QAM).**
   Steam's settings page keeps a resting zone for the focused row (there:

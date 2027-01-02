@@ -2,6 +2,7 @@ import { RowGlyph } from "./RowGlyph";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { Field, PanelSection, PanelSectionRow } from "@decky/ui";
 import { rememberFocus, rememberedFocus, requestFocus } from "../focusMemory";
+import { useFirstFocus } from "../firstFocus";
 import type { Installation } from "../types";
 import { descriptionStyle } from "../steamTheme";
 import { unavailableWording } from "../installationAvailability";
@@ -83,12 +84,16 @@ export function useUnavailableSwapFocus(
 export function UnavailableNotice({
   view,
   installation,
+  restoreRows,
   onCheckAgain,
 }: {
   view: string;
   installation: Pick<Installation, "availability">;
+  /** Start on the notice when no row is remembered (guide S21). */
+  restoreRows: boolean;
   onCheckAgain: () => void;
 }) {
+  useFirstFocus(view, restoreRows, NOTICE);
   const wording = unavailableWording(installation);
   if (!wording) {
     return null;
