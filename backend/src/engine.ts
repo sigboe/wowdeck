@@ -339,10 +339,17 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   const updateToastGate = new UpdateToastGate(store, addonUpdates);
 
   // Reactions, wired here so the handlers only map params to calls.
-  // A toggle only changes local state, and eligibility
+  // A source that came or went only changes local state, and eligibility
   // (AddonUpdates.eligibleFor) reads provider.enabled live: a cheap
-  // regen, no network call.
-  registry.enabledListeners.add(() => void companionCoordinator.regenerate());
+  // regen, no network call. Its addons, in every installation, now read
+  // "Source off" or offer their updates again; no ids would mean "can't
+  // say which", so a source without addons sends nothing.
+  const sourceChanged = (name: string): void => {
+    void companionCoordinator.regenerate();
+    const addonIds = store.addons.all().filter((addon) => addon.providerName === name).map((addon) => addon.id);
+    if (addonIds.length > 0) server.emit("addons.changed", { addonIds });
+  };
+  registry.enabledListeners.add(sourceChanged);
   store.settingsListeners.add(async ({ before, after }) => {
     if (after.curseApiKey === before.curseApiKey) return;
     // A newly configured (or removed) API key changes provider defaults.
@@ -354,6 +361,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     if (after.curseApiKey) {
       await curseForgeAuth.recheck((key) => curseForgeProvider.testApiKey(key), after.curseApiKey);
     }
+    sourceChanged(PROVIDER_ID.Curse);
   });
   // The fetched files (FUNDING.yml, SUPPORTERS.md) refresh only when the
   // update check below asks GitHub (ADR-0005), with the same optional

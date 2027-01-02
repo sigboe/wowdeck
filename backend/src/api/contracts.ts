@@ -3824,6 +3824,10 @@ export interface EventMap {
   "foreverwowcraft.changed": Record<string, never>;
   /** Saved Ledger records or the WoW running state changed for the active installation. */
   "tradeskillmaster.ledgerChanged": { installationId: string };
+  /**
+   * These addons changed, or their source was turned on or off or got or
+   * lost its key, in any installation. No ids: the engine can't say which.
+   */
   "addons.changed": { addonIds: string[] };
   /**
    * An installation's availability flipped: a drive was mounted or
