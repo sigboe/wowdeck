@@ -33,6 +33,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - Menus and dialogs opened over another dialog now always start with something selected.
 - Opening WoWDeck right after it starts no longer shows Set up WoW when you have WoW.
 - The first time you open My Addons or Options, the controller now starts on a button or row.
+- Removing an addon in My Addons now moves the controller to the next addon.
 
 ## [1.7.1] - 2026-12-31
 

@@ -29,6 +29,7 @@ import { MY_ADDONS_FIRST_ROW, QAM_VIEW } from "../qamState";
 import { addonSession } from "../session";
 import { recoveryNeededFor } from "../addonSession";
 import { settingsStore } from "../settings";
+import { useRemovedRowFocus } from "../firstFocus";
 import { FocusSlot, focusTarget, useRefocusWhenLost, useRestoreFocus } from "./FocusSlot";
 import { runAddonAction, showAddonMenu } from "./addonMenu";
 import { openFilterAddonsModal } from "./FilterAddonsModal";
@@ -46,6 +47,9 @@ interface Props {
 }
 
 const VIEW = QAM_VIEW.installed;
+
+/** An addon row's key in the focus memory. */
+const rowKey = (addon: Addon) => `addon:${addon.id}`;
 
 /**
  * My Addons in Steam's list model (guide S14-S16): every addon is ONE focus
@@ -98,8 +102,15 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
         : reading
           ? "filter"
           : MY_ADDONS_FIRST_ROW.refresh;
-  useRestoreFocus(VIEW, restoreRows, firstStop);
   const visible = useMemo(() => sortAddons(filterAddons(shown, filter)), [shown, filter]);
+  useRemovedRowFocus(
+    VIEW,
+    restoreRows,
+    read ? visible.map(rowKey) : null,
+    (key) => addons.some((a) => rowKey(a) === key),
+    firstStop,
+  );
+  useRestoreFocus(VIEW, restoreRows, firstStop);
 
   const topRef = useRef<HTMLDivElement | null>(null);
   // Update all swaps the toolbar, its spinner row and its bar in one place.
@@ -298,7 +309,7 @@ function AddonRow({
   const ref = useRef<HTMLDivElement | null>(null);
   // Pause/Resume and the PAUSED tag only mean something with auto-update on.
   const { autoUpdate } = useSyncExternalStore(settingsStore.subscribe, settingsStore.get).settings;
-  const memory = focusTarget(VIEW, `addon:${addon.id}`);
+  const memory = focusTarget(VIEW, rowKey(addon));
   const desc = addonRowDescription(addon, { unverified });
   // Rows that are never updated read like a row that is switched off (S23).
   const greyed = addon.ignored || isUnmanaged(addon);

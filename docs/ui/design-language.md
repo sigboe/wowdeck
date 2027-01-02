@@ -243,6 +243,13 @@ same spot"):
   `src/firstFocus.ts` focuses it only while the player is on nothing. Steam's
   disabled `DialogButton` still takes focus, so the view must leave it out
   itself. Not yet run on a device.
+- **The next row when the remembered one is removed** (#538). After Remove in
+  My Addons nothing had focus until the next press (2 of 2 on 1.7.0 and
+  1.7.1). A list whose rows can go tells `useRemovedRowFocus`
+  (`src/firstFocus.ts`) which rows it shows, before its `useRestoreFocus`.
+  Focus then goes to the row that took the removed one's place, to the new
+  last row, or to the toolbar when no row is left. A player who has moved on
+  stays where they are. Not yet run on a device.
 - **How Valve gets the scrolloff feel (DEVICE, 2026-10-15, synthetic arrow
   presses with per-press measurement in Steam's settings view and our QAM).**
   Steam's settings page keeps a resting zone for the focused row (there:

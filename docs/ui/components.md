@@ -16,6 +16,7 @@ The component inventory and rules S1–S7 on reusing and styling it. The Steam d
 | `SteamGlyph` | Steam's own controller glyph (LB/RB, L1/R1 … for the controller in use) | MUST use for any button glyph we draw (S15) |
 | `focusMemory.ts`, `FocusSlot` / `FocusRow` / `focusTarget` | Focus kept by row identity across panel rebuilds | MUST use for every QAM row (S21) |
 | `firstFocus.ts` (`useFirstFocus`, in `useRestoreFocus`) | Focus on a view's first usable control while no row is remembered. A player who is already on something stays there (#554) | MUST name that control in a QAM view (S21); Set up and Get Addons have an opening focus of their own |
+| `firstFocus.ts` (`useRemovedRowFocus`) | Focus on the row that takes a removed row's place, or on the toolbar when none is left. A player who is already on something stays there (#538) | MUST use in a QAM list whose rows can be removed (S21), before `useRestoreFocus` |
 | `pageFocus.ts` (`usePageFocus`) | Focus on a modal page that changes while the modal is open: a failed read's Try again first, else the page's chosen row or button. A player who moved away keeps their place | MUST use for a modal page with a failed read and Try again (F2) |
 | `qamState.ts` | QAM tab and focus-view names outside the panel component | Use instead of new module-scope tab variables |
 | `InstalledView` / `AddonRow` | My Addons rows with context menu | Pattern for any list of owned items (S14) |

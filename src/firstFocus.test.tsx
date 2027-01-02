@@ -1,6 +1,7 @@
 /**
  * What has focus the first time a tab opens after WoWDeck loads, when no row
- * is remembered yet (#554). My Addons and Options over the real addon
+ * is remembered yet (#554), and after the focused addon is removed (#538).
+ * My Addons and Options over the real addon
  * session and the typed fake engine; Steam's focus is testSupport/steamFocus.ts.
  */
 import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
@@ -8,7 +9,7 @@ import { act, type ReactNode, type Ref, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { deckyUiStub } from "./deckyUiStub";
-import type { Addon, Installation } from "./types";
+import type { Addon, Installation, OperationResult } from "./types";
 import { createAddonSession, listRefreshing, type AddonSession } from "./addonSession";
 import { connectEngine, engine } from "./engineLink";
 import { createFakeEngine, type FakeEngine } from "./testSupport/fakeEngine";
@@ -350,4 +351,134 @@ test("the first button gets Steam's focus also when the page counts it as focuse
   steam.setActive(false);
   await wait();
   expect(ring()).toBe("Update all (1)");
+});
+
+/** My Addons with these addons, and the player on the row of one of them. */
+const onRow = async (name: string, ...addons: Addon[]) => {
+  await read();
+  await installationsAre(retail);
+  await addonsAre(...addons);
+  await open("installed");
+  panel.querySelector<HTMLElement>(`[title="${name}"]`)!.focus();
+  expect(ring()).toBe(name);
+};
+const addon = (id: string, name: string) => ({ ...details, id, name }) as Addon;
+const atlas = addon("atlas", "Atlas");
+const bagnon = addon("bagnon", "Bagnon");
+const cell = addon("cell", "Cell");
+/** A menu or dialog opens over the panel, which Steam takes down, and closes again (guide G4). */
+const throughDialog = async () => {
+  await show(null);
+  await open("installed");
+};
+/** The engine says the addon is gone. */
+const removed = () =>
+  act(async () =>
+    fake.next("addons.remove").resolve({
+      addonId: "",
+      operation: { status: "removed" } as OperationResult,
+    }),
+  );
+/** Remove, confirmed and answered by the engine, with the addons it leaves. */
+const remove = async (gone: Addon, left: Addon[], removeLibraries = false) => {
+  await throughDialog();
+  await act(async () => void session.actions.remove(gone, removeLibraries));
+  await removed();
+  await addonsAre(...left);
+  await wait();
+};
+
+test("removing an addon moves focus to the row that takes its place", async () => {
+  await onRow("Bagnon", atlas, bagnon, cell);
+  await remove(bagnon, [atlas, cell]);
+  expect(ring()).toBe("Cell");
+});
+
+test("removing the last addon of the list moves focus to the new last one", async () => {
+  await onRow("Cell", atlas, bagnon, cell);
+  await remove(cell, [atlas, bagnon]);
+  expect(ring()).toBe("Bagnon");
+});
+
+test("removing the only addon moves focus to the toolbar", async () => {
+  await onRow("Atlas", atlas);
+  await remove(atlas, []);
+  expect(ring()).toBe("Check for updates");
+});
+
+test("removing an addon with its libraries moves focus past them", async () => {
+  const library = {
+    ...addon("lib", "Bagnon Library"),
+    installedAsDependency: true,
+    neededBy: ["Bagnon"],
+  } as Addon;
+  await onRow("Bagnon", atlas, bagnon, library, cell);
+  await remove(bagnon, [atlas, cell], true);
+  expect(fake.paramsOf("addons.remove")).toEqual([{ addonId: "bagnon", removeLibraries: true }]);
+  expect(ring()).toBe("Cell");
+});
+
+test("an addon removed while the panel is down gives its place up too", async () => {
+  await onRow("Bagnon", atlas, bagnon, cell);
+  await show(null);
+  await act(async () => void session.actions.remove(bagnon, false));
+  await removed();
+  await addonsAre(atlas, cell);
+  await open("installed");
+  await wait();
+  expect(ring()).toBe("Cell");
+});
+
+test("a cancelled Remove leaves focus on its row", async () => {
+  await onRow("Bagnon", atlas, bagnon, cell);
+  await throughDialog();
+  await wait();
+  expect(ring()).toBe("Bagnon");
+});
+
+test("a failed Remove leaves focus on its row", async () => {
+  await onRow("Bagnon", atlas, bagnon, cell);
+  await throughDialog();
+  await act(async () => void session.actions.remove(bagnon, false));
+  await act(async () => fake.next("addons.remove").reject("remove_failed"));
+  await addonsAre(atlas, bagnon, cell);
+  await wait();
+  expect(ring()).toBe("Bagnon");
+});
+
+test("a player who moved on during the removal stays there", async () => {
+  await onRow("Bagnon", atlas, bagnon, cell);
+  await throughDialog();
+  await act(async () => void session.actions.remove(bagnon, false));
+  await wait();
+  doc.getElementById("tab")!.focus();
+  await removed();
+  await addonsAre(atlas, cell);
+  await wait(3000);
+  expect(ring()).toBe("tab");
+});
+
+test("a removal that ends with the panel closed takes no focus", async () => {
+  await onRow("Bagnon", atlas, bagnon, cell);
+  Object.defineProperty(doc, "visibilityState", { value: "hidden", configurable: true });
+  try {
+    await act(async () => void session.actions.remove(bagnon, false));
+    await removed();
+    await addonsAre(atlas, cell);
+    await wait(3000);
+    expect(ring()).toBeNull();
+  } finally {
+    Reflect.deleteProperty(doc, "visibilityState");
+  }
+});
+
+test("the row that took the place keeps its focus when the list is read again", async () => {
+  await onRow("Bagnon", atlas, bagnon, cell);
+  await act(async () => void session.actions.remove(bagnon, false));
+  await removed();
+  await addonsAre(atlas, cell);
+  await act(async () => void session.reloadAddons());
+  await addonsAre(atlas, cell);
+  await wait();
+  expect(ring()).toBe("Cell");
 });

@@ -53,6 +53,8 @@ let schedule: (fn: () => void) => void = (fn) =>
   typeof requestAnimationFrame === "function" ? void requestAnimationFrame(() => fn()) : fn();
 let now: () => number = () => Date.now();
 const elements = new Map<string, { el: FocusableElement; wrapper: boolean }>();
+/** A view's list rows in the order last shown, also while the panel is down (G4). */
+const shownRows = new Map<string, readonly string[]>();
 
 const slot = (view: string, key: string) => `${view}\u0000${key}`;
 
@@ -73,6 +75,30 @@ export function rememberedFocus(view: string): string | undefined {
 
 export function forgetFocus(view: string): void {
   remembered.delete(view);
+}
+
+/**
+ * Tell which list rows `view` shows now, in order. When the remembered one
+ * was among them last time and no longer `exists`, as after Remove (#538),
+ * the row that took its place is remembered instead: the next one still
+ * there, else the one before, else `noRows`. Returns that key, or null when
+ * nothing changed. A row that exists but is hidden keeps its memory.
+ */
+export function rememberRows(
+  view: string,
+  rows: readonly string[],
+  exists: (key: string) => boolean,
+  noRows: string,
+): string | null {
+  const before = shownRows.get(view) ?? [];
+  shownRows.set(view, rows);
+  const key = remembered.get(view);
+  const at = key === undefined ? -1 : before.indexOf(key);
+  if (key === undefined || at < 0 || exists(key)) return null;
+  const neighbours = [...before.slice(at + 1), ...before.slice(0, at).reverse()];
+  const next = neighbours.find((row) => rows.includes(row)) ?? noRows;
+  rememberFocus(view, next);
+  return next;
 }
 
 /**
@@ -211,6 +237,7 @@ export function revealRemembered(view: string): boolean {
 export function resetFocusMemory(clock?: () => number): void {
   remembered.clear();
   elements.clear();
+  shownRows.clear();
   pending.clear();
   schedule = (fn) => fn();
   now = clock ?? (() => Date.now());
