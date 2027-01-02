@@ -18,12 +18,15 @@ export const QAM_VIEW: Record<QamTab, string> = {
   settings: "qam.settings",
 };
 
+/** My Addons' first row: the Installation picker with several installations, else Check for updates. */
+export const MY_ADDONS_FIRST_ROW = { picker: "installation", refresh: "refresh" } as const;
+
+/** Options' first row: the Active installation picker, or Find WoW installations with none. */
+export const OPTIONS_FIRST_ROW = { picker: "activeInstallation", findWow: "detect" } as const;
+
 /**
  * Install WoW's button on Set up (FindWowWidget), the row its wizard returns
  * focus to and the one Set up opens on; the client download's rows take
  * focus keys under it.
  */
-/** My Addons' first row: the Installation picker with several installations, else Check for updates. */
-export const MY_ADDONS_FIRST_ROW = { picker: "installation", refresh: "refresh" } as const;
-
 export const INSTALL_WOW_ROW = { view: QAM_VIEW.setup, key: "installWow" } as const;

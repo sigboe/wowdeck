@@ -27,6 +27,7 @@ import { toastError } from "../toast";
 import { UpdateAllRow } from "./UpdateAllRow";
 import { STEAM, descriptionStyle } from "../steamTheme";
 import { MY_ADDONS_FIRST_ROW, QAM_VIEW } from "../qamState";
+import { myAddonsFirstStop } from "../myAddonsFirstStop";
 import { addonSession } from "../session";
 import { recoveryNeededFor } from "../addonSession";
 import { settingsStore } from "../settings";
@@ -95,16 +96,11 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
   const canUpdateAll = (updates.length > 0 && !locked) || multipleInstallations;
   // Reachable for ≡ alone: looks switched off, and A says why (#544).
   const switchedOff = locked && multipleInstallations;
-  // The first button that can be used. Whether Update all can isn't known
-  // until the list is read; while a check runs, Check for updates can't.
-  const firstStop =
-    (canUpdateAll && !switchedOff) || updatingAll
-      ? "updateAll"
-      : addonList === "waiting"
-        ? null
-        : reading
-          ? "filter"
-          : MY_ADDONS_FIRST_ROW.refresh;
+  const firstStop = myAddonsFirstStop({
+    updateAll: (canUpdateAll && !switchedOff) || updatingAll !== null,
+    listKnown: addonList !== "waiting",
+    reading,
+  });
   const visible = useMemo(() => sortAddons(filterAddons(shown, filter)), [shown, filter]);
   useRemovedRowFocus(
     VIEW,
@@ -197,7 +193,8 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
                 disabled={!canUpdateAll}
                 onClick={() =>
                   locked
-                    ? toastError("Couldn't update addons", RECOVERY_NOTE)
+                    ? // A toast body takes no full stop (C03).
+                      toastError("Couldn't update addons", RECOVERY_NOTE.replace(/\.$/, ""))
                     : void actions.updateAll("installation")
                 }
                 {...(multipleInstallations

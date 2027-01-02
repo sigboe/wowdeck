@@ -3,7 +3,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { Field, PanelSection, PanelSectionRow } from "@decky/ui";
 import { FaSearchLocation } from "react-icons/fa";
 import type { Installation } from "../../types";
-import { descriptionStyle } from "../../steamTheme";
+import { OPTIONS_FIRST_ROW } from "../../qamState";
+import { STEAM, descriptionStyle } from "../../steamTheme";
 import { pluginToast, toastError } from "../../toast";
 import { confirmRemoveInstallation } from "../confirmRemove";
 import { openInstallationDetails } from "../InstallationDetailsModal";
@@ -100,7 +101,7 @@ export function InstallationsSection({ installations, selectedId, session }: Pro
       {installations.length > 0 ? (
         <FocusRow
           view={VIEW}
-          id="activeInstallation"
+          id={OPTIONS_FIRST_ROW.picker}
           actions={
             selected
               ? {
@@ -133,17 +134,19 @@ export function InstallationsSection({ installations, selectedId, session }: Pro
         </FocusRow>
       ) : (
         <PanelSectionRow>
-          <div style={descriptionStyle}>
-            {known === "waiting"
-              ? "Loading…"
-              : known === "failed"
-                ? "Couldn't load your installations"
-                : "No installations yet. Find or add one below."}
-          </div>
+          {known === "failed" ? (
+            <div role="alert" style={{ ...descriptionStyle, color: STEAM.danger }}>
+              Couldn&apos;t load your installations
+            </div>
+          ) : (
+            <div style={descriptionStyle}>
+              {known === "waiting" ? "Loading…" : "No installations yet. Find or add one below."}
+            </div>
+          )}
         </PanelSectionRow>
       )}
       <SettingsRow
-        id="detect"
+        id={OPTIONS_FIRST_ROW.findWow}
         className={jump !== null ? "wowdeck-source-jump" : undefined}
         style={jump !== null ? { animationDelay: `${jump - Date.now()}ms` } : undefined}
       >

@@ -30,12 +30,9 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - Update all now leaves an addon alone if you pause it during the run.
 - Checking for updates and installing addons no longer hang for minutes on a dead connection.
 - Turning an addon source off or on now updates your addon list right away.
-- Menus and dialogs opened over another dialog now always start with something selected.
+- The controller no longer ends up with nothing selected in WoWDeck's tabs, menus and dialogs.
 - Opening WoWDeck right after it starts no longer shows Set up WoW when you have WoW.
-- The first time you open My Addons or Options, the controller now starts on a button or row.
-- Removing an addon in My Addons now moves the controller to the next addon.
-- In Previous versions, the controller now skips Clear when nothing is kept.
-- Update all now says so when your installation needs recovery first.
+- With several installations, Update all now says when the chosen one needs recovery.
 - On NixOS, Folders now names your file manager correctly, such as Dolphin.
 
 ## [1.7.1] - 2026-12-31

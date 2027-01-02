@@ -7,6 +7,7 @@ import { settingsStore } from "../settings";
 import { sourcesStore } from "../sourcesStore";
 import { diagnosticsStore } from "../diagnosticsStore";
 import { installationsKnown } from "../addonSession";
+import { OPTIONS_FIRST_ROW } from "../qamState";
 import { useRestoreFocus } from "./FocusSlot";
 import { WtfBackupSection } from "./WtfBackupSection";
 import { VIEW } from "./settings/common";
@@ -42,7 +43,11 @@ export function SettingsView({ installations, selectedId, session, restoreRows }
   useRestoreFocus(
     VIEW,
     restoreRows,
-    known === "waiting" ? null : known === "some" ? "activeInstallation" : "detect",
+    known === "waiting"
+      ? null
+      : known === "some"
+        ? OPTIONS_FIRST_ROW.picker
+        : OPTIONS_FIRST_ROW.findWow,
   );
   const { providers } = useSyncExternalStore(sourcesStore.subscribe, sourcesStore.get);
   // Not `providers[…].configured`: that is true for either key, and the

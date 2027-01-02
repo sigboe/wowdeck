@@ -1,15 +1,7 @@
 import { useEffect, useRef } from "react";
-import {
-  PENDING_RESTORE_MS,
-  readyFocus,
-  rememberFocus,
-  rememberedFocus,
-  rememberRows,
-} from "./focusMemory";
+import { readyFocus, rememberFocus, rememberedFocus, rememberRows } from "./focusMemory";
+import { lookAgain } from "./lookAgain";
 import { giveFocus, playersFocus, steamFront } from "./playersFocus";
-
-/** Time between two looks. A timer, not a frame of some window (guide G7). */
-const LOOK_MS = 50;
 
 /** `playersFocus` for the window `row` is in, also while Steam's window isn't active. */
 function playerIsOn(row: HTMLElement): Element | null | "elsewhere" {
@@ -23,7 +15,7 @@ function playerIsOn(row: HTMLElement): Element | null | "elsewhere" {
  * Focus the control `find` gives once the player is on nothing; a player who
  * is on something by then, such as the tab bar, stays there. A control that
  * isn't ready, or a panel Steam hasn't given the controller yet, is looked at
- * again for PENDING_RESTORE_MS, as long as `wanted`. Returns the cancel.
+ * again (lookAgain.ts), as long as `wanted`. Returns the cancel.
  */
 export function focusWhenOnNothing(
   find: () => HTMLElement | null,
@@ -31,22 +23,16 @@ export function focusWhenOnNothing(
   playerOn: typeof playerIsOn = playerIsOn,
   onFocus: () => void = () => {},
 ): () => void {
-  let timer: ReturnType<typeof setTimeout>;
-  const look = (left: number) => {
-    timer = setTimeout(() => {
-      if (!wanted()) return;
-      const row = find();
-      const on = row ? playerOn(row) : "elsewhere";
-      if (row && on === null) {
-        onFocus();
-        giveFocus(row);
-      } else if (on === "elsewhere" && left > 1) {
-        look(left - 1);
-      }
-    }, LOOK_MS);
-  };
-  look(PENDING_RESTORE_MS / LOOK_MS);
-  return () => clearTimeout(timer);
+  return lookAgain(() => {
+    if (!wanted()) return true;
+    const row = find();
+    const on = row ? playerOn(row) : "elsewhere";
+    if (row && on === null) {
+      onFocus();
+      giveFocus(row);
+    }
+    return on !== "elsewhere";
+  });
 }
 
 /** The same for `key`'s control in `view`, which is then the remembered one. */

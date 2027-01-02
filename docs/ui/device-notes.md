@@ -409,6 +409,7 @@ press goes to an entry the player didn't see (#568). Measured on kaptan
 | Property | What WoWDeck uses it for | Evidence | When it is missing |
 | --- | --- | --- | --- |
 | `GetActiveNavTree()` | Returns nothing while Steam's window is inactive, so nothing has focus | DEVICE (2027-01-01) | WoWDeck does nothing and popups open as Steam opens them |
+| `m_ActiveContext` | The focus context of Steam's active window, whose `m_LastActiveFocusNavTree` is then read as in the next row | DEVICE (2027-01-01): empty while the window is inactive | `m_LastActiveContext` |
 | `m_LastActiveContext.m_LastActiveFocusNavTree` | The tree the next press goes to, also while the window is inactive | DEVICE (2026-12-31) | `m_LastActiveNavTree`, then the active tree |
 | A tree's `m_ID` starting with `ModalDialogOverlay` | Tells a dialog or menu from the panel and Steam's pages | DEVICE (2026-12-31) | WoWDeck does nothing and popups open as Steam opens them |
 | A tree's `GetLastFocusedNode().m_element` | The entry Steam picked | INFERRED from Steam's bundle | The chosen entry, else the first. Whether one has focus is told by `gpfocus`, then by `activeElement` |

@@ -139,7 +139,7 @@ const pressMenu = () =>
       void updateAll().dispatchEvent(new dom.window.MouseEvent("contextmenu", { bubbles: true })),
   );
 const look = () => dom.window.getComputedStyle(updateAll());
-const NOTE = "This installation needs recovery before its addons can change.";
+const NOTE = "This installation needs recovery before its addons can change";
 
 test("with other installations, A says the installation needs recovery and updates nothing", async () => {
   await open("recoveryRequired", [retail, classic]);

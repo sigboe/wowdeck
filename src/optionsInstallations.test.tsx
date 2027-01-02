@@ -239,15 +239,19 @@ test("Find WoW installations asks the session, not the engine", async () => {
 });
 
 test.each([
-  ["waiting", "Loading…"],
-  ["failed", "Couldn't load your installations"],
-  ["read", "No installations yet. Find or add one below."],
-])("with the installation list %s and none listed, it says so", async (installationList, line) => {
-  const h = recordingSession({ installations: [], selectedId: null, installationList });
-  const view = await render(h.session, null, []);
-  try {
-    expect(view.container.textContent).toContain(line);
-  } finally {
-    await view.done();
-  }
-});
+  ["waiting", "Loading…", undefined],
+  ["failed", "Couldn't load your installations", "Couldn't load your installations"],
+  ["read", "No installations yet. Find or add one below.", undefined],
+])(
+  "with the installation list %s and none listed, it says so, as an error only when it failed",
+  async (installationList, line, alert) => {
+    const h = recordingSession({ installations: [], selectedId: null, installationList });
+    const view = await render(h.session, null, []);
+    try {
+      expect(view.container.textContent).toContain(line);
+      expect(view.container.querySelector('[role="alert"]')?.textContent).toBe(alert!);
+    } finally {
+      await view.done();
+    }
+  },
+);

@@ -1,5 +1,6 @@
 import { showContextMenu as steamShowContextMenu, showModal as steamShowModal } from "@decky/ui";
 import { FOCUSABLE_INSIDE } from "./focusMemory";
+import { lookAgain } from "./lookAgain";
 import { giveFocus, steamFront, type SteamFront } from "./playersFocus";
 
 /**
@@ -10,14 +11,11 @@ import { giveFocus, steamFront, type SteamFront } from "./playersFocus";
  * opens all its dialogs and menus with the two functions below.
  */
 
-/** Time between two looks. A timer, not a frame of some window (guide G7). */
-const LOOK_MS = 50;
-/** How long after an opening focus is put right. */
-const GIVE_UP_MS = 2000;
 /** Steam's name for the tree of a dialog or a menu starts with this. */
 const POPUP = "ModalDialogOverlay";
 
-let watch: ReturnType<typeof setTimeout> | undefined;
+/** Ends the looks for the last opening. */
+let stopLooking = () => {};
 
 /** Where a popup without focus starts: what Steam picked, else its chosen entry, else its first. */
 function startOf({ root, picked }: SteamFront): HTMLElement | undefined {
@@ -36,28 +34,26 @@ function startOf({ root, picked }: SteamFront): HTMLElement | undefined {
  * control comes up to two seconds later. What already has focus keeps it.
  */
 export function focusNextPopup(): void {
-  clearTimeout(watch);
+  stopLooking();
   const under = steamFront();
   if (!under) return;
   const helped = new Set([under.root]);
   let unfocused: HTMLElement | null = null;
-  const look = (left: number) => {
-    watch = setTimeout(() => {
-      const front = steamFront();
-      const popup = front?.id.startsWith(POPUP) && !front.focused ? front : null;
-      // Twice in a row: Steam has nothing focused for a moment while it opens one.
-      if (popup && popup.root === unfocused && !helped.has(popup.root)) {
-        const start = startOf(popup);
-        if (start) {
-          helped.add(popup.root);
-          giveFocus(start);
-        }
+  stopLooking = lookAgain(() => {
+    const front = steamFront();
+    const popup = front?.id.startsWith(POPUP) && !front.focused ? front : null;
+    // Twice in a row: Steam has nothing focused for a moment while it opens one.
+    if (popup && popup.root === unfocused && !helped.has(popup.root)) {
+      const start = startOf(popup);
+      if (start) {
+        helped.add(popup.root);
+        giveFocus(start);
       }
-      unfocused = popup?.root ?? null;
-      if (left > 1) look(left - 1);
-    }, LOOK_MS);
-  };
-  look(GIVE_UP_MS / LOOK_MS);
+    }
+    unfocused = popup?.root ?? null;
+    // Another popup can follow this one.
+    return false;
+  });
 }
 
 /** Steam's `showModal`, for a dialog that starts with focus. */
