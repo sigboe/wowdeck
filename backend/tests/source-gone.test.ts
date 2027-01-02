@@ -32,7 +32,7 @@ import { WowClientType } from "../src/wow/types";
 import { addonService } from "./helpers/addon-service";
 
 /** Path (without its query) → status and body; anything else is 404, as the sources answer for what they don't have. */
-let answers: Record<string, { status?: number; body?: unknown; redirect?: string; file?: Uint8Array }>;
+let answers: Record<string, { status?: number; body?: unknown; redirect?: string; file?: Uint8Array; unreachable?: true }>;
 let server: ReturnType<typeof Bun.serve>;
 const roots: string[] = [];
 let quiet: ReturnType<typeof spyOn>;
@@ -61,6 +61,7 @@ afterEach(() => {
 class LocalNetwork extends NetworkClient {
   #local(url: string): string {
     const { pathname, search } = new URL(url);
+    if (answers[pathname]?.unreachable) return `http://127.0.0.1:1${pathname}`;
     return `http://127.0.0.1:${server.port}${pathname}${search}`;
   }
   override getJson<T>(url: string, options: RequestOptions = {}): Promise<T> {
@@ -112,7 +113,8 @@ function stack(provider: AddonProvider, ids: string[]) {
   const warning = (id: string) => store.addons.get(`record ${id}`)!.warningType;
   const flag = (id: string) => store.addons.patch(`record ${id}`, { warningType: WARNING_NOT_ON_PROVIDER });
   const records = () => store.addons.forInstallation("retail");
-  return { service, check: () => updates.refresh(retail), warning, flag, records };
+  const install = (externalId: string) => service.install({ intent: "install", providerId: provider.name, externalId, installation: retail });
+  return { service, install, check: () => updates.refresh(retail), warning, flag, records };
 }
 
 const HUB = "https://hub.example";
@@ -284,6 +286,72 @@ describe.each(sources.map((s) => [s.name, s] as const))("%s", (_name, source) =>
     expect(operation.status).toBe("failed");
     expect(warning(source.gone)).toBeUndefined();
   });
+});
+
+describe("CurseForge's file list can't be read (#533)", () => {
+  const provider = () => new CurseForgeProvider(new LocalNetwork(), () => "key");
+  const fileList = "/v1/mods/5/files";
+  /** The addon is there; the project's own short list has no file for Retail. */
+  const noneInShortList = () => {
+    sources.find((s) => s.name === "CurseForge")!.have();
+    const { data: mod } = answers["/v1/mods/5"]!.body as { data: object };
+    answers["/v1/mods/5"] = { body: { data: { ...mod, latestFiles: [] } } };
+  };
+
+  const failures = [
+    ["401", { status: 401 }, /HTTP 401/],
+    ["429", { status: 429 }, /HTTP 429/],
+    ["503", { status: 503 }, /HTTP 503/],
+    ["no network", { unreachable: true }, /^request to .* failed: /],
+    ["an answer without a list", { body: {} }, /^CurseForge's answer has no list$/],
+  ] as const;
+
+  test.each(failures)("%s: Update fails with that reason and leaves the mark as it was", async (_name, answer, reason) => {
+    noneInShortList();
+    answers[fileList] = answer;
+    const { service, warning, flag } = stack(provider(), ["5"]);
+    const { operation } = await service.updateAddon("record 5");
+    expect(operation.status).toBe("failed");
+    expect(operation.error).toMatch(reason);
+    expect(warning("5")).toBeUndefined();
+
+    flag("5");
+    await service.updateAddon("record 5");
+    expect(warning("5")).toBe(WARNING_NOT_ON_PROVIDER);
+  });
+
+  test.each(failures)("%s: Install fails with that reason", async (_name, answer, reason) => {
+    noneInShortList();
+    answers[fileList] = answer;
+    const { install, records } = stack(provider(), []);
+    await expect(install("5")).rejects.toThrow(reason);
+    expect(records()).toEqual([]);
+  });
+
+  test.each(failures)("%s: Update uses a matching file of the short list", async (_name, answer) => {
+    sources.find((s) => s.name === "CurseForge")!.have();
+    answers[fileList] = answer;
+    const { service, warning } = stack(provider(), ["5"]);
+    const { operation } = await service.updateAddon("record 5");
+    expect(operation).toMatchObject({ status: "current", error: null });
+    expect(warning("5")).toBeUndefined();
+  });
+
+  test("a file list with nothing for the game version is an answer: Update still marks the addon", async () => {
+    noneInShortList();
+    answers[fileList] = { body: { data: [] } };
+    const { service, warning } = stack(provider(), ["5"]);
+    await service.updateAddon("record 5");
+    expect(warning("5")).toBe(WARNING_NOT_ON_PROVIDER);
+  });
+});
+
+test("CurseForge's answer without a project doesn't say the addon is gone", async () => {
+  answers["/v1/mods/5"] = { body: {} };
+  const { service, warning } = stack(new CurseForgeProvider(new LocalNetwork(), () => "key"), ["5"]);
+  const { operation } = await service.updateAddon("record 5");
+  expect(operation.status).toBe("failed");
+  expect(warning("5")).toBeUndefined();
 });
 
 describe("a renamed GitHub repository (#518)", () => {

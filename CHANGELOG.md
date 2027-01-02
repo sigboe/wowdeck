@@ -21,6 +21,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - A WoW download that can't go on now pauses and keeps what it downloaded.
 - When a page of Install WoW can't load, the controller now starts on Try again.
 - Your other WoW installations keep working when an SD card stops answering.
+- Update no longer says an addon is gone when CurseForge only has a problem.
 
 ## [1.7.1] - 2026-12-31
 

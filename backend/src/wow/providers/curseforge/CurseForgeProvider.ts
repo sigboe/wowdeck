@@ -301,7 +301,8 @@ export class CurseForgeProvider extends AddonProvider {
    * both install and updateAddon's freshness check — the two places
    * accuracy matters most); search/getAll keep using the snapshot to
    * avoid an extra request per result. Falls back to the snapshot if
-   * this call fails, so a transient error here doesn't break getById().
+   * this call fails; when that has no file for the client either, the
+   * failure is thrown. An empty list always means CurseForge answered.
    */
   private async getLatestFilesAuthoritative(
     addon: CfAddon,
@@ -316,14 +317,21 @@ export class CurseForgeProvider extends AddonProvider {
           pageSize: "50",
         },
       }));
-      const files = (response?.data ?? []).filter(
+      if (!Array.isArray(response?.data)) {
+        throw new ProviderError(PROVIDER_ID.Curse, "CurseForge's answer has no list");
+      }
+      const files = response.data.filter(
         (f) => f.exposeAsAlternative !== true && this.isCfFileCompatible(f, clientType),
       );
       if (files.length) {
         return files.sort((a, b) => b.id - a.id);
       }
-    } catch {
-      // fall through to the snapshot below
+    } catch (err) {
+      const listed = this.getLatestFiles(addon, clientType);
+      if (!listed.length) {
+        throw err;
+      }
+      return listed;
     }
     return this.getLatestFiles(addon, clientType);
   }
@@ -508,18 +516,20 @@ export class CurseForgeProvider extends AddonProvider {
   }
 
   override async getById(addonId: string, installation: WowInstallation): Promise<AddonSearchResult | undefined> {
-    let addon: CfAddon | undefined;
+    let response: CfGetModResponse;
     try {
-      const response = await this.withKey((auth) => this.network.getJson<CfGetModResponse>(`${this.baseUrl}/mods/${addonId}`, auth));
-      addon = response?.data;
+      response = await this.withKey((auth) => this.network.getJson<CfGetModResponse>(`${this.baseUrl}/mods/${addonId}`, auth));
     } catch (err) {
-      if (!(err instanceof NetworkError && err.status === 404)) {
-        throw err;
+      if (err instanceof NetworkError && err.status === 404) {
+        // No such project: the key worked, and getAll's batch leaves it out.
+        return undefined;
       }
-      // No such project: the key worked, and getAll's batch leaves it out.
+      throw err;
     }
+    const addon = response?.data;
     if (!addon) {
-      return undefined;
+      // Not an answer: read as one, it would say the addon is gone.
+      throw new ProviderError(PROVIDER_ID.Curse, "CurseForge's answer has no addon");
     }
     const files = await this.getLatestFilesAuthoritative(addon, addonId, installation.clientType);
     if (!files.length) {

@@ -533,7 +533,7 @@ describe("CurseForge provider", () => {
 
   test("getChangelog returns empty string when the addon has no resolvable file", async () => {
     const addon = cfAddon({ id: 61, name: "NoFiles", latestFiles: [] });
-    const { net } = fakeNet({ mod: { "61": addon }, filesError: true });
+    const { net } = fakeNet({ mod: { "61": addon }, files: { "61": [] } });
     const provider = new CurseForgeProvider(net, () => key);
     expect(await provider.getChangelog("61", retail)).toBe("");
   });
