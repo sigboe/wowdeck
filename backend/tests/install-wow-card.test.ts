@@ -189,6 +189,9 @@ function marker(): Record<string, unknown> {
   return JSON.parse(readFileSync(MARKER, "utf8"));
 }
 
+/** Ends the download of each engine a test made; afterEach runs them. */
+const endDownloads: (() => Promise<unknown>)[] = [];
+
 beforeEach(() => {
   rmSync(ROOT, { recursive: true, force: true });
   mkdirSync(COMPAT, { recursive: true });
@@ -197,7 +200,10 @@ beforeEach(() => {
   rmSync(WOW_FOLDER, { recursive: true });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // A download a test left running goes on in the next test's prefix, the same folder:
+  // its stop takes that test's Agent mailbox away, or asks that test's helper to stop.
+  for (const end of endDownloads.splice(0)) await end();
   rmSync(ROOT, { recursive: true, force: true });
 });
 
@@ -482,6 +488,9 @@ function agentEngine(options: FakeAgentOptions & { saved?: SavedDownload } = {})
     await rpc.handleLine(JSON.stringify({ id: 1, method, params }));
     return response.result as { result: Record<string, unknown> | null; error: { code: string } | null };
   };
+  endDownloads.push(async () => {
+    if ((await call("install.cancel")).error?.code === "not_cancellable") await until((event) => !event.running);
+  });
   const restore = () => installWow.restore();
   /** The first download event that matches; at once when one already came. */
   const until = (match: (event: InstallDownload) => boolean) =>
