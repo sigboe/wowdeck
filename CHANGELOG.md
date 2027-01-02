@@ -22,6 +22,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - When a page of Install WoW can't load, the controller now starts on Try again.
 - Your other WoW installations keep working when an SD card stops answering.
 - CurseForge addons no longer go missing during CurseForge problems or right after a new release.
+- When an addon has no version for your WoW version, installing it now says so.
 
 ## [1.7.1] - 2026-12-31
 

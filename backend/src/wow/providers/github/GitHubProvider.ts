@@ -28,8 +28,7 @@ import type { NetworkClient } from "../../net/network";
 import { NetworkError } from "../../net/network";
 import { askGitHub, type GitHubRequest, type GitHubToken } from "../../net/github";
 import { AddonProvider, type DownloadAuth, type GetAllResult } from "../addon-provider";
-import { ProviderError } from "../../errors";
-import { getClientTypeLabel } from "../../utils/gametype";
+import { NoVersionError, ProviderError } from "../../errors";
 import { CHANGELOG_ENTRY_COUNT, composeChangelog } from "../changelog";
 import { parseUrlAllowingMissingScheme } from "../url-parsing";
 import type { GhRelease, GhReleaseAsset, GhReleaseJson, GhRepo } from "./github-models";
@@ -322,7 +321,7 @@ export class GitHubProvider extends AddonProvider {
 
   override async getById(addonId: string, installation: WowInstallation): Promise<AddonSearchResult | undefined> {
     const resolved = await this.resolveCompatible(addonId, installation);
-    return resolved ? this.toSearchResult(resolved.repo, resolved.release, resolved.asset) : undefined;
+    return resolved && this.toSearchResult(resolved.repo, resolved.match);
   }
 
   /**
@@ -366,11 +365,12 @@ export class GitHubProvider extends AddonProvider {
    */
   override async getChangelog(addonId: string, installation: WowInstallation): Promise<string | undefined> {
     const resolved = await this.resolveCompatible(addonId, installation);
-    if (!resolved) {
+    if (!resolved?.match) {
       return "";
     }
-    const matchedIndex = resolved.candidates.findIndex((r) => r.id === resolved.release.id);
-    const releases = resolved.candidates.slice(Math.max(0, matchedIndex), Math.max(0, matchedIndex) + CHANGELOG_ENTRY_COUNT);
+    const { release, candidates } = resolved.match;
+    const matchedIndex = candidates.findIndex((r) => r.id === release.id);
+    const releases = candidates.slice(Math.max(0, matchedIndex), Math.max(0, matchedIndex) + CHANGELOG_ENTRY_COUNT);
     return composeChangelog(
       releases.map((r) => ({
         title: r.tag_name || r.name || "Release",
@@ -383,10 +383,11 @@ export class GitHubProvider extends AddonProvider {
     );
   }
 
+  /** The repository and its release for the client: undefined without the repository, no `match` when it has no releases at all. */
   private async resolveCompatible(
     addonId: string,
     installation: WowInstallation,
-  ): Promise<{ repo: GhRepo; release: GhRelease; asset: GhReleaseAsset; candidates: GhRelease[] } | undefined> {
+  ): Promise<{ repo: GhRepo; match?: { release: GhRelease; asset: GhReleaseAsset; candidates: GhRelease[] } } | undefined> {
     const parsed = this.splitAddonId(addonId);
     if (!parsed) {
       return undefined;
@@ -398,7 +399,7 @@ export class GitHubProvider extends AddonProvider {
     const releases = await this.fetchReleases(repo.owner.login, repo.name);
     const nonDraft = releases.filter((r) => !r.draft);
     if (nonDraft.length === 0) {
-      return undefined;
+      return { repo };
     }
     const stable = nonDraft.filter((r) => !r.prerelease).sort(byPublishedDesc);
     const prerelease = nonDraft.filter((r) => r.prerelease).sort(byPublishedDesc);
@@ -408,15 +409,11 @@ export class GitHubProvider extends AddonProvider {
       const releaseJson = await this.fetchReleaseJson(release);
       const asset = this.pickAsset(release, releaseJson, installation.clientType);
       if (asset) {
-        return { repo, release, asset, candidates };
+        return { repo, match: { release, asset, candidates } };
       }
     }
 
-    throw new ProviderError(
-      this.name,
-      `no release compatible with ${getClientTypeLabel(installation.clientType)} found in the ${candidates.length} most recent release(s) of ${repo.full_name}`,
-      "github_no_compatible_release",
-    );
+    throw new NoVersionError(this.name, installation.clientType);
   }
 
   override async getAll(installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {
@@ -425,7 +422,7 @@ export class GitHubProvider extends AddonProvider {
     for (const id of addonIds) {
       try {
         const result = await this.getById(id, installation);
-        if (result) {
+        if (result?.files?.length) {
           // GitHub redirects a renamed or moved repository's old address, and
           // the result names the new one: the caller looks for the id it asked.
           searchResults.push({ ...result, externalId: id });
@@ -532,12 +529,12 @@ export class GitHubProvider extends AddonProvider {
     return err instanceof Error ? err : new Error(String(err));
   }
 
-  private toSearchResult(repo: GhRepo, release: GhRelease, asset: GhReleaseAsset): AddonSearchResult {
+  private toFile(release: GhRelease, asset: GhReleaseAsset): AddonSearchResultFile {
     // Both GitHub-assigned and immutable regardless of what the author
     // names the tag/file (investigation finding #8/#7 in the design doc):
     // makes needsUpdate()'s release-id comparison correct for GitHub,
     // which upstream's own provider never enables.
-    const file: AddonSearchResultFile = {
+    return {
       externalId: `${release.id}:${asset.id}`,
       channelType: release.prerelease ? AddonChannelType.Beta : AddonChannelType.Stable,
       version: release.tag_name || release.name || asset.name,
@@ -547,6 +544,9 @@ export class GitHubProvider extends AddonProvider {
       ...sha256Of(asset),
       releaseDate: release.published_at ?? new Date(0).toISOString(),
     };
+  }
+
+  private toSearchResult(repo: GhRepo, match?: { release: GhRelease; asset: GhReleaseAsset }): AddonSearchResult {
     return {
       author: repo.owner.login,
       externalId: repo.full_name,
@@ -555,7 +555,7 @@ export class GitHubProvider extends AddonProvider {
       providerName: this.name,
       summary: repo.description ?? "",
       thumbnailUrl: repo.owner.avatar_url ?? "",
-      files: [file],
+      files: match ? [this.toFile(match.release, match.asset)] : [],
       screenshots: [],
     };
   }

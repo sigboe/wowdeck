@@ -414,7 +414,9 @@ export interface OperationResult {
    * A failed operation's stable code, when its source gave the failure one
    * (a `ProviderError` code): "digest_mismatch" when the download didn't
    * match the SHA-256 its source published (a GitHub release asset's
-   * digest), so nothing was changed. `error` stays the player's text.
+   * digest), so nothing was changed; "no_version_for_client" when the source
+   * has the addon, but no release of it for the installation's WoW version.
+   * `error` stays the player's text.
    */
   errorCode?: string;
   /** The addon's name, set where the caller has no addon record to look it up (import results). */
@@ -2914,7 +2916,7 @@ export interface MethodMap {
      * Never a thrown RPC error: a failure (no compatible release, rate
      * limited, not found, bad input) is an expected outcome and comes back
      * in `error`. `code` is a ProviderError code (e.g.
-     * "github_no_compatible_release", "github_rate_limited",
+     * "no_version_for_client", "github_rate_limited",
      * "source_removed") or the bridge's "invalid_request" / "not_found"
      * (errorCodeFor); the UI maps known codes to a sentence and otherwise
      * shows `message`.

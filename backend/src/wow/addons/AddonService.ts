@@ -17,7 +17,7 @@ import { newAddonRecord } from "../models";
 import { AddonChannelType, AddonDependencyType, type AddonProviderType } from "../types";
 import type { AddonProvider, ScanMatch } from "../providers/addon-provider";
 import type { SourceRequest } from "../catalogue/Catalogue";
-import { InstallError, InstallationUnavailableError, NotFoundError, ProviderError, RecoveryRequiredError, ValidationError } from "../errors";
+import { InstallError, InstallationUnavailableError, NoVersionError, NotFoundError, ProviderError, RecoveryRequiredError, ValidationError } from "../errors";
 import { gameFolderAway } from "./TransactionRecovery";
 import type { ProviderRegistry } from "../providers/provider-registry";
 import type { StateStore } from "../storage/StateStore";
@@ -920,11 +920,14 @@ export class AddonService {
     }
   }
 
-  /** An addon as its provider lists it now; one with no files is not there. */
+  /** An addon as its provider lists it now, with a release for the installation; else the error says which of the two is missing. */
   async #readAddon(provider: AddonProvider, externalId: string, installation: WowInstallation): Promise<AddonSearchResult> {
     const searchResult = await provider.getById(externalId, installation);
-    if (!searchResult?.files?.length) {
+    if (!searchResult) {
       throw new NotFoundError("addon on provider", externalId);
+    }
+    if (!searchResult.files?.length) {
+      throw new NoVersionError(provider.name, installation.clientType);
     }
     return searchResult;
   }
@@ -1033,7 +1036,13 @@ export class AddonService {
     }
     if (!searchResult?.files?.length) {
       const flagged = records.patch(addonId, gonePatch(addon));
-      const operation = this.#fail(this.#nextOperationId(), addonId, `addon no longer available on ${providerDisplayName(provider.name)}`);
+      const operation = this.#fail(
+        this.#nextOperationId(),
+        addonId,
+        searchResult
+          ? new NoVersionError(provider.name, installation.clientType)
+          : `addon no longer available on ${providerDisplayName(provider.name)}`,
+      );
       return { addon: flagged, operation };
     }
     const metadata = foundPatch(addon, searchResult);

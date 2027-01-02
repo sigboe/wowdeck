@@ -198,7 +198,7 @@ instead of only `ignored` / `broken`:
 | `ignoreReason` | `"user"` | the user picks Ignore updates | Stop ignoring updates |
 | `ignoreReason` | `"git_repo"` | an AddOns folder contains `.git` (listed as an unmanaged, ignored row with no actions; never matched or updated, and the engine refuses to remove or adopt it) | the `.git` folder is gone |
 | `problem` | `"folders_missing"` | any folder in the record's `installedFolderList` is absent. Checked live on every `addons.list` and on rescan | the folders are back, or a (re)install rewrites them |
-| `problem` | `"not_on_provider"` | the source answered that it doesn't have the addon, or has no release of it for the installation, in `refresh()` (`GetAllResult.gone`) or in `updateAddon()` (`getById` returned undefined). A source that couldn't answer changes nothing, and neither does CurseForge's file list failing while the project's own short list has no file for the installation (#533) | a later `refresh()` or `updateAddon()` finds it, or a reinstall/update succeeds |
+| `problem` | `"not_on_provider"` | the source answered that it doesn't have the addon, or has no release of it for the installation, in `refresh()` (`GetAllResult.gone`) or in `updateAddon()` (`getById` returned undefined, or no files; the error tells the player which, #558). A source that couldn't answer changes nothing, and neither does CurseForge's file list failing while the project's own short list has no file for the installation (#533) | a later `refresh()` or `updateAddon()` finds it, or a reinstall/update succeeds |
 
 `broken` stays as `problem !== null` for older readers. `folders_missing`
 wins over `not_on_provider` (it is the one the user can fix here).

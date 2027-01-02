@@ -404,7 +404,7 @@ describe("GitHubProvider.getById", () => {
     releases.reverse(); // newest (v7) first
     const { net } = fakeNet({ releases });
     const provider = new GitHubProvider(net);
-    await expect(provider.getById("mockauthor/MockAddon", retail)).rejects.toThrow(/no release compatible/);
+    await expect(provider.getById("mockauthor/MockAddon", retail)).rejects.toThrow("This addon has no version for Retail");
   });
 
   // Investigation finding #10 / upstream issue #1283: must NOT silently
@@ -414,14 +414,14 @@ describe("GitHubProvider.getById", () => {
     const { net } = fakeNet({ releases: [classicOnly] });
     const provider = new GitHubProvider(net);
     await expect(provider.getById("mockauthor/MockAddon", retail)).rejects.toThrow(ProviderError);
-    await expect(provider.getById("mockauthor/MockAddon", retail)).rejects.toThrow(/no release compatible with Retail/);
+    await expect(provider.getById("mockauthor/MockAddon", retail)).rejects.toThrow("This addon has no version for Retail");
   });
 
-  test("returns undefined for a repo with releases but all drafts (treated as 'no releases')", async () => {
+  test("returns no files for a repo with releases but all drafts (treated as 'no releases')", async () => {
     const draftOnly = ghRelease({ id: 1, draft: true, assets: [ghAsset({ id: 1, name: "Addon.zip" })] });
     const { net } = fakeNet({ releases: [draftOnly] });
     const provider = new GitHubProvider(net);
-    expect(await provider.getById("mockauthor/MockAddon", retail)).toBeUndefined();
+    expect(await provider.getById("mockauthor/MockAddon", retail)).toMatchObject({ name: "MockAddon", files: [] });
   });
 
   test("returns undefined for a repo that doesn't exist (404)", async () => {
@@ -716,7 +716,7 @@ describe("GitHubProvider.getChangelog — matched release's own notes", () => {
     const release = ghRelease({ id: 1, assets: [ghAsset({ id: 1, name: "Addon_classic.zip" })] });
     const { net } = fakeNet({ releases: [release] });
     const provider = new GitHubProvider(net);
-    await expect(provider.getChangelog("mockauthor/MockAddon", retail)).rejects.toThrow(/no release compatible/);
+    await expect(provider.getChangelog("mockauthor/MockAddon", retail)).rejects.toThrow("This addon has no version for Retail");
   });
 });
 

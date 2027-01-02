@@ -14,7 +14,6 @@
  * message, which is already a clear sentence, not a raw exception dump.
  */
 const FRIENDLY_MESSAGES: Record<string, string> = {
-  github_no_compatible_release: "This repository has no release for your WoW version.",
   github_rate_limited:
     "GitHub is limiting requests right now. Try again later, or add a personal access token in Options.",
   github_forbidden: "This repository can't be opened. Private repositories aren't supported.",
@@ -22,5 +21,9 @@ const FRIENDLY_MESSAGES: Record<string, string> = {
 };
 
 export function friendlyUrlImportError(error: { code: string; message: string }): string {
+  if (error.code === "no_version_for_client") {
+    // The engine names the WoW version, worded for a toast; an inline sentence ends with a period (C03).
+    return `${error.message}.`;
+  }
   return FRIENDLY_MESSAGES[error.code] ?? error.message;
 }

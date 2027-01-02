@@ -6,13 +6,6 @@ describe("friendlyUrlImportError", () => {
   test("maps known provider error codes to a clear sentence, not the raw backend message", () => {
     expect(
       friendlyUrlImportError({
-        code: "github_no_compatible_release",
-        message:
-          "[GitHub] no release compatible with Classic Beta found in the 5 most recent release(s) of WowUp/WowUp.Addon",
-      }),
-    ).toBe("This repository has no release for your WoW version.");
-    expect(
-      friendlyUrlImportError({
         code: "github_rate_limited",
         message: "[GitHub] GitHub API rate limit exceeded",
       }),
@@ -26,6 +19,15 @@ describe("friendlyUrlImportError", () => {
     expect(friendlyUrlImportError({ code: "source_removed", message: "x" })).toMatch(
       /no longer available/i,
     );
+  });
+
+  test("names the WoW version an addon has no release for, as a full sentence", () => {
+    expect(
+      friendlyUrlImportError({
+        code: "no_version_for_client",
+        message: "This addon has no version for Forever",
+      }),
+    ).toBe("This addon has no version for Forever.");
   });
 
   test("falls back to the backend's own message for an unmapped code (already a clear sentence, never raw exception text)", () => {

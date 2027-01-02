@@ -92,12 +92,16 @@ export class ForeverWowCraftProvider extends GitHubProvider {
 
   /**
    * The scanner for a Forever installation, with the Plans library as a
-   * required library, or the Plans library itself; nothing for any other
-   * client.
+   * required library, or the Plans library itself; neither has a release
+   * for any other client.
    */
   override async getById(addonId: string, installation: WowInstallation): Promise<AddonSearchResult | undefined> {
-    if (!isForever(installation) || !this.isValidAddonId(addonId)) {
+    if (!this.isValidAddonId(addonId)) {
       return undefined;
+    }
+    if (!isForever(installation)) {
+      const name = addonId === FWC_PLANS_ID ? FWC_PLANS_FOLDER : FWC_SCANNER_FOLDER;
+      return { externalId: addonId, name, author: "ForeverWowCraft", providerName: this.name, externalUrl: "", files: [] };
     }
     if (addonId === FWC_PLANS_ID) {
       return this.#plansResult(installation);

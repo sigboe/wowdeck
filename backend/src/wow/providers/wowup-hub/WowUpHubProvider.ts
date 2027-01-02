@@ -193,7 +193,7 @@ export class WowUpHubProvider extends AddonProvider {
     const url = `${this.baseUrl}/addons/${addonId}`;
     try {
       const result = await this.network.getJson<WowUpGetAddonResponse>(url);
-      return this.getSearchResult(result.addon, gameType);
+      return this.getSearchResult(result.addon, gameType) ?? this.toSearchResult(result.addon, []);
     } catch (err) {
       if (err instanceof NetworkError && err.status === 404) {
         return undefined; // No such addon, as the batch leaves it out.

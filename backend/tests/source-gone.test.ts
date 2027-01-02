@@ -22,6 +22,7 @@ import type { WowAddon, WowInstallation } from "../src/wow/models";
 import { NetworkClient, type RequestOptions } from "../src/wow/net/network";
 import type { AddonProvider } from "../src/wow/providers/addon-provider";
 import { CurseForgeProvider } from "../src/wow/providers/curseforge/CurseForgeProvider";
+import { ForeverWowCraftProvider, FWC_SCANNER_ID } from "../src/wow/fwc/ForeverWowCraftProvider";
 import { GitHubProvider } from "../src/wow/providers/github/GitHubProvider";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { TukUiAddonProvider } from "../src/wow/providers/tukui/TukUiAddonProvider";
@@ -73,15 +74,15 @@ class LocalNetwork extends NetworkClient {
   }
 }
 
-/** Retail with one addon per id from `provider`, all at 1.0. */
-function stack(provider: AddonProvider, ids: string[]) {
+/** An installation (Retail unless said) with one addon per id from `provider`, all at 1.0. */
+function stack(provider: AddonProvider, ids: string[], clientType = WowClientType.Retail) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-source-gone-"));
   roots.push(root);
   const location = join(root, "_retail_");
   mkdirSync(join(location, "Interface", "AddOns"), { recursive: true });
   const retail: WowInstallation = {
     id: "retail",
-    clientType: WowClientType.Retail,
+    clientType,
     location,
     label: "_retail_",
     displayName: "Retail",
@@ -427,6 +428,58 @@ describe("CurseForge is still processing an addon's new release (#557)", () => {
       await check();
       expect(needsUpdate(records()[0]!)).toBe(false);
     });
+  });
+});
+
+describe("an addon its source has, with no release for the WoW version (#558)", () => {
+  const github = () => new GitHubProvider(new LocalNetwork());
+  const { Forever, Retail } = WowClientType;
+  /** `marked`: whether Update marks the addon, as the update check does. */
+  const cases: [name: string, make: () => AddonProvider, id: string, client: WowClientType, version: string, marked: boolean, have: () => void][] = [
+    ["CurseForge", () => new CurseForgeProvider(new LocalNetwork(), () => "key"), "5", Forever, "Forever", true, () =>
+      sources.find((s) => s.name === "CurseForge")!.have()],
+    ["WowUp Hub", () => new WowUpHubProvider(HUB, HUB, new LocalNetwork()), "5", Forever, "Forever", true, () => {
+      sources.find((s) => s.name === "WowUp Hub")!.have();
+      answers["/addons/batch/forever"] = { body: { addons: [] } };
+    }],
+    ["GitHub", github, "dev/Kept", Forever, "Forever", false, () => {
+      sources.find((s) => s.name === "GitHub")!.have();
+      answers["/repos/dev/Kept/releases"] = { body: [{ ...release, assets: [{ ...release.assets[0]!, name: "Kept-classic.zip" }] }] };
+    }],
+    ["GitHub, without any release", github, "dev/Kept", Forever, "Forever", true, () => {
+      sources.find((s) => s.name === "GitHub")!.have();
+      answers["/repos/dev/Kept/releases"] = { body: [] };
+    }],
+    ["ForeverWowCraft", () => new ForeverWowCraftProvider(new LocalNetwork(), () => undefined, () => true, "test"), FWC_SCANNER_ID, Retail, "Retail", true, () => {}],
+  ];
+
+  describe.each(cases)("%s", (_name, make, id, client, version, marked, have) => {
+    const text = `This addon has no version for ${version}`;
+
+    test("Install and Reinstall say so, and name the version", async () => {
+      have();
+      const { install, service, records } = stack(make(), [id], client);
+      await expect(install(id)).rejects.toThrow(text);
+      await expect(service.reinstall(`record ${id}`)).rejects.toThrow(text);
+      expect(records()).toMatchObject([{ installedVersion: "1.0" }]);
+    });
+
+    test("Update says so, and marks the addon only if the check does", async () => {
+      have();
+      const { check, service, warning } = stack(make(), [id], client);
+      const { operation } = await service.updateAddon(`record ${id}`);
+      expect(operation).toMatchObject({ status: "failed", error: text, errorCode: "no_version_for_client" });
+      const mark = marked ? WARNING_NOT_ON_PROVIDER : undefined;
+      expect(warning(id)).toBe(mark);
+      await check();
+      expect(warning(id)).toBe(mark);
+    });
+  });
+
+  test.each(sources.map((s) => [s.name, s] as const))("%s: an addon that is gone keeps its own text", async (_name, source) => {
+    source.have();
+    const { install } = stack(source.make(), []);
+    await expect(install(source.gone)).rejects.toThrow("This addon is no longer available from its source");
   });
 });
 

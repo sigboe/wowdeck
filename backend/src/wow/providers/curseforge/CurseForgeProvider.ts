@@ -543,11 +543,7 @@ export class CurseForgeProvider extends AddonProvider {
       // Not an answer: read as one, it would say the addon is gone.
       throw new ProviderError(PROVIDER_ID.Curse, "CurseForge's answer has no addon");
     }
-    const files = await this.getLatestFilesAuthoritative(addon, addonId, installation.clientType);
-    if (!files.length) {
-      return undefined;
-    }
-    return this.toSearchResult(addon, files);
+    return this.toSearchResult(addon, await this.getLatestFilesAuthoritative(addon, addonId, installation.clientType));
   }
 
   override async getAll(installation: WowInstallation, addonIds: string[]): Promise<GetAllResult> {

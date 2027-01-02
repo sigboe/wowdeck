@@ -130,11 +130,11 @@ describe("settle", () => {
 
   test("a provider failure comes back as its own code and message", async () => {
     const failing = async () => {
-      throw new ProviderError("GitHub", "No release for this game version", "github_no_compatible_release");
+      throw new ProviderError("GitHub", "No release for this game version", "no_version_for_client");
     };
     expect(await settle(failing)).toEqual({
       result: null,
-      error: { code: "github_no_compatible_release", message: "No release for this game version" },
+      error: { code: "no_version_for_client", message: "No release for this game version" },
     });
   });
 

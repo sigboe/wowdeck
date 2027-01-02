@@ -1,6 +1,8 @@
 /** Domain error types for the addon engine. */
 
 import { PROVIDER_ID, providerDisplayName } from "../api/providers";
+import type { WowClientType } from "./types";
+import { getClientTypeLabel } from "./utils/gametype";
 
 /**
  * What a user reads when something is not found (copy rule C06: no ids, no
@@ -69,6 +71,18 @@ export class ProviderError extends Error {
     // stays on the error for logs.
     super(message);
     this.name = "ProviderError";
+  }
+}
+
+/**
+ * The source has the addon, but no release of it for this WoW version. An
+ * addon the source doesn't have is a NotFoundError. Wire code
+ * `no_version_for_client`.
+ */
+export class NoVersionError extends ProviderError {
+  constructor(provider: string, clientType: WowClientType) {
+    super(provider, `This addon has no version for ${getClientTypeLabel(clientType)}`, "no_version_for_client");
+    this.name = "NoVersionError";
   }
 }
 

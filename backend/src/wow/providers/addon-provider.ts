@@ -34,7 +34,7 @@ export interface GetAllResult {
   searchResults: AddonSearchResult[];
   /**
    * The ids the source answered it doesn't have, or has no release of for
-   * the installation: what getById answers with undefined. The update check
+   * the installation: what getById answers with undefined, or with no files. The update check
    * flags these as gone from the source.
    */
   gone: string[];
@@ -239,8 +239,11 @@ export abstract class AddonProvider {
 
   /**
    * Fetch one addon by its provider id. Undefined: the source answered that
-   * it doesn't have it (GetAllResult.gone), and Update flags the addon as
-   * gone. A source that couldn't answer throws.
+   * it doesn't have it. An empty `files`: it has the addon, but no release
+   * for the installation. Update flags both as gone (GetAllResult.gone) and
+   * tells the player which it was. A source that couldn't answer throws, and
+   * so does GitHub when none of the newest releases it looks at fits
+   * (NoVersionError): that flags nothing.
    */
   public getById(
     _addonId: string,

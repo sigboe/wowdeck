@@ -11,7 +11,7 @@
 
 import type { ProviderErrors, SearchResult } from "../../api/contracts";
 import { providerDisplayName } from "../../api/providers";
-import { NotFoundError, ProviderError, ValidationError } from "../errors";
+import { NoVersionError, NotFoundError, ProviderError, ValidationError } from "../errors";
 import type { AddonSearchResult, ProviderCategory, WowInstallation } from "../models";
 import type { AddonProvider, DiscoverList } from "../providers/addon-provider";
 import type { ProviderRegistry } from "../providers/provider-registry";
@@ -118,6 +118,9 @@ export class Catalogue {
     const result = await this.#require(providerId).resolveUrl?.(trimmed, installation);
     if (!result) {
       throw new NotFoundError("addon for url", trimmed);
+    }
+    if (!result.files?.length) {
+      throw new NoVersionError(providerId, installation.clientType);
     }
     return this.#wire(result, installation);
   }
