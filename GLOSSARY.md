@@ -33,8 +33,8 @@ _Avoid_: section, page
 **Nav bar**:
 The plugin tab bar rendered by Decky at the top of the QAM section: Set up
 and Options while WoWDeck lists no installation, My Addons, Get Addons and
-Options once it lists one. Navigation is clamped: L1/R1 never wrap past the
-first or last plugin tab shown.
+Options once it lists one, and until the engine has said. Navigation is
+clamped: L1/R1 never wrap past the first or last plugin tab shown.
 _Avoid_: tab row, pill row, browse nav bar
 
 **Pill bar**:
@@ -864,7 +864,8 @@ The Bun backend process started by `main.py`. It owns addon work, settings,
 update checks and normal update staging. The frontend calls its typed RPC.
 
 **Recovery screen**:
-The plugin screen shown when the engine cannot start. It has Retry, and below
+The plugin screen shown when the engine cannot start, or cannot say which
+installations there are. It has Retry, and below
 it the newest Stable and Beta builds. Either build installs over the broken
 one through Decky's prompt. The screen never calls the engine. `main.py`
 reads the releases and the recovery updater stages the chosen build. The

@@ -18,7 +18,7 @@ import {
   installationJump,
   subscribeInstallationJump,
 } from "../../optionsJump";
-import type { AddonSession } from "../../addonSession";
+import { installationsKnown, type AddonSession } from "../../addonSession";
 
 /** What the section writes and reads: the addon session owns the installation writes. */
 export type InstallationsSession = Pick<
@@ -41,7 +41,9 @@ interface Props {
 
 /** The active installation (its details on the Options button), detection and Add WoW folder. */
 export function InstallationsSection({ installations, selectedId, session }: Props) {
-  const { findingWow: detecting } = useSyncExternalStore(session.subscribe, session.get);
+  const sessionState = useSyncExternalStore(session.subscribe, session.get);
+  const { findingWow: detecting } = sessionState;
+  const known = installationsKnown(sessionState);
   const jump = useSyncExternalStore(subscribeInstallationJump, installationJump);
   useEffect(() => clearInstallationJump, []);
   const selected = installations.find((i) => i.id === selectedId) ?? null;
@@ -131,7 +133,13 @@ export function InstallationsSection({ installations, selectedId, session }: Pro
         </FocusRow>
       ) : (
         <PanelSectionRow>
-          <div style={descriptionStyle}>No installations yet. Find or add one below.</div>
+          <div style={descriptionStyle}>
+            {known === "waiting"
+              ? "Loading…"
+              : known === "failed"
+                ? "Couldn't load your installations"
+                : "No installations yet. Find or add one below."}
+          </div>
         </PanelSectionRow>
       )}
       <SettingsRow

@@ -1,15 +1,17 @@
 import { leaveBrowseSession } from "./browseSessionState";
 import { requestFocus } from "./focusMemory";
 import { INSTALL_WOW_ROW, MY_ADDONS_FIRST_ROW, QAM_VIEW, qamState, type QamTab } from "./qamState";
+import type { ListRead } from "./addonSession";
 import type { Store } from "./store";
 
 /**
  * The QAM tab bar's tabs (#426): Set up and Options while WoWDeck lists no
- * installation, My Addons, Get Addons and Options once it lists one. L1/R1
- * step through these only.
+ * installation, My Addons, Get Addons and Options once it lists one, and
+ * also until the engine has said (`hasInstallation` null, #539). L1/R1 step
+ * through these only.
  */
-export function shownTabs(hasInstallation: boolean): QamTab[] {
-  return hasInstallation ? ["installed", "browse", "settings"] : ["setup", "settings"];
+export function shownTabs(hasInstallation: boolean | null): QamTab[] {
+  return hasInstallation === false ? ["setup", "settings"] : ["installed", "browse", "settings"];
 }
 
 /**
@@ -17,16 +19,20 @@ export function shownTabs(hasInstallation: boolean): QamTab[] {
  * otherwise the shown tab that replaces it (Set up for My Addons and Get
  * Addons, My Addons for Set up). Never a tab the bar doesn't show.
  */
-export function shownTab(tab: QamTab, hasInstallation: boolean): QamTab {
+export function shownTab(tab: QamTab, hasInstallation: boolean | null): QamTab {
   if (shownTabs(hasInstallation).includes(tab)) return tab;
-  return hasInstallation ? "installed" : "setup";
+  return hasInstallation === false ? "setup" : "installed";
 }
 
 /**
  * The tab L1 (-1) or R1 (+1) opens from `tab`: the neighbour on the bar
  * shown, clamped at its ends like Steam's friends nav (no wrap, S15).
  */
-export function steppedTab(tab: QamTab, hasInstallation: boolean, direction: -1 | 1): QamTab {
+export function steppedTab(
+  tab: QamTab,
+  hasInstallation: boolean | null,
+  direction: -1 | 1,
+): QamTab {
   const bar = shownTabs(hasInstallation);
   const i = bar.indexOf(shownTab(tab, hasInstallation));
   return bar[Math.min(Math.max(i + direction, 0), bar.length - 1)]!;
@@ -69,14 +75,14 @@ export function selectQamTab(next: QamTab): void {
  */
 export function startQamTabSwitching(
   session: Pick<
-    Store<{ installations: readonly unknown[]; installationsRead: boolean }>,
+    Store<{ installations: readonly unknown[]; installationList: ListRead }>,
     "get" | "subscribe"
   >,
 ): () => void {
   // Unknown (null) until the engine's first list: that first read is no switch.
   const listed = () => {
-    const { installations, installationsRead } = session.get();
-    return installationsRead ? installations.length > 0 : null;
+    const { installations, installationList } = session.get();
+    return installationList === "read" ? installations.length > 0 : null;
   };
   let had = listed();
   return session.subscribe(() => {

@@ -3,7 +3,6 @@ import { onTsmSessionEnded } from "./tsmReads";
 import { tsmSession, tsmActionRequired } from "./tsmSession";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  ButtonItem,
   Field,
   Focusable,
   GamepadButton,
@@ -41,9 +40,10 @@ import { MY_ADDONS_FIRST_ROW, QAM_VIEW, qamState, type QamTab } from "./qamState
 import { CURSE_KEY_ROW, startSourceJump, startInstallationJump } from "./optionsJump";
 import { FocusRow } from "./components/FocusSlot";
 import { RecoveryNotice } from "./components/RecoveryNotice";
-import { RecoverySection } from "./components/RecoverySection";
+import { InstallationsGate } from "./components/InstallationsGate";
+import { RecoveryScreen } from "./components/RecoverySection";
 import { UnavailableNotice, useUnavailableSwapFocus } from "./components/UnavailableNotice";
-import { listRefreshing, unavailableActive } from "./addonSession";
+import { installationsKnown, listRefreshing, unavailableActive } from "./addonSession";
 import { QAM_DROPDOWN_BELOW_VALUE } from "./components/dropdownValue";
 import { STEAM_NO_TRANSFORM_SCROLL, useScrollBuffer } from "./components/ScrollBuffer";
 // Stores that hear engine events register with the router on import.
@@ -125,7 +125,9 @@ function Content() {
   const { addons, installations, selectedId, findingWow, findWowResult } = sessionState;
   // Set up in place of My Addons and Get Addons while there is no WoW (#426);
   // a remembered tab the bar doesn't show opens the one that replaces it.
-  const hasInstallation = installations.length > 0;
+  // Null until the engine has said whether there is one (#539).
+  const known = installationsKnown(sessionState);
+  const hasInstallation = known === "some" ? true : known === "none" ? false : null;
   const visibleTab = shownTab(tab, hasInstallation);
   // The active installation when its folder is out of reach (GLOSSARY: Unavailable installation).
   const unavailable = unavailableActive(sessionState);
@@ -222,26 +224,7 @@ function Content() {
   }
 
   if (engineOk === false) {
-    // The Recovery screen (GLOSSARY): Retry, and below it a way out of a
-    // build whose engine can't start that never calls the engine.
-    return (
-      <>
-        <PanelSection>
-          <PanelSectionRow>
-            <Field
-              label="WoWDeck Addon Manager couldn't start"
-              description="Try again. If it keeps happening, install a working build below."
-            />
-          </PanelSectionRow>
-          <PanelSectionRow>
-            <ButtonItem layout="below" onClick={() => window.location.reload()}>
-              Retry
-            </ButtonItem>
-          </PanelSectionRow>
-        </PanelSection>
-        <RecoverySection />
-      </>
-    );
+    return <RecoveryScreen />;
   }
 
   return (
@@ -291,70 +274,75 @@ function Content() {
       {/* One recovery notice for every tab, from the module session (#107). */}
       <RecoveryNotice view={QAM_VIEW[visibleTab]} />
 
-      {(visibleTab === "setup" || visibleTab === "installed") && (
-        // Set up WoW on Set up; above My Addons only the cards getting ready (#422).
-        <FindWowWidget
-          // A fresh mount per tab: Set up opens on its own rows (useOpeningFocus).
-          key={visibleTab}
-          installationCount={installations.length}
-          detecting={findingWow}
-          result={findWowResult}
-          onDetect={() => void addonSession.findWow()}
-          session={addonSession}
-          restoreRows={restoreRows}
-        />
-      )}
-      {visibleTab === "installed" && (
-        <>
-          {/* An active installation that's out of reach explains itself in place of the list. */}
-          {installations.length > 0 && unavailable && (
-            <UnavailableNotice
-              view={QAM_VIEW.installed}
-              installation={unavailable}
-              onCheckAgain={() => void addonSession.reloadAll()}
+      {/* Options works without the installations; the other tabs wait for them. */}
+      {visibleTab !== "settings" && (
+        <InstallationsGate state={sessionState} asked={engineOk === true}>
+          {(visibleTab === "setup" || visibleTab === "installed") && (
+            // Set up WoW on Set up; above My Addons only the cards getting ready (#422).
+            <FindWowWidget
+              // A fresh mount per tab: Set up opens on its own rows (useOpeningFocus).
+              key={visibleTab}
+              installationCount={installations.length}
+              detecting={findingWow}
+              result={findWowResult}
+              onDetect={() => void addonSession.findWow()}
+              session={addonSession}
+              restoreRows={restoreRows}
             />
           )}
-          {installations.length > 0 && !unavailable && (
-            <InstalledView
-              addons={addons}
-              loading={listRefreshing(sessionState)}
-              restoreRows={restoreRows && listRestores}
-              multipleInstallations={installations.length > 1}
+          {visibleTab === "installed" && (
+            <>
+              {/* An active installation that's out of reach explains itself in place of the list. */}
+              {installations.length > 0 && unavailable && (
+                <UnavailableNotice
+                  view={QAM_VIEW.installed}
+                  installation={unavailable}
+                  onCheckAgain={() => void addonSession.reloadAll()}
+                />
+              )}
+              {installations.length > 0 && !unavailable && (
+                <InstalledView
+                  addons={addons}
+                  loading={listRefreshing(sessionState)}
+                  restoreRows={restoreRows && listRestores}
+                  multipleInstallations={installations.length > 1}
+                />
+              )}
+            </>
+          )}
+          {visibleTab === "browse" && (
+            <GetAddonsBrowseTab
+              installations={installations}
+              selectedId={selectedId}
+              landOnInstallation={bumperEntry.current}
+              onExitToNav={() => selectedTabRef.current?.focus()}
+              onOpenSources={(providers, marked) => {
+                // The zero-capability screen's button: Options opens on the first
+                // marked source row that can take focus. A source that still needs
+                // setup has no toggle to press, so its `>` key row is the fallback
+                // (optionsJump.ts).
+                // Nothing is enabled here. With nothing compatible to mark, Options
+                // still opens (sources are turned on there) through the normal
+                // focus restore.
+                if (marked.length > 0) {
+                  const needsSetup = providers.some(
+                    (p) => marked.includes(p.id) && p.requiresApiKey && !p.configured,
+                  );
+                  startSourceJump(marked, providers, needsSetup ? CURSE_KEY_ROW : undefined);
+                }
+                setRestoreRows(true);
+                bumperEntry.current = false;
+                setTab("settings");
+              }}
+              onOpenInstallations={() => {
+                startInstallationJump();
+                setRestoreRows(true);
+                bumperEntry.current = false;
+                setTab("settings");
+              }}
             />
           )}
-        </>
-      )}
-      {visibleTab === "browse" && (
-        <GetAddonsBrowseTab
-          installations={installations}
-          selectedId={selectedId}
-          landOnInstallation={bumperEntry.current}
-          onExitToNav={() => selectedTabRef.current?.focus()}
-          onOpenSources={(providers, marked) => {
-            // The zero-capability screen's button: Options opens on the first
-            // marked source row that can take focus. A source that still needs
-            // setup has no toggle to press, so its `>` key row is the fallback
-            // (optionsJump.ts).
-            // Nothing is enabled here. With nothing compatible to mark, Options
-            // still opens (sources are turned on there) through the normal
-            // focus restore.
-            if (marked.length > 0) {
-              const needsSetup = providers.some(
-                (p) => marked.includes(p.id) && p.requiresApiKey && !p.configured,
-              );
-              startSourceJump(marked, providers, needsSetup ? CURSE_KEY_ROW : undefined);
-            }
-            setRestoreRows(true);
-            bumperEntry.current = false;
-            setTab("settings");
-          }}
-          onOpenInstallations={() => {
-            startInstallationJump();
-            setRestoreRows(true);
-            bumperEntry.current = false;
-            setTab("settings");
-          }}
-        />
+        </InstallationsGate>
       )}
       {visibleTab === "settings" && (
         <SettingsView

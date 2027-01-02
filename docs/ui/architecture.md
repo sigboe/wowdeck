@@ -108,6 +108,9 @@ The former `docs/ui-guidelines.md` (removed 2026-10-22) is superseded by
 - Engine events go to their stores from plugin load on (`addonSession` hears
   `addons.changed`), so a change made while the panel is closed is already in
   the list when it opens.
+- Until the engine has answered, an empty list in `addonSession` doesn't
+  mean there is nothing: ask `installationsKnown` and `addonList`.
+  `InstallationsGate` does it for the tabs that need the installations (#539).
 - `Content()` fetches status/installations/addons on every mount, so a modal
   round-trip triggers backend calls again (INFERRED from source, not measured;
   backlog U-6).

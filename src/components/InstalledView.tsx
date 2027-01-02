@@ -60,7 +60,10 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
   // Module scope (addonSession.ts): a context menu or modal unmounts the
   // panel (G4) while the action it started keeps running.
   const state = useSyncExternalStore(addonSession.subscribe, addonSession.get);
-  const { busy, updatingAll, showIgnored, filter, addonsUnverified } = state;
+  const { busy, updatingAll, showIgnored, filter, addonsUnverified, addonList } = state;
+  // Until the list is read, nothing here counts or judges it (#539).
+  const read = addonList === "read";
+  const reading = loading || addonList === "waiting";
   // Recovery required (#107): the engine refuses addon changes here, so they're off.
   const locked = recoveryNeededFor(state) !== null;
   const { settings } = useSyncExternalStore(settingsStore.subscribe, settingsStore.get);
@@ -104,9 +107,11 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
       <PanelSection
         title={
           // A filter says so in the heading, not in an extra row (WF-06).
-          filter
-            ? `Installed (${visible.length} of ${addons.length})`
-            : `Installed (${addons.length})`
+          !read
+            ? "Installed"
+            : filter
+              ? `Installed (${visible.length} of ${addons.length})`
+              : `Installed (${addons.length})`
         }
       >
         <PanelSectionRow>
@@ -122,12 +127,12 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
                 style={{ minWidth: 0, width: "auto", flex: "none", padding: "10px 16px" }}
                 // Glyph only: the accessible name says what it does.
                 aria-label="Check for updates"
-                disabled={loading}
+                disabled={reading}
                 onClick={() => void addonSession.refreshFromProviders()}
                 onOKActionDescription="Check for updates"
                 {...focusTarget(VIEW, MY_ADDONS_FIRST_ROW.refresh)}
               >
-                {loading ? <Spinner style={{ width: "1em" }} /> : <FaSync />}
+                {reading ? <Spinner style={{ width: "1em" }} /> : <FaSync />}
               </DialogButton>
               <DialogButton
                 // Glyph only (owner): the filter lives in a dialog, and the
@@ -166,7 +171,11 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
                   : {})}
                 {...focusTarget(VIEW, "updateAll")}
               >
-                {updates.length > 0 ? `Update all (${updates.length})` : "All up to date"}
+                {updates.length > 0
+                  ? `Update all (${updates.length})`
+                  : read
+                    ? "All up to date"
+                    : "Update all"}
               </DialogButton>
             </Focusable>
           )}
@@ -184,7 +193,14 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
         )}
         <div style={{ ...SEPARATOR, margin: "4px 0 0" }} />
 
-        {visible.length === 0 && !loading && (
+        {addonList === "failed" && !loading && (
+          <PanelSectionRow>
+            <div role="alert" style={{ ...descriptionStyle, color: STEAM.danger }}>
+              Couldn&apos;t load addons. Check for updates to try again.
+            </div>
+          </PanelSectionRow>
+        )}
+        {visible.length === 0 && read && !loading && (
           <PanelSectionRow>
             <div style={descriptionStyle}>
               {filter

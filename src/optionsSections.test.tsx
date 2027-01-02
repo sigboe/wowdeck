@@ -18,7 +18,11 @@ mock.module("@decky/ui", () => ({
   QuickAccessTab: { Decky: 999 },
   NavEntryPositionPreferences: { MAINTAIN_X: 1 },
 }));
-const sessionState = { installations: [] };
+const sessionState = {
+  installations: [],
+  installationList: "read",
+  stateFile: { status: "readable" },
+};
 mock.module("./session", () => ({
   activeInstallationId: () => "",
   addonSession: { get: () => sessionState, subscribe: () => () => {} },

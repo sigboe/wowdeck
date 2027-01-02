@@ -95,6 +95,8 @@ function recordingSession(overrides: Partial<Record<string, unknown>> = {}) {
   const calls: string[] = [];
   const state = {
     installations: [retail],
+    installationList: "read",
+    stateFile: { status: "readable" },
     selectedId: "r1",
     addons: [{ id: "a1", providerId: "Curse" }],
     recoveryRequired: {},
@@ -122,7 +124,11 @@ function recordingSession(overrides: Partial<Record<string, unknown>> = {}) {
   return { session: session as unknown as InstallationsSession, calls, state };
 }
 
-async function render(session: InstallationsSession, selectedId: string | null = "r1") {
+async function render(
+  session: InstallationsSession,
+  selectedId: string | null = "r1",
+  installations = [retail],
+) {
   const dom = new JSDOM('<div id="root"></div>');
   const old = { window: globalThis.window, document: globalThis.document };
   Object.assign(globalThis, {
@@ -140,7 +146,11 @@ async function render(session: InstallationsSession, selectedId: string | null =
   };
   await act(async () =>
     root.render(
-      <InstallationsSection installations={[retail]} selectedId={selectedId} session={session} />,
+      <InstallationsSection
+        installations={installations}
+        selectedId={selectedId}
+        session={session}
+      />,
     ),
   );
   return { container, done };
@@ -223,6 +233,20 @@ test("Find WoW installations asks the session, not the engine", async () => {
       (row.parentElement as HTMLElement).click();
     });
     expect(h.calls).toEqual(["findWow"]);
+  } finally {
+    await view.done();
+  }
+});
+
+test.each([
+  ["waiting", "Loading…"],
+  ["failed", "Couldn't load your installations"],
+  ["read", "No installations yet. Find or add one below."],
+])("with the installation list %s and none listed, it says so", async (installationList, line) => {
+  const h = recordingSession({ installations: [], selectedId: null, installationList });
+  const view = await render(h.session, null, []);
+  try {
+    expect(view.container.textContent).toContain(line);
   } finally {
     await view.done();
   }
