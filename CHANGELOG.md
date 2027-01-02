@@ -23,6 +23,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - Your other WoW installations keep working when an SD card stops answering.
 - CurseForge addons no longer go missing during CurseForge problems or right after a new release.
 - When an addon has no version for your WoW version, installing it now says so.
+- The next version of a CurseForge addon no longer repeats the addon's name.
 
 ## [1.7.1] - 2026-12-31
 

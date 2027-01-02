@@ -240,6 +240,18 @@ describe("needsUpdate", () => {
     expect(needsUpdate({ ...base, installedVersion: "v1.0", latestVersion: "v1.0" })).toBe(false);
     expect(needsUpdate({ ...base, installedVersion: "", latestVersion: "v1.0" })).toBe(false);
   });
+
+  // #542: CurseForge's label leaves the addon's name out, and a TOC may
+  // carry the same text whole. Only the release on disk being unknown gets here.
+  test("a CurseForge addon's name in its installed version is no update", () => {
+    const curse = { ...base, name: "Controller Forever", providerName: "Curse" as const };
+    expect(needsUpdate({ ...curse, installedVersion: "ControllerForever-v4.2.11", latestVersion: "4.2.11" })).toBe(false);
+    expect(needsUpdate({ ...curse, installedVersion: "ControllerForever-4.2.10", latestVersion: "4.2.11" })).toBe(true);
+    // A label stored before the name was left out.
+    expect(needsUpdate({ ...curse, installedVersion: "ControllerForever-4.2.11", latestVersion: "ControllerForever-4.2.11" })).toBe(false);
+    // Other sources' version texts compare as they are.
+    expect(needsUpdate({ ...curse, providerName: "WowUpHub", installedVersion: "ControllerForever-4.2.11", latestVersion: "4.2.11" })).toBe(true);
+  });
 });
 
 describe("AddonService lifecycle", () => {

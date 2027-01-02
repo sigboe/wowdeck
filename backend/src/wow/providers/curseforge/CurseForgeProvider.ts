@@ -651,11 +651,11 @@ export class CurseForgeProvider extends AddonProvider {
         const identified = answered.find((m) => String(m.id) === id);
         // Whether a release is on disk doesn't depend on the client it's for.
         const releases = [...stored.filter((f) => String(f.modId) === id), ...mod.latestFiles.filter((f) => !listed.includes(f))]
-          .map((f) => this.toFile(mod.id, f));
+          .map((f) => this.toFile(mod, f));
         return [{
           addon,
           latestFile,
-          ...(identified ? { installedFile: this.toFile(identified.id, identified.file) } : {}),
+          ...(identified ? { installedFile: this.toFile(mod, identified.file) } : {}),
           ...(releases.length ? { releases } : {}),
         }];
       });
@@ -929,12 +929,12 @@ export class CurseForgeProvider extends AddonProvider {
 
   // ---- mapping ----
 
-  /** One CurseForge file as a release of mod `modId`. */
-  private toFile(modId: number, f: CfFile): AddonSearchResultFile {
+  /** One CurseForge file as a release of `mod`. */
+  private toFile(mod: Pick<CfAddon, "id" | "name">, f: CfFile): AddonSearchResultFile {
     return {
       channelType: channelForReleaseType(f.releaseType),
-      version: curseForgeFileVersion(f.displayName, f.fileDate),
-      downloadUrl: f.downloadUrl ?? websiteDownloadUrl(modId, f.id),
+      version: curseForgeFileVersion(f.displayName, f.fileDate, mod.name),
+      downloadUrl: f.downloadUrl ?? websiteDownloadUrl(mod.id, f.id),
       folders: (f.modules ?? []).map((m) => m.name),
       ...folderFingerprints(f),
       gameVersion: f.gameVersions[0] ?? "",
@@ -959,7 +959,7 @@ export class CurseForgeProvider extends AddonProvider {
 
   private toSearchResult(addon: CfAddon, files: CfFile[]): AddonSearchResult | undefined {
     try {
-      const searchResultFiles: AddonSearchResultFile[] = files.map((f) => this.toFile(addon.id, f));
+      const searchResultFiles: AddonSearchResultFile[] = files.map((f) => this.toFile(addon, f));
       // stable first, then newest file id — so files[0] equals upstream's
       // getLatestFile(Stable) which the engine's update flow expects
       searchResultFiles.sort(
