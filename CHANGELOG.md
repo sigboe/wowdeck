@@ -28,6 +28,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - Addons such as Plater now show the right version text for your WoW version.
 - Addons whose menu didn't offer "Undo rollback" after a rollback now do.
 - Update all now leaves an addon alone if you pause it during the run.
+- Checking for updates and installing addons no longer hang for minutes on a dead connection.
 
 ## [1.7.1] - 2026-12-31
 

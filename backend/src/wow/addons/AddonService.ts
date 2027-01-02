@@ -17,7 +17,7 @@ import { newAddonRecord } from "../models";
 import { AddonChannelType, AddonDependencyType, type AddonProviderType } from "../types";
 import type { AddonProvider, ScanMatch } from "../providers/addon-provider";
 import type { SourceRequest } from "../catalogue/Catalogue";
-import { InstallError, InstallationUnavailableError, NoVersionError, NotFoundError, ProviderError, RecoveryRequiredError, ValidationError } from "../errors";
+import { InstallError, InstallationUnavailableError, NoVersionError, NotFoundError, ProviderError, RecoveryRequiredError, SourceSilentError, ValidationError } from "../errors";
 import { gameFolderAway } from "./TransactionRecovery";
 import type { ProviderRegistry } from "../providers/provider-registry";
 import type { StateStore } from "../storage/StateStore";
@@ -49,7 +49,11 @@ import { ownershipChanges, pickToc } from "./recordOwnership";
 import { needsUpdate, updateStatus } from "./addonStatus";
 import { foundPatch, gonePatch } from "./sourceAnswer";
 import { traceSourceCall } from "./sourceCall";
+import { RequestTimeoutError } from "../net/network";
+import { askSource, rememberSilentSources } from "../net/silentSources";
+import { askInOrder } from "./askInOrder";
 import { asCheckRequests, CHECK_REQUEST_TIMEOUT_MS } from "../net/checkRequests";
+import { systemClock, type Clock } from "../utils/clock";
 import { folderStatePatch, storedConditionPatch, toWireAddon } from "./wire";
 
 export interface ServiceEvents {
@@ -182,6 +186,14 @@ const SCAN_ORDER: readonly AddonProviderType[] = [
   PROVIDER_ID.WowInterface,
 ];
 
+/**
+ * How long a source may take to begin each answer an install or update asks
+ * it for, as in an update check (CHECK_REQUEST_TIMEOUT_MS): 37.5 s in all
+ * for one that never answers, not 91.5 s. An answer that began has the
+ * request's own timeout.
+ */
+const INSTALL_SILENCE_MS = 12_000;
+
 export class AddonService {
   /**
    * Called once per committed folder operation (an install of any intent,
@@ -219,6 +231,8 @@ export class AddonService {
   readonly portability: AddonListPortability;
   /** The attempt timeout of a check's requests to the sources (checkRequests.ts); tests shorten it. */
   checkRequestTimeoutMs = CHECK_REQUEST_TIMEOUT_MS;
+  /** Runs the head start a source gets before the next ones are asked too (askInOrder.ts); tests pass their own. */
+  clock: Clock = systemClock;
 
   constructor(
     store: StateStore,
@@ -244,6 +258,11 @@ export class AddonService {
     this.portability = new AddonListPortability((installationId) => this.addonsFor(installationId), registry);
   }
 
+  /** One of the update check's questions to a source: its requests are check requests (checkRequests.ts). */
+  #check<T>(provider: AddonProvider, ask: () => Promise<T>): Promise<T> {
+    return askSource(provider.name, () => asCheckRequests(this.checkRequestTimeoutMs, ask));
+  }
+
   // ---- scanning ----
 
   /**
@@ -261,27 +280,32 @@ export class AddonService {
       // The first provider in SCAN_ORDER to match a folder claims it.
       const matches = new Map<string, ScanMatch>();
       const owned = this.#ownedFolders();
-      for (const provider of SCAN_ORDER.flatMap((name) => available.filter((p) => p.name === name))) {
-        const unmatched = folders.filter((f) => !matches.has(f.name) && f.ignoreReason === undefined &&
+      await askInOrder(SCAN_ORDER.flatMap((name) => available.filter((p) => p.name === name)), this.clock, {
+        about: (provider) => folders.filter((f) => !matches.has(f.name) && f.ignoreReason === undefined &&
           !isDeveloperAddon(f, owned) &&
           !folderOwner(f.name, provider.name, available) &&
-          !records.forInstallation(installation.id).some((r) => r.isIgnored && recordFolders(r).includes(f.name)));
-        // The provider's records, so it can report their releases too (ScanMatch.candidates).
-        const providerRecords = records.forInstallation(installation.id)
-          .filter((r) => r.providerName === provider.name && !r.isIgnored && r.externalId)
-          .map((r) => ({ externalId: r.externalId!, installedExternalReleaseId: r.installedExternalReleaseId, folders: recordFolders(r) }));
-        try {
-          const found = await asCheckRequests(this.checkRequestTimeoutMs, () => provider.scan(installation, unmatched, providerRecords));
+          !records.forInstallation(installation.id).some((r) => r.isIgnored && recordFolders(r).includes(f.name))),
+        ask: async (provider, unmatched) => {
+          // The provider's records, so it can report their releases too (ScanMatch.candidates).
+          const providerRecords = records.forInstallation(installation.id)
+            .filter((r) => r.providerName === provider.name && !r.isIgnored && r.externalId)
+            .map((r) => ({ externalId: r.externalId!, installedExternalReleaseId: r.installedExternalReleaseId, folders: recordFolders(r) }));
+          try {
+            return await this.#check(provider, () => provider.scan(installation, unmatched, providerRecords));
+          } catch (err) {
+            // one provider failing must not abort the scan for the others
+            console.error(`[service] provider scan failed for ${provider.name}: ${String(err)}`);
+            return new Map<string, ScanMatch>();
+          }
+        },
+        take: (_provider, _unmatched, found) => {
           for (const [folderName, match] of found) {
             if (!matches.has(folderName)) {
               matches.set(folderName, match);
             }
           }
-        } catch (err) {
-          // one provider failing must not abort the scan for the others
-          console.error(`[service] provider scan failed for ${provider.name}: ${String(err)}`);
-        }
-      }
+        },
+      });
 
       await this.#reconcileRecords(records, installation, folders, matches);
       return this.addonsFor(installation.id);
@@ -609,39 +633,38 @@ export class AddonService {
         byProvider.set(addon.providerName!, list);
       }
 
-      for (const [providerName, addons] of byProvider) {
-        const provider = this.registry.usable(providerName);
-        if (!provider?.getAll) {
-          continue;
-        }
-        onSource?.(providerName);
-        const answer = await traceSourceCall(installation.displayName, providerName, addons.length, () =>
-          asCheckRequests(this.checkRequestTimeoutMs, () => provider.getAll!(installation, addons.map((a) => a.externalId!))),
-        );
-        onSource?.(null);
-        if (!answer.ok) {
-          failures.push({ installationId: installation.id, providerId: providerName, addons: addons.length, reason: answer.reason });
-          continue;
-        }
-        const { searchResults, gone } = answer.value;
-        const found = new Map(searchResults.map((r) => [r.externalId, r]));
-        const patches: { id: string; patch: AddonPatch }[] = [];
-        let unanswered = 0;
-        for (const addon of addons) {
-          const result = found.get(addon.externalId!);
-          if (result) {
-            patches.push({ id: addon.id, patch: foundPatch(addon, result) });
-          } else if (gone.includes(addon.externalId!)) {
-            patches.push({ id: addon.id, patch: gonePatch(addon) });
-          } else {
-            unanswered++;
+      const sources = [...byProvider.keys()].flatMap((name) => this.registry.usable(name) ?? []).filter((p) => p.getAll);
+      await askInOrder(sources, this.clock, {
+        about: (provider) => byProvider.get(provider.name)!,
+        waiting: (provider) => onSource?.(provider.name),
+        ask: (provider, addons) => traceSourceCall(installation.displayName, provider.name, addons.length, () =>
+          this.#check(provider, () => provider.getAll!(installation, addons.map((a) => a.externalId!)))),
+        take: (provider, addons, answer) => {
+          onSource?.(null);
+          if (!answer.ok) {
+            failures.push({ installationId: installation.id, providerId: provider.name, addons: addons.length, reason: answer.reason });
+            return;
           }
-        }
-        if (answer.partial && unanswered > 0) {
-          failures.push({ installationId: installation.id, providerId: providerName, addons: unanswered, reason: answer.partial });
-        }
-        records.patchMany(patches);
-      }
+          const { searchResults, gone } = answer.value;
+          const found = new Map(searchResults.map((r) => [r.externalId, r]));
+          const patches: { id: string; patch: AddonPatch }[] = [];
+          let unanswered = 0;
+          for (const addon of addons) {
+            const result = found.get(addon.externalId!);
+            if (result) {
+              patches.push({ id: addon.id, patch: foundPatch(addon, result) });
+            } else if (gone.includes(addon.externalId!)) {
+              patches.push({ id: addon.id, patch: gonePatch(addon) });
+            } else {
+              unanswered++;
+            }
+          }
+          if (answer.partial && unanswered > 0) {
+            failures.push({ installationId: installation.id, providerId: provider.name, addons: unanswered, reason: answer.partial });
+          }
+          records.patchMany(patches);
+        },
+      });
 
       const failed = failures.reduce((n, f) => n + f.addons, 0);
       return { updated: managed.length - failed, failed, failures };
@@ -923,9 +946,18 @@ export class AddonService {
     }
   }
 
+  /** What the provider answers about one addon for an install or update. One that never answers fails as SourceSilentError. */
+  async #askAddon(provider: AddonProvider, externalId: string, installation: WowInstallation): Promise<AddonSearchResult | undefined> {
+    try {
+      return await askSource(provider.name, () => provider.getById(externalId, installation), INSTALL_SILENCE_MS);
+    } catch (err) {
+      throw err instanceof RequestTimeoutError ? new SourceSilentError(provider.name) : err;
+    }
+  }
+
   /** An addon as its provider lists it now, with a release for the installation; else the error says which of the two is missing. */
   async #readAddon(provider: AddonProvider, externalId: string, installation: WowInstallation): Promise<AddonSearchResult> {
-    const searchResult = await provider.getById(externalId, installation);
+    const searchResult = await this.#askAddon(provider, externalId, installation);
     if (!searchResult) {
       throw new NotFoundError("addon on provider", externalId);
     }
@@ -1039,7 +1071,7 @@ export class AddonService {
     // RPC error for an expected failure" rule as install() above.
     let searchResult: AddonSearchResult | undefined;
     try {
-      searchResult = await provider.getById(addon.externalId!, installation);
+      searchResult = await this.#askAddon(provider, addon.externalId!, installation);
     } catch (err) {
       return { addon, operation: this.#fail(this.#nextOperationId(), addonId, err) };
     }
@@ -1090,7 +1122,7 @@ export class AddonService {
     fn: (records: AddonRecords, installation: WowInstallation) => Promise<{ addon: AddonRecord; operation: OperationResult }>,
   ): Promise<AddonOperation> {
     return this.#gate.change(installationId, async (records, installation) => {
-      const { addon, operation } = await fn(records, installation);
+      const { addon, operation } = await rememberSilentSources(() => fn(records, installation));
       return { addon: await this.#row(records, installation, addon), operation };
     });
   }
@@ -1101,7 +1133,7 @@ export class AddonService {
     fn: (records: AddonRecords, addon: AddonRecord, installation: WowInstallation) => Promise<{ addon: AddonRecord; operation: OperationResult }>,
   ): Promise<AddonOperation> {
     return this.#gate.changeAddon(addonId, async (records, current, installation) => {
-      const { addon, operation } = await fn(records, current, installation);
+      const { addon, operation } = await rememberSilentSources(() => fn(records, current, installation));
       return { addon: await this.#row(records, installation, addon), operation };
     });
   }

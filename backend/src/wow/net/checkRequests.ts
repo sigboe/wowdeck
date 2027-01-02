@@ -20,6 +20,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
  * in under 2 s on the Deck's Wi-Fi. With two retries and their 0.5 s and
  * 1 s backoff, a request that never gets an answer costs
  * 12 + 0.5 + 12 + 1 + 12 = 37.5 s (91.5 s with the client's 30 s default).
+ * A check waits that long for a source once (silentSources.ts).
  */
 export const CHECK_REQUEST_TIMEOUT_MS = 12_000;
 

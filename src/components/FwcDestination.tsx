@@ -112,6 +112,7 @@ function confirmReplace(installationId: string): void {
 const FAILURE_TEXT: Record<string, string> = {
   digest_mismatch:
     "The download didn't match the file ForeverWowCraft published, so nothing changed. Try again later.",
+  source_timeout: "ForeverWowCraft didn't answer. Check your connection, or try again later.",
 };
 
 /** The scanner row's description: its version, and a waiting update. */

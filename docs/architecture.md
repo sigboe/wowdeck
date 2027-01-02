@@ -140,6 +140,13 @@ update check. A provider that needs more on the way on or off overrides
 TradeSkillMaster source resumes or pauses its session there, whether the
 Sources toggle or a sign-in flipped it.
 
+An update check asks the sources in a fixed order. When one hasn't answered
+after 3 s, WoWDeck asks the ones after it too, and still takes the answers
+in order (`addons/askInOrder.ts`). A source whose request timed out isn't
+asked again in the same check, install or Update all
+(`net/silentSources.ts`). Both keep a check or an install on a dead network
+inside the 120 s `main.py` allows a request (#543).
+
 Everything WoWDeck knows about a card lives in one module, `Cards`
 (`cards/`, ADR 0025). It keeps the card records and the cards getting
 ready. It answers whether a card is in, by one rule, and hands out a card

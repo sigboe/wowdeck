@@ -12,6 +12,9 @@
  * arrives while a pass is running joins it, and checks afterwards only the
  * installations that pass left out.
  *
+ * A source that stops answering in a check, or in the updates run after
+ * it, isn't asked again there (silentSources.ts, #543).
+ *
  * The addon module (AddonService) keeps the gate turns: the scan, the
  * provider metadata sync and updating one addon.
  */
@@ -21,6 +24,7 @@ import type { Addon, AutoUpdateResult, EventMap, OperationResult, SourceCheckFai
 export type { UpdateSummaryEntry };
 import { InstallationUnavailableError } from "../errors";
 import type { WowInstallation } from "../models";
+import { rememberSilentSources } from "../net/silentSources";
 import { CompanionSyncCoordinator } from "../notifications/CompanionSync";
 import type { ProviderRegistry } from "../providers/provider-registry";
 import type { StateStore } from "../storage/StateStore";
@@ -101,7 +105,11 @@ export class AddonUpdates {
    * `updated` and `failed` count this installation's addons; `failures`
    * names the sources that failed in every installation checked.
    */
-  async refresh(installation: WowInstallation, everyInstallation = false): Promise<{ addons: Addon[] } & CheckCounts> {
+  refresh(installation: WowInstallation, everyInstallation = false): Promise<{ addons: Addon[] } & CheckCounts> {
+    return rememberSilentSources(() => this.#refresh(installation, everyInstallation));
+  }
+
+  async #refresh(installation: WowInstallation, everyInstallation: boolean): Promise<{ addons: Addon[] } & CheckCounts> {
     const others = everyInstallation ? this.service.installations.list().filter((i) => i.id !== installation.id) : [];
     const outcomes = await this.#check([installation, ...others]);
     const outcome = outcomes.get(installation.id)!;
@@ -121,7 +129,11 @@ export class AddonUpdates {
    * itself; concurrent callers share that run as well. Answers the sources
    * that failed, and why.
    */
-  async checkAll(options: CheckOptions = {}): Promise<SourceCheckFailure[]> {
+  checkAll(options: CheckOptions = {}): Promise<SourceCheckFailure[]> {
+    return rememberSilentSources(() => this.#checkAll(options));
+  }
+
+  async #checkAll(options: CheckOptions): Promise<SourceCheckFailure[]> {
     const installations = options.manual === true ? this.service.installations.list() : this.service.installations.automatic();
     const outcomes = await this.#check(installations);
     if (options.autoUpdate !== false) {
@@ -143,7 +155,11 @@ export class AddonUpdates {
    * Nothing when it missed none or a check has reached it since; at most
    * once per check missed.
    */
-  async resume(installationId: string): Promise<void> {
+  resume(installationId: string): Promise<void> {
+    return rememberSilentSources(() => this.#resume(installationId));
+  }
+
+  async #resume(installationId: string): Promise<void> {
     if (!this.#missed.has(installationId)) {
       return;
     }
@@ -268,7 +284,11 @@ export class AddonUpdates {
   }
 
   /** Update all in one installation, from what the last check found. Refused while its folder can't be reached. */
-  async updateAll(installation: WowInstallation): Promise<OperationResult[]> {
+  updateAll(installation: WowInstallation): Promise<OperationResult[]> {
+    return rememberSilentSources(() => this.#updateAll(installation));
+  }
+
+  async #updateAll(installation: WowInstallation): Promise<OperationResult[]> {
     const pausedBefore = this.#pausedIn([installation]);
     await this.service.installations.requireAvailable(installation);
     return this.#updateCandidates(this.eligibleFor(installation), pausedBefore);
@@ -282,7 +302,11 @@ export class AddonUpdates {
    * right after, as one run with one total. An unavailable installation is
    * skipped, not failed: its addons wait until its folder is back.
    */
-  async updateAllInstallations(): Promise<OperationResult[]> {
+  updateAllInstallations(): Promise<OperationResult[]> {
+    return rememberSilentSources(() => this.#updateAllInstallations());
+  }
+
+  async #updateAllInstallations(): Promise<OperationResult[]> {
     // The run starts with its check, which can take minutes: a pause set during it counts.
     const pausedBefore = this.#pausedIn(this.service.installations.list());
     await this.checkAll({ autoUpdate: false, manual: true });

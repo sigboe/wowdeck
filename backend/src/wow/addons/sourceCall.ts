@@ -73,11 +73,13 @@ export async function traceSourceCall<T>(
     );
   try {
     const value = await traceRequests((attempt) => {
-      attempts++;
-      if (attempt.attempt === 1) requests++;
+      if (!attempt.notSent) {
+        attempts++;
+        if (attempt.attempt === 1) requests++;
+      }
       last = attempt.outcome;
       if (!attempt.willRetry && !isAnswer(attempt.outcome)) unanswered = attempt.outcome;
-      if (attempt.willRetry || attempt.attempt > 1) {
+      if (!attempt.notSent && (attempt.willRetry || attempt.attempt > 1)) {
         console.error(
           `[check] ${installationName}: ${source} request, attempt ${attempt.attempt} of ${attempt.of}, ` +
             `${secondsText(attempt.durationMs)}, ${outcomeText(attempt.outcome)}${attempt.willRetry ? ", retrying" : ""}`,

@@ -25,7 +25,7 @@
 import type { AddonSearchResult, AddonSearchResultFile, WowInstallation } from "../../models";
 import { AddonChannelType, WowClientType, type AddonProviderType } from "../../types";
 import type { NetworkClient } from "../../net/network";
-import { NetworkError } from "../../net/network";
+import { NetworkError, RequestTimeoutError } from "../../net/network";
 import { askGitHub, type GitHubRequest, type GitHubToken } from "../../net/github";
 import { AddonProvider, type DownloadAuth, type GetAllResult } from "../addon-provider";
 import { NoVersionError, ProviderError } from "../../errors";
@@ -484,7 +484,8 @@ export class GitHubProvider extends AddonProvider {
    * since this provider never uses it at all, that bug class doesn't
    * apply here regardless of which path reads it). A missing or
    * malformed release.json just means "fall back to the filename
-   * heuristic for this release" — not an error.
+   * heuristic for this release" — not an error. One that timed out is:
+   * the file names would be a guess, or an older release's asset (#543).
    */
   private async fetchReleaseJson(release: GhRelease): Promise<GhReleaseJson | undefined> {
     const asset = release.assets.find((a) => a.name === "release.json");
@@ -496,7 +497,10 @@ export class GitHubProvider extends AddonProvider {
       const text = await this.network.getText(asset.browser_download_url, this.userAgent ? { headers: this.named() } : undefined);
       const parsed = JSON.parse(text) as GhReleaseJson;
       return Array.isArray(parsed?.releases) ? parsed : undefined;
-    } catch {
+    } catch (err) {
+      if (err instanceof RequestTimeoutError) {
+        throw err;
+      }
       return undefined;
     }
   }
