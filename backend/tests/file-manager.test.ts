@@ -5,13 +5,13 @@ const USER_BUS = "unix:path=/run/user/1000/bus";
 const NESTED_BUS = "unix:path=/tmp/dbus-nested,guid=abc";
 
 /**
- * A fake desktop: processes with environs and comms, and buses that answer
+ * A fake desktop: processes with environs, comms and command lines, and buses that answer
  * by method name (a bus not listed fails, like an unreachable sandbox bus).
  * Records every bus call.
  */
 function fakeDesktop(
   buses: Record<string, Record<string, string | null>>,
-  processes: Record<string, { environ?: string[]; comm?: string }> = {},
+  processes: Record<string, { environ?: string[]; comm?: string; cmdline?: string[] }> = {},
 ): Desktop & { calls: Array<{ address: string; args: string[] }> } {
   const calls: Array<{ address: string; args: string[] }> = [];
   return {
@@ -29,6 +29,9 @@ function fakeDesktop(
         const p = processes[pid];
         if (file === "environ") {
           return p?.environ ? p.environ.join("\0") + "\0" : null;
+        }
+        if (file === "cmdline") {
+          return p?.cmdline ? p.cmdline.join("\0") + "\0" : null;
         }
         return file === "comm" && p?.comm ? `${p.comm}\n` : null;
       },
@@ -78,6 +81,25 @@ describe("runningFileManager", () => {
     );
     expect(await runningFileManager(d)).toEqual({ running: true, name: "Dolphin", steamAppId: null });
   });
+
+  // The kernel cuts comm to 15 characters, and nixpkgs runs a wrapped program as `.<name>-wrapped`.
+  const programs: Array<[what: string, process: { comm?: string; cmdline?: string[] }, name: string | null]> = [
+    ["SteamOS's Dolphin", { comm: "dolphin", cmdline: ["/usr/bin/dolphin", "--daemon"] }, "Dolphin"],
+    ["NixOS's Dolphin, started by its wrapper's name", { comm: ".dolphin-wrappe", cmdline: ["/run/current-system/sw/bin/dolphin", "/home/deck"] }, "Dolphin"],
+    ["NixOS's Dolphin, started by its own name", { comm: ".dolphin-wrappe", cmdline: ["/nix/store/abc-dolphin-26.08/bin/.dolphin-wrapped"] }, "Dolphin"],
+    ["a wrapped name that fits", { comm: ".nemo-wrapped", cmdline: ["nemo"] }, "Nemo"],
+    ["a name longer than 15 characters", { comm: "cosmic-files-ap", cmdline: ["/usr/bin/cosmic-files-applet"] }, "Cosmic-files-applet"],
+    ["a wrapped script: the interpreter comes first", { comm: ".my-file-manage", cmdline: ["/usr/bin/python3", "/opt/bin/.my-file-manager-wrapped"] }, "My-file-manager"],
+    ["a cut name whose command line can't be read", { comm: ".dolphin-wrappe" }, null],
+    ["a cut name the command line doesn't have", { comm: ".dolphin-wrappe", cmdline: ["something-else"] }, null],
+    ["a process that can't be read", {}, null],
+  ];
+  for (const [what, process, name] of programs) {
+    test(`the name of ${what}: ${name}`, async () => {
+      const d = fakeDesktop({ [USER_BUS]: { NameHasOwner: "b true", GetConnectionUnixProcessID: "u 4242" } }, { "4242": process });
+      expect(await runningFileManager(d)).toEqual({ running: true, name, steamAppId: null });
+    });
+  }
 
   test("running without a name when the owner's program can't be read", async () => {
     const d = fakeDesktop({ [USER_BUS]: { NameHasOwner: "b true", GetConnectionUnixProcessID: null } });

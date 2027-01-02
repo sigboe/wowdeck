@@ -36,6 +36,7 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 - Removing an addon in My Addons now moves the controller to the next addon.
 - In Previous versions, the controller now skips Clear when nothing is kept.
 - Update all now says so when your installation needs recovery first.
+- On NixOS, Folders now names your file manager correctly, such as Dolphin.
 
 ## [1.7.1] - 2026-12-31
 

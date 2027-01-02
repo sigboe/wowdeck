@@ -79,6 +79,29 @@ export async function sessionBuses({ proc, userBus }: Pick<Desktop, "proc" | "us
   return [...buses];
 }
 
+/** The longest name the kernel keeps in comm; a longer one is cut to this. */
+const COMM_MAX = 15;
+
+/**
+ * The program's name without nixpkgs' wrapper form (`.dolphin-wrapped`).
+ * comm names the program also when an interpreter runs it, but may be cut
+ * off. The command line then has the whole name: the program's own, or the
+ * wrapper's, which nixpkgs passes on as the first argument. Null when neither
+ * gives a whole name.
+ */
+async function programName(proc: ProcReader, pid: string): Promise<string | null> {
+  const unwrap = (name: string) => name.replace(/^\.(.+)-wrapped$/, "$1");
+  const comm = (await proc.read(pid, "comm"))?.trim();
+  if (!comm) {
+    return null;
+  }
+  if (comm.length < COMM_MAX || unwrap(comm) !== comm) {
+    return unwrap(comm);
+  }
+  const names = ((await proc.read(pid, "cmdline")) ?? "").split("\0").map((arg) => unwrap(arg.split("/").pop() ?? ""));
+  return names.find((name) => name.startsWith(comm) || `.${name}-wrapped`.startsWith(comm)) ?? null;
+}
+
 /**
  * The running file manager: the first session bus where one holds
  * FileManager1, with its program name and Steam app read from its process.
@@ -91,7 +114,7 @@ async function findFileManager(d: Desktop): Promise<(FileManagerState & { addres
     }
     const reply = await d.bus(address, ["call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID", "s", NAME]);
     const pid = reply?.trim().match(/^u (\d+)$/)?.[1];
-    const program = pid ? (await d.proc.read(pid, "comm"))?.trim() : null;
+    const program = pid ? await programName(d.proc, pid) : null;
     const appId = pid ? (await d.proc.read(pid, "environ"))?.split("\0").find((e) => e.startsWith("SteamAppId=")) : undefined;
     const steamAppId = Number(appId?.slice("SteamAppId=".length));
     return {
