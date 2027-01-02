@@ -1,3 +1,4 @@
+import { showModal } from "../../popupFocus";
 import { hideOnScreenKeyboard } from "../../steamDom/virtualKeyboard";
 import { RowChevron, RowGlyph } from "../RowGlyph";
 import { useEffect, useState } from "react";
@@ -11,7 +12,6 @@ import {
   ModalRoot,
   Navigation,
   TextField,
-  showModal,
 } from "@decky/ui";
 import { FaSave, FaSync, FaTrash } from "react-icons/fa";
 import type { CurseForgeAuthStatus } from "../../types";

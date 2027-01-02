@@ -51,33 +51,10 @@ export function WowGameSection({
       : undefined;
   }, [appId, attachLaunch, addons, hasBoxAbove]);
 
-  // Focus on the download's box when it goes falls to nothing, and Down
-  // then skips the addons box (DEVICE kaptan 2026-12-04): hand it to the
-  // addons box's first button, where the download's box was. Removing the
-  // focused element doesn't always fire focusout (FocusSlot.tsx), so focus
-  // counts as inside until it moves to an element outside.
-  const focusInBoxAbove = useRef(false);
-  useEffect(() => {
-    if (hasBoxAbove || !focusInBoxAbove.current) return;
-    focusInBoxAbove.current = false;
-    const doc = anchor.current?.ownerDocument;
-    const lost = !doc?.activeElement || doc.activeElement === doc.body;
-    if (lost) anchor.current?.querySelector<HTMLElement>(".wowdeck-page-box-button")?.focus();
-  }, [hasBoxAbove]);
-
   return (
     <div ref={anchor} className="wowdeck-game-section">
       <style>{STEAM_PAGE_BOX_CSS}</style>
-      <div
-        onFocus={() => (focusInBoxAbove.current = true)}
-        onBlur={(e) => {
-          // No instanceof: Steam's windows each have their own Node (G7).
-          const to = e.relatedTarget as Node | null;
-          if (to && !e.currentTarget.contains(to)) focusInBoxAbove.current = false;
-        }}
-      >
-        {children}
-      </div>
+      {children}
       {addons && <AddonBoxes appId={appId} />}
     </div>
   );
@@ -111,6 +88,7 @@ function AddonBoxes({ appId }: { appId: number }) {
   return (
     <>
       <SteamPageBox
+        className="wowdeck-addons-box"
         spinner={view.spinner}
         line1={<BoxLine parts={view.line1} />}
         line2={view.line2}

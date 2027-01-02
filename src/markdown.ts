@@ -3,7 +3,8 @@ import DOMPurify from "dompurify";
 
 /**
  * Renders Markdown to sanitized HTML. GitHub READMEs/release notes and
- * WowInterface descriptions arrive as real Markdown, and showing the
+ * WowInterface descriptions (their BBCode already taken out by the
+ * engine) arrive as real Markdown, and showing the
  * raw `#`/`[text](url)` syntax as plain text would be unreadable.
  *
  * `marked` parses Markdown into HTML; by itself it passes raw inline

@@ -9,8 +9,8 @@ import {
   Focusable,
   ModalRoot,
   TextField,
-  showModal,
 } from "@decky/ui";
+import { showModal } from "../popupFocus";
 import { TextRow } from "./TextRow";
 import { hideOnScreenKeyboard } from "../steamDom/virtualKeyboard";
 

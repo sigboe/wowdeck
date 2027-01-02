@@ -1,6 +1,6 @@
 import type { Addon, OperationResult, ReleaseChannel, SearchResult } from "./types";
 import type { rpcVia } from "./services/envelope";
-import { isUndoRollback, providerLabel } from "./addonRow";
+import { providerLabel } from "./addonRow";
 import { CHANNEL_LABEL } from "./releaseChannel";
 import { cleanupNote, followUpNote, RECOVERY_NOTE, updateAllToast } from "./text";
 
@@ -172,8 +172,8 @@ export function createAddonActions(deps: AddonActionDeps) {
 
     rollback: (addon: Addon) =>
       withBusy(addon.id, `Couldn't roll back ${addon.name}`, async () => {
-        // Before the API call: the addon still shows the kept version (S15).
-        const undoing = isUndoRollback(addon);
+        // Before the API call: afterwards the row is about the version just left (S15).
+        const undoing = addon.undoesRollback;
         const { addon: after, operation } = await rpc("addons.rollback", { addonId: addon.id });
         if (operation.status === "failed") {
           toastError(`Couldn't roll back ${addon.name}`, operation.error ?? "");

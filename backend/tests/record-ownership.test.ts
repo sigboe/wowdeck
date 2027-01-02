@@ -12,6 +12,8 @@ import type { ScanMatch } from "../src/wow/providers/addon-provider";
 import { AddonChannelType, WowClientType, type AddonProviderType } from "../src/wow/types";
 import { WARNING_FOLDERS_MISSING } from "../src/wow/addons/wire";
 import { needsUpdate } from "../src/wow/addons/addonStatus";
+import type { NetworkClient } from "../src/wow/net/network";
+import { CurseForgeProvider } from "../src/wow/providers/curseforge/CurseForgeProvider";
 import { WowUpHubProvider } from "../src/wow/providers/wowup-hub/WowUpHubProvider";
 import { loadCassette, ReplayNetwork, type Cassette } from "./providers/cassette";
 import { recordedCurseForge, recordedMatch, shippedFolder, shippedRelease } from "./helpers/recorded-curseforge";
@@ -342,6 +344,57 @@ describe("the releases on disk decide which records own a folder", () => {
   });
 });
 
+
+describe("a scan while CurseForge is still processing a release (#557)", () => {
+  const RETAIL = 517;
+  const CLASSIC = 67408;
+  /** A release of Kept and its folders' fingerprints; null while CurseForge is still processing it. */
+  const file = (id: number, typeId: number, fingerprints: Record<string, number> | null) => ({
+    id, modId: 5, displayName: String(id), downloadUrl: null, fileDate: `2026-06-${id - 40}T00:00:00Z`, releaseType: 1,
+    gameVersions: ["1"], sortableGameVersions: [{ gameVersionTypeId: typeId, name: "" }],
+    modules: fingerprints && Object.entries(fingerprints).map(([name, fingerprint]) => ({ name, foldername: name, fingerprint })),
+  });
+  const onDisk = (name: string, fingerprint: number) => folder(name, {
+    version: "3.0",
+    scanResults: { curseforge: { source: "curseforge", fileCount: 1, fingerprint: String(fingerprint), fingerprintNum: fingerprint, folderName: name } },
+  });
+  const scan = async (folders: AddonFolder[], records: AddonRecord[], short: object[], list: object[], partialMatches: object[] = []) => {
+    const net = {
+      getJson: async () => ({ data: list }),
+      postJson: async (url: string) =>
+        url.endsWith("/mods") ? { data: [{ id: 5, name: "Kept", authors: [], latestFiles: short }] }
+          : url.endsWith("/mods/files") ? { data: [] }
+            : { data: { isCacheBuilt: true, exactMatches: [], partialMatches } },
+    } as unknown as NetworkClient;
+    const provider = new CurseForgeProvider(net, () => "key");
+    const own = records.map((r) => ({ externalId: r.externalId!, installedExternalReleaseId: r.installedExternalReleaseId, folders: r.installedFolderList ?? [] }));
+    const matches = await provider.scan(installation as WowInstallation, folders, own);
+    return ownershipChanges({ installation, folders, records, matches, sources: [provider] });
+  };
+
+  test.each([
+    ["shares a folder with", 1],
+    ["shares nothing with", 3],
+  ])("a record of that release keeps it and its folders, when the release %s one for another game version", async (_name, kept) => {
+    const short = [file(53, RETAIL, null), file(52, CLASSIC, { Kept: kept, Kept_Options: 2 })];
+    const changes = await scan(
+      [onDisk("Kept", 1), onDisk("Kept_Options", 20)],
+      [record("r", "Curse", "5", ["Kept", "Kept_Options"], { installedExternalReleaseId: "53", installedVersion: "3.0" })],
+      short, [short[0]!], kept === 1 ? [{ id: 5, file: short[1] }] : [],
+    );
+    expect(changes).toMatchObject({ create: [], remove: [], dropPrevious: [] });
+    expect(changes.patches).toMatchObject([{ id: "r", patch: { installedFolderList: ["Kept", "Kept_Options"], installedVersion: "3.0" } }]);
+    expect(changes.patches[0]!.patch).not.toHaveProperty("installedExternalReleaseId");
+  });
+
+  test("a new record is offered the newest finished release, also when only the file list has it", async () => {
+    const kept = onDisk("Kept", 1);
+    kept.tocs[0]!.curseProjectId = "5";
+    const [processing, finished, old] = [file(53, RETAIL, null), file(52, RETAIL, { Kept: 2 }), file(51, RETAIL, { Kept: 1 })];
+    const changes = await scan([kept], [], [processing, old], [processing, finished, old]);
+    expect(changes.create).toMatchObject([{ installedFolderList: ["Kept"], installedExternalReleaseId: "51", externalLatestReleaseId: "52" }]);
+  });
+});
 
 describe("graded releases stay within the source the scan chose", () => {
   /** A folder with both kinds of fingerprint. */

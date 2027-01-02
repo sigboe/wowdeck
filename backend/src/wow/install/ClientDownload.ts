@@ -11,20 +11,21 @@
  *   starting    --accepted-->  preparing
  *   preparing   --progress-->  preparing | downloading | checking
  *   downloading --progress-->  preparing | downloading | checking
+ *   starting | preparing --unanswered--> checkingConnection
  *   preparing | downloading --paused{by}--> paused (pausedBy: by)
  *   paused (gameplay) --paused{player}--> paused (player)
- *   resuming    --paused{agent, error}--> paused (agent, error kept)
+ *   preparing … repairing, resuming --paused{agent, error}--> paused (agent, error kept)
  *   preparing … repairing, resuming, paused (gameplay) --paused{wow_folder, error}--> paused (wow_folder, error kept)
  *   paused (wow_folder) --paused{player | gameplay}--> paused (player | gameplay, error cleared)
  *   paused      --resumed--->  resuming (pausedBy cleared)
- *   preparing | downloading | resuming --lost--> resuming
- *   resuming    --progress-->  resuming (no sized download yet, or a small complete stage) | downloading | checking
+ *   preparing | checkingConnection | downloading | resuming --lost--> resuming
+ *   resuming    --progress-->  resuming (no sized download yet, or one not taken for the rest yet) | downloading | checking
  *   resuming    --paused{by}-> paused       (the Agent helper didn't start)
  *   checking    --checked--->  registering (playable) | repairing (not)
  *   repairing   --checked--->  registering (playable) | repairing (not)
  *   registering --registered-> finished
- *   starting … repairing, resuming --failed--> stopping
- *   preparing | downloading | paused | resuming --cancelled--> stopping (no error)
+ *   starting … repairing, resuming, checkingConnection --failed--> stopping
+ *   preparing | checkingConnection | downloading | paused | resuming --cancelled--> stopping (no error)
  *   stopping    --cleaned--->  handoff      (stopping with an error)
  *   stopping    --cleaned--->  cancelled    (stopping with no error)
  *
@@ -57,6 +58,8 @@
  * engine's is half done that a stop would leave unclear:
  * - preparing, downloading, resuming: the Agent downloads (or is being
  *   started again to); the cleanup stops it, then removes the files.
+ * - checkingConnection: the start failed already; the cleanup it would
+ *   come to runs at once, without waiting for the patch service.
  * - paused: the Agent is already stopped; the cleanup only removes them.
  * - starting: refused. The install call is in flight and the download's
  *   start returns once the Agent took it (or once a refusal is handed off), so
@@ -69,6 +72,17 @@
  * - registering: refused (#389): the client is playable; nothing may
  *   remove it.
  * - stopping: refused; it is already ending.
+ *
+ * A start that failed in a way the connection can cause (#577,
+ * `maybeConnection`): without a network the Agent answers the install form
+ * with status 500, or the install with state 1200 (kaptan, 2026-12-31), and
+ * with packets dropped it doesn't answer the helper within 21 s (kaptan,
+ * 2027-01-01). None of them says why. So "checkingConnection" asks
+ * Blizzard's patch service first, and the failure names the connection when
+ * that can't be reached (ClientDownloadRunner's #failStart). It is the one
+ * failure the player can cancel meanwhile. After an engine restart the check
+ * runs again. With Blizzard answering, an Agent lost after it took the
+ * install call is recovered as any other ("lost").
  *
  * Pause and resume, by the player (install.pause, install.resume).
  * DEVICE (spike #366, kaptan): no pause call of the Agent's was recorded:
@@ -95,9 +109,20 @@
  * helper didn't start waits paused for whoever resumed it. The engine
  * itself ("agent") pauses a recovery whose Agent helper couldn't start for
  * a reason of WoWDeck's side (`prefix_busy` after a reboot with Battle.net
- * open, `agent_dat_missing`): the state keeps that `error`, so a surface
+ * open, `agent_dat_missing`), and a download that can't go on with something
+ * on disk ("Kept", below): the state keeps that `error`, so a surface
  * can say why and offer Resume, and nothing but the player's resume (or a
  * cancel) ends it; gameplay reports never retry it.
+ *
+ * Kept (ClientDownloadRunner's #cantGoOn): an unexpected answer, or an Agent
+ * that kept being lost, never deletes what was downloaded. Without a
+ * connection the Agent takes a resume's `POST /update`, then answers state
+ * 1200, or never begins with packets dropped (kaptan, 2027-01-01, 4 of 4);
+ * neither says why, and the connection may be back by the time anyone asks.
+ * So a download with something on disk (`downloadedSome`) waits paused by
+ * the engine ("agent"), and its `error` names the connection when Blizzard
+ * can't be reached. Only one with nothing downloaded, and Blizzard
+ * answering, still ends in the handoff, which removes the client.
  *
  * Waiting for the WoW folder (#393, `pausedBy` "wow_folder"): the folder
  * is missing, usually an SD card that is out or not mounted yet after a
@@ -120,8 +145,8 @@
  * "resuming" and ClientDownloadRunner resumes it as install.resume does, with a
  * fresh helper and `POST /update`, never the install call again (the
  * Agent refused a second finalize after a kill: 405). The engine bounds
- * it (ClientDownloadRunner's RECOVERIES). Everything else the Agent answers still
- * hands off, and a paused, stopping or ended download is left alone. A
+ * it (ClientDownloadRunner's RECOVERIES). Everything else the Agent answers
+ * ends the download or keeps it paused ("Kept", below), and a paused, stopping or ended download is left alone. A
  * Steam restart or a suspend that the Agent survives needs nothing: the
  * next progress read answers (spike #366, kaptan: same Agent pid after
  * both). One the Agent doesn't survive shows up as a lost Agent.
@@ -165,7 +190,9 @@ import type {
   InstallDownloadPhase,
 } from "../../api/contracts";
 import { EngineError } from "../../bridge/jsonl";
+import { type Filesystem, isFilesystem } from "../cards/Filesystem";
 import { installableWowClient } from "../clients";
+import { type ClientFiles, isClientFiles } from "./ClientFiles";
 import { SHARED_ROOT_ENTRIES } from "./PartialClient";
 import { type AgentAnswer, isFolder, isRecord, isShortcutAppId, unexpected as unexpectedAnswer } from "./Shapes";
 
@@ -174,7 +201,16 @@ import { type AgentAnswer, isFolder, isRecord, isShortcutAppId, unexpected as un
  * InstallDownload without what the engine derives from it on publishing
  * (`running`, `actions`: publishedDownload).
  */
-export type DownloadState = Omit<InstallDownload, "running" | "actions">;
+export type DownloadState = Omit<InstallDownload, "running" | "actions"> & {
+  /** While resuming, the smaller rest the Agent's last answers sized (restRose): never published or saved. */
+  smallerRest?: SmallerRest;
+};
+
+/** A download stage's size, and the bytes it had when that size was first read. */
+interface SmallerRest {
+  total: number;
+  from: number;
+}
 
 /** One progress answer from the Agent, the fields WoWDeck uses. */
 export interface AgentProgress {
@@ -194,10 +230,12 @@ export interface AgentProgress {
 
 export type DownloadEvent =
   | { type: "accepted" }
+  /** The start failed with an unexpected answer of the Agent's: the engine asks whether Blizzard can be reached. */
+  | { type: "unanswered" }
   | { type: "progress"; progress: AgentProgress }
   /** The player or gameplay paused it: the Agent is being stopped (or, from paused, already is). */
   | { type: "paused"; by: "player" | "gameplay" }
-  /** A recovery couldn't start the Agent again for a reason of WoWDeck's side (`error`): it waits for the player's resume. */
+  /** A recovery couldn't start the Agent again for a reason of WoWDeck's side, or a download with something on disk can't go on (`error`): it waits for the player's resume. */
   | { type: "paused"; by: "agent"; error: EngineError }
   /** The Agent failed, or a resume found, with the WoW folder missing (`error`, wowFolderUnavailable): it waits for the folder. */
   | { type: "paused"; by: "wow_folder"; error: EngineError }
@@ -221,17 +259,17 @@ const DONE = 1004;
 /** The Agent's stage while it downloads the client's files. */
 const DOWNLOADING = 500;
 
-/** The Agent works on the download: a failure from these stops it. */
-const ACTIVE: readonly InstallDownloadPhase[] = ["starting", "preparing", "downloading", "resuming", "checking", "repairing"];
+/** The Agent works on the download, or its start's failure is being looked into: a failure from these stops it. */
+const ACTIVE: readonly InstallDownloadPhase[] = ["starting", "preparing", "checkingConnection", "downloading", "resuming", "checking", "repairing"];
 const RUNNING: readonly InstallDownloadPhase[] = [...ACTIVE, "paused", "registering", "stopping"];
 /** The Agent reports the download's progress. */
 const PROGRESSING: readonly InstallDownloadPhase[] = ["preparing", "downloading", "resuming"];
 
-/** The Agent works on the download: a failure with the WoW folder missing waits for the folder in these. */
+/** The Agent works on the download: a failure pauses it in these, for a missing WoW folder or with what was downloaded kept. */
 const AGENT_AT_WORK: readonly InstallDownloadPhase[] = ["preparing", "downloading", "resuming", "checking", "repairing"];
 
-/** The player may cancel: the Agent downloads, is stopped for a pause, or is started again. */
-const CANCELLABLE: readonly InstallDownloadPhase[] = ["preparing", "downloading", "paused", "resuming"];
+/** The player may cancel: the Agent downloads, is stopped for a pause, or is started again, or the start failed and the connection is checked. */
+const CANCELLABLE: readonly InstallDownloadPhase[] = ["preparing", "checkingConnection", "downloading", "paused", "resuming"];
 
 /**
  * How the Agent is lost under a download: the helper ended or stops
@@ -240,6 +278,18 @@ const CANCELLABLE: readonly InstallDownloadPhase[] = ["preparing", "downloading"
  * download's operation (operation_lost, readAgentProgress's 404).
  */
 const LOST: readonly string[] = ["helper_exited", "agent_no_answer", "agent_gone", "agent_unreachable", "operation_lost"];
+
+/**
+ * How the Agent fails a start when it can't reach Blizzard (#577): an
+ * answer that says nothing, or none at all. Not the rest: a helper that
+ * ended, a prefix without an Agent, and what WoWDeck itself refuses.
+ */
+const MAYBE_CONNECTION: readonly string[] = ["agent_unexpected", "agent_unreachable", "agent_no_answer", "agent_gone"];
+
+/** A start's failure that a lost connection can cause: Blizzard is asked before the player is told why. */
+export function maybeConnection(error: EngineError): boolean {
+  return MAYBE_CONNECTION.includes(error.code);
+}
 
 /** An event the phase doesn't take: a bug in the caller, never an Agent answer. */
 export class IllegalTransition extends Error {
@@ -276,6 +326,11 @@ export function gameplayHolds(report: GameplayReport): boolean {
 /** The engine recovers from this failure, rather than handing off: the Agent was lost while it downloads. */
 export function downloadRecoverable(download: DownloadState | null, error: EngineError): boolean {
   return downloadProgressing(download) && LOST.includes(error.code);
+}
+
+/** Something of the client was downloaded, so giving the download up would throw it away. */
+export function downloadedSome({ bytes, percent }: DownloadState): boolean {
+  return (bytes?.done ?? 0) > 0 || percent === 100;
 }
 
 /** A client download as it starts: the client, the WoW folder, the Battle.net's shortcut. */
@@ -342,7 +397,16 @@ export interface SavedDownload {
   pausedBy: DownloadPauser | null;
   /** The WoW folder went away while the Agent wrote, and the Agent hasn't carried on since (ClientDownloadRunner's DownloadTarget); a record saved before this field has none, read as false. */
   folderLost: boolean;
+  /** The filesystem the WoW folder was on at the start (ClientDownloadRunner's DownloadTarget); a record saved before this field has none. */
+  filesystem?: Filesystem;
+  /** The client was in the installation list before the download (ClientDownloadRunner's DownloadTarget). */
+  listed?: true;
+  /** The client's files as the pause left them (ClientDownloadRunner's DownloadTarget); only while it is paused. */
+  files?: ClientFiles;
 }
+
+/** What a saved download keeps of where it puts its client (ClientDownloadRunner's DownloadTarget), beside the download itself. */
+export type SavedTarget = Pick<SavedDownload, "existed" | "folderLost" | "filesystem" | "listed" | "files"> & { sharedExisted: readonly string[] };
 
 const PAUSERS: readonly DownloadPauser[] = ["player", "gameplay", "agent", "wow_folder"];
 
@@ -394,6 +458,7 @@ function folderMissing(download: DownloadState, card: string | null): EngineErro
 const DOING: Partial<Record<InstallDownloadPhase, string>> = {
   starting: "It's starting",
   preparing: "It isn't paused",
+  checkingConnection: "It's checking the connection",
   downloading: "It isn't paused",
   paused: "It's paused already",
   resuming: "It's resuming",
@@ -439,20 +504,17 @@ export function downloadActions(download: DownloadState, wowFolder: WowFolderNow
 
 /** The download as every view reads it: its state, whether it still runs, and the actions the engine takes now. */
 export function publishedDownload(download: DownloadState, wowFolder: WowFolderNow = { there: true }): InstallDownload {
-  return { ...download, running: downloadRunning(download), actions: downloadActions(download, wowFolder) };
+  const { smallerRest: _, ...shown } = download;
+  return { ...shown, running: downloadRunning(download), actions: downloadActions(download, wowFolder) };
 }
 
 const PHASES: readonly InstallDownloadPhase[] = [...RUNNING, "finished", "handoff", "cancelled"];
 
 /** The record to save for `download`; null once it ended, since nothing is left to carry on. */
-export function savedDownload(
-  download: DownloadState,
-  existed: boolean,
-  sharedExisted: readonly string[],
-  folderLost = false,
-): SavedDownload | null {
+export function savedDownload(download: DownloadState, target: SavedTarget): SavedDownload | null {
   if (!RUNNING.includes(download.phase)) return null;
   const { appId, versionUid, folder, phase, percent, bytes, playable, error, pausedBy } = download;
+  const { existed, sharedExisted, folderLost, filesystem, listed, files } = target;
   return {
     appId,
     versionUid,
@@ -466,6 +528,9 @@ export function savedDownload(
     error: error && { ...error },
     pausedBy,
     folderLost,
+    ...(filesystem === undefined ? {} : { filesystem }),
+    ...(listed ? { listed } : {}),
+    ...(files ? { files: { ...files } } : {}),
   };
 }
 
@@ -475,7 +540,8 @@ export function savedDownload(
  * that error, so it ends in the handoff. A WoW folder that is missing
  * (`wowFolderMissing`: an SD card out, or not mounted yet) turns one the
  * Agent worked on to "paused" for the folder, so no Agent starts until it
- * is back. A pause stays whoever's it was. A cancel that was stopping
+ * is back. A pause stays whoever's it was, and a check of the connection
+ * is made again. A cancel that was stopping
  * stays a cancel, and a registration stays one: its client is downloaded
  * and playable, so nothing may remove it.
  */
@@ -497,7 +563,8 @@ export function restoreDownload(saved: SavedDownload, gone: EngineError | null, 
   };
   if (saved.phase === "registering" || saved.phase === "stopping") return download;
   if (gone) return { ...download, phase: "stopping", pausedBy: null, error: { code: gone.code, message: gone.message } };
-  if (saved.phase === "paused") return download;
+  // A check of the connection runs again: the install never began, so there is nothing for an Agent to carry on.
+  if (saved.phase === "paused" || saved.phase === "checkingConnection") return download;
   if (wowFolderMissing) {
     const { code, message } = wowFolderUnavailable();
     return { ...download, phase: "paused", pausedBy: "wow_folder", error: { code, message } };
@@ -509,7 +576,7 @@ export function restoreDownload(saved: SavedDownload, gone: EngineError | null, 
 /** A stored record as saved, or null when anything in it is off: it names no installable client, or isn't one. */
 export function readSavedDownload(stored: unknown): SavedDownload | null {
   if (!isRecord(stored)) return null;
-  const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy, folderLost } = stored;
+  const { appId, versionUid, folder, existed, sharedExisted, phase, percent, bytes, playable, error, pausedBy, folderLost, filesystem, listed, files } = stored;
   if (!isShortcutAppId(appId)) return null;
   if (!installableWowClient(versionUid)) return null;
   if (!isFolder(folder)) return null;
@@ -523,6 +590,9 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
   }
   if (pausedBy !== undefined && pausedBy !== null && !PAUSERS.includes(pausedBy as DownloadPauser)) return null;
   if (folderLost !== undefined && typeof folderLost !== "boolean") return null;
+  if (filesystem !== undefined && !isFilesystem(filesystem)) return null;
+  if (listed !== undefined && listed !== true) return null;
+  if (files !== undefined && !isClientFiles(files)) return null;
   return {
     appId: appId as number,
     versionUid: versionUid as string,
@@ -536,6 +606,9 @@ export function readSavedDownload(stored: unknown): SavedDownload | null {
     error: error === null ? null : { code: error.code as string, message: error.message as string },
     pausedBy: phase !== "paused" ? null : ((pausedBy as DownloadPauser | null | undefined) ?? "player"),
     folderLost: folderLost ?? false,
+    ...(filesystem === undefined ? {} : { filesystem }),
+    ...(listed ? { listed } : {}),
+    ...(files ? { files: { digest: files.digest, newest: files.newest } } : {}),
   };
 }
 
@@ -544,7 +617,9 @@ function percentOf(fraction: number): number {
   return Math.round(Math.min(Math.max(fraction, 0), 1) * 10_000) / 100;
 }
 
-export function nextDownload(download: DownloadState, event: DownloadEvent): DownloadState {
+export function nextDownload(current: DownloadState, event: DownloadEvent): DownloadState {
+  // Only an answer that sizes a smaller rest keeps it: everything else starts that count over.
+  const { smallerRest, ...download } = current;
   const phase = download.phase;
   if (event.type === "failed" && ACTIVE.includes(phase)) {
     return { ...download, phase: "stopping", bytesPerSecond: 0, secondsLeft: null, error: { code: event.error.code, message: event.error.message } };
@@ -554,15 +629,23 @@ export function nextDownload(download: DownloadState, event: DownloadEvent): Dow
   }
   if (event.type === "cleaned" && phase === "stopping") return { ...download, phase: download.error ? "handoff" : "cancelled" };
   if (event.type === "accepted" && phase === "starting") return { ...download, phase: "preparing" };
+  if (event.type === "unanswered" && (phase === "starting" || phase === "preparing")) {
+    return { ...download, phase: "checkingConnection", bytesPerSecond: 0, secondsLeft: null };
+  }
   if (event.type === "progress" && phase === "resuming" && !resumedDownloading(event.progress)) {
     return { ...download, bytesPerSecond: 0, secondsLeft: null, playable: event.progress.playable };
   }
   if (event.type === "progress" && (phase === "resuming" || phase === "downloading") && notTheRest(download, event.progress)) {
-    return { ...download, bytesPerSecond: phase === "downloading" ? event.progress.downloadRate : 0, secondsLeft: null, playable: event.progress.playable };
+    const kept = { ...download, bytesPerSecond: phase === "downloading" ? event.progress.downloadRate : 0, secondsLeft: null, playable: event.progress.playable };
+    if (phase === "downloading") return kept;
+    const { total, current: done } = event.progress.stage;
+    const same = smallerRest?.total === total && done >= smallerRest.from;
+    const rest = same ? smallerRest : { total, from: done };
+    if (!restRose(download, rest, done)) return { ...kept, smallerRest: rest };
   }
   if (event.type === "progress" && PROGRESSING.includes(phase)) return progressed(download, event.progress);
-  // From resuming: the Agent helper didn't start, so nothing downloads; the download waits paused again.
-  if (event.type === "paused" && event.by === "agent" && phase === "resuming") {
+  // Nothing downloads: the Agent helper didn't start, or what the Agent answered stopped it.
+  if (event.type === "paused" && event.by === "agent" && AGENT_AT_WORK.includes(phase)) {
     const error = { code: event.error.code, message: event.error.message };
     return { ...download, phase: "paused", bytesPerSecond: 0, secondsLeft: null, pausedBy: "agent", error };
   }
@@ -582,7 +665,7 @@ export function nextDownload(download: DownloadState, event: DownloadEvent): Dow
     return { ...download, pausedBy: "player" };
   }
   if (event.type === "resumed" && phase === "paused") return { ...download, phase: "resuming", pausedBy: null, error: null };
-  if (event.type === "lost" && PROGRESSING.includes(phase)) {
+  if (event.type === "lost" && (PROGRESSING.includes(phase) || phase === "checkingConnection")) {
     return { ...download, phase: "resuming", bytesPerSecond: 0, secondsLeft: null };
   }
   if (event.type === "checked" && (phase === "checking" || phase === "repairing")) {
@@ -638,6 +721,9 @@ const placeLag = (total: number) => (total * (SAVE_EVERY_PERCENT + 1)) / 100;
  *   Agent's own operation's, which after a resume counts from where it
  *   took up again (E-30 read 0.0023 at 10.8 %). Near the end, a stage
  *   after the download is the client's last seconds (E-28).
+ *
+ * While resuming, a smaller stage that turns out to be the rest is taken
+ * once its bytes rose far enough (restRose, #545).
  */
 function notTheRest(download: DownloadState, progress: AgentProgress): boolean {
   const { stage } = progress;
@@ -648,6 +734,23 @@ function notTheRest(download: DownloadState, progress: AgentProgress): boolean {
   if (stage.total === 0) return true;
   if (stage.current >= stage.total && stage.total * 2 < left) return true;
   return stage.total < left - lag;
+}
+
+/**
+ * While resuming, a smaller stage is what is left after all once it kept
+ * its size while its bytes rose by this share of the whole download (#545).
+ * kaptan, 2026-12-31: after a reload in the first percents the old Agent
+ * downloaded on for about 15 s, so the new one sized 4021 MB where 4330 MB
+ * were expected, and every later answer was dropped.
+ *
+ * The stages of #432 and #449 never rise that far: one is complete, the
+ * other has a few MB in all, at 5 KB/s. 1 % of Classic Era is 44 MB: two or
+ * three reads on the fast connection this takes.
+ */
+const REST_ROSE_PERCENT = 1;
+
+function restRose(download: DownloadState, rest: SmallerRest, done: number): boolean {
+  return done - rest.from >= ((download.bytes?.total ?? 0) * REST_ROSE_PERCENT) / 100;
 }
 
 function progressed(download: DownloadState, progress: AgentProgress): DownloadState {

@@ -1,6 +1,7 @@
 import { useEffect, type CSSProperties, type ReactNode, type RefObject } from "react";
 import type { FooterLegendProps } from "@decky/ui";
 import { Focusable, PanelSectionRow } from "@decky/ui";
+import { useFirstFocus } from "../firstFocus";
 import { registerFocusElement, rememberFocus, rememberedFocus, restoreFocus } from "../focusMemory";
 
 /**
@@ -57,14 +58,16 @@ export function FocusSlot({
 /**
  * On mount, focus the view's remembered row again (or as soon as it loads).
  * `enabled` false leaves focus where Steam put it (e.g. on the tab bar).
+ * With no remembered row it starts on `first` (useFirstFocus).
  */
-export function useRestoreFocus(view: string, enabled = true): void {
+export function useRestoreFocus(view: string, enabled = true, first: string | null = null): void {
   useEffect(() => {
     if (enabled) {
       restoreFocus(view);
     }
     // Once per mount: later changes of `enabled` must not pull focus.
   }, [view]);
+  useFirstFocus(view, enabled, first);
 }
 
 /**

@@ -8,8 +8,8 @@ import {
   DialogHeader,
   ModalRoot,
   Spinner,
-  showModal,
 } from "@decky/ui";
+import { showModal } from "../popupFocus";
 import type { Addon, SearchResult } from "../types";
 import { engine } from "../engineLink";
 import { holdBrowseSessionForModal } from "../browseSessionState";

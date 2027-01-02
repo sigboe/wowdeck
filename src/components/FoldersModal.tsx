@@ -1,3 +1,4 @@
+import { showModal } from "../popupFocus";
 import { RowGlyph } from "./RowGlyph";
 import { useEffect, useState } from "react";
 import {
@@ -9,7 +10,6 @@ import {
   Field,
   ModalRoot,
   Navigation,
-  showModal,
 } from "@decky/ui";
 import { FaCopy, FaFolderOpen } from "react-icons/fa";
 import { engine } from "../engineLink";

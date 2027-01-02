@@ -33,8 +33,8 @@ _Avoid_: section, page
 **Nav bar**:
 The plugin tab bar rendered by Decky at the top of the QAM section: Set up
 and Options while WoWDeck lists no installation, My Addons, Get Addons and
-Options once it lists one. Navigation is clamped: L1/R1 never wrap past the
-first or last plugin tab shown.
+Options once it lists one, and until the engine has said. Navigation is
+clamped: L1/R1 never wrap past the first or last plugin tab shown.
 _Avoid_: tab row, pill row, browse nav bar
 
 **Pill bar**:
@@ -556,8 +556,9 @@ Agent helper, reads the install form, picks the client's language and
 starts the client download. It keeps the run's state: the step it is on,
 and how it ended. The run ends when the download starts, when another
 download already runs, when Battle.net is still removing an earlier
-download after two Agent starts, when a new Battle.net's setup fails, or in
-the handoff. A run that ended because Battle.net was still removing a
+download after two Agent starts, when a new Battle.net's setup fails, when
+the player cancels while WoWDeck checks the connection of a failed start, or in
+the handoff. After such a cancel the wizard shows its start page again. A run that ended because Battle.net was still removing a
 download starts again when the player presses Start. Onto a card, the
 engine picks the Battle.net: the card's own, or a
 new one on the card. When this machine has no shortcut for the card's own,
@@ -606,6 +607,9 @@ of its own or its own rules.
 The download also survives an engine restart or a reboot: the engine saves it
 in the plugin's data at every step and picks it up at its next start. A
 running download gets an Agent recovery, and a paused one stays paused.
+The client joins the installation list only at the registration. Until then
+every scan leaves it out, and WoWDeck refuses to add its folder by hand. An
+installation that was in the list before the download stays there.
 _Avoid_: install job, download task
 
 **Playable check**:
@@ -636,6 +640,9 @@ registration or a handoff. A paused download still holds its place, so no
 other starts. A player's pause never resumes by itself. While the WoW folder
 is missing, WoWDeck refuses Resume and names the card to insert. It looks at
 the folder at each gameplay report and at each Resume.
+WoWDeck also pauses a client download itself when it can't go on but has
+something on disk, for example after a Resume without a connection. It says why,
+keeps the files, and waits for Resume or Cancel.
 _Avoid_: suspend, hold
 
 **Gameplay pause**:
@@ -668,13 +675,35 @@ The player giving up a client download. WoWDeck stops Blizzard's Agent, then
 removes the partial client from the WoW folder, as the handoff does, and keeps
 Battle.net and its shortcut, so a new download can start right away. A
 client download can be cancelled while the Agent downloads, while it is
-paused and while it resumes. During a resume, WoWDeck stops the Agent's start
+paused, while it resumes and while WoWDeck checks the connection of a failed
+start. During a resume, WoWDeck stops the Agent's start
 at once instead of waiting for it. It removes the partial client only once
 nothing runs in the Battle.net's prefix, and keeps the files otherwise. With
 the WoW folder's SD card out, WoWDeck removes the partial client once the card
 is back: when it is mounted, when the engine starts, or before the next Agent
-start in that Battle.net. When something runs in the Battle.net's prefix at
-that moment, the files stay for good. The Agent still knows the client after that, so the next time WoWDeck starts the
+start in that Battle.net. The player may have finished the client on another
+machine meanwhile, so WoWDeck removes only files it knows to be its own
+unfinished download. That Battle.net must still list the client as not
+installed, which ends at 1 to 2 % of a download. The client must hold no
+settings or addons. The files must also be as Blizzard's Agent left them.
+WoWDeck reads their paths, sizes and newest time when a pause stops the Agent,
+and compares them before it deletes. A card's own Battle.net goes everywhere
+the card does, so there its list is enough when WoWDeck has no such reading.
+The files stay for good when one of these fails or when WoWDeck can't tell, and
+also when something runs in the Battle.net's prefix at that moment. The same
+comparison comes before a cancel of a paused download and before a resume.
+Files that changed during the pause then stay, whatever becomes of the
+download.
+On a drive without WoWDeck's marker, a cancel deletes only on the filesystem the
+download went to, which WoWDeck knows by its UUID. Another drive at the same
+path counts as the right one being out. When WoWDeck can't read the UUID, it
+deletes nothing. Blizzard's Agent would carry the cancelled download on over
+that other drive, so WoWDeck doesn't start the Agent of that Battle.net until
+the player puts the first drive back or takes the other one out.
+A cancelled client whose files still wait for that removal stays out of the
+installation list. If WoWDeck added it to the list during the download, as 1.7.1 and older
+did, the cancel takes it off.
+The Agent still knows the client after that, so the next time WoWDeck starts the
 Agent in that Battle.net, it has the Agent forget the client before the
 install form. When the Agent holds on to the client, it blocks every new
 download in that Battle.net, so WoWDeck starts the Agent once more and asks
@@ -691,25 +720,31 @@ stop it. WoWDeck starts the Agent again and asks Blizzard's update to carry
 the client on from the files on disk, as a resume after a pause does. It
 never sends the install call a second time, because the Agent refuses it. If
 the Agent stops again three times in a row before it reports any progress,
-the download ends in the handoff. When the Agent survives a Steam restart or
+WoWDeck pauses the download with its files, or hands it off when nothing was
+downloaded. When the Agent survives a Steam restart or
 a suspend, WoWDeck has nothing to recover and the download goes on.
 _Avoid_: retry, restart, recovery (that word names the plugin's own repair)
 
 **Handoff**:
 How a client download ends when Blizzard's Agent answers something WoWDeck
-doesn't expect. An install run whose earlier step fails, such as the Agent
+doesn't expect and nothing was downloaded yet. With something downloaded, WoWDeck
+pauses it instead (see Pause). An install run whose earlier step fails, such as the Agent
 helper's start or the install form, ends in the same handoff, with nothing
 to remove. WoWDeck stops the Agent, removes the partial client from the
 WoW folder and keeps Battle.net and its shortcut. It then tells the player to
 open Battle.net and install World of Warcraft there, with a button that
-starts the shortcut. A client that is fully downloaded but stays unplayable
+starts the shortcut. When a start fails because the Agent gave no answer or an
+unexpected one, WoWDeck first asks Blizzard's patch service once. It also asks
+when the Agent keeps holding a client from an earlier download. If Blizzard
+can't be reached either, WoWDeck tells the player to check the connection
+instead, and Try again starts the same install run through the same Battle.net. A client that is fully downloaded but stays unplayable
 keeps its files, and the player repairs it in Battle.net with Scan and Repair. So
 does a download whose SD card was pulled while the Agent wrote, when the Agent
 won't carry it on after the card is back, so Battle.net can reuse what was
 downloaded. WoWDeck never retries the download, and it doesn't drive
 Battle.net's window instead. An Agent that stops while it downloads gets an
-Agent recovery first, and only a recovery that keeps failing ends in the
-handoff. A saved download whose Battle.net is gone when the engine starts
+Agent recovery first, and only a recovery that keeps failing with nothing
+downloaded ends in the handoff. A saved download whose Battle.net is gone when the engine starts
 also ends in the handoff. A missing WoW folder never does (see Folder wait).
 When the handoff removed the partial client, the Agent forgets the client
 at its next start, as after a cancel, so a later download of it starts. When
@@ -760,7 +795,8 @@ WoWDeck knows a card by its card id, not by its label or mount path: another
 card at the same path isn't that card, and counts as out. Two such cards with
 the same client are two installations with the same path. A card with no marker
 has no id: WoWDeck tells it from every card with one, but not from another card
-with none.
+with none. Only the cleanup after a cancel or a handoff does, before it deletes
+anything.
 While the card is out, the shortcut stays in the library and WoWDeck's Play on
 its page reads "Insert card" with the card's name; pressing it starts nothing.
 _Avoid_: removable drive, external drive, SD (in UI text)
@@ -828,7 +864,8 @@ The Bun backend process started by `main.py`. It owns addon work, settings,
 update checks and normal update staging. The frontend calls its typed RPC.
 
 **Recovery screen**:
-The plugin screen shown when the engine cannot start. It has Retry, and below
+The plugin screen shown when the engine cannot start, or cannot say which
+installations there are. It has Retry, and below
 it the newest Stable and Beta builds. Either build installs over the broken
 one through Decky's prompt. The screen never calls the engine. `main.py`
 reads the releases and the recovery updater stages the chosen build. The

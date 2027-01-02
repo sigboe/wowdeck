@@ -1,7 +1,8 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { FaCheck, FaTimes } from "react-icons/fa";
+import { showModal } from "../popupFocus";
 import { useNow } from "../useNow";
-import { ButtonItem, ConfirmModal, Field, PanelSectionRow, showModal } from "@decky/ui";
+import { ButtonItem, ConfirmModal, Field, PanelSectionRow } from "@decky/ui";
 import type { Addon } from "../types";
 import { engine } from "../engineLink";
 import { addonSession } from "../session";
@@ -112,6 +113,7 @@ function confirmReplace(installationId: string): void {
 const FAILURE_TEXT: Record<string, string> = {
   digest_mismatch:
     "The download didn't match the file ForeverWowCraft published, so nothing changed. Try again later.",
+  source_timeout: "ForeverWowCraft didn't answer. Check your connection, or try again later.",
 };
 
 /** The scanner row's description: its version, and a waiting update. */

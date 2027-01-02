@@ -1,5 +1,6 @@
-import { ConfirmModal, showModal } from "@decky/ui";
+import { ConfirmModal } from "@decky/ui";
 import { useEffect, type ComponentProps } from "react";
+import { showModal } from "../popupFocus";
 import { holdBrowseSessionForModal } from "../browseSessionState";
 import { removeConfirmation, removeInstallationConfirmation } from "../removeConfirm";
 import type { Addon } from "../types";

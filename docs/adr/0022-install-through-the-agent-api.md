@@ -25,7 +25,7 @@ DroidDeck's code, and the README credits DroidDeck for working out the
 protocol.
 
 The API is undocumented. It has been stable for years, but Blizzard can
-change it. When a call fails, Install WoW stops cleanly: it keeps
+change it. When a call fails before anything is downloaded, Install WoW stops cleanly: it keeps
 Battle.net, removes the partial download, and tells the player to open
 Battle.net and install World of Warcraft there, with a button that starts
 it. We don't fall back to driving Battle.net's window.
@@ -63,7 +63,7 @@ clean unmount or a pause doesn't cause it. Install WoW then hands off with
 `wow_folder_lost` and leaves the partial client in the WoW folder, so
 Battle.net can reuse what was downloaded instead of starting over. This
 applies only until the Agent reports progress again after the folder comes
-back; a later failure removes the files as before.
+back.
 
 The Agent forgets a removed client (#436, 2026-12-08). After a cancel or a
 handoff that removed the partial client, Blizzard's Agent still knew the
@@ -94,6 +94,42 @@ folder. `Data` stays. A download reading 1202 before its first progress now
 waits, as it does for 1008. A handoff that kept the files sends nothing,
 so Battle.net can still repair or reuse the client.
 
+No Agent starts while another drive is in the place of the one a given-up
+download went to (#532, 2027-01-01). The Agent resumes an interrupted download
+as it starts, before it answers its first call. On kaptan, a download was
+cancelled with another drive mounted at its path. The next download through
+that Battle.net went to internal storage, and the Agent also wrote the cancelled
+client to that other drive, three times out of three. We looked for a call that
+drops the operation and leaves the files alone. None is recorded. `/uninstall`
+removes the client folder, the Agent refuses it while it has a job, and every
+answer to `/update` had `paused` set to false. A call would also come too late,
+because the Agent has to run to take it. So WoWDeck remembers the folder and the filesystem
+of every download that ended in a cancel or a handoff until the Agent has
+forgotten the client or taken a new download of it. Before each Agent start, for
+an install run, a resume or a recovery, it compares them with what is mounted.
+If surely another drive is there, it doesn't start the Agent and tells the
+player to put the first drive back or take the other one out. Reading a client's
+size needs no Agent, and the form is read from the Agent that the install run
+started.
+
+With no drive at the path, the Agent starts as before. The player's user can't
+create folders in the removable media folder, so the Agent has nowhere to
+write. WoWDeck also starts it when it can't tell the drives apart, because a
+drive has no readable UUID, doesn't answer, or 1.7.1 or older saved the
+download. Refusing then would also refuse with the right drive in, and nothing
+the player does would end it. A drive swapped while the Agent runs isn't
+noticed. Battle.net that the player opens starts the same Agent, and WoWDeck has
+no say in that, so Battle.net can still carry the download on over the other
+drive. A player whose first drive is gone for good takes the other one out to
+use that Battle.net, or sets up a new one in Install WoW.
+
+An Agent that starts with no drive at the path drops the client from its
+`product.db` (kaptan, 2027-01-01, 4 of 4) and doesn't go on with the download once
+a drive is back (3 of 3). So before WoWDeck refuses a start, it reads that file. If
+the file neither lists the client nor stores an operation of it, WoWDeck forgets
+the download and starts the Agent. The partial client on the first drive then stays
+for good, because nothing in that Battle.net says any more that it is unfinished.
+
 One handoff for the install run (#440, 2026-12-08). The wizard used to run
 the Agent conversation one engine call at a time, and kept a handoff of its
 own when the helper's start or the install form failed. That handoff lived
@@ -107,3 +143,45 @@ A new Battle.net's setup joined the install run (#441, 2026-12-08). A
 setup that fails isn't a handoff, because no Battle.net exists to hand
 off to. The run ends with the setup's error, the engine removes the
 half-made prefix, and the wizard offers Try again.
+
+A start without a connection names the connection (#577, 2027-01-01). On
+kaptan, with the network cut after the client was picked, the Agent answered
+the install form with status 500, and on 1.7.0 the install with state 1200.
+Neither says why, and the handoff sent the player to Battle.net, which needs
+the same connection. With packets dropped instead of refused, the call to the
+Agent fails after about 21 s with no answer at all. Now a start that fails
+either way makes the engine ask
+Blizzard's patch service for the client once. While it waits,
+the download reads "Checking the connection" and the player can cancel it. If
+the service can't be reached, the cleanup runs as before, but the page says
+that Blizzard's servers didn't answer and offers Try again, which starts a new
+install run with the same client, folder and Battle.net. If the service
+answers, the handoff is unchanged, and an Agent lost after it took the install
+call is started again as before. The check makes three tries of 6 s, so it adds
+about 20 s at most to a start that failed already.
+
+A download keeps what it downloaded (#577, 2027-01-01). The handoff used to
+remove the partial client whatever the Agent had answered. On kaptan, Resume
+without a connection deleted about 700 MB four times out of four. The Agent took
+`POST /update`, then answered state 1200, or never began when packets were
+dropped. An engine restart with the network cut ended the same way. Now a
+download with something on disk that can't go on is paused, and its files stay.
+WoWDeck asks the patch service the same question, so the page can name the
+connection. The download never resumes by itself, and the player presses Resume
+or Cancel.
+
+This also holds when the service answers and the Agent's answer was merely
+unexpected. The connection can come back before WoWDeck asks, so an answer
+doesn't prove that the connection wasn't the cause. An Agent that refuses for good
+costs the player a Resume that fails again, and Cancel is beside it. The handoff
+still ends a download that has nothing on disk while the service answers, one whose
+Battle.net is gone, and the two that keep their files, `not_playable` and
+`wow_folder_lost`.
+
+An Agent without a connection also keeps holding a client from an earlier
+download. On kaptan with packets dropped, WoWDeck waited for it in two Agent
+starts and blamed the earlier download after 129 s. Now, once the Agent has held
+a client for 20 s, WoWDeck asks the patch service the same question. Without an
+answer it stops the Agent and names the connection. With one, it goes on waiting.
+With a connection the Agent lets go within about ten seconds, so most starts
+never ask.

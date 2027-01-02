@@ -2,7 +2,7 @@
 
 Part of the [UI guide](README.md). README.md explains the rule markers (MUST, SHOULD, [GENERAL], [PROJECT]) and the evidence tags (OFFICIAL, LIVE, DEVICE, …).
 
-Rules F1–F10 and the project's focus rules, the details-modal workaround, pagination, the navigation contract and forms.
+Rules F1–F11 and the project's focus rules, the details-modal workaround, pagination, the navigation contract and forms.
 
 ## Contents
 
@@ -98,6 +98,10 @@ something else, such as going back a page in Install WoW, put
 the page. Steam's nav tree runs that handler first. Steam ignores
 `preferredFocus` on a page that comes back while the modal stays open, so
 focus the row with `requestFocus`. (DEVICE, kaptan, 2026-12-03, `InstallWowModal.tsx`.)
+The same goes for a page whose content changes while the modal is open, such
+as a read that fails: a focus stop that shows up later gets no focus by itself
+(DEVICE, kaptan, 2026-12-31, #578). `usePageFocus` (`src/pageFocus.ts`) moves
+it there, and leaves a player who moved to another button where they are.
 
 **F3 SHOULD** keep modal focus management to `ModalRoot`'s own behavior.
 Commit 7370532 records (LIVE) that focus returns to the opener on close; no
@@ -158,6 +162,20 @@ when moving focus programmatically: SteamUI's nav tree picks up a real
 `.focus()` (LIVE). Always wait one `setTimeout` tick before correcting scroll
 afterward (60 ms in `resetListFocusAndScroll`), because Decky's native
 scroll-into-view runs after focus and will overwrite an earlier correction.
+
+**F11 [PROJECT] MUST** open every dialog and menu with `showModal` and
+`showContextMenu` from `src/popupFocus.ts`, never with Steam's own from
+`@decky/ui` (the linter checks this). Over a dialog, call `focusNextPopup()`
+from the same file right before `openFilePicker`, and pass it to a
+`DropdownItem` as `onMenuWillOpen`. Steam often shows no focus in what opens
+over a dialog that came from the panel (#568, [§8.4j](device-notes.md#84j-a-popup-over-a-dialog-from-the-panel-2027-01-02)).
+For two seconds after an opening, a popup without focus gets it on the entry
+Steam picked, else on its chosen entry, else on its first. What has focus
+keeps it. Read whether anything has focus with `steamFront()`
+(`src/playersFocus.ts`), not with `activeElement`, and use `giveFocus()` there
+when Steam's window may be inactive. On kaptan the menu, the dropdown and the
+name dialog of test O-6a had focus in 10 of 10 openings each (DEVICE,
+2027-01-02).
 
 ## 6.4 Details modal: carousel and scrolling (workaround, not a pattern)
 
@@ -359,8 +377,9 @@ needs a human on a controller to confirm.
 | WoWDeck update, Options (#20; DEVICE-verified 2026-10-28, PU-25 to PU-27) | The floating panel's **Update** button: A = Update, X = Check again, Y = Release notes when the offer has notes. While a check runs, the button reads "Checking…" and is disabled. The WoWDeck row's **⋯** under Options › Updates: A = the update channel modal, X = Check again at any time, Y = Release notes while the panel offers an update with notes. That modal offers Update, as it does from the panel. While a check runs, the row's description reads "Checking…". Check again ends in one toast: "WoWDeck is up to date", "WoWDeck <version> is available" or "Couldn't check for updates". |
 | Manage backups (Settings backup; device verification pending) | Up/Down over the action rows (Back up now or Cancel, Import from file…, Copy settings from another version…) and then one focus stop per backup, newest first. A row that can't act is unfocusable; **Copy settings from another version…** is hidden, never disabled, when no other version has anything to copy (#12). With no backups listed, focus starts on the first action that can run (#12). Backup row: A = Restore (Details when it can't run), X = Delete; B closes. |
 | Copy settings modal (Settings copy; device verification pending) | Focus starts on **Copy from**; A opens its dropdown (B closes the dropdown only). Under it, the section header reads "Copying from <version>" in Steam blue. Down reaches **<version> · Current settings** (installed versions only), then every backup of that version, newest first, labelled **<version> · <when> · <size>**; switching **Copy from** renames the header and every row. A on a row opens the Restore dialog worded for a copy; its A label reads Details while the copy can't run (WoW running, another job, damaged backup). B closes the modal; once a copy starts the modal closes itself and Manage backups shows progress and Cancel. |
+| Install WoW (#368, #577, #578; the intended contract, E-81 not yet run on a device) | One page per step: WoW client, WoW folder, Battle.net (only when one is there to choose), name and artwork (only for a new Battle.net), and the start page. A choice page starts on its checked row, also when B brings it back, and the start page on **Start**. A on a row chooses it and goes to the next page; A on **Custom** opens the folder picker, and focus returns to the picked folder, or to Custom after a refusal or a cancel. A on a greyed row does nothing. Down from the rows reaches the footer, where Left/Right move between Back (Cancel on the first page) and Next. B goes one page back, and closes the wizard on the first. A page whose read failed starts on **Try again**. Focus stays there while the retry loads, and goes to the checked row or Start when it succeeds. A player who moved elsewhere on the page keeps that place. After Start, B closes the wizard and the run goes on. Focus is on **Close** while the run works, and on the footer's first choice when it ends: **Try again** after a failed setup or a start without a connection, else **Open Battle.net**. A download already under way shows one page with **OK**. Closing returns focus to the Install WoW row in the QAM. |
 | Steam Play button client choice (#285, ADR 0016; device verification pending) | Steam's Play keeps initial focus and Right reaches Steam's chevron, which shows on every linked Battle.net page and while WoW runs. A opens Steam's "Play from…" menu. Up/Down move through Battle.net, the WoW clients and any stream rows, A selects an available row, and B closes it. Focus inside the menu and back to the chevron is Steam's own. |
-| Steam's WoW addons box (#252; DEVICE 2026-11-26) | The box sits under Steam's Play bar. Play keeps initial focus. Down reaches the action button (Update all or Check for updates), Right reaches My Addons, Down again reaches Steam's tabs, and Up goes back the same way. During a check or an Update all run, the action button looks faded but keeps its focus stop, and A on it does nothing. Focus never has to move. It stays on the button while its label changes from Update all to Check for updates. The launch status box, when shown, sits under it with Retry. Progress adds no focus stop. |
+| Steam's WoW addons box (#252; DEVICE 2026-11-26) | The box sits under Steam's Play bar. Play keeps initial focus. Down reaches the action button (Update all or Check for updates), Right reaches My Addons, Down again reaches Steam's tabs, and Up goes back the same way. During a check or an Update all run, the action button looks faded but keeps its focus stop, and A on it does nothing. Focus never has to move. It stays on the button while its label changes from Update all to Check for updates. The launch status box, when shown, sits under it with Retry. When Retry works the box goes, and focus on it moves to the addons box's action button (#560, device check pending). Progress adds no focus stop. |
 | Ledger items (#316, #319, #323; a pill since the PR #318 review) | The Ledger pill lists the items under its controls and the item count, in the usual order, with the item sold or bought last within the filters first. Showing the Ledger takes no focus: the pill keeps it. Up and Down move one item at a time, under a column header that sticks right under the title row. The header's six column cells, Item, Sold, Earned, Bought, Spent and Net, are focus stops in one row. Up from the list's first stop reaches the header. That stop is Previous page when it shows, else the first item. Y on any item does the same, and the footer names it "Sort". Both land on the sorted column, or on Item in the usual order. Left and Right move along the header. Right on Net stops, where Steam rings its bell once (S29). Left on Item goes back to the destination list, as Left does from the rest of the pane. Up from the header goes to the filters above. Down goes to the list's first stop. The first A on a cell sorts highest first, or A to Z for Item. The second sorts lowest first, and the third turns the sort off, back to the usual order. The sorted cell shows an arrow, before a number column's label and after Item. Focus stays on the cell while the list reads page 1. A on an item opens it on Wowhead in Steam's browser, which closes the QAM, and the footer names it "Open on Wowhead". B in the browser opens the QAM again on Get Addons, widened, with focus on that item, on the same page and in the same order (device-notes §8.4g). Leaving the browser any other way ends the session; entering the destination again, with the same filters, then lands once on that item. The page and the sort stay for the session, across views; other filters start on page 1 and keep the sort. An item without an item ID or a Wowhead section has no A action. L2 and R2 on any row and on the header load the previous and next page, named in the footer while they apply. A on Previous page or Next page does the same. A new page focuses its first item. |
 | Dashboard and Ledger controls and export (#317, #319) | The controls scroll with the view under the floating title row: Account (several accounts only), on the Ledger the Export ledger row, then Realm, Character and Period. Both views share one filter selection. Entering the pane lands on the first of them. Export is a focus stop once the Ledger has records; Left from it goes to the destination list. A opens Decky's folder picker. Choosing a folder or cancelling returns focus to Export. Without records Export is disabled and no focus stop. The Dashboard's recorded line and the Ledger's item count are plain text and no focus stop. |
 

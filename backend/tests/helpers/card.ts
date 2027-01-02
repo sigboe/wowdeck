@@ -15,12 +15,14 @@
 import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import type { Clock } from "../../src/wow/utils/clock";
+import { waitUntil } from "./wait-until";
 
 /** The card id in the fixture card's marker, unless a test names another. */
 export const CARD_ID = "5f0c1d2e-8a4b-4c6d-9e7f-0a1b2c3d4e5f";
 
 const BATTLE_NET_DIR = "pfx/drive_c/Program Files (x86)/Battle.net";
-const BATTLE_NET_CONFIG = "pfx/drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config";
+/** Battle.net's settings file, from the prefix. */
+export const BATTLE_NET_CONFIG = "pfx/drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config";
 const PRODUCT: Record<Flavor, string> = { _retail_: "wow", _classic_era_: "wow_classic_era" };
 const VERSION: Record<Flavor, string> = { _retail_: "11.0.2", _classic_era_: "1.15.7" };
 const ADDON: Record<Flavor, string> = { _retail_: "RetailOnly", _classic_era_: "EraOnly" };
@@ -278,8 +280,8 @@ export function mediaWatch(root: string): MediaWatch {
     settle: () => watch.advance(10_000),
     async ready(path) {
       // The engine looks at the folders on disk first; on a busy machine that
-      // takes many turns. Unready, a notify would reach nobody, so say so.
-      for (let i = 0; i < 10_000 && !watched.has(path); i++) await new Promise((r) => setImmediate(r));
+      // takes a while. Unready, a notify would reach nobody, so say so.
+      await waitUntil(() => watched.has(path));
       if (!watched.has(path)) throw new Error(`the engine never watched ${path}`);
     },
   };

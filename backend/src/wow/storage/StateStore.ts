@@ -14,6 +14,7 @@ import { realStageFs, type FsStage, type StageFs } from "../fs/StageFs";
 import { UNREADABLE_STATE_MARKER } from "../addons/TransactionMarker";
 import { readSavedDownload, type SavedDownload } from "../install/ClientDownload";
 import { readSavedRun, type SavedRun } from "../install/InstallRun";
+import { type InterruptedClient, readInterruptedClients } from "../install/InterruptedClients";
 import { type LeftClient, readLeftClients } from "../install/LeftClients";
 import { type FolderMove, movedPath } from "../cards/FolderMove";
 import { isShortcutAppId } from "../install/Shapes";
@@ -80,6 +81,11 @@ export interface EngineState {
    * that Battle.net has it forget them. Absent when there are none.
    */
   installWowLeftClients?: LeftClient[];
+  /**
+   * The client downloads WoWDeck gave up that Blizzard's Agent still holds,
+   * with the drive each went to (InterruptedClients). Absent when there are none.
+   */
+  installWowInterrupted?: InterruptedClient[];
   /**
    * Install WoW's install run while it runs, before its download starts
    * (InstallRun, SavedRun): an engine restart carries it on. Absent when none runs.
@@ -160,6 +166,7 @@ export class StateStore {
         ...gettingReadyFrom(parsed.installWowCardsGettingReady),
         ...downloadFrom(parsed.installWowDownload),
         ...leftClientsFrom(parsed.installWowLeftClients),
+        ...interruptedFrom(parsed.installWowInterrupted),
         ...runFrom(parsed.installWowRun),
       };
       // The migration runs once: its result is written now, so the next
@@ -326,6 +333,19 @@ export class StateStore {
     const state = this.load();
     if (clients.length) state.installWowLeftClients = structuredClone(clients);
     else delete state.installWowLeftClients;
+    void this.persist();
+  }
+
+  /** The downloads given up that the Agent still holds (EngineState.installWowInterrupted). */
+  installWowInterrupted(): InterruptedClient[] {
+    return structuredClone(this.load().installWowInterrupted ?? []);
+  }
+
+  /** Save the downloads given up that the Agent still holds; none clears the field. Written at once. */
+  setInstallWowInterrupted(clients: InterruptedClient[]): void {
+    const state = this.load();
+    if (clients.length) state.installWowInterrupted = structuredClone(clients);
+    else delete state.installWowInterrupted;
     void this.persist();
   }
 
@@ -560,6 +580,12 @@ function runFrom(stored: unknown): Pick<EngineState, "installWowRun"> {
 function leftClientsFrom(stored: unknown): Pick<EngineState, "installWowLeftClients"> {
   const clients = readLeftClients(stored);
   return clients.length ? { installWowLeftClients: clients } : {};
+}
+
+/** Stored interrupted clients, malformed entries dropped; nothing when there are none. */
+function interruptedFrom(stored: unknown): Pick<EngineState, "installWowInterrupted"> {
+  const clients = readInterruptedClients(stored);
+  return clients.length ? { installWowInterrupted: clients } : {};
 }
 
 /** Stored removed installations, malformed entries dropped; nothing when there are none. */

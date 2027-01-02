@@ -46,6 +46,7 @@ async function fixture() {
     folder: async (folder, owns) => (await pass("folder"), real.folder(folder, owns)),
     cardOn: async (path) => (await pass("cardOn"), real.cardOn(path)),
     driveOf: (path) => real.driveOf(path),
+    realPath: (path) => real.realPath(path),
     drives: () => real.drives(),
   });
   await service.scan(home);

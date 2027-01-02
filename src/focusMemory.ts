@@ -7,7 +7,8 @@
  * This module does the same for our rows: each focus target has a stable key
  * per view, the last focused key survives remounts in module scope, and the
  * remembered row is both Steam's `preferredFocus` and focused again after a
- * remount. Not yet verified on a Deck.
+ * remount. A view with nothing remembered starts on its first row:
+ * firstFocus.ts. Not yet verified on a Deck.
  */
 
 export interface FocusableElement {
@@ -25,7 +26,7 @@ export const PENDING_RESTORE_MS = 2000;
  * read from a live dialog's DOM, 2026-10-15). A DialogButton is a `<button>`
  * and focusable without one while enabled (DEVICE 2026-10-20, PC-16).
  */
-const FOCUSABLE_INSIDE = ".Focusable[tabindex], button.Focusable:not(:disabled)";
+export const FOCUSABLE_INSIDE = ".Focusable[tabindex], button.Focusable:not(:disabled)";
 
 /** Observes focus-memory writes: (view, key) for every remembered row. */
 export type MemoryListener = (view: string, key: string) => void;
@@ -52,6 +53,8 @@ let schedule: (fn: () => void) => void = (fn) =>
   typeof requestAnimationFrame === "function" ? void requestAnimationFrame(() => fn()) : fn();
 let now: () => number = () => Date.now();
 const elements = new Map<string, { el: FocusableElement; wrapper: boolean }>();
+/** A view's list rows in the order last shown, also while the panel is down (G4). */
+const shownRows = new Map<string, readonly string[]>();
 
 const slot = (view: string, key: string) => `${view}\u0000${key}`;
 
@@ -72,6 +75,30 @@ export function rememberedFocus(view: string): string | undefined {
 
 export function forgetFocus(view: string): void {
   remembered.delete(view);
+}
+
+/**
+ * Tell which list rows `view` shows now, in order. When the remembered one
+ * was among them last time and no longer `exists`, as after Remove (#538),
+ * the row that took its place is remembered instead: the next one still
+ * there, else the one before, else `noRows`. Returns that key, or null when
+ * nothing changed. A row that exists but is hidden keeps its memory.
+ */
+export function rememberRows(
+  view: string,
+  rows: readonly string[],
+  exists: (key: string) => boolean,
+  noRows: string,
+): string | null {
+  const before = shownRows.get(view) ?? [];
+  shownRows.set(view, rows);
+  const key = remembered.get(view);
+  const at = key === undefined ? -1 : before.indexOf(key);
+  if (key === undefined || at < 0 || exists(key)) return null;
+  const neighbours = [...before.slice(at + 1), ...before.slice(0, at).reverse()];
+  const next = neighbours.find((row) => rows.includes(row)) ?? noRows;
+  rememberFocus(view, next);
+  return next;
 }
 
 /**
@@ -109,6 +136,17 @@ export function registerFocusElement(
   }
 }
 
+/** The mounted element registered for `key`; null when there is none. */
+export function focusElement(view: string, key: string): FocusableElement | null {
+  return elements.get(slot(view, key))?.el ?? null;
+}
+
+/** What takes focus for `key` in `view` right now; null while it isn't mounted or can't. */
+export function readyFocus(view: string, key: string): FocusableElement | null {
+  const entry = elements.get(slot(view, key));
+  return entry ? focusableTarget(entry) : null;
+}
+
 /**
  * Remember `key` for `view` and focus it now when it can take focus;
  * otherwise as soon as it can, for PENDING_RESTORE_MS. Returns true when an
@@ -116,8 +154,7 @@ export function registerFocusElement(
  */
 export function requestFocus(view: string, key: string): boolean {
   rememberFocus(view, key);
-  const entry = elements.get(slot(view, key));
-  const target = entry ? focusableTarget(entry) : null;
+  const target = readyFocus(view, key);
   if (!target) {
     pending.set(view, { key, until: now() + PENDING_RESTORE_MS });
     return false;
@@ -142,8 +179,7 @@ export function requestFocus(view: string, key: string): boolean {
  * missing one changes nothing: the caller falls back to its own move.
  */
 export function focusIfReady(view: string, key: string): boolean {
-  const entry = elements.get(slot(view, key));
-  const target = entry ? focusableTarget(entry) : null;
+  const target = readyFocus(view, key);
   if (!target) {
     return false;
   }
@@ -201,6 +237,7 @@ export function revealRemembered(view: string): boolean {
 export function resetFocusMemory(clock?: () => number): void {
   remembered.clear();
   elements.clear();
+  shownRows.clear();
   pending.clear();
   schedule = (fn) => fn();
   now = clock ?? (() => Date.now());

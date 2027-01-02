@@ -1,3 +1,4 @@
+import { focusNextPopup, showModal } from "../popupFocus";
 import { RowChevron } from "./RowGlyph";
 import { ScrollBuffer } from "./ScrollBuffer";
 import { useEffect, useRef } from "react";
@@ -10,7 +11,6 @@ import {
   Field,
   ModalRoot,
   Spinner,
-  showModal,
 } from "@decky/ui";
 import { FileSelectionType, openFilePicker } from "@decky/api";
 
@@ -128,6 +128,7 @@ function WtfBackupModal({ installation: openedFor, closeModal }: ModalProps) {
   const importFromFile = async () => {
     let picked: { path: string };
     try {
+      focusNextPopup();
       picked = await openFilePicker(
         FileSelectionType.FILE,
         pickerStartPath(),

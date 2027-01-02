@@ -20,7 +20,7 @@
 import type { AddonFolder, AddonSearchResult, AddonSearchResultFile, WowInstallation } from "../../models";
 import { AddonChannelType } from "../../types";
 import { NetworkError, type NetworkClient } from "../../net/network";
-import { ProviderError } from "../../errors";
+import { unreadableAnswer } from "../../errors";
 import { getWowGameType } from "../../utils/gametype";
 import { getGameVersion } from "../../utils/gameversion";
 import {
@@ -145,7 +145,7 @@ export class WowUpHubProvider extends AddonProvider {
 
     if (!Array.isArray(response?.addons)) {
       // Not an answer: read as an empty list, it would say every addon is gone.
-      throw new ProviderError(this.name, "WowUp Hub's answer has no addon list");
+      throw unreadableAnswer(this.name, "addon list");
     }
     const searchResults = response.addons
       .map((addon) => this.getSearchResult(addon, gameType))
@@ -193,7 +193,7 @@ export class WowUpHubProvider extends AddonProvider {
     const url = `${this.baseUrl}/addons/${addonId}`;
     try {
       const result = await this.network.getJson<WowUpGetAddonResponse>(url);
-      return this.getSearchResult(result.addon, gameType);
+      return this.getSearchResult(result.addon, gameType) ?? this.toSearchResult(result.addon, []);
     } catch (err) {
       if (err instanceof NetworkError && err.status === 404) {
         return undefined; // No such addon, as the batch leaves it out.

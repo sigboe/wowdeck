@@ -59,6 +59,7 @@ import { installedProducts } from "../launch/BattleNetInstalls";
 import { CardBattleNet } from "./CardBattleNet";
 import type { CardBattleNetFacts } from "./CardChoice";
 import { findCardMarker, newCardId, updateCardMarkerBranding, writeCardMarker } from "./CardMarker";
+import { type Filesystem, otherFilesystem, sameFilesystem } from "./Filesystem";
 import type { FolderMove } from "./FolderMove";
 import type { Presence } from "./Presence";
 
@@ -106,7 +107,7 @@ export interface CardsDeps {
     | "setInstallWowCardGettingReady"
   >;
   /** What is mounted now, and which card it is. */
-  presence: Pick<Presence, "cardOn" | "cards" | "drives" | "exists" | "folder">;
+  presence: Pick<Presence, "cardOn" | "cards" | "drives" | "exists" | "filesystem" | "folder">;
   /** The name WoWDeck shows for the card mounted at `mount` (CardName). */
   cardName(mount: string): Promise<string>;
   /** Proton's prefix setup for a card getting ready (PrefixRunner). */
@@ -164,6 +165,41 @@ export class Cards {
     // A shortcut with no card record installs into no card WoWDeck set up.
     const own = this.deps.store.installWowCard(appId) ? (await this.inserted(appId)) !== null : (await this.deps.presence.cardOn(folder)) === null;
     return own && (await this.deps.presence.folder(folder)) === "available";
+  }
+
+  /**
+   * What tells the drive a download of `appId`'s Battle.net into `folder`
+   * goes to (Filesystem), for `onFilesystem` later. Undefined for a card's
+   * shortcut: its card id tells it.
+   */
+  async filesystemOf(appId: number, folder: string): Promise<Filesystem | undefined> {
+    return this.deps.store.installWowCard(appId) ? undefined : this.deps.presence.filesystem(folder);
+  }
+
+  /**
+   * Whether what is at `folder` now is on the filesystem a download of
+   * `appId`'s Battle.net went to, so it may be deleted (#532). `filesystem`
+   * is what filesystemOf answered then; undefined for a download saved
+   * before WoWDeck kept it. A card's shortcut needs none: folderThere tells
+   * its card, and its Agent runs on it and knows it as `W:`. Doesn't say
+   * that the folder is there (folderThere).
+   */
+  async onFilesystem(appId: number, folder: string, filesystem: Filesystem | undefined): Promise<boolean> {
+    return this.deps.store.installWowCard(appId) ? true : sameFilesystem(filesystem, await this.deps.presence.filesystem(folder));
+  }
+
+  /**
+   * Whether the drive at `folder` now is surely another than the one a
+   * download of `appId`'s Battle.net went to. Not the opposite of
+   * folderThere and onFilesystem, which ask before anything is deleted:
+   * a drive that doesn't answer, or can't be told apart, isn't another.
+   */
+  async anotherDriveAt(appId: number, folder: string, filesystem: Filesystem | undefined): Promise<boolean> {
+    const record = this.deps.store.installWowCard(appId);
+    const card = await this.deps.presence.cardOn(folder);
+    if (card === undefined) return false;
+    if (record) return record.cardId !== undefined && card?.marker.cardId !== record.cardId;
+    return card !== null || otherFilesystem(filesystem, await this.deps.presence.filesystem(folder));
   }
 
   /** The card shortcut `appId` belongs to while it is out, by name (launch.state's `cardOut`); null otherwise. */

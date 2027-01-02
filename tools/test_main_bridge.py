@@ -19,7 +19,9 @@ import io
 import logging
 import os
 import re
+import signal
 import stat
+import subprocess
 import sys
 import tempfile
 import types
@@ -498,7 +500,7 @@ def _has_exited(pid: int) -> bool:
 
 
 class ShutdownTests(unittest.TestCase):
-    """Decky v3.3.1 starves the plugin's event loop once it asks the plugin
+    """Decky up to v4.0.0 starves the plugin's event loop once it asks the plugin
     to stop (decky-loader#975): `_unload` gets no loop turn after its first
     real suspension, and Decky SIGKILLs the plugin 5 s later (#331). So the
     shutdown hooks must finish in one step, with the engine already gone.
@@ -544,6 +546,104 @@ class ShutdownTests(unittest.TestCase):
     def test_an_engine_ignoring_sigterm_is_killed(self) -> None:
         with mock.patch.object(main, "ENGINE_STOP_TIMEOUT", 0.3):
             self.run_hook_in_one_step("_unload", _ENGINE_IGNORING_SIGTERM)
+
+
+_DECKY_SOCKET_MODULE = "decky_loader.localplatform.localsocket"
+
+
+def decky_socket(at_eof: str | None) -> Any:
+    """Decky's UnixSocket as far as the plugin's read loop uses it. A read at
+    end of file answers "" up to v4.0.0 and None since decky-loader#972."""
+
+    class UnixSocket:
+        async def _read_single_line(self, reader: asyncio.StreamReader) -> str | None:
+            try:
+                return (await reader.readuntil()).decode()
+            except asyncio.IncompleteReadError as err:
+                return err.partial.decode() or at_eof
+
+    return UnixSocket
+
+
+class ClosedSocketTests(unittest.IsolatedAsyncioTestCase):
+    """Decky up to v4.0.0 closes the plugin's socket right after its stop
+    signal. A plugin that sees the closed socket first never sees the signal:
+    Decky's read loop spins at end of file (#570). WoWDeck then stops itself."""
+
+    def setUp(self) -> None:
+        self.kill = mock.patch.object(main.os, "kill").start()
+        mock.patch.object(main, "STOP_SIGNAL_GRACE", 0).start()
+        self.addCleanup(mock.patch.stopall)
+
+    async def load_under(self, socket_class: Any) -> Any:
+        """A plugin loaded by a Decky whose socket module holds `socket_class`."""
+        module = types.ModuleType(_DECKY_SOCKET_MODULE)
+        module.UnixSocket = socket_class  # type: ignore[attr-defined]
+        mock.patch.dict(sys.modules, {_DECKY_SOCKET_MODULE: module}).start()
+        plugin = main.Plugin()
+        await plugin._main()
+        return plugin
+
+    async def read(self, socket: Any, *sent: bytes) -> asyncio.Task[Any]:
+        """Decky's next read of a socket that closed after `sent`, a few loop turns in."""
+        reader = asyncio.StreamReader()
+        for data in sent:
+            reader.feed_data(data)
+        reader.feed_eof()
+        read = asyncio.create_task(socket._read_single_line(reader))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        self.addCleanup(read.cancel)
+        return read
+
+    async def test_a_closed_socket_without_a_stop_signal_stops_the_plugin(self) -> None:
+        socket_class = decky_socket(at_eof="")
+        await self.load_under(socket_class)
+        read = await self.read(socket_class())
+        self.assertFalse(read.done(), "Decky's read loop would spin")
+        self.kill.assert_called_once_with(os.getpid(), signal.SIGTERM)
+
+    async def test_a_stop_signal_that_came_first_is_not_sent_again(self) -> None:
+        socket_class = decky_socket(at_eof="")
+        plugin = await self.load_under(socket_class)
+        await plugin._unload()
+        read = await self.read(socket_class())
+        self.assertFalse(read.done(), "Decky's read loop would spin")
+        self.kill.assert_not_called()
+
+    async def test_messages_pass_through_unchanged(self) -> None:
+        socket_class = decky_socket(at_eof="")
+        await self.load_under(socket_class)
+        for sent in (b'{"id": 1}\n', b'{"id": 1}'):
+            with self.subTest(sent=sent):
+                read = await self.read(socket_class(), sent)
+                self.assertEqual(read.result(), sent.decode())
+        self.kill.assert_not_called()
+
+    async def test_a_decky_that_handles_the_closed_socket_is_left_to_it(self) -> None:
+        socket_class = decky_socket(at_eof=None)
+        await self.load_under(socket_class)
+        read = await self.read(socket_class())
+        self.assertIsNone(read.result())
+        self.kill.assert_not_called()
+
+    async def test_a_decky_with_another_reader_is_left_alone(self) -> None:
+        class NoReader:
+            pass
+
+        class PlainReader:
+            def _read_single_line(self, reader: Any) -> str:
+                return ""
+
+        class OtherArguments:
+            async def _read_single_line(self, reader: Any, limit: int) -> str:
+                return ""
+
+        for socket_class in (None, NoReader, PlainReader, OtherArguments):
+            with self.subTest(socket_class=socket_class):
+                before = dict(vars(socket_class)) if socket_class else None
+                await self.load_under(socket_class)
+                self.assertEqual(dict(vars(socket_class)) if socket_class else None, before)
 
 
 
@@ -732,6 +832,60 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
     def test_the_release_check_refuses_plain_http(self) -> None:
         with self.assertRaises(ValueError):
             main._github_json("http://api.github.com/repos/sigboe/wowdeck/releases/latest")
+
+
+# A plugin process as Decky runs it: a loop that runs until the shutdown hook
+# raises SystemExit, then a closed loop and a normal end of the process. It
+# stops while both of the Recovery screen's requests wait for an answer.
+_STOPPED_DURING_THE_RECOVERY_CHECK = """
+import asyncio, sys, threading
+sys.path.insert(0, sys.argv[1])
+from test_main_bridge import main
+
+asking = threading.Semaphore(0)
+
+def never_answers(url):
+    asking.release()
+    threading.Event().wait()
+
+async def stop_during_the_check():
+    plugin = main.Plugin()
+    check = asyncio.ensure_future(plugin.recover_releases())
+    for _ in range(2):
+        while not asking.acquire(blocking=False):
+            await asyncio.sleep(0.001)
+    await plugin._unload()
+    print("stopping", check.done(), flush=True)
+    sys.exit(0)
+
+main._github_json = never_answers
+loop = asyncio.new_event_loop()
+asyncio.set_event_loop(loop)
+loop.create_task(stop_during_the_check())
+try:
+    loop.run_forever()
+except SystemExit:
+    pass
+finally:
+    loop.close()
+"""
+
+
+class RecoveryCheckShutdownTests(unittest.TestCase):
+    def test_the_process_ends_during_a_request_that_never_answers(self) -> None:
+        with subprocess.Popen(
+            [sys.executable, "-c", _STOPPED_DURING_THE_RECOVERY_CHECK, str(Path(__file__).resolve().parent)],
+            stdout=subprocess.PIPE,
+            text=True,
+        ) as process:
+            try:
+                assert process.stdout is not None
+                self.assertEqual(process.stdout.readline(), "stopping False\n")
+                self.assertEqual(process.wait(timeout=1), 0)
+            except subprocess.TimeoutExpired:
+                self.fail("the process waits for GitHub's answer; Decky would kill it after 5 s")
+            finally:
+                process.kill()
 
 
 if __name__ == "__main__":

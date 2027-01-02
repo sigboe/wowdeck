@@ -7,7 +7,8 @@
  * the folders are. Keeping a version and Roll back itself move folders only
  * through the addon transaction (AddonTransaction.ts); this module reads,
  * measures and drops the cache, and says what of the record goes back
- * with the kept folders (keptRelease, restoredSource).
+ * with the kept folders (keptRelease, restoredSource), and whether going
+ * back to them undoes an earlier Roll back (undoesRollback).
  */
 import { join } from "node:path";
 import { readdir, readFile, stat } from "../fs/disk";
@@ -114,6 +115,24 @@ export function restoredSource(addon: AddonRecord, previous: PreviousVersion): A
   };
 }
 
+/**
+ * Whether Roll back to `kept` undoes an earlier one: the kept version is the
+ * newest release, and not the one on disk. Release ids decide, because the
+ * TOC (the kept version's text) and the source (the newest one's) often
+ * write the same release differently. Where an id is unknown, also when the
+ * copy came from another source or can't be read, the version texts decide.
+ */
+export function undoesRollback(addon: AddonRecord, kept: PreviousVersion | null | undefined, canUpdate: boolean): boolean {
+  if (!addon.rollbackVersion) {
+    return false;
+  }
+  const sameSource = !kept?.source || kept.source.providerName === addon.providerName;
+  if (kept?.releaseId && sameSource && addon.externalLatestReleaseId) {
+    return kept.releaseId === addon.externalLatestReleaseId && kept.releaseId !== addon.installedExternalReleaseId;
+  }
+  return canUpdate && addon.latestVersion === addon.rollbackVersion;
+}
+
 function cacheRoot(installation: WowInstallation): string {
   return join(getAddonsPath(installation), STAGING_DIR_NAME, ROLLBACK_DIR_NAME);
 }
@@ -130,6 +149,34 @@ export async function readPrevious(installation: WowInstallation, addonId: strin
   } catch {
     return null;
   }
+}
+
+/**
+ * The kept copy behind each Roll back label of these records, null when it
+ * is gone. Costs one small meta.json read per labelled record; records
+ * without a label (most of them) read nothing.
+ */
+export async function keptVersions(
+  installation: WowInstallation,
+  records: readonly AddonRecord[],
+): Promise<Map<string, PreviousVersion | null>> {
+  const labeled = records.filter((record) => record.rollbackVersion);
+  return new Map(
+    await Promise.all(labeled.map(async ({ id }): Promise<[string, PreviousVersion | null]> => [id, await readPrevious(installation, id)])),
+  );
+}
+
+/**
+ * Rollback labels with no kept copy behind them (#33): the label lives
+ * on the record, but the cache decides whether Roll back can work.
+ * Anything that loses the kept folders without clearing the label (the
+ * cache folder moved, the dot folder deleted by hand, a keep that
+ * failed after removing the old copy) leaves an offer that cannot
+ * work; the list drops it instead of showing it — the same
+ * reconciliation folderStatePatch runs for folder warnings.
+ */
+export function staleRollbackPatches(kept: ReadonlyMap<string, PreviousVersion | null>): { id: string; patch: AddonPatch }[] {
+  return [...kept].flatMap(([id, copy]) => (copy ? [] : [{ id, patch: { rollbackVersion: undefined } }]));
 }
 
 export async function dropPrevious(installation: WowInstallation, addonId: string): Promise<void> {

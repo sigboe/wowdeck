@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Installation } from "../src/api/contracts";
-import { parseProductDb } from "../src/wow/launch/BattleNetInstalls";
+import { agentDropped, battleNetInstalls, parseProductDb } from "../src/wow/launch/BattleNetInstalls";
+import { Presence } from "../src/wow/cards/Presence";
 import { LaunchIcons } from "../src/wow/launch/LaunchIcons";
 import { resolveLaunchEntry } from "../src/wow/launch/LaunchEntries";
 import { PRODUCT_DB, productDb, writeProductDb } from "./helpers/productDb";
@@ -76,7 +77,7 @@ async function fixture(
         }
         return installation;
       },
-      resolve: (selected) => resolveLaunchEntry(42, installs, steam, icons, selected),
+      resolve: (selected) => resolveLaunchEntry(42, installs, steam, icons, new Presence({ homeDir: root }), selected),
     });
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -95,6 +96,46 @@ test("product.db decodes uid, install path, subfolder and whether it is installe
     { uid: "wow_classic", installPath: "Z:/home/deck/Applications/World of Warcraft", subfolder: "_classic_", installed: false },
   ]);
   expect(() => parseProductDb(bytes.subarray(0, bytes.length - 3))).toThrow();
+});
+
+test("the Agent surely holds nothing of a client only when its product.db neither lists it nor stores an operation of it", async () => {
+  await fixture(async ({ prefix }) => {
+    const write = (bytes: Uint8Array) => writeFile(join(prefix, PRODUCT_DB), bytes);
+    const era = { uid: "wow_classic_era", installPath: "Z:/gone", subfolder: "_classic_era_", installed: false };
+
+    await write(productDb([era]));
+    expect(await agentDropped(prefix, "wow_classic_era")).toBe(false);
+    expect(await agentDropped(prefix, "wow_classic")).toBe(true);
+    // As in #435's snapshots after a cancel.
+    await write(productDb([era], ["/install/wow_classic", "/update/wow_classic"]));
+    expect(await agentDropped(prefix, "wow_classic")).toBe(false);
+    expect(await agentDropped(prefix, "wow")).toBe(true);
+    // A write cut short, a file that isn't one, and none at all say nothing.
+    await writeFile(join(prefix, `${PRODUCT_DB}.new`), "");
+    expect(await agentDropped(prefix, "wow")).toBe(false);
+    await rm(join(prefix, `${PRODUCT_DB}.new`));
+    await write(new TextEncoder().encode("not a database"));
+    expect(await agentDropped(prefix, "wow")).toBe(false);
+    await rm(join(prefix, PRODUCT_DB));
+    expect(await agentDropped(prefix, "wow")).toBe(false);
+  });
+});
+
+test("a client's path is followed on the drive it is on, not through the prefix's drive letter", async () => {
+  await fixture(async ({ root, prefix }) => {
+    // A link to follow on the way would read the drive before its turn (Presence).
+    await symlink(join(root, "card"), join(prefix, "dosdevices/d:"));
+    await writeFile(join(prefix, PRODUCT_DB), productDb([
+      { uid: "wow", installPath: `Z:${join(root, "WoW")}`, subfolder: "_retail_" },
+      { uid: "wow_classic", installPath: "D:\\Games\\WoW", subfolder: "_classic_" },
+      { uid: "wowf", installPath: "E:/Nowhere", subfolder: "_forever_" },
+    ]));
+    const asked: string[] = [];
+    await battleNetInstalls(prefix, async (path) => void asked.push(path));
+    expect(asked.sort()).toEqual([
+      join(root, "WoW/_retail_"), join(root, "card/Games/WoW/_classic_"), join(prefix, "dosdevices/e:/Nowhere/_forever_"),
+    ].sort());
+  });
 });
 
 test("Battle.net stays the target, even with a shortcut product option, until a listed client is remembered", async () => {

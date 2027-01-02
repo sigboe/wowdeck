@@ -34,7 +34,7 @@ import {
   type PlayButtonClasses,
 } from "../steamPlayButton";
 import { SteamChevronDown, SteamMenuCheck } from "../steamIcons";
-import { PLAY_FROM_ATTENTION, playFromPulseCss } from "../sharedStyles";
+import { PLAY_CHECK, PLAY_CHECK_CSS, PLAY_FROM_ATTENTION, playFromPulseCss } from "../sharedStyles";
 import { pluginToast, toastError } from "../toast";
 import { steamLookup } from "../steamLookup";
 import { useResource } from "../useResource";
@@ -60,7 +60,7 @@ const CLASS_KEYS = [
   "StreamingTargetLabel",
 ] as const;
 export type SteamPlayClasses = Record<(typeof CLASS_KEYS)[number], string> & {
-  /** The menu check's box; Decky 4's table doesn't name it. */
+  /** The menu check's box; Decky 4's table doesn't name it, and `PLAY_CHECK` stands in. */
   CheckContainer?: string;
 };
 
@@ -86,6 +86,8 @@ export function buttonClasses(css: SteamPlayClasses): PlayButtonClasses {
 
 /** One warning per session: Steam's Play button stays as Steam drew it. */
 export const warnPlayButton = createWarnOnce("WoW client choice not shown on Steam's Play button");
+
+export const warnNoPlayClasses = () => warnPlayButton("no Play button classes");
 
 /** The selected target's icon; WoWDeck's glyph when it is missing or unreadable. */
 function TargetIcon({ appId, targetId }: { appId: number; targetId: string }) {
@@ -136,6 +138,17 @@ export function isPlayPatched(appId: number, download: PlayDownload): boolean {
     isShownLinkedGame(appId) ||
     installingIn(appId, settingsStore.get(), linkedGamesStore.get(), download.get().download)
   );
+}
+
+/**
+ * WoWDeck draws something other than Steam's Play for this launch state.
+ * `remote`: a stream target is selected.
+ */
+export function changesPlay(
+  page: Awaited<ReturnType<typeof steamLaunch.page>> | null,
+  { installing, remote }: { installing: boolean; remote: boolean },
+): boolean {
+  return Boolean(page?.state || installing || (!remote && (page?.gettingReady || page?.cardOut)));
 }
 
 /** A client download runs in this shortcut while Options' "Play starts WoW" is on. */
@@ -209,7 +222,11 @@ export function WowPlayButton({
   const page = useLaunchState(appId).data;
   const data = page?.state ?? null;
   const css = steamPlayClasses();
-  if (!css) return tree;
+  if (!css) {
+    // Any other page keeps Steam's button anyway, so there is nothing to warn of.
+    if (changesPlay(page, { installing, remote })) warnNoPlayClasses();
+    return tree;
+  }
   if (!data && page?.gettingReady && !remote) {
     const text = gettingReadyText(page.gettingReady.name);
     const inert = inertPlayButton(tree, buttonClasses(css), text, {
@@ -306,6 +323,8 @@ function WowPlayRows({
   const { data, refresh } = useLaunchState(appId);
   const state = data?.state ?? initial;
   const css = steamPlayClasses();
+  // An unmapped class can read "" (docs/ui/device-notes.md §8.4f).
+  const steamBox = css?.CheckContainer || null;
 
   // Picking only chooses what Play starts: My Addons keeps its installation.
   const pick = async (client: LaunchClient) => {
@@ -319,18 +338,23 @@ function WowPlayRows({
     }
   };
 
-  return state.clients.map((client) => (
-    <MenuItem
-      key={`wowdeck-${client.id}`}
-      {...{ className: css?.StreamingContextMenuItem }}
-      onSelected={() => void pick(client)}
-    >
-      <span className={css?.CheckContainer}>
-        {localSelected && client.id === state.target.id && <SteamMenuCheck />}
-      </span>
-      <span className={css?.StreamingTargetLabel}>{client.name}</span>
-    </MenuItem>
-  ));
+  return (
+    <>
+      {state.clients.map((client) => (
+        <MenuItem
+          key={`wowdeck-${client.id}`}
+          {...{ className: css?.StreamingContextMenuItem }}
+          onSelected={() => void pick(client)}
+        >
+          <span className={steamBox ?? PLAY_CHECK}>
+            {localSelected && client.id === state.target.id && <SteamMenuCheck />}
+          </span>
+          <span className={css?.StreamingTargetLabel}>{client.name}</span>
+        </MenuItem>
+      ))}
+      {!steamBox && <style>{PLAY_CHECK_CSS}</style>}
+    </>
+  );
 }
 
 /**

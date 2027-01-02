@@ -1,4 +1,5 @@
-import { ConfirmModal, showModal } from "@decky/ui";
+import { ConfirmModal } from "@decky/ui";
+import { showModal } from "../popupFocus";
 import { installCompanion, type CompanionInstallDeps } from "../companionInstall";
 import { pluginToast, toastError } from "../toast";
 

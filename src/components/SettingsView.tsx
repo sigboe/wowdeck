@@ -6,6 +6,8 @@ import { engine } from "../engineLink";
 import { settingsStore } from "../settings";
 import { sourcesStore } from "../sourcesStore";
 import { diagnosticsStore } from "../diagnosticsStore";
+import { installationsKnown } from "../addonSession";
+import { OPTIONS_FIRST_ROW } from "../qamState";
 import { useRestoreFocus } from "./FocusSlot";
 import { WtfBackupSection } from "./WtfBackupSection";
 import { VIEW } from "./settings/common";
@@ -23,8 +25,10 @@ interface Props {
   selectedId: string | null;
   /** The addon session: installation writes and installs go through it. */
   session: InstallationsSession;
-  /** Focus the last used row again on mount (guide S21). */
+  /** Focus the last used row again on mount, or the first one (guide S21). */
   restoreRows: boolean;
+  /** The player waits on the loading line, so `restoreRows` has to become true. */
+  onLoadingFocus?: () => void;
 }
 
 /**
@@ -35,8 +39,24 @@ interface Props {
  * reads the companion status from them). The section order is the focus
  * order (FocusRow ids, guide S21).
  */
-export function SettingsView({ installations, selectedId, session, restoreRows }: Props) {
-  useRestoreFocus(VIEW, restoreRows);
+export function SettingsView({
+  installations,
+  selectedId,
+  session,
+  restoreRows,
+  onLoadingFocus,
+}: Props) {
+  // The first row (InstallationsSection), once it is known which one that is.
+  const known = useSyncExternalStore(session.subscribe, () => installationsKnown(session.get()));
+  useRestoreFocus(
+    VIEW,
+    restoreRows,
+    known === "waiting"
+      ? null
+      : known === "some"
+        ? OPTIONS_FIRST_ROW.picker
+        : OPTIONS_FIRST_ROW.findWow,
+  );
   const { providers } = useSyncExternalStore(sourcesStore.subscribe, sourcesStore.get);
   // Not `providers[…].configured`: that is true for either key, and the
   // CurseForge row must tell the bundled key from the user's own
@@ -84,6 +104,7 @@ export function SettingsView({ installations, selectedId, session, restoreRows }
         installations={installations}
         selectedId={selectedId}
         session={session}
+        onLoadingFocus={onLoadingFocus}
       />
       <AddonListSection installations={installations} selectedId={selectedId} />
       <WtfBackupSection installation={selected} />

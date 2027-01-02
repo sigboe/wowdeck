@@ -14,6 +14,7 @@
 
 import type { AddonFolder, WowInstallation } from "../models";
 import type { Toc } from "../toc/toc";
+import type { WowClientType } from "../types";
 import { parseTocFile } from "../toc/TocParser";
 import { getAddonsPath } from "../installation/InstallationDetector";
 import { isDirectory, listDirectory, pathExists, statEntry } from "../fs/safe-fs";
@@ -52,7 +53,7 @@ export async function scanAddons(
       continue;
     }
 
-    const folder = await scanAddonFolder(entry.name, entry.path);
+    const folder = await scanAddonFolder(entry.name, entry.path, installation.clientType);
     if (!folder) {
       console.error(`[scanner] no toc found for addon folder: ${entry.name}`);
       continue;
@@ -96,8 +97,12 @@ function markRaiderIoClient(folders: AddonFolder[]): void {
 
 const RAIDERIO_FOLDER = "RaiderIO";
 
-/** Parse every .toc in one addon directory. Returns undefined when none. */
-export async function scanAddonFolder(name: string, dirPath: string): Promise<AddonFolder | undefined> {
+/** Parse every .toc in one addon directory, as `clientType` reads it. Returns undefined when none. */
+export async function scanAddonFolder(
+  name: string,
+  dirPath: string,
+  clientType: WowClientType,
+): Promise<AddonFolder | undefined> {
   if (!(await isDirectory(dirPath))) {
     return undefined;
   }
@@ -114,7 +119,7 @@ export async function scanAddonFolder(name: string, dirPath: string): Promise<Ad
   const tocs: Toc[] = [];
   for (const tocFile of tocFiles) {
     try {
-      tocs.push(await parseTocFile(tocFile.path));
+      tocs.push(await parseTocFile(tocFile.path, clientType));
     } catch (err) {
       console.error(`[scanner] failed to parse ${tocFile.path}: ${String(err)}`);
     }

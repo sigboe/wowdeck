@@ -185,13 +185,20 @@ export function checkFailureToast(
 /**
  * Toast after Update all (C11): how many were updated, which weren't (by
  * name when the engine gives names, #110), and whether an installation now
- * needs recovery or temporary files are left.
+ * needs recovery or temporary files are left. Addons paused during the run
+ * are named only when nothing else happened.
  */
 export function updateAllToast(operations: OperationResult[]): [string, string] {
   const updated = operations.filter((o) => o.status === "updated").length;
   const failed = operations.filter((o) => o.status === "failed");
   if (updated === 0 && failed.length === 0) {
-    return ["All addons are up to date", ""];
+    // Paused during the run (#576): its update still waits, so nothing is "up to date".
+    const paused = operations
+      .filter((o) => o.status === "skipped")
+      .map((o) => o.addonName ?? "an addon");
+    return paused.length
+      ? ["No addons updated", `Paused: ${shortList(paused)}`]
+      : ["All addons are up to date", ""];
   }
   const names = failed.map((o) => o.addonName).filter((n): n is string => !!n);
   const notUpdated = !failed.length

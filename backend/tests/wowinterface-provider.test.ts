@@ -12,6 +12,8 @@ import { NetworkClient, NetworkError } from "../src/wow/net/network";
 import { WowClientType } from "../src/wow/types";
 import { scannedAddonRecord } from "../src/wow/addons/recordOwnership";
 import type { AddonFolder, WowInstallation } from "../src/wow/models";
+import { toWireSearchResult } from "../src/wow/addons/wire";
+import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
 const ROOT = "/tmp/opencode/wowdeck-tests/wowinterface";
 
@@ -312,3 +314,152 @@ describe("WowInterfaceProvider.getDescription/getChangelog", () => {
   });
 });
 
+// The cassette holds WoWInterface's own answers for Molinari (13188) and
+// Floating Combat Text Fix (26603), recorded 2027-01-02.
+describe("WowInterfaceProvider — texts without BBCode", () => {
+  async function recorded() {
+    return new WowInterfaceProvider(new ReplayNetwork(await loadCassette("wowinterface-bbcode")));
+  }
+  /** What the source is read as when an author's text is `text`. */
+  const read = async (text: string) =>
+    (await new WowInterfaceProvider(
+      fakeNet({ "filedetails/1.json": [v4({ id: 1, description: text, changeLog: text })] }),
+    ).getDescription("1"))!;
+  /** The line Get Addons and Change source show for it. */
+  const summary = async (text: string) => {
+    const net = fakeNet({ "filedetails/1.json": [v4({ id: 1, description: text })] });
+    return toWireSearchResult((await new WowInterfaceProvider(net).getById("1", retail))!).summary;
+  };
+
+  test("a recorded description keeps its words, link texts and lists, without its tags and image", async () => {
+    expect((await (await recorded()).getDescription("13188"))!.replace(/\r\n/g, "\n")).toBe(
+      `Description
+
+Molinari allows the player to easily "salvage" items directly from the inventory by holding down the Alt key and clicking on the item in their bags, instead of dealing with the tradeskill UI, spellbook, macros or actions.
+
+The following "salvaging" is supported:
+- Milling
+- Prospecting
+- Disenchanting
+- Lockpicking
+  - Skeleton Pinkie (Mechagnome racial)
+  - Kevin's Keyring (Necrolord soulbind ability)
+  - Blacksmithing picks
+  - Jewelcrafting picks
+  - Inscription picks
+  - Engineering picks
+- Scrapping
+- Crushing
+- Comprehension
+- Feed Pet (Forever only)
+
+In addition, Molinari also works for picking locks in the trade window.
+
+Translations
+
+If you want to help translate Molinari, please follow this link:
+https://legacy.curseforge.com/wow/addons/molinari/localization
+
+Feedback & issues
+
+If you would like to report a bug or contribute to the project, please visit GitHub:
+https://github.com/p3lim-wow/Molinari/issues/new/choose
+
+Legal
+
+Please see the LICENSE file.`,
+    );
+  });
+
+  test("recorded release notes: quoted links, sizes and a list", async () => {
+    expect((await (await recorded()).getChangelog("26603", retail))!.replace(/\r\n/g, "\n")).toBe(
+      `Floating Combat Text Fix
+4.0.3 (2026-12-21)
+Full Changelog Previous Releases
+- (Forever) Handled new FCT options
+- Replaced CVar option loop with a reverse lookup table
+- Updated Mainline interface version`,
+    );
+  });
+
+  test("the recorded summaries read as sentences, and a PayPal button leaves nothing", async () => {
+    const provider = await recorded();
+    const line = async (id: string) => toWireSearchResult((await provider.getById(id, retail))!).summary;
+    expect(await line("13188")).toStartWith("Description Molinari allows the player to easily");
+    expect(await line("26603")).toStartWith("Fixes the bug that disables Floating Combat Text, so you’ll never need");
+    expect(await line("26603")).toContain("turn it back on again! Features: - Automatically saves");
+    expect(await provider.getDescription("26603")).toEndWith("but won't receive new features.");
+  });
+
+  test.each([
+    ["[Retail] and [Classic]"],
+    ["[1.2] fixed [WIP] foo, [100%] done"],
+    ["[Left] click opens, [Right] click closes, [Code] and [Color] stay words"],
+    ["Press [Shift-B] or /cast [mod:shift] Hearthstone"],
+    ["See [docs](https://example.com) and [url](https://example.com/a)"],
+    ["Marked [*] in the list"],
+    ["ends in [Ret"],
+  ])("brackets that hold no BBCode stay: %s", async (text) => {
+    expect(await read(text)).toBe(text);
+  });
+
+  test.each([
+    // links, in every way authors write them
+    ["[URL=https://example.com]First word[/URL] stays", "First word stays"],
+    ['[url="https://example.com/?a=1&b=2"]First word[/url] stays', "First word stays"],
+    ["[url='example.com']Donate[/url]", "Donate"],
+    ['[url="https://example.com/?a[]=1"]Quoted[/url]', "Quoted"],
+    ["[url=https://example.com/ticket 850]ticket 850[/url]", "ticket 850"],
+    // nested, and around brackets that are text
+    ['[CENTER][Size="5"][b][I][color=#fff]Deep[/color][/I][/b][/Size][/CENTER]', "Deep"],
+    ["[b][Retail][/b] [url=https://example.com][1.2][/url]", "[Retail] [1.2]"],
+    // left open, closed twice, closed wrong
+    ["[b]Never closed", "Never closed"],
+    ["Closed[/b] twice[/b]", "Closed twice"],
+    ["[B]Title[B] text", "Title text"],
+    // no closing bracket
+    ["Get it [URL=https://example.com here[/URL] now", "Get it  here now"],
+    ['Get it [URL="https://example.com[/URL] now', "Get it  now"],
+    // cut off in the middle of a tag
+    ["Cut [URL=https://exam", "Cut"],
+    ['Cut [URL="https://exam', "Cut"],
+    ["Cut [font=Times New Ro", "Cut"],
+    ["Cut [b]here[/", "Cut here"],
+    ["Cut [b]here[/UR", "Cut here"],
+    ["Cut [img]https://example.com/a.p", "Cut"],
+    ["Cut [", "Cut"],
+    // pictures
+    ["A [IMG]https://example.com/a.png[/IMG]picture", "A picture"],
+    ["[url=https://example.com][img]https://example.com/a.png[/img][/url]Linked", "Linked"],
+    ["[img]https://example.com/a.png Open", "Open"],
+    // blocks typed against a word don't join the words
+    ["Type:[code]/foo[/code]Then reload", "Type:\n/foo\nThen reload"],
+    ["([code]/foo[/code])", "(/foo)"],
+    ["[quote=Someone]Nice[/quote]", "Nice"],
+    // lists
+    ["Steps:[LIST=1][*]One[*]Two[/LIST]After", "Steps:\n- One\n- Two\n\nAfter"],
+    ["[list][*]Open[*]List", "- Open\n- List"],
+    ["[list][*]Open\n\n[list][*]a[/list]", "- Open\n- a"],
+    ["[list][*][*]Empty first[*][/list]", "- Empty first"],
+    ["[*]One\n[*]Two", "- One\n- Two"],
+  ])("%j reads %j", async (text, expected) => {
+    expect(await read(text)).toBe(expected);
+  });
+
+  test("a summary keeps a link's first word, and what stands right behind an address", async () => {
+    expect(await summary("[URL=https://example.com]Questie helper[/URL] for quests")).toBe("Questie helper for quests");
+    expect(await summary("See [b][url]https://example.com[/url][/b]Then reload")).toBe("See Then reload");
+  });
+
+  test.each([
+    [""],
+    ['[URL=""][/URL]'],
+    ['[URL="https://example.com"][/URL]'],
+    ['[URL="https://example.com'],
+    ["[url]https://example.com[/url]"],
+    ["[img]https://example.com/a.png[/img]"],
+    ["[quote][/quote][list][*][/list]"],
+  ])("a description that is only %j gives no summary", async (text) => {
+    expect(await summary(text)).toBeNull();
+  });
+});

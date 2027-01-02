@@ -92,6 +92,13 @@ lands on the record keyed to it, then by folder overlap. That covers a
 project found only by its TOC id, TradeSkillMaster, ForeverWowCraft, TukUI
 and WowInterface.
 
+CurseForge lists no folders for a release it is still processing, for some
+minutes after the release. Such a release can't be graded, even when the
+addon's others can. When a record names it as the installed release and no
+other release of the addon is present, the record keeps its release and its
+folders. A partly present release doesn't replace it, because two releases
+of one addon often share unchanged folders (#557).
+
 ## Shared folders
 
 Removing a record deletes only the folders no other record of the

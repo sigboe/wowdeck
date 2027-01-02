@@ -1,17 +1,22 @@
-import { afterPatch, appDetailsClasses, getReactInstance } from "@decky/ui";
+import { afterPatch, getReactInstance } from "@decky/ui";
 import { cloneElement, isValidElement, type ReactElement } from "react";
 import {
+  changesPlay,
+  installingIn,
   isPlayPatched,
   steamPlayClasses,
+  warnNoPlayClasses,
   warnPlayButton,
   WowPlayButton,
   WowPlayMenu,
   type PlayDownload,
 } from "./components/WowPlayButton";
+import { gamePageContainer, keepFocusOnPage } from "./gamePageFocus";
 import { installDownload } from "./installDownload";
 import type { LaunchState } from "../backend/src/api/contracts";
 import { hookObserverRender, type ObserverRenderHook } from "./observerRender";
-import { steamEntryRunning } from "./steamLaunchActions";
+import { linkedGamesStore } from "./linkedGames";
+import { steamEntryRunning, steamLaunch } from "./steamLaunchActions";
 import { settingsStore, steamLaunchMenuOn } from "./settings";
 import { steamEvent } from "./steamPlayButton";
 import { steamLookup } from "./steamLookup";
@@ -84,10 +89,8 @@ const PLAY_KEY = "wowdeck-play-button";
 /** The fiber of app `appId`'s Play button on the game page holding `anchor`. */
 function findPlayButton(anchor: HTMLElement, appId: number): Fiber | undefined {
   const css = steamPlayClasses();
-  const containerClass = appDetailsClasses?.InnerContainer;
-  if (!css || !containerClass) return undefined;
-  const container = anchor.closest(`.${CSS.escape(containerClass)}`);
-  const button = container?.getElementsByClassName(css.PlayButtonContainer)[0];
+  if (!css) return undefined;
+  const button = gamePageContainer(anchor)?.getElementsByClassName(css.PlayButtonContainer)[0];
   if (!button) return undefined;
   let fiber = getReactInstance(button) as Fiber | undefined | null;
   while (fiber && !isPlayButtonInstance(fiber.stateNode)) fiber = fiber.return;
@@ -99,12 +102,14 @@ function findPlayButton(anchor: HTMLElement, appId: number): Fiber | undefined {
  * Re-render the nearest component above the Play button, so Steam's
  * wrapper renders it again: keyed while the patch is installed (the button
  * remounts through the hook), unkeyed after disposal (Steam's own remounts).
+ * Focus on the button that goes moves to its replacement.
  */
-function remountPlayButton(fiber: Fiber): void {
+function remountPlayButton(fiber: Fiber, anchor: HTMLElement): void {
+  const keepFocus = keepFocusOnPage(anchor);
   for (let above = fiber.return; above; above = above.return) {
-    const node = above.stateNode as { forceUpdate?: () => void } | null;
+    const node = above.stateNode as { forceUpdate?: (drawn: () => void) => void } | null;
     if (node && typeof node.forceUpdate === "function") {
-      node.forceUpdate();
+      node.forceUpdate(keepFocus);
       return;
     }
   }
@@ -200,9 +205,7 @@ export function createSteamLaunchPatch({ download = installDownload }: SteamLaun
       const self = instance as PlayButtonInstance;
       const overview = self.props?.overview;
       const appId = overview?.appid;
-      if (typeof appId !== "number" || !isPlayPatched(appId, download) || !steamPlayClasses()) {
-        return tree;
-      }
+      if (typeof appId !== "number" || !isPlayPatched(appId, download)) return tree;
       const remote =
         typeof overview?.BIsSelectedClientLocal === "function" &&
         !overview.BIsSelectedClientLocal();
@@ -261,12 +264,31 @@ export function createSteamLaunchPatch({ download = installDownload }: SteamLaun
   }
 
   /**
+   * Without Steam's classes `attach` can't find a button drawn before the
+   * hook, so `WowPlayButton` never runs on it to warn. This warns in its
+   * place. Which client streams isn't known here, so a card's states, which
+   * change Play for this device only, are left to the page's next opening.
+   */
+  async function warnIfPlayWouldChange(appId: number): Promise<void> {
+    if (!isPlayPatched(appId, download)) return;
+    const installing = installingIn(
+      appId,
+      settingsStore.get(),
+      linkedGamesStore.get(),
+      download.get().download,
+    );
+    const page = installing ? null : await steamLaunch.page(appId).catch(() => null);
+    if (active && changesPlay(page, { installing, remote: true })) warnNoPlayClasses();
+  }
+
+  /**
    * Reach the Play button from the game page's DOM when the addon section
    * mounts: redraw it when it is hooked, or remount it when it rendered
    * before the hook (the plugin loaded with the page open).
    */
   function attach(anchor: HTMLElement, appId: number): void {
     try {
+      if (!steamPlayClasses()) return void warnIfPlayWouldChange(appId);
       const fiber = findPlayButton(anchor, appId);
       if (!fiber) return;
       const instance = fiber.stateNode as PlayButtonInstance;
@@ -278,7 +300,7 @@ export function createSteamLaunchPatch({ download = installDownload }: SteamLaun
         return;
       }
       // Rendered before the hook: Steam's wrapper hands back the keyed element.
-      remountPlayButton(fiber);
+      remountPlayButton(fiber, anchor);
     } catch (error) {
       warnPlayButton("attach failed", error);
     }
@@ -304,7 +326,8 @@ export function createSteamLaunchPatch({ download = installDownload }: SteamLaun
  * Play button has no hook at all: no wrapper patch, no class hook, no jsx
  * runtime swap. A change applies to the game pages open now: turning it on
  * remounts their Play buttons through the patch, turning it off disposes the
- * patch and remounts Steam's own. Each shortcut's saved launch target lives in
+ * patch and remounts Steam's own, as disposing the switch does when WoWDeck
+ * unloads (#569). Each shortcut's saved launch target lives in
  * the engine, untouched either way.
  */
 export function createSteamLaunchSwitch(deps: SteamLaunchDeps = {}) {
@@ -321,12 +344,18 @@ export function createSteamLaunchSwitch(deps: SteamLaunchDeps = {}) {
       for (const [anchor, appId] of pages) patch.attach(anchor, appId);
       return;
     }
-    patch!.dispose();
+    restoreSteamPlay();
+  }
+
+  /** Take the patch off, and draw Steam's own Play button on the open pages. */
+  function restoreSteamPlay() {
+    if (!patch) return;
+    patch.dispose();
     patch = undefined;
     for (const [anchor, appId] of pages) {
       try {
         const fiber = findPlayButton(anchor, appId);
-        if (fiber) remountPlayButton(fiber);
+        if (fiber) remountPlayButton(fiber, anchor);
       } catch (error) {
         warnPlayButton("restoring Steam's Play button failed", error);
       }
@@ -346,8 +375,7 @@ export function createSteamLaunchSwitch(deps: SteamLaunchDeps = {}) {
     }) satisfies AttachLaunch,
     dispose() {
       unsubscribe();
-      patch?.dispose();
-      patch = undefined;
+      restoreSteamPlay();
       pages.clear();
     },
   };

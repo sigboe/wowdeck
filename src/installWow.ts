@@ -22,7 +22,7 @@ import { systemClock, type Clock } from "./clock";
 import { engine, type EventRouter } from "./engineLink";
 import { backendErrorMessage } from "./errors";
 import { pluginToast } from "./toast";
-import { createInstallRun } from "./installRun";
+import { createInstallRun, type InstallAgain } from "./installRun";
 import { shortcutArtwork } from "./shortcutArtwork";
 import { createKeyedResource, type KeyedResource } from "./keyedResource";
 import type { Rpc } from "./services/envelope";
@@ -257,11 +257,12 @@ export function createInstallWow({
    * The locale and region Start sets up in, inferred from Steam: no page
    * asks. Never fails: what Steam doesn't say reads as English and us.
    */
+  async function readLocale(): Promise<RunLocale> {
+    const { language, country } = await steam.read();
+    return { lang: blizzardLocale(language), region: blizzardRegion(country) };
+  }
   const locale: KeyedResource<RunLocale> = createKeyedResource<RunLocale>({
-    async read() {
-      const { language, country } = await steam.read();
-      return { lang: blizzardLocale(language), region: blizzardRegion(country) };
-    },
+    read: readLocale,
     errorText: backendErrorMessage,
     clock,
     revalidateOnReturn: false,
@@ -462,6 +463,9 @@ export function createInstallWow({
         card: setupCard(folder),
       });
     },
+
+    /** Try again after a start without a connection (#577): the same install again (installRun's tryAgain). */
+    tryAgain: (install: InstallAgain): Promise<void> => run.tryAgain(install, readLocale),
 
     /** Where the player is (`useSyncExternalStore`). */
     get: (): WizardState => state,

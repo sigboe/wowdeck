@@ -126,6 +126,27 @@ test("expressions, calls, symlinks and pipes are refused; nothing is evaluated",
   expect(readTradeSkillMaster(pipe)).toEqual({ status: "unreadable" });
 });
 
+test("the asynchronous read answers as the synchronous one and shares its cache", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tsm-sv-"));
+  const at = (name: string) => join(dir, name);
+  symlinkSync(file("A = {}"), at("link"));
+  expect(Bun.spawnSync(["mkfifo", at("pipe")]).exitCode).toBe(0);
+  const huge = file("");
+  truncateSync(huge, savedVariablesLimit + 1);
+  const reader = new SavedVariablesReader();
+  expect(await reader.readAsync(at("none"))).toEqual({ status: "missing" });
+  expect(await reader.readAsync(at("link"))).toEqual({ status: "unreadable" });
+  expect(await reader.readAsync(at("pipe"))).toEqual({ status: "unreadable" });
+  expect(await reader.readAsync(huge)).toEqual({ status: "tooLarge" });
+  expect(await reader.readAsync(file("A = os.exit()"))).toEqual({ status: "invalid" });
+
+  const path = file('A = { ["x"] = 1 }');
+  const read = await reader.readAsync(path);
+  expect(read.status === "ok" && read.globals.A).toEqual({ x: 1 });
+  expect(reader.read(path)).toBe(read);
+  expect(await reader.readAsync(path)).toBe(read);
+});
+
 test("strings decode Lua escapes as UTF-8 bytes, and nil fields are absent", () => {
   const result = readTradeSkillMaster(file([
     "TradeSkillMasterDB = {",

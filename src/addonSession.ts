@@ -25,6 +25,12 @@ import { isUnavailable } from "./installationAvailability";
 import { retryRecoveredToast, verifiedToast } from "./recovery";
 
 /**
+ * A list the engine is asked for: not answered yet, answered at least once,
+ * or its first read failed (a later failure keeps the list it has).
+ */
+export type ListRead = "waiting" | "read" | "failed";
+
+/**
  * The installations and the active installation's addons, kept at module
  * scope. Opening any modal or context menu unmounts the QAM panel (guide G4;
  * DEVICE 2026-10-16: the row's Options menu too). Held in the panel, the list
@@ -37,13 +43,19 @@ import { retryRecoveredToast, verifiedToast } from "./recovery";
 export interface AddonSessionState {
   installations: Installation[];
   /**
-   * The engine has answered with the installation list at least once: until
-   * then an empty list means "not read yet", not "no WoW" (#426).
+   * The first read of the installation list: until it is "read", an empty
+   * list doesn't mean "no WoW" (#426, #539). Views ask installationsKnown.
    */
-  installationsRead: boolean;
+  installationList: ListRead;
   /** The engine's active installation; the addon list belongs to it. */
   selectedId: string | null;
   addons: Addon[];
+  /**
+   * The active installation's first addon list read: until it is "read", an
+   * empty `addons` doesn't mean "no addons" (#539). "waiting" again once
+   * another installation's list is put away.
+   */
+  addonList: ListRead;
   /** Requests reading the list right now (list or provider refresh). */
   loads: number;
   /**
@@ -94,9 +106,11 @@ export interface AddonSessionState {
   /**
    * Whether the engine could read its saved state file. One it can't read
    * pauses addon changes everywhere and leaves no installation listed, so
-   * the notice shows it on its own (stateFileRecoveryFor).
+   * the notice shows it on its own (stateFileRecoveryFor). "waiting" until
+   * the engine has said: the installation list can answer first (#539).
+   * "failed" when it couldn't say, which counts as readable.
    */
-  stateFile: StateFileRecoveryStatus;
+  stateFile: StateFileRecoveryStatus | { status: "waiting" | "failed" };
   /** The engine marked the shown list unverified: stored records, not checked against the folders. */
   addonsUnverified: boolean;
 }
@@ -109,6 +123,20 @@ export function stateFileRecoveryFor(
   return stateFile.status === "unreadable"
     ? { reason: stateFile.reason, nextStep: stateFile.nextStep }
     : null;
+}
+
+/**
+ * What the engine has said about installations (#539): "some" are listed,
+ * there are "none", it hasn't answered yet ("waiting"), or it "failed" to
+ * say. A state file it can't read lists none too, and counts as failed.
+ */
+export function installationsKnown(
+  state: Pick<AddonSessionState, "installations" | "installationList" | "stateFile">,
+): "waiting" | "failed" | "none" | "some" {
+  if (state.installations.length > 0) return "some";
+  if (state.stateFile.status === "unreadable") return "failed";
+  if (state.installationList !== "read") return state.installationList;
+  return state.stateFile.status === "waiting" ? "waiting" : "none";
 }
 
 /**
@@ -266,12 +294,19 @@ export interface AddonSession extends Pick<Store<AddonSessionState>, "get" | "su
   verifyRecovery(installationId: string): Promise<RecoveryVerifyResult | null>;
 }
 
+/** No addon list is read for the active installation: what the session starts with, and every switch goes back to. */
+const NO_ADDONS_READ: Pick<AddonSessionState, "addons" | "addonList" | "addonsUnverified"> = {
+  addons: [],
+  addonList: "waiting",
+  addonsUnverified: false,
+};
+
 export function createAddonSession(deps: AddonSessionDeps): AddonSession {
   const store = createStore<AddonSessionState>({
     installations: [],
-    installationsRead: false,
+    installationList: "waiting",
     selectedId: null,
-    addons: [],
+    ...NO_ADDONS_READ,
     loads: 0,
     checkingIds: [],
     findingWow: false,
@@ -284,8 +319,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
     showIgnored: false,
     filter: "",
     recoveryRequired: {},
-    stateFile: { status: "readable" },
-    addonsUnverified: false,
+    stateFile: { status: "waiting" },
   });
   const { rpc, toast, toastError } = deps;
 
@@ -327,8 +361,11 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
     if (!installationId || unavailableActive(store.get())) {
       // No installation, or one whose folder can't be reached: nothing to
       // ask the engine, and a list read would only find the folders gone.
-      store.patch({ addons: [], busy: idle(release), addonsUnverified: false });
+      store.patch({ ...NO_ADDONS_READ, busy: idle(release) });
       return;
+    }
+    if (store.get().addonList === "failed") {
+      store.patch({ addonList: "waiting" });
     }
     try {
       const started = ++clock;
@@ -342,6 +379,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       const { recoveryRequired } = store.get();
       store.patch({
         addons,
+        addonList: "read",
         busy: idle(release),
         addonsUnverified: unverified === true,
         // The list answers for the installation it named: unverified means recovery required there.
@@ -351,15 +389,24 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       });
     } catch (e) {
       if (store.get().selectedId !== installationId) return;
-      store.patch({ busy: idle(release) });
+      const unread = store.get().addonList !== "read";
+      store.patch({ busy: idle(release), ...(unread && { addonList: "failed" }) });
       // The last list stays on screen; the toast says it may be stale.
       toastError("Couldn't load addons", e);
     }
   };
   const reloadAddons = () => readAddons();
 
+  // Recovery status reads running: a first one has failed only once the last of them has.
+  let recoveryReads = 0;
+
   /** The engine's recovery status; one that can't be read keeps the last. */
   const reloadRecovery = async () => {
+    recoveryReads++;
+    // With the list read, what it shows stays until the engine answers.
+    if (store.get().stateFile.status === "failed" && store.get().installationList !== "read") {
+      store.patch({ stateFile: { status: "waiting" } });
+    }
     try {
       const { installations, stateFile } = await rpc("installations.recoveryStatus");
       const recoveryRequired: Record<string, true> = {};
@@ -372,6 +419,11 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       store.patch({ recoveryRequired, stateFile: stateFile ?? { status: "readable" } });
     } catch {
       // engine not ready
+      if (recoveryReads === 1 && store.get().stateFile.status === "waiting") {
+        store.patch({ stateFile: { status: "failed" } });
+      }
+    } finally {
+      recoveryReads--;
     }
   };
 
@@ -397,9 +449,34 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
    * be older than the change this read is for, and a switch brings no list.
    */
   let listOutdated = 0;
+  // Installation list reads running: a first read has failed only once the last of them has.
+  let listReads = 0;
 
-  const reloadInstallations = async () => {
+  /**
+   * Show an installation list. When another installation is active now, the
+   * old one's addons and Get Addons results go in the same render; answers
+   * whether that happened: the new one's addons are still to be read.
+   */
+  const showInstallations = (installations: Installation[], selectedId: string | null) => {
+    const before = store.get().selectedId;
+    const switched = before !== null && before !== selectedId;
+    store.patch({
+      installations,
+      installationList: "read",
+      selectedId,
+      ...(switched && NO_ADDONS_READ),
+    });
+    if (switched) resetBrowseSessionState();
+    return switched;
+  };
+
+  /** Read the installations; answers as showInstallations. */
+  const readInstallations = async (): Promise<boolean> => {
     void reloadRecovery();
+    listReads++;
+    if (store.get().installationList === "failed") {
+      store.patch({ installationList: "waiting" });
+    }
     try {
       let asked: number;
       let installations: Installation[];
@@ -409,11 +486,20 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       } while (asked !== listOutdated);
       // The engine is the single source of truth for the active
       // installation; never derived from list order.
-      const selectedId = installations.find((i) => i.selected)?.id ?? null;
-      store.patch({ installations, installationsRead: true, selectedId });
+      return showInstallations(installations, installations.find((i) => i.selected)?.id ?? null);
     } catch {
       // engine not ready
+      if (listReads === 1 && store.get().installationList !== "read") {
+        store.patch({ installationList: "failed" });
+      }
+      return false;
+    } finally {
+      listReads--;
     }
+  };
+
+  const reloadInstallations = async () => {
+    if (await readInstallations()) listChanged();
   };
 
   // Actions running, whether the list must be read when the last ends, and
@@ -582,7 +668,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
         rpc("addons.refresh", { installationId, ...(everyInstallation && { everyInstallation }) }),
       );
       if (installationId === store.get().selectedId) {
-        store.patch({ addons });
+        store.patch({ addons, addonList: "read" });
       }
       if (failures.length > 0) {
         // Which source, and why, in every installation the check covered (#398).
@@ -602,7 +688,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
   const rescanInstallation = (installationId: string) => rescan(installationId, false);
 
   const reloadAll = async () => {
-    await reloadInstallations();
+    await readInstallations();
     await reloadAddons();
   };
 
@@ -664,7 +750,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
       listOutdated++;
       const before = store.get();
       const selectedId = installations.find((i) => i.selected)?.id ?? before.selectedId;
-      store.patch({ installations, installationsRead: true, selectedId });
+      showInstallations(installations, selectedId);
       const after = store.get();
       if (
         before.selectedId === selectedId &&
@@ -768,8 +854,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
         store.patch({ findWowResult: result });
         if (added.length) toast(result, `Added ${formatList(added)} to your library`);
         else toast(result);
-        await reloadInstallations();
-        await reloadAddons();
+        await reloadAll();
       } catch (e) {
         store.patch({
           findWowResult: "Couldn't find WoW. Try again, or add its folder.",
@@ -837,7 +922,7 @@ export function createAddonSession(deps: AddonSessionDeps): AddonSession {
         // Its availability as of now, so the list read below knows whether its folder is there.
         store.patch({
           selectedId: id,
-          addons: [],
+          ...NO_ADDONS_READ,
           installations: store
             .get()
             .installations.map((i) => (i.id === id && installation ? installation : i)),

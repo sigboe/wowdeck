@@ -189,6 +189,9 @@ function marker(): Record<string, unknown> {
   return JSON.parse(readFileSync(MARKER, "utf8"));
 }
 
+/** Ends the download of each engine a test made; afterEach runs them. */
+const endDownloads: (() => Promise<unknown>)[] = [];
+
 beforeEach(() => {
   rmSync(ROOT, { recursive: true, force: true });
   mkdirSync(COMPAT, { recursive: true });
@@ -197,7 +200,10 @@ beforeEach(() => {
   rmSync(WOW_FOLDER, { recursive: true });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // A download a test left running goes on in the next test's prefix, the same folder:
+  // its stop takes that test's Agent mailbox away, or asks that test's helper to stop.
+  for (const end of endDownloads.splice(0)) await end();
   rmSync(ROOT, { recursive: true, force: true });
 });
 
@@ -310,7 +316,7 @@ describe("a card's Battle.net, set up by an install run onto the card", () => {
   test("goes in <card>/WoWDeck/prefix, never in Steam's compatdata", async () => {
     const e = engine();
 
-    expect(await e.start()).toMatchObject({ step: "agent", error: null });
+    expect(await e.start()).toMatchObject({ step: "agent", ended: "handoff", error: { code: "no_battle_net" } });
 
     expect(e.runs.map((run) => run.compatData)).toEqual([PREFIX, PREFIX]);
     expect(existsSync(join(BATTLE_NET, "Battle.net Launcher.exe"))).toBe(true);
@@ -382,7 +388,7 @@ describe("a WoW folder the player picked elsewhere on the card (Custom)", () => 
       return run(proton);
     };
 
-    expect(await e.start({ folder: PICKED })).toMatchObject({ step: "agent", error: null });
+    expect(await e.start({ folder: PICKED })).toMatchObject({ step: "agent", ended: "handoff", error: { code: "no_battle_net" } });
 
     expect(e.runs.map((run) => run.compatData)).toEqual([PREFIX, PREFIX]);
     expect(JSON.parse(configAtSetup!)).toEqual({ Client: { Install: { DefaultInstallPath: "W:/Games/WoW" } } });
@@ -482,6 +488,9 @@ function agentEngine(options: FakeAgentOptions & { saved?: SavedDownload } = {})
     await rpc.handleLine(JSON.stringify({ id: 1, method, params }));
     return response.result as { result: Record<string, unknown> | null; error: { code: string } | null };
   };
+  endDownloads.push(async () => {
+    if ((await call("install.cancel")).error?.code === "not_cancellable") await until((event) => !event.running);
+  });
   const restore = () => installWow.restore();
   /** The first download event that matches; at once when one already came. */
   const until = (match: (event: InstallDownload) => boolean) =>

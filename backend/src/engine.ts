@@ -153,7 +153,7 @@ export interface EngineConfig {
   /** Ledger watcher timers and process observation, overridable in fixture tests. */
   ledgerWatch?: LedgerWatchOptions;
   /** How a folder is checked and how long a drive gets to answer (Presence); overridable in fixture tests. */
-  availability?: Pick<PresenceOptions, "isDirectory" | "timeoutMs" | "clock">;
+  availability?: Pick<PresenceOptions, "isDirectory" | "timeoutMs" | "clock" | "devices">;
   /**
    * The removable media folder (/run/media when unset), its directory watch
    * and timers, overridable in fixture tests. Find WoW looks for cards in
@@ -284,6 +284,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       server.emit("linkedGames.changed", linkedGames.get());
     },
     presence,
+    () => installWow.unfinishedClients(),
   );
   const service: AddonService = new AddonService(
     store,
@@ -338,10 +339,17 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
   const updateToastGate = new UpdateToastGate(store, addonUpdates);
 
   // Reactions, wired here so the handlers only map params to calls.
-  // A toggle only changes local state, and eligibility
+  // A source that came or went only changes local state, and eligibility
   // (AddonUpdates.eligibleFor) reads provider.enabled live: a cheap
-  // regen, no network call.
-  registry.enabledListeners.add(() => void companionCoordinator.regenerate());
+  // regen, no network call. Its addons, in every installation, now read
+  // "Source off" or offer their updates again; no ids would mean "can't
+  // say which", so a source without addons sends nothing.
+  const sourceChanged = (name: string): void => {
+    void companionCoordinator.regenerate();
+    const addonIds = store.addons.all().filter((addon) => addon.providerName === name).map((addon) => addon.id);
+    if (addonIds.length > 0) server.emit("addons.changed", { addonIds });
+  };
+  registry.enabledListeners.add(sourceChanged);
   store.settingsListeners.add(async ({ before, after }) => {
     if (after.curseApiKey === before.curseApiKey) return;
     // A newly configured (or removed) API key changes provider defaults.
@@ -353,6 +361,7 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     if (after.curseApiKey) {
       await curseForgeAuth.recheck((key) => curseForgeProvider.testApiKey(key), after.curseApiKey);
     }
+    sourceChanged(PROVIDER_ID.Curse);
   });
   // The fetched files (FUNDING.yml, SUPPORTERS.md) refresh only when the
   // update check below asks GitHub (ADR-0005), with the same optional
@@ -493,16 +502,19 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
     heldClients: (appId) => heldClients(store.installWowLeftClients(), appId),
     gettingReadyChanged: (list) => server.emit("install.cardsGettingReady", { cards: list }),
   });
-  const launchIcons = new LaunchIcons(dataDir, config.launchIconRead, config.launchIconRename, (change) => server.emit("launch.iconChanged", change));
+  const launchIcons = new LaunchIcons(
+    dataDir, config.launchIconRead, config.launchIconRename, (change) => server.emit("launch.iconChanged", change),
+    async (prefix) => (await presence.folder(prefix)) === "available",
+  );
   installationService.foundListeners.add(() => launchIcons.retryMissing());
   const launch = new LaunchService(
     // Only a linked game's page launches through WoWDeck (Show in Steam on).
     async (appId, preferredId) => linkedGames.isLinked(appId)
       ? resolveLaunchEntry(
-        appId, await installationService.listed(), steam, launchIcons, preferredId ?? store.settings.steamLaunchTargets[appId],
+        appId, await installationService.listed(), steam, launchIcons, presence, preferredId ?? store.settings.steamLaunchTargets[appId],
       )
       : null,
-    config.launchWorld ?? localLaunchWorld(homeDir, () => steam.steamHomes()),
+    config.launchWorld ?? localLaunchWorld(homeDir, () => steam.steamHomes(), undefined, (path) => presence.canonical(path)),
     (completion) => server.emit("launch.completed", completion),
     playOwner,
     // Only a linked game's page says which card to insert, as only its page launches.
@@ -538,15 +550,24 @@ export function assembleEngine(config: EngineConfig): Engine & { start(): Promis
       server.emit("installations.changed", { installations: await installationService.listed() });
       return installation && installation.id;
     },
+    installations: {
+      lists: (client) => installationService.lists(client),
+      forget: async (client) => {
+        if (await installationService.forget(client)) {
+          server.emit("installations.changed", { installations: await installationService.listed() });
+        }
+      },
+    },
     shortcuts: shortcutReadBack,
     steamShortcuts: () => steam.steamShortcuts(),
     fetchInstaller: (destination) => fetchBattleNetSetup(destination),
     wait: config.installWait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     playOwner,
     homeDir,
-    patchStatus: (product) => patchStatus(network, product),
+    patchStatus: (product, timeoutMs) => patchStatus(network, product, timeoutMs),
     saved: { load: () => store.installWowDownload(), save: (saved) => store.setInstallWowDownload(saved) },
     leftClients: { load: () => store.installWowLeftClients(), save: (clients) => store.setInstallWowLeftClients(clients) },
+    interrupted: { load: () => store.installWowInterrupted(), save: (clients) => store.setInstallWowInterrupted(clients) },
     savedRun: { load: () => store.installWowRun(), save: (run) => store.setInstallWowRun(run) },
   });
   const clientSizes = new ClientSizes({ network, playOwner });

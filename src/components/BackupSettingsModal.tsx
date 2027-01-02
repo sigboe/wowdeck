@@ -1,3 +1,4 @@
+import { focusNextPopup, showModal } from "../popupFocus";
 import { RowGlyph } from "./RowGlyph";
 import { useSyncExternalStore } from "react";
 import {
@@ -9,7 +10,6 @@ import {
   DropdownItem,
   Field,
   ModalRoot,
-  showModal,
 } from "@decky/ui";
 import { FaFolderOpen } from "react-icons/fa";
 import { FileSelectionType, openFilePicker } from "@decky/api";
@@ -83,6 +83,7 @@ export function BackupSettingsModal({
   const chooseFolder = async () => {
     let picked: { path: string };
     try {
+      focusNextPopup();
       picked = await openFilePicker(
         FileSelectionType.FOLDER,
         pickerStartPath(settings?.wtfBackupDir),
@@ -198,6 +199,7 @@ export function BackupSettingsModal({
                   rgOptions={KEEP_OPTIONS}
                   selectedOption={settings.wtfKeepSnapshots}
                   disabled={!settingsFree}
+                  onMenuWillOpen={focusNextPopup}
                   onChange={(option) =>
                     void wtfLifecycle.saveSettings({ wtfKeepSnapshots: option.data as number })
                   }

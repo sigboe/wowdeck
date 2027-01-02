@@ -1,3 +1,4 @@
+import { showModal } from "../popupFocus";
 import { ScrollBuffer } from "./ScrollBuffer";
 import { useState } from "react";
 import {
@@ -12,7 +13,6 @@ import {
   Focusable,
   ModalRoot,
   ToggleField,
-  showModal,
 } from "@decky/ui";
 import { STEAM } from "../steamTheme";
 import { wowupModalStyleCss } from "../sharedStyles";

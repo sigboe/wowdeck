@@ -126,6 +126,11 @@ describe("updateAllToast (C11)", () => {
       "Not updated: Bravo, Charlie.",
     ]);
   });
+  test("an addon paused during the run is no failure, and never passes for up to date (#576)", () => {
+    const skipped = { ...ops("skipped")[0]!, addonName: "Bravo" };
+    expect(updateAllToast([...ops("updated"), skipped])).toEqual(["Updated 1 addon", ""]);
+    expect(updateAllToast([skipped])).toEqual(["No addons updated", "Paused: Bravo"]);
+  });
 });
 
 describe("importResultLine (#110)", () => {

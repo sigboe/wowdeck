@@ -1,3 +1,4 @@
+import { focusNextPopup, showModal } from "../popupFocus";
 import { RowSpinner } from "./RowGlyph";
 import { ScrollBuffer } from "./ScrollBuffer";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -16,7 +17,6 @@ import {
   ModalRoot,
   Spinner,
   TextField,
-  showModal,
 } from "@decky/ui";
 import { FileSelectionType, openFilePicker } from "@decky/api";
 import type { Installation, ImportComparison, OperationResult } from "../types";
@@ -197,6 +197,7 @@ function AddonPortabilityModal({
     }
     let folder: { path: string };
     try {
+      focusNextPopup();
       folder = await openFilePicker(
         FileSelectionType.FOLDER,
         pickerStartPath(installation?.path),
@@ -229,6 +230,7 @@ function AddonPortabilityModal({
   const loadFromFile = async () => {
     let picked: { path: string };
     try {
+      focusNextPopup();
       picked = await openFilePicker(
         FileSelectionType.FILE,
         pickerStartPath(installation?.path),
@@ -365,6 +367,7 @@ function AddonPortabilityModal({
       selectedOption={installationId}
       onChange={(option) => chooseInstallation(option.data as string)}
       renderButtonValue={ellipsisValue("240px")}
+      onMenuWillOpen={focusNextPopup}
       description={
         mode === "import" && unreachable ? (
           <span style={descriptionStyle}>{unreachable}</span>

@@ -24,6 +24,8 @@ export interface RequestAttempt {
   outcome: AttemptOutcome;
   /** Another attempt follows. */
   willRetry: boolean;
+  /** Nothing was sent: the source had already stopped answering (silentSources.ts). */
+  notSent?: true;
 }
 
 const tracer = new AsyncLocalStorage<(attempt: RequestAttempt) => void>();

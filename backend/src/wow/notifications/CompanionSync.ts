@@ -37,8 +37,13 @@ export class CompanionSyncCoordinator {
    * (`findAddonByFolderName(addons, WOWUP_ADDON_FOLDER_NAME)` in
    * wowup-addon.service.ts), never a display-name guess. Read-only;
    * reuses the same scanner every other addon listing already pays for.
+   * False while the installation can't be reached: its folder isn't read.
    */
   async isCompanionInstalled(installation: WowInstallation): Promise<boolean> {
+    return this.service.installations.readIfAvailable(installation, (i) => this.#hasCompanion(i), false);
+  }
+
+  async #hasCompanion(installation: WowInstallation): Promise<boolean> {
     const folders = await scanAddons(installation);
     return folders.some((f) => f.name === WOWUP_ADDON_FOLDER_NAME);
   }
@@ -85,7 +90,7 @@ export class CompanionSyncCoordinator {
       // stopped change left it until recovery.
       return;
     }
-    const companionPresent = await this.isCompanionInstalled(installation);
+    const companionPresent = await this.#hasCompanion(installation);
     if (!companionPresent) {
       // No misleading partial integration — never create the data
       // folder (or an orphaned addon entry) when the real companion

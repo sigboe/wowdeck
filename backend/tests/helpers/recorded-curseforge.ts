@@ -56,7 +56,7 @@ function recordedFile(fileId: number): CfFile {
  */
 export function shippedFolder(fileId: number, name: string, fingerprint?: number): AddonFolder {
   const toc = tocs[String(fileId)]?.[name];
-  const module = recordedFile(fileId).modules.find((m) => m.name === name);
+  const module = recordedFile(fileId).modules?.find((m) => m.name === name);
   if (!toc || module?.fingerprint === undefined) {
     throw new Error(`release ${fileId} ships no recorded folder ${name}`);
   }

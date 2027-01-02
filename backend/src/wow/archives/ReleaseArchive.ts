@@ -14,6 +14,7 @@ import { basename, join } from "node:path";
 import { PROVIDER_ID } from "../../api/providers";
 import type { AddonRecord } from "../addons/AddonRecords";
 import { DigestMismatchError } from "../errors";
+import { askForArchive } from "../net/silentSources";
 import { archiveHash, archiveTarget, sameArchive, type ArchiveTarget } from "../addons/archiveMatch";
 import type { DownloadHandle, DownloadService } from "../downloads/DownloadService";
 import type { AddonProvider } from "../providers/addon-provider";
@@ -49,7 +50,9 @@ export class ReleaseArchives {
       return this.local(await made);
     }
     const auth = await provider.getDownloadAuth().catch(() => undefined);
-    const archive = this.#held(await this.downloads.download(downloadUrl, "release.archive", { auth }));
+    const archive = this.#held(
+      await askForArchive(provider.name, () => this.downloads.download(downloadUrl, "release.archive", { auth })),
+    );
     if (expectedSha256 === undefined) {
       return archive;
     }

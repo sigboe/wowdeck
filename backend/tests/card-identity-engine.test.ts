@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { configFromEnv, startEngine } from "../src/engine";
 import type { LaunchWorld } from "../src/wow/launch/LaunchService";
 import { installationIdFor } from "../src/wow/installation/InstallationDetector";
-import { card, mediaWatch } from "./helpers/card";
+import { BATTLE_NET_CONFIG, card, mediaWatch } from "./helpers/card";
 import { writeProductDb } from "./helpers/productDb";
 import { writeShortcuts } from "./helpers/steamShortcuts";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
@@ -45,7 +45,7 @@ const idleWorld: LaunchWorld = {
 async function twoCards(
   state: (cards: { a: ReturnType<typeof card>; b: ReturnType<typeof card> }) => Record<string, unknown> = () => ({}),
   flavor: "_classic_era_" | "_retail_" = "_classic_era_",
-  options: Pick<Parameters<typeof card>[0], "marker"> = {},
+  options: Pick<Parameters<typeof card>[0], "marker" | "wowAt"> = {},
 ) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-card-identity-"));
   roots.push(root);
@@ -349,6 +349,35 @@ test("a drive that fails while its marker is read says nothing about its card: n
     symlinkSync("/proc/self/mem", join(a.wowFolder, "wowdeck.json"));
     return { installations: [before(join(a.wowFolder, "_classic_era_"))] };
   });
+
+  expect(f.stored().installations).toMatchObject([{ displayName: "My Era" }]);
+  expect(f.stored().installations[0]).not.toHaveProperty("cardId");
+});
+
+/** Card A, its WoW folder picked through Custom, so only its Battle.net.config tells where; that file fails to read after `failConfig`. */
+const pickedFolder = { wowAt: "Games/WoW" };
+const failConfig = (c: ReturnType<typeof card>) => {
+  const config = join(c.prefix, BATTLE_NET_CONFIG);
+  rmSync(config);
+  symlinkSync("/proc/self/mem", config);
+};
+
+test("a scan while the card's Battle.net.config fails to read adds no second installation and keeps the card", async () => {
+  const f = await twoCards(undefined, "_classic_era_", pickedFolder);
+  const [first] = await f.list();
+  expect(f.stored().installations).toMatchObject([{ id: first!.id, cardId: f.a.cardId }]);
+
+  failConfig(f.a);
+  await f.list("installations.detect");
+
+  expect(f.stored().installations.map((i: { id: string; cardId?: string }) => [i.id, i.cardId])).toEqual([[first!.id, f.a.cardId]]);
+});
+
+test("an installation from before card ids gets no card from a Battle.net.config that fails to read", async () => {
+  const f = await twoCards(({ a }) => {
+    failConfig(a);
+    return { installations: [before(join(a.wowFolder, "_classic_era_"))] };
+  }, "_classic_era_", pickedFolder);
 
   expect(f.stored().installations).toMatchObject([{ displayName: "My Era" }]);
   expect(f.stored().installations[0]).not.toHaveProperty("cardId");

@@ -1,5 +1,6 @@
-import { ConfirmModal, showModal } from "@decky/ui";
+import { ConfirmModal } from "@decky/ui";
 import { useEffect, type ComponentProps } from "react";
+import { showModal } from "../popupFocus";
 import { addonSession } from "../session";
 import { holdBrowseSessionForModal } from "../browseSessionState";
 

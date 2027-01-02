@@ -8,6 +8,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { RpcEvent } from "../src/api/contracts";
 import { configFromEnv, startEngine } from "../src/engine";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore } from "../src/wow/storage/StateStore";
@@ -94,4 +95,111 @@ test("a settings write refreshes provider defaults through its subscription, who
   engine.deps.store.updateSettings({ curseApiKey: "fixture-key" });
 
   expect(await curse()).toMatchObject({ enabled: true, configured: true });
+});
+
+/**
+ * The engine with two installations and an addon of several sources in each.
+ * `changed()` gives the ids each addons.changed named, since the last call.
+ */
+async function engineWithAddons() {
+  const root = tempDir("wowdeck-source-toggle-");
+  const homeDir = join(root, "home");
+  const dataDir = join(root, "data");
+  mkdirSync(homeDir, { recursive: true });
+  mkdirSync(dataDir, { recursive: true });
+  const installation = (id: string, clientType: number, folder: string) => {
+    const location = join(root, "World of Warcraft", folder);
+    mkdirSync(join(location, "Interface", "AddOns"), { recursive: true });
+    return { id, clientType, location, label: id, displayName: id, selected: id === "retail", defaultAddonChannelType: 0, source: "manual" };
+  };
+  const addon = (id: string, installationId: string, providerName: string) => ({
+    id,
+    name: id,
+    installationId,
+    providerName,
+    externalId: id,
+    channelType: 0,
+    installedVersion: "1.0",
+    latestVersion: "2.0",
+    installedExternalReleaseId: "1",
+    externalLatestReleaseId: "2",
+    installedFolders: id,
+    installedFolderList: [id],
+    isIgnored: false,
+  });
+  writeFileSync(
+    join(dataDir, "state.json"),
+    JSON.stringify({
+      installations: [installation("retail", 0, "_retail_"), installation("era", 4, "_classic_era_")],
+      addons: [
+        addon("wowi-retail", "retail", "WowInterface"),
+        addon("wowi-era", "era", "WowInterface"),
+        addon("github-retail", "retail", "GitHub"),
+        addon("curse-era", "era", "Curse"),
+        addon("tsm-retail", "retail", "TradeSkillMaster"),
+      ],
+      settings: { selectedInstallationId: "retail" },
+    }),
+  );
+  const events: RpcEvent[] = [];
+  const engine = await startEngine({
+    ...configFromEnv({ HOME: homeDir, WOWDECK_DATA_DIR: dataDir }, "9.9.9"),
+    network: new ReplayNetwork(await loadCassette("wowup-hub")),
+    now: () => Date.UTC(2026, 10, 1),
+    out: (line) => {
+      const message = JSON.parse(line) as RpcEvent;
+      if ("event" in message) events.push(message);
+    },
+  });
+  const changed = () => events.splice(0).flatMap((e) => (e.event === "addons.changed" ? [e.params.addonIds] : []));
+  const updates = async () => {
+    const { installations } = await engine.call("addons.updateSummary", { refresh: false });
+    return Object.fromEntries(installations.map((i) => [i.installationId, i.updates]));
+  };
+  changed();
+  return { engine, events, changed, updates };
+}
+
+test("turning a source off and on names its addons in every installation, and starts no check (#551)", async () => {
+  const { engine, events, changed, updates } = await engineWithAddons();
+  const before = await updates();
+
+  for (const enabled of [false, true]) {
+    await engine.call("providers.setEnabled", { providerId: "WowInterface", enabled });
+    expect(events.map((e) => e.event)).toEqual(["addons.changed"]);
+    expect(changed()).toEqual([["wowi-retail", "wowi-era"]]);
+    const off = enabled ? 0 : 1;
+    expect(await updates()).toEqual({ retail: before.retail! - off, era: before.era! - off });
+  }
+});
+
+test("a refused change, and a source without addons, name none (#551)", async () => {
+  const { engine, changed } = await engineWithAddons();
+
+  await expect(engine.call("providers.setEnabled", { providerId: "TradeSkillMaster", enabled: true })).rejects.toThrow("Sign in to TradeSkillMaster first");
+  await expect(engine.call("providers.setEnabled", { providerId: "GitHub", enabled: false })).rejects.toThrow("cannot be enabled or disabled");
+  await engine.call("providers.setEnabled", { providerId: "TukUI", enabled: false });
+
+  expect(changed()).toEqual([]);
+});
+
+test("signing out of TradeSkillMaster names its addons (#551)", async () => {
+  const { engine, changed } = await engineWithAddons();
+
+  await engine.call("tradeskillmaster.signOut", {});
+
+  expect(changed()).toEqual([["tsm-retail"]]);
+});
+
+test("CurseForge getting or losing its key names its addons (#551)", async () => {
+  const { engine, changed, updates } = await engineWithAddons();
+  const before = await updates();
+
+  await engine.call("settings.set", { settings: { curseApiKey: "fixture-key" } });
+  expect(changed()).toEqual([["curse-era"]]);
+  expect((await updates()).era).toBe(before.era! + 1);
+
+  await engine.call("settings.set", { settings: { curseApiKey: null } });
+  expect(changed()).toEqual([["curse-era"]]);
+  expect(await updates()).toEqual(before);
 });

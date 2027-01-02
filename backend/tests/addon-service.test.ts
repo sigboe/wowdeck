@@ -240,6 +240,23 @@ describe("needsUpdate", () => {
     expect(needsUpdate({ ...base, installedVersion: "v1.0", latestVersion: "v1.0" })).toBe(false);
     expect(needsUpdate({ ...base, installedVersion: "", latestVersion: "v1.0" })).toBe(false);
   });
+
+  // #542: CurseForge's label leaves the addon's name out, and a TOC may
+  // carry the same text whole. Only the release on disk being unknown gets here.
+  test("a CurseForge addon's name in its installed version is no update", () => {
+    const curse = { ...base, name: "Controller Forever", providerName: "Curse" as const };
+    expect(needsUpdate({ ...curse, installedVersion: "ControllerForever-v4.2.11", latestVersion: "4.2.11" })).toBe(false);
+    expect(needsUpdate({ ...curse, installedVersion: "ControllerForever-4.2.10", latestVersion: "4.2.11" })).toBe(true);
+    // A label stored before the name was left out.
+    expect(needsUpdate({ ...curse, installedVersion: "ControllerForever-4.2.11", latestVersion: "ControllerForever-4.2.11" })).toBe(false);
+    // The same with CurseForge's whole name, which the file leaves the tagline out of.
+    const whole = { ...curse, name: "Controller Forever - Controller, Keyboard & Mouse UI for WoW Forever" };
+    expect(needsUpdate({ ...whole, installedVersion: "4.2.14", latestVersion: "ControllerForever4.2.14" })).toBe(false);
+    expect(needsUpdate({ ...whole, installedVersion: "ControllerForever4.2.14", latestVersion: "4.2.14" })).toBe(false);
+    expect(needsUpdate({ ...whole, installedVersion: "4.2.13", latestVersion: "ControllerForever4.2.14" })).toBe(true);
+    // Other sources' version texts compare as they are.
+    expect(needsUpdate({ ...curse, providerName: "WowUpHub", installedVersion: "ControllerForever-4.2.11", latestVersion: "4.2.11" })).toBe(true);
+  });
 });
 
 describe("AddonService lifecycle", () => {
@@ -282,6 +299,24 @@ describe("AddonService lifecycle", () => {
     // no further update
     const { operation: again } = await service.updateAddon(addon.id);
     expect(again.status).toBe("current");
+  });
+
+  // #536: Plater names one version per game type.
+  const PLATER_VERSIONS = "Plater-v664-Retail [AllowLoadGameType standard]\n## Version: Plater-v664-Mists [AllowLoadGameType mists]";
+
+  test.each([
+    [WowClientType.Retail, "Plater-v664-Retail"],
+    [WowClientType.Classic, "Plater-v664-Mists"],
+  ])("an addon with a version per game type shows client %p's, and no update for the release it has", async (clientType, version) => {
+    installation.clientType = clientType;
+    versions["111"] = PLATER_VERSIONS;
+    provider.catalog[0]!.version = "Plater-v664";
+    const { addon } = await service.install({ intent: "install", providerId: "WowUpHub", externalId: "111", installation });
+    expect(addon.version).toBe(version);
+
+    await updates.refresh(installation);
+    const listed = (await service.listAddons(installation)).find((a) => a.id === addon.id)!;
+    expect(listed).toMatchObject({ version, updateAvailable: false });
   });
 
   test("multi-folder suite installs all folders", async () => {
@@ -1392,6 +1427,102 @@ describe("previous version and rollback (BEYOND-02)", () => {
     expect(forward.addon).toMatchObject({ version: "1.1.0", previousVersion: "1.0.0" });
   });
 
+  // #537: the source and the TOC often write one release's version differently.
+  describe("whether Roll back undoes a rollback", () => {
+    /** Release r1 rolled back to from r2, whose TOC and source write their own versions. */
+    async function rolledBack(name: string, r2: { source: string; toc: string }) {
+      const f = localFixture(name, [{ id: "800", name: "Roll", version: "1.4", releaseId: "r1", folders: ["Roll"] }]);
+      const { addon } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "800", installation: f.installation });
+      bump(f, r2.source, "r2");
+      f.versions["800"] = r2.toc;
+      await f.updates.refresh(f.installation);
+      const updated = await f.service.updateAddon(addon.id);
+      const back = await f.service.rollback(addon.id);
+      return { f, id: addon.id, updated: updated.addon, back: back.addon };
+    }
+    const metaPath = (f: ReturnType<typeof localFixture>, id: string) => join(f.addonsPath, ".wowdeck", "rollback", id, "meta.json");
+    const editMeta = (f: ReturnType<typeof localFixture>, id: string, change: (meta: Record<string, any>) => void) => {
+      const meta = JSON.parse(readFileSync(metaPath(f, id), "utf-8"));
+      change(meta);
+      writeFileSync(metaPath(f, id), JSON.stringify(meta));
+    };
+
+    test("the newest release kept is an undo, whatever its version texts say", async () => {
+      const { f, id, updated, back } = await rolledBack("undo-ids", { source: "11.1.5.1", toc: "1.5" });
+      expect(updated).toMatchObject({ previousVersion: "1.4", undoesRollback: false });
+      expect(back).toMatchObject({ previousVersion: "1.5", availableVersion: "11.1.5.1", undoesRollback: true });
+      expect(await listed(f, id)).toMatchObject({ undoesRollback: true });
+
+      // Returned to the newest: what is kept now is the older one.
+      expect((await f.service.rollback(id)).addon).toMatchObject({ version: "1.5", previousVersion: "1.4", undoesRollback: false });
+    });
+
+    test("a kept release that is no longer the newest isn't, even when the version texts match", async () => {
+      const { f, id } = await rolledBack("undo-other-id", { source: "1.5", toc: "1.5" });
+      bump(f, "1.5", "r3"); // the author uploaded 1.5 again
+      await f.updates.refresh(f.installation);
+      expect(await listed(f, id)).toMatchObject({ previousVersion: "1.5", availableVersion: "1.5", undoesRollback: false });
+    });
+
+    test("an ignored addon's rollback can be undone too", async () => {
+      const { f, id } = await rolledBack("undo-ignored", { source: "1.5", toc: "1.5" });
+      expect(await f.service.setIgnored(id, true)).toMatchObject({ updateAvailable: false, undoesRollback: true });
+    });
+
+    test("the kept release already on disk is no undo", async () => {
+      const { f, id } = await rolledBack("undo-installed", { source: "1.5", toc: "1.5" });
+      // Another tool updated the folder: a scan then reads r2 as installed.
+      f.store.addons.patch(id, { installedExternalReleaseId: "r2", installedVersion: "1.5" });
+      expect(await listed(f, id)).toMatchObject({ previousVersion: "1.5", undoesRollback: false });
+    });
+
+    test("without a release id the version texts decide", async () => {
+      const same = await rolledBack("undo-texts-same", { source: "1.5", toc: "1.5" });
+      editMeta(same.f, same.id, (meta) => (meta.releaseId = null));
+      expect(await listed(same.f, same.id)).toMatchObject({ undoesRollback: true });
+
+      const other = await rolledBack("undo-texts-other", { source: "11.1.5.1", toc: "1.5" });
+      editMeta(other.f, other.id, (meta) => (meta.releaseId = null));
+      expect(await listed(other.f, other.id)).toMatchObject({ undoesRollback: false });
+    });
+
+    test("another source's release id says nothing: the version texts decide", async () => {
+      const { f, id } = await rolledBack("undo-other-source", { source: "11.1.5.1", toc: "1.5" });
+      editMeta(f, id, (meta) => (meta.source.providerName = "Curse"));
+      expect(await listed(f, id)).toMatchObject({ undoesRollback: false });
+    });
+
+    test("a copy kept without its source, by an older build, is its record's source's", async () => {
+      const { f, id } = await rolledBack("undo-old-copy", { source: "11.1.5.1", toc: "1.5" });
+      editMeta(f, id, (meta) => delete meta.source);
+      expect(await listed(f, id)).toMatchObject({ undoesRollback: true });
+    });
+
+    test("a kept version stored with its TOC condition comes back without it", async () => {
+      const { f, id } = await rolledBack("undo-condition", { source: "1.5", toc: "1.5" });
+      editMeta(f, id, (meta) => (meta.version = "1.5 [AllowLoadGameType standard]"));
+      expect((await f.service.rollback(id)).addon.version).toBe("1.5");
+    });
+  });
+
+  // #536: what WoWDeck 1.7.1 stored for an addon with one version per game type.
+  test("versions stored with their TOC condition lose it when the list opens", async () => {
+    const condition = " [AllowLoadGameType standard]";
+    const f = localFixture("condition", [{ id: "800", name: "Roll", version: "v1-Retail", releaseId: "r1", folders: ["Roll"] }]);
+    f.installation.clientType = WowClientType.Classic;
+    const perClient = (v: string) => `${v}-Retail${condition}\n## Version: ${v}-Mists [AllowLoadGameType mists]`;
+    f.versions["800"] = perClient("v1");
+    const { addon } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "800", installation: f.installation });
+    bump(f, "v2", "r2");
+    f.versions["800"] = perClient("v2");
+    await f.updates.refresh(f.installation);
+    await f.service.updateAddon(addon.id);
+
+    f.store.addons.patch(addon.id, { installedVersion: `v2-Retail${condition}`, rollbackVersion: `v1-Retail${condition}` });
+    expect(await listed(f, addon.id)).toMatchObject({ version: "v2-Mists", previousVersion: "v1-Retail", updateAvailable: false });
+    expect(stored(f, addon.id)).toMatchObject({ installedVersion: "v2-Mists", rollbackVersion: "v1-Retail" });
+  });
+
   test("a reinstall of the same release keeps the older version for rollback (WF-05)", async () => {
     const f = localFixture("rollback-reinstall", [{ id: "800", name: "Roll", version: "1.0.0", releaseId: "r1", folders: ["Roll"] }]);
     const { addon } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "800", installation: f.installation });
@@ -1622,6 +1753,52 @@ describe("automatic updates (WF-02)", () => {
     await f.service.setIgnored(b.id, true);
     expect((await run).map((o) => [o.addonId, o.status])).toEqual([[a.id, "updated"]]);
     expect(f.store.addons.require(b.id)).toMatchObject({ isIgnored: true, installedVersion: "1.0.0" });
+  });
+
+  /** AutoA and AutoB installed, each with its update found by a check. */
+  async function twoWaiting(name: string) {
+    const f = localFixture(name, catalog());
+    const { addon: a } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "810", installation: f.installation });
+    const { addon: b } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "811", installation: f.installation });
+    publish(f);
+    await f.updates.refresh(f.installation);
+    f.downloads.length = 0;
+    return { f, a, b };
+  }
+
+  test("Update all skips an addon paused while it runs: it keeps its pause and its update (#576)", async () => {
+    const { f, a, b } = await twoWaiting("update-all-paused-mid-run");
+    const run = f.updates.updateAll(f.installation);
+    while (f.downloads.length === 0) {
+      await Bun.sleep(0);
+    }
+    await f.service.setAutoUpdatePaused(b.id, true);
+    expect((await run).map((o) => [o.addonId, o.addonName, o.status, o.error])).toEqual([
+      [a.id, "AutoA", "updated", null],
+      [b.id, "AutoB", "skipped", null],
+    ]);
+    expect(f.progress.at(-1)).toEqual({ done: 2, total: 2, failed: 0, addonName: null });
+    expect(await listed(f, b.id)).toMatchObject({ autoUpdatePaused: true, updateAvailable: true, version: "1.0.0" });
+
+    // Paused before the next run, it is updated like any other.
+    expect((await f.updates.updateAll(f.installation)).map((o) => [o.addonId, o.status])).toEqual([[b.id, "updated"]]);
+    expect(await listed(f, b.id)).toMatchObject({ autoUpdatePaused: false, version: "2.0.0" });
+  });
+
+  test("Update all installations skips an addon paused during its check, not one paused before (#576)", async () => {
+    const { f, a, b } = await twoWaiting("update-all-paused-mid-check");
+    await f.service.setAutoUpdatePaused(a.id, true);
+    const refreshMetadata = f.service.refreshMetadata.bind(f.service);
+    f.service.refreshMetadata = async (...args) => {
+      const counts = await refreshMetadata(...args);
+      await f.service.setAutoUpdatePaused(b.id, true);
+      return counts;
+    };
+    expect((await f.updates.updateAllInstallations()).map((o) => [o.addonId, o.status])).toEqual([
+      [a.id, "updated"],
+      [b.id, "skipped"],
+    ]);
+    expect(await listed(f, b.id)).toMatchObject({ autoUpdatePaused: true, updateAvailable: true, version: "1.0.0" });
   });
 
   test("never while WoW is running; the outcome says so", async () => {

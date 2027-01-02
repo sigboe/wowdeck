@@ -42,9 +42,23 @@ export function isHandoffCode(error: EngineError): boolean {
   return (AGENT_HANDOFF_CODES as readonly string[]).includes(error.code);
 }
 
+/**
+ * Battle.net's Agent would carry an unfinished download on, on another drive
+ * than the one it went to (InterruptedClients): no Agent starts there
+ * meanwhile, and whatever would have started it has changed nothing.
+ */
+export const ANOTHER_DRIVE_CODE = "another_drive";
+
 /** An EngineError as thrown; anything else is the Agent answering unexpectedly. */
 export function asEngineError(err: unknown): EngineError {
   return err instanceof EngineError ? err : new EngineError("agent_unexpected", "The Agent answered with something unexpected");
+}
+
+/** The player cancelled the client download while a start or a resume of it was under way: nothing failed, and the cancel owns the cleanup. */
+export class DownloadCancelled extends EngineError {
+  constructor() {
+    super("cancelled", "The download was cancelled");
+  }
 }
 
 /** DroidDeck sets up Battle.net and its clients itself: Install WoW refuses there, saying why. */

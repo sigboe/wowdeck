@@ -133,12 +133,22 @@ never read as the selected installation.
 Handlers only map params to calls. A reaction to a change is a subscription,
 wired in `engine.ts`: a settings write (`store.settingsListeners`) refreshes
 provider defaults and rechecks a new CurseForge key, a source turned on or
-off (`registry.enabledListeners`) regenerates the companion data, and a
-detection or manual add (`installationService.foundListeners`) starts an
-update check. A provider that needs more on the way on or off overrides
-`onEnable` and `onDisable`, which the registry runs on every path: the
-TradeSkillMaster source resumes or pauses its session there, whether the
-Sources toggle or a sign-in flipped it.
+off (`registry.enabledListeners`) regenerates the companion data and sends
+`addons.changed` with that source's addons, so the panel and Steam's pages
+read them again, and a detection or manual add
+(`installationService.foundListeners`) starts an update check. A provider
+that needs more on the way on or off overrides `onEnable` and `onDisable`,
+which the registry runs on every path: the TradeSkillMaster source resumes or
+pauses its session there, whether the Sources toggle or a sign-in flipped it.
+
+An update check asks the sources in a fixed order. When one hasn't answered
+after 3 s, WoWDeck asks the ones after it too, and still takes the answers
+in order (`addons/askInOrder.ts`). A source whose request timed out isn't
+asked again in the same check, install or Update all
+(`net/silentSources.ts`). A CurseForge file list that never comes only stops
+the other file lists, and it takes two stalled downloads in a row to stop a
+source's downloads. Both keep a check or an install on a dead network
+inside the 120 s `main.py` allows a request (#543).
 
 Everything WoWDeck knows about a card lives in one module, `Cards`
 (`cards/`, ADR 0025). It keeps the card records and the cards getting

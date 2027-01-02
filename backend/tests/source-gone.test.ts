@@ -15,12 +15,14 @@ import { zipSync } from "fflate";
 import { AddonUpdates } from "../src/wow/addons/AddonUpdates";
 import type { AddonRecord } from "../src/wow/addons/AddonRecords";
 import { needsUpdate } from "../src/wow/addons/addonStatus";
+import { latestFile } from "../src/wow/addons/releaseChannel";
 import { WARNING_NOT_ON_PROVIDER } from "../src/wow/addons/wire";
 import { DownloadService } from "../src/wow/downloads/DownloadService";
 import type { WowAddon, WowInstallation } from "../src/wow/models";
 import { NetworkClient, type RequestOptions } from "../src/wow/net/network";
 import type { AddonProvider } from "../src/wow/providers/addon-provider";
 import { CurseForgeProvider } from "../src/wow/providers/curseforge/CurseForgeProvider";
+import { ForeverWowCraftProvider, FWC_SCANNER_ID } from "../src/wow/fwc/ForeverWowCraftProvider";
 import { GitHubProvider } from "../src/wow/providers/github/GitHubProvider";
 import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { TukUiAddonProvider } from "../src/wow/providers/tukui/TukUiAddonProvider";
@@ -32,7 +34,7 @@ import { WowClientType } from "../src/wow/types";
 import { addonService } from "./helpers/addon-service";
 
 /** Path (without its query) → status and body; anything else is 404, as the sources answer for what they don't have. */
-let answers: Record<string, { status?: number; body?: unknown; redirect?: string; file?: Uint8Array }>;
+let answers: Record<string, { status?: number; body?: unknown; redirect?: string; file?: Uint8Array; unreachable?: true }>;
 let server: ReturnType<typeof Bun.serve>;
 const roots: string[] = [];
 let quiet: ReturnType<typeof spyOn>;
@@ -61,6 +63,7 @@ afterEach(() => {
 class LocalNetwork extends NetworkClient {
   #local(url: string): string {
     const { pathname, search } = new URL(url);
+    if (answers[pathname]?.unreachable) return `http://127.0.0.1:1${pathname}`;
     return `http://127.0.0.1:${server.port}${pathname}${search}`;
   }
   override getJson<T>(url: string, options: RequestOptions = {}): Promise<T> {
@@ -71,15 +74,15 @@ class LocalNetwork extends NetworkClient {
   }
 }
 
-/** Retail with one addon per id from `provider`, all at 1.0. */
-function stack(provider: AddonProvider, ids: string[]) {
+/** An installation (Retail unless said) with one addon per id from `provider`, all at 1.0. */
+function stack(provider: AddonProvider, ids: string[], clientType = WowClientType.Retail) {
   const root = mkdtempSync(join(tmpdir(), "wowdeck-source-gone-"));
   roots.push(root);
   const location = join(root, "_retail_");
   mkdirSync(join(location, "Interface", "AddOns"), { recursive: true });
   const retail: WowInstallation = {
     id: "retail",
-    clientType: WowClientType.Retail,
+    clientType,
     location,
     label: "_retail_",
     displayName: "Retail",
@@ -112,7 +115,8 @@ function stack(provider: AddonProvider, ids: string[]) {
   const warning = (id: string) => store.addons.get(`record ${id}`)!.warningType;
   const flag = (id: string) => store.addons.patch(`record ${id}`, { warningType: WARNING_NOT_ON_PROVIDER });
   const records = () => store.addons.forInstallation("retail");
-  return { service, check: () => updates.refresh(retail), warning, flag, records };
+  const install = (externalId: string) => service.install({ intent: "install", providerId: provider.name, externalId, installation: retail });
+  return { retail, service, install, check: () => updates.refresh(retail), warning, flag, records };
 }
 
 const HUB = "https://hub.example";
@@ -283,6 +287,199 @@ describe.each(sources.map((s) => [s.name, s] as const))("%s", (_name, source) =>
     const { operation } = await service.updateAddon(`record ${source.gone}`);
     expect(operation.status).toBe("failed");
     expect(warning(source.gone)).toBeUndefined();
+  });
+});
+
+describe("CurseForge's file list can't be read (#533)", () => {
+  const provider = () => new CurseForgeProvider(new LocalNetwork(), () => "key");
+  const fileList = "/v1/mods/5/files";
+  /** The addon is there; the project's own short list has no file for Retail. */
+  const noneInShortList = () => {
+    sources.find((s) => s.name === "CurseForge")!.have();
+    const { data: mod } = answers["/v1/mods/5"]!.body as { data: object };
+    answers["/v1/mods/5"] = { body: { data: { ...mod, latestFiles: [] } } };
+  };
+
+  const failures = [
+    ["401", { status: 401 }, /HTTP 401/],
+    ["429", { status: 429 }, /HTTP 429/],
+    ["503", { status: 503 }, /HTTP 503/],
+    ["no network", { unreachable: true }, /^request to .* failed: /],
+    ["an answer without a list", { body: {} }, /^CurseForge sent an answer WoWDeck can't read\. Try again later$/],
+  ] as const;
+
+  test.each(failures)("%s: Update fails with that reason and leaves the mark as it was", async (_name, answer, reason) => {
+    noneInShortList();
+    answers[fileList] = answer;
+    const { service, warning, flag } = stack(provider(), ["5"]);
+    const { operation } = await service.updateAddon("record 5");
+    expect(operation.status).toBe("failed");
+    expect(operation.error).toMatch(reason);
+    expect(warning("5")).toBeUndefined();
+
+    flag("5");
+    await service.updateAddon("record 5");
+    expect(warning("5")).toBe(WARNING_NOT_ON_PROVIDER);
+  });
+
+  test.each(failures)("%s: Install fails with that reason", async (_name, answer, reason) => {
+    noneInShortList();
+    answers[fileList] = answer;
+    const { install, records } = stack(provider(), []);
+    await expect(install("5")).rejects.toThrow(reason);
+    expect(records()).toEqual([]);
+  });
+
+  test.each(failures)("%s: Update uses a matching file of the short list", async (_name, answer) => {
+    sources.find((s) => s.name === "CurseForge")!.have();
+    answers[fileList] = answer;
+    const { service, warning } = stack(provider(), ["5"]);
+    const { operation } = await service.updateAddon("record 5");
+    expect(operation).toMatchObject({ status: "current", error: null });
+    expect(warning("5")).toBeUndefined();
+  });
+
+  test("a file list with nothing for the game version is an answer: Update still marks the addon", async () => {
+    noneInShortList();
+    answers[fileList] = { body: { data: [] } };
+    const { service, warning } = stack(provider(), ["5"]);
+    await service.updateAddon("record 5");
+    expect(warning("5")).toBe(WARNING_NOT_ON_PROVIDER);
+  });
+});
+
+test("CurseForge's answer without a project doesn't say the addon is gone", async () => {
+  answers["/v1/mods/5"] = { body: {} };
+  const { service, warning } = stack(new CurseForgeProvider(new LocalNetwork(), () => "key"), ["5"]);
+  const { operation } = await service.updateAddon("record 5");
+  expect(operation.status).toBe("failed");
+  expect(warning("5")).toBeUndefined();
+});
+
+describe("CurseForge is still processing an addon's new release (#557)", () => {
+  /** A Retail release of Kept; without folders it is one CurseForge is still processing (`modules: null`). */
+  const file = (id: number, version: string, folders: string[] | null) => ({
+    id, modId: 5, displayName: version, releaseType: 1, fileDate: `2026-06-${id - 40}T00:00:00Z`,
+    downloadUrl: `http://127.0.0.1:${server.port}/${version}.zip`, gameVersions: ["11.0.2"],
+    modules: folders?.map((name) => ({ name, foldername: name })) ?? null,
+    sortableGameVersions: [{ gameVersionTypeId: 517, gameVersion: "11.0.2", name: "Retail" }],
+  });
+  /** `short`: the project's own short list; `list`: its whole file list, null when it can't be read. */
+  const have = (short: object[], list: object[] | null) => {
+    const mod = { id: 5, name: "Kept", authors: [], latestFiles: short };
+    answers["/v1/mods/search"] = answers["/v1/mods"] = { body: { data: [mod] } };
+    answers["/v1/mods/5"] = { body: { data: mod } };
+    answers["/v1/mods/5/files"] = list ? { body: { data: list } } : { status: 503 };
+    for (const version of ["1.0", "2.0", "3.0"]) {
+      const toc = new TextEncoder().encode(`## Interface: 110002\n## Title: Kept\n## Version: ${version}\n`);
+      answers[`/${version}.zip`] = { file: zipSync({ "Kept/Kept.toc": toc, "Kept_Options/Kept_Options.toc": toc }) };
+    }
+  };
+  const folders = ["Kept", "Kept_Options"];
+  const [old, finished, processing] = [() => file(51, "1.0", folders), () => file(52, "2.0", folders), () => file(53, "3.0", null)];
+
+  const cases = [
+    ["an older one is finished", () => have([processing(), finished()], [processing(), finished(), old()]), "2.0", folders],
+    // CurseForge's short list holds few files: 2.0 may have left it for 3.0.
+    ["the newest finished one is only in the file list", () => have([processing(), old()], [processing(), finished(), old()]), "2.0", folders],
+    ["it is the only one", () => have([processing()], [processing()]), "3.0", []],
+    // Offering 1.0 would take an addon at 2.0 back.
+    ["the file list can't be read", () => have([processing(), old()], null), "3.0", []],
+  ] as const;
+
+  describe.each(cases)("%s", (_name, set, offered, listed) => {
+    const setup = (ids: string[]) => {
+      set();
+      const provider = new CurseForgeProvider(new LocalNetwork(), () => "key");
+      return { provider, ...stack(provider, ids) };
+    };
+    afterEach(() => {
+      expect(quiet.mock.calls.flat().join("\n")).not.toContain("failed to map");
+    });
+
+    test("search lists the addon with that release", async () => {
+      const { provider, retail } = setup([]);
+      const [result, ...others] = await provider.searchByQuery("Kept", retail);
+      expect(others).toEqual([]);
+      expect(latestFile(result!.files, 0)).toMatchObject({ version: offered, folders: listed });
+    });
+
+    test("Install and Reinstall install that release, and the record has its folders", async () => {
+      const { install, service, records } = setup([]);
+      expect((await install("5")).operation).toMatchObject({ status: "installed", error: null });
+      expect(records()).toMatchObject([{ installedVersion: offered }]);
+      expect([...records()[0]!.installedFolderList!].sort()).toEqual(folders);
+
+      expect((await service.reinstall(records()[0]!.id)).operation).toMatchObject({ status: "installed", error: null });
+      expect(records()).toMatchObject([{ installedVersion: offered }]);
+      expect([...records()[0]!.installedFolderList!].sort()).toEqual(folders);
+    });
+
+    test("a check and Update offer that release, and don't mark the addon as gone", async () => {
+      const { check, service, warning, flag, records } = setup(["5"]);
+      flag("5");
+      expect((await check()).failures).toEqual([]);
+      expect(warning("5")).toBeUndefined();
+      expect(records()[0]).toMatchObject({ latestVersion: offered });
+
+      expect((await service.updateAddon("record 5")).operation).toMatchObject({ status: "updated", error: null });
+      expect(records()).toMatchObject([{ installedVersion: offered }]);
+      expect([...records()[0]!.installedFolderList!].sort()).toEqual(folders);
+      await check();
+      expect(needsUpdate(records()[0]!)).toBe(false);
+    });
+  });
+});
+
+describe("an addon its source has, with no release for the WoW version (#558)", () => {
+  const github = () => new GitHubProvider(new LocalNetwork());
+  const { Forever, Retail } = WowClientType;
+  /** `marked`: whether Update marks the addon, as the update check does. */
+  const cases: [name: string, make: () => AddonProvider, id: string, client: WowClientType, version: string, marked: boolean, have: () => void][] = [
+    ["CurseForge", () => new CurseForgeProvider(new LocalNetwork(), () => "key"), "5", Forever, "Forever", true, () =>
+      sources.find((s) => s.name === "CurseForge")!.have()],
+    ["WowUp Hub", () => new WowUpHubProvider(HUB, HUB, new LocalNetwork()), "5", Forever, "Forever", true, () => {
+      sources.find((s) => s.name === "WowUp Hub")!.have();
+      answers["/addons/batch/forever"] = { body: { addons: [] } };
+    }],
+    ["GitHub", github, "dev/Kept", Forever, "Forever", false, () => {
+      sources.find((s) => s.name === "GitHub")!.have();
+      answers["/repos/dev/Kept/releases"] = { body: [{ ...release, assets: [{ ...release.assets[0]!, name: "Kept-classic.zip" }] }] };
+    }],
+    ["GitHub, without any release", github, "dev/Kept", Forever, "Forever", true, () => {
+      sources.find((s) => s.name === "GitHub")!.have();
+      answers["/repos/dev/Kept/releases"] = { body: [] };
+    }],
+    ["ForeverWowCraft", () => new ForeverWowCraftProvider(new LocalNetwork(), () => undefined, () => true, "test"), FWC_SCANNER_ID, Retail, "Retail", true, () => {}],
+  ];
+
+  describe.each(cases)("%s", (_name, make, id, client, version, marked, have) => {
+    const text = `This addon has no version for ${version}`;
+
+    test("Install and Reinstall say so, and name the version", async () => {
+      have();
+      const { install, service, records } = stack(make(), [id], client);
+      await expect(install(id)).rejects.toThrow(text);
+      await expect(service.reinstall(`record ${id}`)).rejects.toThrow(text);
+      expect(records()).toMatchObject([{ installedVersion: "1.0" }]);
+    });
+
+    test("Update says so, and marks the addon only if the check does", async () => {
+      have();
+      const { check, service, warning } = stack(make(), [id], client);
+      const { operation } = await service.updateAddon(`record ${id}`);
+      expect(operation).toMatchObject({ status: "failed", error: text, errorCode: "no_version_for_client" });
+      const mark = marked ? WARNING_NOT_ON_PROVIDER : undefined;
+      expect(warning(id)).toBe(mark);
+      await check();
+      expect(warning(id)).toBe(mark);
+    });
+  });
+
+  test.each(sources.map((s) => [s.name, s] as const))("%s: an addon that is gone keeps its own text", async (_name, source) => {
+    source.have();
+    const { install } = stack(source.make(), []);
+    await expect(install(source.gone)).rejects.toThrow("This addon is no longer available from its source");
   });
 });
 

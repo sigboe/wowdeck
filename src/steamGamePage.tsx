@@ -11,9 +11,11 @@ import {
   steamPagesDownload,
   type LinkedGamesState,
 } from "./linkedGames";
+import { findOpenGamePage, isPlaySectionProvider, type OpenGamePage } from "./openGamePage";
 import { settingsStore } from "./settings";
 import type { SettingsState } from "./settingsStore";
 import { createSteamLaunchSwitch, type AttachLaunch } from "./steamLaunchPatch";
+import { createStore } from "./store";
 import { createWarnOnce } from "./warnOnce";
 
 /**
@@ -144,58 +146,117 @@ const isFunctionComponent = (v: unknown): v is PlaySection =>
   typeof v === "function" &&
   !(v as { prototype?: { isReactComponent?: unknown } }).prototype?.isReactComponent;
 
+/**
+ * Draw WoWDeck's section on the game pages. Decky's router gives the patch to
+ * pages drawn from now on, so a page that is open already, as after a reload
+ * of WoWDeck, is drawn again once it has something of WoWDeck's to show
+ * (#569). The returned unload takes the section off every page, and WoWDeck's
+ * Play with it.
+ */
 export function patchGamePage(): () => void {
-  let active = true;
   // Steam's Play button gets WoWDeck's only while Options says so (#286).
   const launchSwitch = createSteamLaunchSwitch();
-  const withSection = createPlaySectionWrapper((appId) =>
-    active ? (
-      <WowGamePageSection key={SECTION_KEY} appId={appId} attachLaunch={launchSwitch.attach} />
-    ) : null,
-  );
-  const renderPatches = new Map<object, ReturnType<typeof afterPatch>>();
+  /** An open page keeps its patched tree past the unload, so the section asks. */
+  const plugin = createStore({ loaded: true });
+  const Section = ({ appId }: { appId: number }) => {
+    const { loaded } = useSyncExternalStore(plugin.subscribe, plugin.get);
+    return loaded && <WowGamePageSection appId={appId} attachLaunch={launchSwitch.attach} />;
+  };
+  const withSection = createPlaySectionWrapper((appId) => (
+    <Section key={SECTION_KEY} appId={appId} />
+  ));
+  /** Steam has drawn a game page under this patch: none is left from before it. */
+  let drawn = false;
+  let stopWaiting: (() => void) | undefined;
+
+  /** Draw `page`, open since before the patch, again when WoWDeck has something for it. */
+  function drawOpenPage(page: OpenGamePage) {
+    try {
+      if (drawn || !page.isOpen()) return stopWaiting?.();
+      const { download } = installDownload.get();
+      const shown = gamePageSection(
+        page.appId,
+        settingsStore.get(),
+        linkedGamesStore.get(),
+        download,
+      );
+      if (!shown.addons && !shown.download) return;
+      stopWaiting?.();
+      page.redraw(
+        () => drawn,
+        () => warnOnce("the open page can't be drawn again"),
+      );
+    } catch (err) {
+      warnOnce("drawing the open page again failed", err);
+    }
+  }
+
+  function lookForOpenPage() {
+    if (!plugin.get().loaded) return;
+    try {
+      const page = findOpenGamePage();
+      if (!page) return;
+      const draw = () => drawOpenPage(page);
+      const stops = [settingsStore, linkedGamesStore, installDownload].map((store) =>
+        store.subscribe(draw),
+      );
+      stopWaiting = () => stops.forEach((stop) => stop());
+      draw();
+    } catch (err) {
+      warnOnce("looking for the open page failed", err);
+    }
+  }
+
+  let listed = false;
+  const patched = new WeakSet<object>();
   const patch = routerHook.addPatch(GAME_PAGE_ROUTE, (tree: any) => {
+    if (!listed) {
+      listed = true;
+      // Decky puts what this returns in the route list, which the redraw reads.
+      queueMicrotask(lookForOpenPage);
+    }
     try {
       const routeProps = findInReactTree(tree, (x: any) => x?.renderFunc);
       if (!routeProps) {
         warnOnce("no renderFunc");
         return tree;
       }
-      if (renderPatches.has(routeProps)) {
+      if (patched.has(routeProps)) {
         return tree;
       }
       const handler = (_args: unknown[], ret: any) => {
         try {
-          if (!active) return ret;
           // The provider whose child is the page.
-          const provider = findInReactTree(
-            ret,
-            (x: any) => x?.props?.children?.props?.overview && "value" in (x?.props ?? {}),
-          );
+          const provider = findInReactTree(ret, (x: any) => isPlaySectionProvider(x?.props));
           if (!provider) {
             warnOnce("no Play section provider");
           } else if (!isFunctionComponent(provider.props.value)) {
             warnOnce("Play section is not a function component");
           } else {
             provider.props.value = withSection(provider.props.value);
+            drawn = true;
           }
         } catch (err) {
           warnOnce("patch step failed", err);
         }
         return ret;
       };
-      renderPatches.set(routeProps, afterPatch(routeProps, "renderFunc", handler));
+      // Never unpatched: these props are the copy Decky made for this patch,
+      // so only pages drawn under it have them, and their section asks
+      // whether WoWDeck is loaded.
+      afterPatch(routeProps, "renderFunc", handler);
+      patched.add(routeProps);
     } catch (err) {
       warnOnce("patch failed", err);
     }
     return tree;
   });
   return () => {
-    active = false;
     routerHook.removePatch(GAME_PAGE_ROUTE, patch);
-    for (const installed of renderPatches.values()) installed.unpatch();
-    renderPatches.clear();
+    stopWaiting?.();
+    // Before the sections go: the switch finds Steam's Play button from them.
     launchSwitch.dispose();
+    plugin.set({ loaded: false });
   };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */

@@ -19,7 +19,7 @@
  */
 
 import { rememberFocus, subscribeFocusMemory } from "./focusMemory";
-import { QAM_VIEW } from "./qamState";
+import { OPTIONS_FIRST_ROW, QAM_VIEW } from "./qamState";
 import { firstFocusableMarkedSource } from "./sourceAccess";
 import type { ProviderInfo } from "./types";
 import { createStore } from "./store";
@@ -63,7 +63,7 @@ export function clearInstallationJump(): void {
 
 export function startInstallationJump(): void {
   clearSourceJump();
-  rememberFocus(QAM_VIEW.settings, "detect");
+  rememberFocus(QAM_VIEW.settings, OPTIONS_FIRST_ROW.findWow);
   installationState.set({ startedAt: Date.now() });
 }
 
@@ -129,7 +129,11 @@ export function clearSourceJump(): void {
 // landing row means the user moved on — wherever in Options they went. The
 // landing row itself keeps the highlight, and so does any other marked row.
 subscribeFocusMemory((view, key) => {
-  if (view === QAM_VIEW.settings && key !== "detect" && installationJump() !== null) {
+  if (
+    view === QAM_VIEW.settings &&
+    key !== OPTIONS_FIRST_ROW.findWow &&
+    installationJump() !== null
+  ) {
     clearInstallationJump();
   }
   const jump = state.jump;

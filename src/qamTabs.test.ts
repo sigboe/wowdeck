@@ -9,6 +9,7 @@ import {
   steppedTab,
   subscribeQamTab,
 } from "./qamTabs";
+import type { ListRead } from "./addonSession";
 import { createStore } from "./store";
 
 describe("the QAM tab bar's two shapes (#426)", () => {
@@ -19,6 +20,10 @@ describe("the QAM tab bar's two shapes (#426)", () => {
   test("with an installation: My Addons, Get Addons and Options", () => {
     expect(shownTabs(true)).toEqual(["installed", "browse", "settings"]);
   });
+
+  test("before the engine has said: the same as with an installation (#539)", () => {
+    expect(shownTabs(null)).toEqual(["installed", "browse", "settings"]);
+  });
 });
 
 describe("a remembered tab the bar doesn't show (#426)", () => {
@@ -26,6 +31,7 @@ describe("a remembered tab the bar doesn't show (#426)", () => {
     ["installed", false, "setup"],
     ["browse", false, "setup"],
     ["setup", true, "installed"],
+    ["setup", null, "installed"],
   ] as const)("%s with installation=%p opens %s", (remembered, hasInstallation, opens) => {
     expect(shownTab(remembered, hasInstallation)).toBe(opens);
   });
@@ -36,6 +42,10 @@ describe("a remembered tab the bar doesn't show (#426)", () => {
     ["setup", false],
     ["installed", true],
     ["browse", true],
+    // Not read yet: every tab a player can have left the panel on stays (#539).
+    ["installed", null],
+    ["browse", null],
+    ["settings", null],
   ] as const)("%s with installation=%p opens itself", (remembered, hasInstallation) => {
     expect(shownTab(remembered, hasInstallation)).toBe(remembered);
   });
@@ -60,11 +70,11 @@ describe("L1/R1 through the tabs shown (#426)", () => {
 });
 
 describe("the panel moving between Set up and My Addons (#426)", () => {
-  type Listed = { installations: { id: string }[]; installationsRead: boolean };
+  type Listed = { installations: { id: string }[]; installationList: ListRead };
   const installation = (id: string) => ({ id });
   const listed = (...ids: string[]) => ({
     installations: ids.map(installation),
-    installationsRead: true,
+    installationList: "read" as const,
   });
   let session: ReturnType<typeof createStore<Listed>>;
   let stop: () => void;
@@ -121,12 +131,12 @@ describe("the panel moving between Set up and My Addons (#426)", () => {
   );
 
   test("the engine's first list moves nothing: before it, no installation means not read yet", () => {
-    start("setup", { installations: [], installationsRead: false });
+    start("setup", { installations: [], installationList: "waiting" });
     session.set(listed("retail"));
     expect(qamState.tab).toBe("setup");
     expect(rememberedFocus(QAM_VIEW.installed)).toBeUndefined();
 
-    start("settings", { installations: [], installationsRead: false });
+    start("settings", { installations: [], installationList: "waiting" });
     session.set(listed());
     expect(qamState.tab).toBe("settings");
   });

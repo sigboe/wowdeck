@@ -21,8 +21,13 @@ mock.module("@decky/api", () => ({
 }));
 
 let modals: ReactElement[] = [];
+/** An element of the window the controller is in; null for the one under test. */
+let controllerIn: HTMLElement | null = null;
 mock.module("@decky/ui", () => ({
   ...deckyUiStub,
+  getFocusNavController: () => ({
+    GetActiveNavTree: () => controllerIn && { m_Root: { m_element: controllerIn } },
+  }),
   // Steam's gamepad focus reaches focus memory as a DOM focus here.
   Focusable: ({
     children,
@@ -44,6 +49,9 @@ mock.module("@decky/ui", () => ({
     description,
     focusable,
     onClick,
+    onOKActionDescription,
+    onGamepadFocus,
+    onGamepadBlur,
     children,
   }: {
     label?: ReactNode;
@@ -51,6 +59,9 @@ mock.module("@decky/ui", () => ({
     description?: ReactNode;
     focusable?: boolean;
     onClick?: () => void;
+    onOKActionDescription?: string;
+    onGamepadFocus?: () => void;
+    onGamepadBlur?: () => void;
     children?: ReactNode;
   }) => (
     <div
@@ -59,7 +70,10 @@ mock.module("@decky/ui", () => ({
       role={focusable ? "button" : undefined}
       aria-label={String(label)}
       onClick={disabled ? undefined : onClick}
+      onFocus={onGamepadFocus}
+      onBlur={onGamepadBlur}
       data-disabled={disabled ? "true" : undefined}
+      data-a-label={onOKActionDescription}
     >
       <i>{description}</i>
       {children}
@@ -78,6 +92,8 @@ mock.module("@decky/ui", () => ({
   }) => (
     <input
       type="checkbox"
+      className="Focusable"
+      tabIndex={-1}
       aria-label={label}
       checked={checked}
       disabled={disabled}
@@ -120,13 +136,16 @@ mock.module("./selfUpdate", () => ({
 
 let usage = { bytes: 12_000_000, count: 4 };
 let statusFails = false;
+/** What `rollback.clear` waits for, when a test looks at it while it runs. */
+let clearGate: Promise<void> | null = null;
 
 const fake = createFakeEngine({
   "rollback.status": async () => {
     if (statusFails) throw new Error("Unavailable");
     return usage;
   },
-  "rollback.clear": () => {
+  "rollback.clear": async () => {
+    await clearGate;
     usage = { bytes: 0, count: 0 };
     return usage;
   },
@@ -192,6 +211,8 @@ beforeEach(async () => {
   resetFocusMemory(() => 0);
   resetPreviousVersions();
   statusFails = false;
+  clearGate = null;
+  controllerIn = null;
   modals = [];
   saved.length = 0;
   calls.length = 0;
@@ -290,5 +311,92 @@ describe("Previous versions row (#207)", () => {
     await closeModal();
     await openPanel();
     expect(doc.activeElement).toBe(row());
+  });
+});
+
+describe("the controller on Clear (#553)", () => {
+  const openModalWith = async (kept: { bytes: number; count: number }) => {
+    usage = kept;
+    await closePanel();
+    await openPanel();
+    await openModal();
+  };
+  const clearRow = () =>
+    inModal("Clear previous versions") ?? inModal("Clearing previous versions…");
+  /** What A does on Clear, as the footer names it; null when the D-pad skips the row. */
+  const stop = () => {
+    const row = clearRow()!;
+    return row.matches(".Focusable[tabindex]") ? (row.getAttribute("data-a-label") ?? "") : null;
+  };
+  /** Press A on Clear; the returned function lets the engine finish. */
+  const pressClear = async () => {
+    let finish!: () => void;
+    let fail!: (e: Error) => void;
+    clearGate = new Promise((resolve, reject) => {
+      finish = resolve;
+      fail = reject;
+    });
+    await act(async () => clearRow()!.focus());
+    await act(async () => clearRow()!.click());
+    return {
+      finish: () => act(async () => finish()),
+      fail: () => act(async () => fail(new Error("Unavailable"))),
+    };
+  };
+
+  test("nothing kept: the D-pad skips it", async () => {
+    await openModalWith({ bytes: 0, count: 0 });
+    expect(stop()).toBeNull();
+  });
+
+  test("something kept: it takes focus and A is named Clear", async () => {
+    await openModalWith({ bytes: 12_000_000, count: 4 });
+    expect(stop()).toBe("Clear");
+  });
+
+  test("while clearing it keeps focus, and A has no name and does nothing", async () => {
+    await openModal();
+    const clear = await pressClear();
+    expect(inModal("Clearing previous versions…")).not.toBeNull();
+    expect(doc.activeElement).toBe(clearRow());
+    expect(stop()).toBe("");
+    await act(async () => clearRow()!.click());
+    expect(calls.filter((c) => c.method === "rollback.clear")).toHaveLength(1);
+    await clear.finish();
+  });
+
+  test("after clearing focus moves to the row above, and the D-pad skips Clear", async () => {
+    await openModal();
+    await (await pressClear()).finish();
+    expect(doc.activeElement).toBe(inModal("Keep previous versions"));
+    expect(stop()).toBeNull();
+  });
+
+  test("a player who left Clear while it ran stays where they are", async () => {
+    await openModal();
+    const clear = await pressClear();
+    const close = [...doc.querySelectorAll<HTMLElement>("#modal button")].find(
+      (b) => b.textContent === "Close",
+    )!;
+    await act(async () => close.focus());
+    await clear.finish();
+    expect(doc.activeElement).toBe(close);
+    expect(stop()).toBeNull();
+  });
+
+  test("a Clear that fails keeps focus and can be pressed again", async () => {
+    await openModal();
+    await (await pressClear()).fail();
+    expect(toasts).toEqual(["Couldn't clear"]);
+    expect(doc.activeElement).toBe(clearRow());
+    expect(stop()).toBe("Clear");
+  });
+
+  test("the controller in another window by then, such as the Quick Access menu, stays there", async () => {
+    await openModal();
+    const clear = await pressClear();
+    controllerIn = new JSDOM("").window.document.body;
+    await clear.finish();
+    expect(doc.activeElement).toBe(clearRow());
   });
 });

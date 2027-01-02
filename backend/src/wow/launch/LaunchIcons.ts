@@ -16,7 +16,9 @@ export type LaunchIconRead = (path: string, limit: number) => Promise<Uint8Array
 export const readLaunchIconFile: LaunchIconRead = async (path, limit) => {
   try {
     const file = bunFile(path);
-    if (file.size > limit) return undefined;
+    // Not `file.size`: that reads synchronously, and a drive that doesn't answer would stop the engine.
+    const found = await file.stat();
+    if (!found.isFile() || found.size > limit) return undefined;
     const bytes = new Uint8Array(await file.slice(0, limit + 1).arrayBuffer());
     return bytes.length <= limit ? bytes : undefined;
   } catch {
@@ -145,6 +147,7 @@ export class LaunchIcons {
         if (!missing.size) continue;
         if (!artwork) {
           const scan = this.scanQueue.then(async () => {
+            if (!(await this.reachable(prefix))) return new Map<string, Artwork>();
             const start = performance.now();
             const result = await discoverArtwork(prefix, this.read);
             timing("discovery", start);
@@ -205,6 +208,8 @@ export class LaunchIcons {
     private readonly read: LaunchIconRead = readLaunchIconFile,
     private readonly replace: (from: string, to: string) => Promise<void> = rename,
     private readonly changed: (change: { appId: number; targetId: string }) => void = () => {},
+    /** Whether a prefix can be read now (Presence): artwork is looked for in the background, also while its drive is out. */
+    private readonly reachable: (prefix: string) => Promise<boolean> = async () => true,
   ) {
     this.directory = join(dataDir, "launch-icons");
     this.executables = new ExecutableIconCache(

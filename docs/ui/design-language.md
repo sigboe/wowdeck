@@ -236,6 +236,30 @@ same spot"):
   `FocusSlot` / `FocusRow` with a stable key; the remembered row is Steam's
   `preferredFocus` and is focused again on mount (`useRestoreFocus`), or as soon
   as it loads (2 s). Steam does the same per tab in its own `Tabs`.
+- **A first row while none is remembered** (#554). After a plugin load no row
+  is remembered, and nothing had focus until the next press (DEVICE, kaptan,
+  2026-12-31, 6 of 6). So a view names its first control that can be used as
+  the third argument of `useRestoreFocus`, or null while it can't tell yet.
+  `src/firstFocus.ts` focuses it only while the player is on nothing. Steam's
+  disabled `DialogButton` still takes focus, so the view must leave it out
+  itself, also when it is the remembered row: My Addons forgets an Update all
+  that is greyed out by the time the tab opens. Each tab started with focus in
+  5 of 5 openings (DEVICE, kaptan, 2027-01-02). The greyed Update all has not
+  yet run on a device.
+- **A panel that is still loading has a focus stop too** (#554). With nothing
+  focused, the first press goes to Decky's Back button in the panel's header
+  (DEVICE, kaptan, 2027-01-02, 13 of 13), and A there leaves WoWDeck.
+  `PanelLoadingRow` therefore takes focus. When Steam removes a focused row it
+  leaves the player on nothing (`OnUnmount` in Steam's bundle from 2026-11),
+  so the view's first row takes over when the list arrives. The line isn't in
+  the focus memory. Not yet run on a device.
+- **The next row when the remembered one is removed** (#538). After Remove in
+  My Addons nothing had focus until the next press (2 of 2 on 1.7.0 and
+  1.7.1). A list whose rows can go tells `useRemovedRowFocus`
+  (`src/firstFocus.ts`) which rows it shows, before its `useRestoreFocus`.
+  Focus then goes to the row that took the removed one's place, to the new
+  last row, or to the toolbar when no row is left. A player who has moved on
+  stays where they are (DEVICE, kaptan, 2027-01-02, 21 of 21).
 - **How Valve gets the scrolloff feel (DEVICE, 2026-10-15, synthetic arrow
   presses with per-press measurement in Steam's settings view and our QAM).**
   Steam's settings page keeps a resting zone for the focused row (there:
@@ -523,6 +547,10 @@ after a pick, like its other actions. Verified on the device by the owner
 Second use: "Update all (N)" updates this installation on A, and with more
 than one installation ≡ "Update all installations" (WF-13; WowUp hides the
 same choice behind a split button's arrow). The usual case stays one press.
+When only the main action is off, the button keeps its focus stop for ≡. While
+the active installation needs recovery, Update all has Steam's `Disabled`
+class instead of the `disabled` prop, which would drop A. A and a tap then
+say why in a toast (#544, `InstalledView.tsx`; DEVICE, kaptan, 2027-01-02).
 
 **S31 [PROJECT] SHOULD** put a rarely used tool behind a glyph-only button
 and show its state on the glyph and in the heading, never as extra rows.
@@ -595,17 +623,34 @@ the download finishes. The download's mark shows on that shortcut's tile
 (#415, `homeBadge.ts`), and, with Play starts WoW on, its Play reads
 "Installing…" and does nothing while the download runs (#414, ADR 0016). All three ask
 `steamPagesDownload` in `linkedGames.ts`. The box's buttons keep their places in every phase, faded when they do nothing, so
-focus never falls off a button that went. When the whole box goes on a
-linked page, focus in it moves to the addons box's first button
-(`WowGameSection`). DEVICE (kaptan, 2026-12-04): without that, focus fell
-to nothing and Down skipped the addons box; a DOM `.focus()` on the button
-gave it Steam's focus ring and Down went on from there.
+focus never falls off a button that went.
+
+The one exception to "never take Steam's focus" is focus that our change to
+the page would lose. When the element the player is on goes because we take
+it off the page or redraw Play, `src/gamePageFocus.ts` moves focus to the
+first of these that is there: a button of the same box, the addons box's
+first button, Steam's Play button, the page's first focus stop. Focus that
+was on Play goes back to Play. DEVICE (kaptan, 2026-12-04, the download's
+box): without this, focus fell to nothing and Down skipped the addons box. A
+DOM `.focus()` on the button gave it Steam's focus ring, and Down went on
+from there. DEVICE (kaptan, 2026-12-31, Retry in the launch status box,
+#560): focus landed on nothing or on Steam's Activity tab, so a place Steam
+chose by itself is overruled too. Focus on an element that stays is left
+alone, and so is the page while another window, such as the Quick Access
+menu, has the controller. DEVICE (kaptan, 2027-01-01): focus moved to the
+addons box after 3 of 3 working Retries, and to Play after 100 of 100
+unloads (#569). The move as a loading WoWDeck draws the open page again has
+not yet run on a device. What this reads of Steam is in
+[device-notes.md](device-notes.md) §8.4h.
+
 Why: it lives on Steam's React internals; a Steam update can move them
 (protondb-decky, which used the same patch, is archived). How:
 `steamGamePage.tsx` patches `/library/app/:appid` like protondb-decky and
 game-glance. In renderFunc's output it finds the context provider whose
 `value` is the page's Play section component, and wraps that component to
-put our section after the Play bar. Every step is in a guard that logs once and leaves the
+put our section after the Play bar. A page that is open as WoWDeck loads
+is drawn again once, if it has a box to show
+([device-notes.md](device-notes.md) §8.4h). Every step is in a guard that logs once and leaves the
 page as Steam drew it, keyed so a re-render never adds a second box. State it needs comes from module scope (the QAM is
 closed there). The engine decides which games are linked
 (`linkedGames.get`). `linkedGames.ts` holds its answer, and the engine's
@@ -621,7 +666,8 @@ Home-tile badge (owner, 2026-10-16: glyphs and colours only): green with a
 download arrow when updates wait, dark with a check when current, blue
 while checking, pinned to the top-right of the element framing the tile
 image (`steamDom/homeBadge.ts`; DOM, because no Decky plugin patches home tiles;
-`pointer-events: none`, never focusable). The band and the badge share one
+`pointer-events: none`, never focusable). Steam's blurred copy of the art
+behind a tile gets none ([device-notes.md](device-notes.md) §8.4i). The band and the badge share one
 summary (`steamUpdates.ts`); appearing shows the last counts and, with
 "Check for updates" on, checks in the background at most every
 15 minutes. "Tile badge" is the badge's kill switch and turns off

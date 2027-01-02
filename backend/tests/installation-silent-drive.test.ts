@@ -40,6 +40,7 @@ function fixture() {
     folder: (folder, owns) => real.folder(folder, owns),
     cardOn: (path) => real.cardOn(path),
     driveOf: (path) => real.driveOf(path),
+    realPath: (path) => real.realPath(path),
     drives: async () => (drive.silent ? { answering: [], silent: [c.mount], readable: (path) => real.driveOf(path) === null } : real.drives()),
   });
   service.foundListeners.add(() => void drive.scans++);

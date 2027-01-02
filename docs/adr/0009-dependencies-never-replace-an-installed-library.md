@@ -19,7 +19,9 @@ folder names identify a library whatever its source, to installs.
 
 A dependency's folders are known only from its release, so the step reads
 the dependency from its provider before deciding. When that read fails, the
-dependency is reported missing, as before.
+dependency is reported missing, as before. A release that lists no folders
+is checked on its archive before anything is installed. CurseForge lists
+none while it processes a new release (#557).
 
 We rejected keeping the replacement, because it undoes a choice the user
 made. We rejected asking the user, because no install flow stops for a

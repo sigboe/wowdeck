@@ -9,6 +9,8 @@
 
 import type { AddonRecord } from "./AddonRecords";
 import { installsByArchive } from "./archiveMatch";
+import { PROVIDER_ID } from "../../api/providers";
+import { withoutAddonName } from "../providers/curseforge/fileVersion";
 import type { ProviderRegistry } from "../providers/provider-registry";
 
 /** Automatic updates paused for this addon (the old skip mark counts too). */
@@ -82,7 +84,13 @@ export function needsUpdate(addon: AddonRecord): boolean {
   if (addon.externalLatestReleaseId && addon.installedExternalReleaseId) {
     return addon.externalLatestReleaseId !== addon.installedExternalReleaseId;
   }
-  const installedVer = (addon.installedVersion ?? "").trim().replace(/^v/i, "");
-  const latestVer = (addon.latestVersion ?? "").trim().replace(/^v/i, "");
+  // CurseForge's label leaves the addon's name out (curseForgeFileVersion),
+  // and the TOC of the same release may carry it: compare both without it.
+  const comparable = (version: string | undefined): string => {
+    const text = (version ?? "").trim();
+    return (addon.providerName === PROVIDER_ID.Curse ? withoutAddonName(text, addon.name) : text).replace(/^v/i, "");
+  };
+  const installedVer = comparable(addon.installedVersion);
+  const latestVer = comparable(addon.latestVersion);
   return installedVer.length > 0 && latestVer.length > 0 && installedVer !== latestVer;
 }

@@ -4,12 +4,26 @@ import { open, rename, rm } from "../fs/disk";
 import { ProviderError } from "../errors";
 import { reportAttempt, type AttemptOutcome } from "./attempts";
 import { checkRequestTimeoutMs } from "./checkRequests";
+import { sourceCostAWait, sourceIsSilent, sourceSilenceMs, sourceWentSilent } from "./silentSources";
+import type { Clock } from "../utils/clock";
+
+/** The real timers; a running request keeps the process alive (systemClock's don't). */
+const requestClock: Clock = {
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
 
 export interface RequestOptions {
   headers?: Record<string, string>;
   query?: Record<string, string>;
   /** Applies to the whole request, body included (unless `streamBody`). */
   timeoutMs?: number;
+  /**
+   * Gives an attempt up when its answer hasn't begun after this long, and a
+   * `downloadToFile` when its body then stops arriving for as long. However
+   * slowly, a body that keeps arriving is not silence.
+   */
+  silenceMs?: number;
   /**
    * Hand back the response with its body still streaming (downloads, which
    * may legitimately take longer than the timeout). Default false: the body
@@ -107,10 +121,15 @@ export class ResponseTooLargeError extends NetworkError {
   }
 }
 
-/** No answer within RequestOptions.timeoutMs, headers or body. */
+/**
+ * No answer within RequestOptions.timeoutMs, headers or body, or silence
+ * past `silenceMs`. `afterMs` null: not sent, since its source had stopped
+ * answering (silentSources.ts).
+ */
 export class RequestTimeoutError extends NetworkError {
-  constructor(timeoutMs: number, url: string) {
-    super(`request to ${redactUrl(url)} failed: timed out after ${timeoutMs} ms`, undefined, url);
+  constructor(afterMs: number | null, url: string) {
+    const how = afterMs === null ? "its source timed out before" : `timed out after ${afterMs} ms`;
+    super(`request to ${redactUrl(url)} failed: ${how}`, undefined, url);
     this.name = "RequestTimeoutError";
   }
 }
@@ -154,6 +173,9 @@ export function redactUrl(url: string): string {
 }
 
 export class NetworkClient {
+  /** `clock` runs the timeouts and the wait before a retry; tests pass their own. */
+  constructor(private clock: Clock = requestClock) {}
+
   async postJson<T>(url: string, options: RequestOptions & { body?: unknown } = {}): Promise<T> {
     const res = await this.requestWithRetry("POST", url, {
       ...options,
@@ -264,9 +286,13 @@ export class NetworkClient {
           if (options.signal?.aborted) {
             throw new NetworkError(`download of ${redactUrl(url)} aborted`, undefined, url);
           }
-          const chunk = await reader?.read().catch((err: unknown) => {
-            throw new NetworkError(`download of ${redactUrl(url)} failed: ${String(err)}`, undefined, url);
-          });
+          const chunk = await this.#withinSilence(
+            reader?.read().catch((err: unknown) => {
+              throw new NetworkError(`download of ${redactUrl(url)} failed: ${String(err)}`, undefined, url);
+            }),
+            options.silenceMs,
+            url,
+          );
           if (!chunk || chunk.done) break;
           if (chunk.value) {
             for (let written = 0; written < chunk.value.length; ) {
@@ -290,6 +316,25 @@ export class NetworkClient {
     return received;
   }
 
+  /** A download's next chunk, or RequestTimeoutError once nothing came for `silenceMs`. */
+  async #withinSilence<T>(chunk: Promise<T> | undefined, silenceMs: number | undefined, url: string): Promise<T | undefined> {
+    if (!chunk || silenceMs === undefined) {
+      return chunk;
+    }
+    let timer: unknown;
+    const silence = new Promise<never>((_, reject) => {
+      timer = this.clock.setTimeout(() => {
+        sourceWentSilent();
+        reject(new RequestTimeoutError(silenceMs, url));
+      }, silenceMs);
+    });
+    try {
+      return await Promise.race([chunk, silence]);
+    } finally {
+      this.clock.clearTimeout(timer);
+    }
+  }
+
   /**
    * Fetch with bounded retries: transient network errors, 5xx and 429 are
    * retried twice with linear backoff (deck Wi-Fi can be flaky). 4xx other
@@ -310,6 +355,11 @@ export class NetworkClient {
       const started = performance.now();
       const report = (outcome: AttemptOutcome, willRetry: boolean) =>
         reportAttempt({ attempt: attempt + 1, of: retries + 1, durationMs: performance.now() - started, outcome, willRetry });
+      if (sourceIsSilent()) {
+        // Not asked again in this check or install (silentSources.ts).
+        reportAttempt({ attempt: attempt + 1, of: attempt + 1, durationMs: 0, outcome: { kind: "timeout" }, willRetry: false, notSent: true });
+        throw new RequestTimeoutError(null, url);
+      }
       try {
         const res = await this.fetchWithTimeout(target, options, method, options.body);
         const retryable = res.status >= 500 || res.status === 429;
@@ -338,8 +388,13 @@ export class NetworkClient {
           // The final retryable answer, already reported above.
           throw err;
         }
-        const willRetry = attempt < retries && !options.signal?.aborted;
+        const timedOut = err instanceof RequestTimeoutError;
+        const willRetry = attempt < retries && !options.signal?.aborted && !(timedOut && sourceCostAWait());
         report(failedOutcome(err), willRetry);
+        if (!willRetry && timedOut) {
+          sourceWentSilent();
+          throw err;
+        }
         lastError = err;
       }
       if (options.signal?.aborted) {
@@ -348,7 +403,7 @@ export class NetworkClient {
       if (attempt === retries) {
         break;
       }
-      await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+      await new Promise<void>((r) => this.clock.setTimeout(r, 500 * (attempt + 1)));
     }
     throw lastError instanceof Error ? lastError : new NetworkError(`request to ${redactUrl(url)} failed`);
   }
@@ -367,11 +422,15 @@ export class NetworkClient {
     // Bun reads `keepalive` as connection reuse (default true): false opens
     // a connection for this request alone and closes it after the answer.
     const reuse = checkTimeoutMs === undefined;
-    let timedOut = false;
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, timeoutMs);
+    let timedOutAfter: number | undefined;
+    const giveUpAfter = (ms: number) =>
+      this.clock.setTimeout(() => {
+        timedOutAfter ??= ms;
+        controller.abort();
+      }, ms);
+    const timeout = giveUpAfter(timeoutMs);
+    const silenceMs = options.silenceMs ?? sourceSilenceMs();
+    const silence = silenceMs !== undefined && silenceMs < timeoutMs ? giveUpAfter(silenceMs) : undefined;
     // The caller's abort reaches the body too; the timeout stops at the headers.
     const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
     try {
@@ -385,6 +444,8 @@ export class NetworkClient {
             headers: { "User-Agent": "wowdeck/0.1 (addon manager)", ...options.headers },
             redirect: options.redirect ?? "follow",
           });
+      // The answer has begun.
+      this.clock.clearTimeout(silence);
       if (options.streamBody) {
         return res;
       }
@@ -398,12 +459,13 @@ export class NetworkClient {
       return new Response(buffer, { status: res.status, statusText: res.statusText, headers: res.headers });
     } catch (err) {
       if (err instanceof ResponseTooLargeError) throw err;
-      if (timedOut) throw new RequestTimeoutError(timeoutMs, url);
+      if (timedOutAfter !== undefined) throw new RequestTimeoutError(timedOutAfter, url);
       const wrapped = new NetworkError(`request to ${redactUrl(url)} failed: ${String(err)}`, undefined, url);
       wrapped.cause = err;
       throw wrapped;
     } finally {
-      clearTimeout(timeout);
+      this.clock.clearTimeout(timeout);
+      this.clock.clearTimeout(silence);
     }
   }
 

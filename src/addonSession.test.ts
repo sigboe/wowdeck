@@ -1712,10 +1712,11 @@ test("a list from the previous selection cannot replace the selected installatio
   const old = session.reloadAddons();
   const oldRead = fake.next("addons.list");
   fake.answers["installations.list"] = { installations: [installation("i2", true)] };
+  // Another installation is active now: its addons are read without asking.
   await session.reloadInstallations();
-  const current = session.reloadAddons();
-  await fake.pending("addons.list")[1]!.resolve({ addons: [addon({ id: "current" })] });
-  await current;
+  const currentRead = fake.pending("addons.list")[1]!;
+  expect(currentRead.params).toEqual({ installationId: "i2" });
+  await currentRead.resolve({ addons: [addon({ id: "current" })] });
   await oldRead.resolve({ addons: [addon({ id: "old" })] });
   await old;
   expect(session.get().addons.map((a) => a.id)).toEqual(["current"]);

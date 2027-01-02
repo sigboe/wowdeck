@@ -33,7 +33,7 @@ const PREVIOUS = ".wowdeck-previous";
  * developer's copy (left alone, as every source's developer addons are).
  */
 export async function findOldScanner(installation: WowInstallation): Promise<AddonFolder | undefined> {
-  const folder = await scanAddonFolder(OLD_SCANNER_FOLDER, join(getAddonsPath(installation), OLD_SCANNER_FOLDER));
+  const folder = await scanAddonFolder(OLD_SCANNER_FOLDER, join(getAddonsPath(installation), OLD_SCANNER_FOLDER), installation.clientType);
   return folder && !isDeveloperCopy(folder) ? folder : undefined;
 }
 

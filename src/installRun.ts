@@ -16,7 +16,7 @@
  * the run reports the setup failed, or never took it, also when that
  * report came while the frontend reloaded. Once the engine started the
  * download, the shortcut gets that branding's set's art (shortcutArtwork,
- * `settle`); on a card, the card's marker records it.
+ * `dress`); on a card, the card's marker records it.
  *
  * The view lives in module scope, outside the modal, so closing the modal
  * doesn't stop it (G4, P6). Nothing here waits on its own (A10). A
@@ -40,6 +40,7 @@ import type {
 import { brandingName } from "../backend/src/wow/install/Brandings";
 import type { ShortcutRequest, ShortcutResult } from "./battleNetShortcut";
 import type { EventRouter } from "./engineLink";
+import { canTryAgain, clientName as nameOf } from "./installDownloadView";
 import { backendErrorMessage, errorText } from "./errors";
 import type { Rpc } from "./services/envelope";
 
@@ -93,8 +94,11 @@ export type InstallRunView =
   /**
    * The Agent helper, the form or the download handed off (ADR 0022):
    * Battle.net in shortcut `appId` stays, for the player to install WoW in.
+   * `again`: the install to start again instead, when the start failed for
+   * want of a connection (#577); `reason` is then why the last Try again
+   * started nothing, in the player's words.
    */
-  | { phase: "handoff"; appId: number }
+  | { phase: "handoff"; appId: number; again: InstallAgain | null; reason: string | null }
   /** Another WoWDeck download, of `versionUid`, already runs: Start started nothing. */
   | { phase: "refused"; versionUid: string }
   /**
@@ -102,6 +106,9 @@ export type InstallRunView =
    * "unstarted"): `reason`, in the player's words. Start can run again.
    */
   | { phase: "unstarted"; reason: string };
+
+/** The install Try again starts again: a download's client and WoW folder, through its Battle.net's shortcut. */
+export type InstallAgain = Pick<InstallDownload, "appId" | "versionUid" | "folder">;
 
 /**
  * What a run downloads: the client `versionUid` into the WoW folder
@@ -197,7 +204,8 @@ function isCardRefusal(code: string): code is CardRefusal {
 }
 
 /** Why the engine didn't take a run of `client`, in a player's words (C05, C06); null for a reason the engine words itself. */
-function runRefusal(code: string, client: string): string | null {
+function runRefusal(code: string, client: string, again: boolean): string | null {
+  if (again && isCardRefusal(code)) return refusalText(code, client);
   if (code === "card_battle_net") {
     return "The card's Battle.net changed. Go back and choose the location again.";
   }
@@ -205,11 +213,13 @@ function runRefusal(code: string, client: string): string | null {
   return `${refusalText(code, client)}. Go back and choose another location.`;
 }
 
-/** Why the engine's run started nothing (InstallRunEnd "unstarted"), in a player's words (C05, C06). */
-function unstartedReason(error: { code: string; message: string } | null): string {
+/** Why the engine's run started nothing (InstallRunEnd "unstarted"), in a player's words (C05, C06); `again`: beside Try again, not Start. */
+function unstartedReason(error: { code: string; message: string } | null, again: boolean): string {
   if (error?.code === "forget_held") {
     // #447: the Agent still held a cancelled client after two starts; its next start completes the removal.
-    return "Battle.net is still removing an earlier download. Press Start to try again.";
+    return `Battle.net is still removing an earlier download. ${
+      again ? "Try again in a moment." : "Press Start to try again."
+    }`;
   }
   return backendErrorMessage(error?.message ?? "");
 }
@@ -266,6 +276,8 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
   let view: InstallRunView = { phase: "idle" };
   /** The run the last Start or the followed run went for, so Try again starts it over. */
   let last: RunRequest | null = null;
+  /** The install Try again runs now (`tryAgain`): one that starts nothing goes back to the handoff's page. */
+  let again: InstallAgain | null = null;
   /**
    * The engine's run this view draws, until it ends; `heard`: an event
    * came, so install.run's answer, which may arrive after it, is older.
@@ -339,21 +351,48 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
       return;
     }
     following = null;
+    const tried = again?.appId === run.appId ? again : null;
+    again = null;
     // A new Battle.net's shortcut was created under the branding the player chose.
     if (run.ended === "started" && run.branding) {
-      settle(versionUid, { appId: run.appId, branding: run.branding }, run.card);
+      set({
+        phase: "started",
+        versionUid,
+        appId: run.appId,
+        branded: { appId: run.appId, branding: run.branding },
+        onCard: run.card !== null,
+      });
+      dress(run.appId, run.branding, run.card);
     } else if (run.ended === "started") {
       set({ phase: "started", versionUid, appId: run.appId, branded: null, onCard: run.onCard });
     } else if (run.ended === "handoff") {
-      set({ phase: "handoff", appId: run.appId });
+      const { appId, folder } = run;
+      const tryAgain = canTryAgain(run.error);
+      set({
+        phase: "handoff",
+        appId,
+        again: tryAgain ? { appId, versionUid, folder } : null,
+        reason: null,
+      });
+      // Try again runs through this shortcut as an existing Battle.net's, so its art is due now.
+      if (tryAgain && run.branding) dress(appId, run.branding, run.card);
     } else if (run.ended === "setupFailed") {
       set({ phase: "setupFailed", reason: setupReason(run.error) });
     } else if (run.ended === "unstarted") {
-      set({ phase: "unstarted", reason: unstartedReason(run.error) });
+      notStarted(unstartedReason(run.error, tried !== null), tried);
+    } else if (run.ended === "cancelled") {
+      // The player's own cancel, from the download's view, needs no reason.
+      set({ phase: "idle" });
     } else {
       const other = await runningDownload();
       set({ phase: "refused", versionUid: other?.versionUid ?? versionUid });
     }
+  }
+
+  /** Nothing started, for `reason`: on the start page, or on the handoff's when Try again asked. */
+  function notStarted(reason: string, tried: InstallAgain | null): void {
+    if (tried) set({ phase: "handoff", appId: tried.appId, again: tried, reason });
+    else set({ phase: "unstarted", reason });
   }
 
   /** Follow `run`, the engine's run under way. */
@@ -372,7 +411,13 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
    */
   async function runInEngine(
     battleNet: number,
-    { versionUid, clientName, folder, lang, region }: RunRequest,
+    {
+      versionUid,
+      clientName,
+      folder,
+      lang,
+      region,
+    }: Pick<RunRequest, "versionUid" | "clientName" | "folder" | "lang" | "region">,
     setup?: NewBattleNet,
   ): Promise<void> {
     const asked = { heard: false };
@@ -398,8 +443,11 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
         return;
       }
       const reason =
-        (e instanceof RunRefusal && runRefusal(e.code, clientName)) || backendErrorMessage(e);
-      set({ phase: "unstarted", reason });
+        (e instanceof RunRefusal && runRefusal(e.code, clientName, again !== null)) ||
+        backendErrorMessage(e);
+      const tried = again;
+      again = null;
+      notStarted(reason, tried);
       return;
     }
     if (following === asked && !asked.heard) await show(answer);
@@ -465,25 +513,18 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
   }
 
   /**
-   * The new shortcut's download started: the started view, while the
-   * shortcut gets its set's art (#410) in the background, and a card's
-   * marker gets the branding (#419), so a machine that adopts the card
-   * gives it the same look. Neither touches the download or the page when
-   * it fails: the art keeps Steam's default, the marker its earlier pick,
-   * and a toast says why the marker didn't take it.
+   * The new shortcut `appId` stays, its Battle.net set up: it gets its set's
+   * art (#410) in the background, and a card's marker gets the branding
+   * (#419), so a machine that adopts the card gives it the same look.
+   * Neither touches the download or the page when it fails: the art keeps
+   * Steam's default, the marker its earlier pick, and a toast says why the
+   * marker didn't take it.
    */
-  function settle(versionUid: string, branded: BrandedShortcut, card: SetupCard | null): void {
-    set({
-      phase: "started",
-      versionUid,
-      appId: branded.appId,
-      branded,
-      onCard: card !== null,
-    });
-    void artwork(branded.appId, branded.branding).catch(() => undefined);
+  function dress(appId: number, branding: ShortcutBranding, card: SetupCard | null): void {
+    void artwork(appId, branding).catch(() => undefined);
     if (card) {
       const couldnt = (why: string) => toast(`Couldn't save the branding on ${card.name}`, why);
-      void rpc("install.cardBranding", { appId: branded.appId, branding: branded.branding }).then(
+      void rpc("install.cardBranding", { appId, branding }).then(
         ({ error }) => error && couldnt(errorText(error.message)),
         (e: unknown) => couldnt(errorText(e)),
       );
@@ -501,7 +542,34 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
     /** Start: the whole run, step by step; ignored while one runs. */
     async start(request: RunRequest): Promise<void> {
       if (busy()) return;
+      again = null;
       await run(request);
+    },
+
+    /**
+     * Try again after a start without a connection (#577): the same install
+     * through the Battle.net the first one left, in the locale and region
+     * from Steam, as Start reads them. Ignored while a run is under way.
+     */
+    async tryAgain(
+      install: InstallAgain,
+      locale: () => Promise<{ lang: string; region: BlizzardRegion }>,
+    ): Promise<void> {
+      if (busy()) return;
+      again = install;
+      const { appId, versionUid, folder } = install;
+      const clientName = nameOf(versionUid);
+      set({
+        phase: "running",
+        step: "agent",
+        versionUid,
+        newBattleNet: false,
+        adopts: false,
+        clientName,
+        onCard: false,
+        setupProgress: null,
+      });
+      await runInEngine(appId, { versionUid, clientName, folder, ...(await locale()) });
     },
 
     /** Try again after a failed setup: the same run from the start. */
@@ -542,6 +610,7 @@ export function createInstallRun({ rpc, events, shortcut, artwork, toast }: Inst
     reset(): void {
       if (busy()) return;
       last = null;
+      again = null;
       set({ phase: "idle" });
     },
   };

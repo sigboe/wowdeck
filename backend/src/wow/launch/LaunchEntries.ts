@@ -1,4 +1,3 @@
-import { realpath } from "../fs/disk";
 import { basename, join } from "node:path";
 import {
   BATTLE_NET_LAUNCH_TARGET,
@@ -7,6 +6,7 @@ import {
   type Installation,
   type WowLaunchClient,
 } from "../../api/contracts";
+import type { Presence } from "../cards/Presence";
 import { WOW_CLIENTS, wowClientForFolder } from "../clients";
 import type { InstallationDetector } from "../installation/InstallationDetector";
 import { isWowShortcut, shortcutPrefixOverrides } from "../installation/SteamShortcuts";
@@ -15,20 +15,21 @@ import { battleNetInstalls } from "./BattleNetInstalls";
 import type { LaunchIcons } from "./LaunchIcons";
 import type { LaunchEntry } from "./LaunchService";
 
-const canonical = (path: string) => realpath(path).catch(() => undefined);
-
 /**
  * The launch entry for a Steam shortcut, or null when WoWDeck can't launch
  * through it. Whether the app id is a linked game is the caller's check
- * (LinkedGameList.isLinked in engine.ts).
+ * (LinkedGameList.isLinked in engine.ts). Each path is followed through
+ * `presence`: what is on a drive that doesn't answer isn't there.
  */
 export async function resolveLaunchEntry(
   appId: number,
   installations: Installation[],
   steam: Pick<InstallationDetector, "steamLibraryFolders" | "steamShortcuts">,
   artwork: LaunchIcons,
+  presence: Pick<Presence, "canonical">,
   preferredId?: string,
 ): Promise<LaunchEntry | null> {
+  const canonical = (path: string) => presence.canonical(path);
   const [shortcuts, folders] = await Promise.all([
     steam.steamShortcuts(),
     steam.steamLibraryFolders(),
@@ -70,7 +71,7 @@ export async function resolveLaunchEntry(
 
   // Battle.net in that prefix decides which clients exist: a folder it
   // doesn't list (left behind, copied, or another prefix's) can't start.
-  const installs = await battleNetInstalls(prefixes[0]!);
+  const installs = await battleNetInstalls(prefixes[0]!, canonical);
   if (!installs) return null;
   const listed = new Set(installs.map(({ path }) => path));
   const seen = new Set<string>();

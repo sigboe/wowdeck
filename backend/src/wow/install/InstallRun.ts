@@ -18,11 +18,15 @@
  * A failed setup ends the run "setupFailed": the setup removed its prefix,
  * and there is no Battle.net to hand off to. An Agent step whose Agent
  * still holds a client it was asked to forget ends it "unstarted"
- * ("forget_held", #447): the next Start asks again. A step after it that fails
+ * ("forget_held", #447): the next Start asks again. So does one that must
+ * not start the Agent while another drive is where a given-up download went
+ * ("another_drive", #532). A step after it that fails
  * ends the run in the client download's handoff (ADR 0022), the one every
  * view shows: the helper is stopped first when the failure left it
  * running, then the download is handed off, unless the download's own
- * start already did. The run is saved while it runs (SavedRun), so an
+ * start already did. An unexpected answer of the Agent's has the connection
+ * checked before the handoff (#577); a cancel meanwhile ends the run
+ * "cancelled". The run is saved while it runs (SavedRun), so an
  * engine restarted mid-run (a plugin reload) carries it on: mid-setup, the
  * setup starts again over what the earlier one left; past it, from the
  * Agent step, whose start stops the helper the earlier engine left (#433).
@@ -49,7 +53,7 @@ import { EngineError } from "../../bridge/jsonl";
 import { isShortcutBranding } from "./Brandings";
 import type { DownloadMark, DownloadStart } from "./ClientDownload";
 import { clientLanguage } from "./ClientLanguage";
-import { asEngineError, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
+import { ANOTHER_DRIVE_CODE, asEngineError, DownloadCancelled, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import type { InstallForm } from "./InstallForm";
 import { isBlizzardRegion, isFolder, isRecord, isShortcutAppId, LOCALE } from "./Shapes";
 
@@ -103,8 +107,13 @@ export interface RunSteps {
   runningDownload(): InstallDownload | null;
   /** A mark of the client download as it is now, for `handOffUnstarted`. */
   downloadMark(): DownloadMark;
-  /** The handoff of `start`, a download that never started; nothing when the download changed since `mark` (its start handed off itself). */
-  handOffUnstarted(start: DownloadStart, error: EngineError, mark: DownloadMark): void;
+  /**
+   * The handoff of `start`, a download that never started; nothing when the
+   * download changed since `mark` (its start handed off itself). Answers the
+   * handoff's error: `error`, or the connection's (#577); DownloadCancelled
+   * when the player cancelled while the connection was checked.
+   */
+  handOffUnstarted(start: DownloadStart, error: EngineError, mark: DownloadMark): Promise<EngineError>;
 }
 
 export interface InstallRunDeps {
@@ -220,13 +229,16 @@ export class InstallRun {
         this.#end("refused");
         return;
       }
-      // The Agent still holds a client it was asked to forget, and the start stopped it: no download, so nothing to hand off.
-      if (error.code === "forget_held") {
+      // The Agent still holds a client it was asked to forget, and the start stopped it, or it must not start at all
+      // (ANOTHER_DRIVE_CODE): no download, so nothing to hand off.
+      if (error.code === "forget_held" || error.code === ANOTHER_DRIVE_CODE) {
         this.#end("unstarted", { code: error.code, message: error.message });
         return;
       }
-      this.steps.handOffUnstarted({ appId, versionUid, folder }, error, (asked ?? { mark: this.steps.downloadMark() }).mark);
-      this.#end("handoff");
+      const { mark } = asked ?? { mark: this.steps.downloadMark() };
+      const reason = await this.steps.handOffUnstarted({ appId, versionUid, folder }, error, mark);
+      if (reason instanceof DownloadCancelled) this.#end("cancelled");
+      else this.#end("handoff", { code: reason.code, message: reason.message });
     }
   }
 
@@ -322,7 +334,7 @@ export function runAt(run: InstallRunState, step: InstallRunStep): InstallRunSta
   return { ...run, step, setupProgress: null };
 }
 
-/** The run ended (InstallRunEnd), on the step it was on; `error` says why a setup failed. */
+/** The run ended (InstallRunEnd), on the step it was on; `error` says why it failed. */
 export function runEnded(
   run: InstallRunState,
   ended: InstallRunEnd,

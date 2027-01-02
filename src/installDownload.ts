@@ -11,7 +11,12 @@
  * download stays as the engine reports it.
  */
 
-import type { DownloadAction, InstallDownload } from "../backend/src/api/contracts";
+import {
+  AGENT_HANDOFF_CODES,
+  START_UNREACHABLE_CODE,
+  type DownloadAction,
+  type InstallDownload,
+} from "../backend/src/api/contracts";
 import { engine, type EventRouter } from "./engineLink";
 import { backendErrorMessage } from "./errors";
 import type { Rpc } from "./services/envelope";
@@ -48,6 +53,13 @@ const INITIAL: InstallDownloadState = {
 
 /** Why the engine refused an action or paused the download, in a player's words (C05, C06). */
 const REASONS: Record<string, string> = {
+  ...Object.fromEntries(
+    AGENT_HANDOFF_CODES.map((code) => [
+      code,
+      "Blizzard's downloader stopped unexpectedly. Resume to try again.",
+    ]),
+  ),
+  [START_UNREACHABLE_CODE]: "Blizzard's servers didn't answer. Check your connection, then resume.",
   prefix_busy: "Battle.net is running. Close it, then resume.",
   agent_dat_missing: "Couldn't find Blizzard's downloader in Battle.net.",
   runtime_missing:
@@ -60,6 +72,14 @@ const REASONS: Record<string, string> = {
 /** An engine error (`{ code, message }`) in a player's words. */
 export function downloadReason(error: { code: string; message: string }): string {
   return REASONS[error.code] ?? backendErrorMessage(error.message);
+}
+
+/** The engine paused the download because it couldn't go on, not because Blizzard's downloader didn't start: the reason says it all. */
+export function stoppedShort(error: { code: string }): boolean {
+  return (
+    error.code === START_UNREACHABLE_CODE ||
+    (AGENT_HANDOFF_CODES as readonly string[]).includes(error.code)
+  );
 }
 
 /** What a refusal is about: the download's state, not its progress. */
@@ -78,8 +98,12 @@ export function createInstallDownload({ rpc, events }: InstallDownloadDeps) {
   let state = INITIAL;
   /** Counts `install.download` events: an answer that went out before one is older than it. */
   let heard = 0;
-  /** The action whose call is out, even once `busy` gave way to the phase: one call at a time. */
-  let calling: DownloadAction | null = null;
+  /**
+   * The call that is out, even once `busy` gave way to the phase: one at a
+   * time. Only a cancel goes out beside a pause or resume, and takes its
+   * place: the engine stops the one under way.
+   */
+  let calling: { action: DownloadAction } | null = null;
   const listeners = new Set<() => void>();
 
   function set(next: Partial<InstallDownloadState>): void {
@@ -101,21 +125,26 @@ export function createInstallDownload({ rpc, events }: InstallDownloadDeps) {
   });
 
   async function act(action: DownloadAction): Promise<void> {
-    if (calling) return;
-    calling = action;
+    if (calling && (action !== "cancel" || calling.action === "cancel")) return;
+    const call = { action };
+    calling = call;
     set({ busy: action, refusal: null });
     const before = heard;
     try {
       const method = `install.${action}` as const;
       const { result, error } = await rpc(method, {});
+      // A cancel overtook it: the cancel's own answer says what became of the download.
+      if (calling !== call) return;
       if (error) set({ refusal: { action, reason: downloadReason(error) } });
       // An event that came meanwhile is at least as new as the answer.
       else if (result && heard === before) take(result.download);
     } catch (e) {
-      set({ refusal: { action, reason: backendErrorMessage(e) } });
+      if (calling === call) set({ refusal: { action, reason: backendErrorMessage(e) } });
     } finally {
-      calling = null;
-      if (state.busy) set({ busy: null });
+      if (calling === call) {
+        calling = null;
+        if (state.busy) set({ busy: null });
+      }
     }
   }
 

@@ -20,8 +20,10 @@ import { EngineError, JsonlServer } from "../src/bridge/jsonl";
 import { readSavedDownload, type SavedDownload } from "../src/wow/install/ClientDownload";
 import { readSavedRun, type SavedRun } from "../src/wow/install/InstallRun";
 import { InstallWow } from "../src/wow/install/InstallWow";
+import { PatchServiceUnreachable, type PatchStatus } from "../src/wow/install/PatchVersions";
 import type { RunOutcome } from "../src/wow/install/PrefixRunner";
-import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
+import { FakeAgent, type FakeAgentOptions, type RecordedAnswer } from "./helpers/fakeAgent";
+import leftovers from "./fixtures/install/agent/leftovers.json";
 import { subset } from "./helpers/subset";
 
 const ROOT = "/tmp/opencode/wowdeck-tests/install-run";
@@ -63,6 +65,8 @@ type EngineOptions = FakeAgentOptions & {
   installerGate?: Promise<void>;
   /** The new Battle.net's prefix as an earlier engine left it: its setup still running there, its Agent installed or not. */
   fresh?: FreshPrefix;
+  /** What Blizzard's patch service answers about a client; default: it is live. */
+  patchStatus?: (patchProduct: string) => Promise<PatchStatus>;
   /** What the new prefix's Agent log holds while Blizzard's setup runs (SetupProgress). */
   setupLog?: string;
 };
@@ -79,6 +83,9 @@ interface FreshPrefix {
   setupRuns: number;
 }
 
+/** Ends the engines a test made, after it: one still cleaning up would write into the next test's prefix, the same folder. */
+const exits: (() => void)[] = [];
+
 function engine(options: EngineOptions = {}) {
   const agent = options.agent ?? new FakeAgent(PREFIX, options);
   const fresh: FreshPrefix = options.fresh ?? { agent: null, running: [], end: null, setupRuns: 0 };
@@ -90,6 +97,10 @@ function engine(options: EngineOptions = {}) {
   /** The engine process ended: its waits never return, so it reads and writes nothing more. */
   let exited = false;
   const alive = () => (exited ? new Promise<never>(() => {}) : Promise.resolve());
+  const exit = () => {
+    exited = true;
+  };
+  exits.push(exit);
   /** Blizzard's setup in the new Battle.net's prefix: it installs Battle.net and its Agent, and leaves Battle.net running. */
   const setUp = (): Promise<RunOutcome> => {
     fresh.setupRuns++;
@@ -167,7 +178,7 @@ function engine(options: EngineOptions = {}) {
     },
     playOwner: "wowdeck",
     homeDir: HOME,
-    patchStatus: async () => "live",
+    patchStatus: options.patchStatus ?? (async () => "live"),
     saved: {
       load: () => readSavedDownload(saved.record && structuredClone(saved.record)),
       save: (record) => {
@@ -213,9 +224,7 @@ function engine(options: EngineOptions = {}) {
     cancel: () => call<Answer<{ download: InstallDownload }>>("install.cancel"),
     restore: () => installWow.restore(),
     /** The engine process ends (a plugin reload): its helper runs on in the prefix, with nothing saved of the run. */
-    exit: () => {
-      exited = true;
-    },
+    exit,
     when,
     /** The run's end, once it comes. */
     ended: () => when(() => runs.find((run) => run.ended !== null)),
@@ -234,6 +243,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  exits.splice(0).forEach((exit) => exit());
   console.error = consoleError;
   rmSync(ROOT, { recursive: true, force: true });
 });
@@ -440,6 +450,265 @@ describe("a failed step ends the run in the client download's handoff, with the 
 
     expect(await e.ended()).toMatchObject({ ended: "started" });
     expect(await e.download(finished)).toMatchObject({ phase: "finished" });
+  });
+});
+
+describe("a start that fails without a connection (#577): the handoff names it, and the same run starts again", () => {
+  const UNREACHABLE = { code: "patch_unreachable", message: "Blizzard's servers didn't answer. Check your connection and try again." };
+  let logged: string[] = [];
+  beforeEach(() => {
+    logged = [];
+    console.error = (line: string) => logged.push(String(line));
+  });
+
+  /**
+   * A machine whose network is `up` or not. Without it the Agent answers as
+   * it did on kaptan: the form with status 500 ("form"), the install call
+   * with an error ("finalize"), or the install with state 1200 once the run
+   * had started it ("install"; "tact" with error 5016, which reads the form
+   * once more first, ADR 0026). `lost`: with packets dropped the same call
+   * never gets an answer, and the helper says the Agent couldn't be reached
+   * (kaptan, 2027-01-01). `asked`: each client the patch service was asked
+   * about.
+   */
+  function network(at: "form" | "finalize" | "install" | "tact", patch?: (product: string) => Promise<PatchStatus>, lost = false) {
+    const line = { up: false, asked: [] as string[] };
+    const failed = leftovers.tactInstanceFailed as RecordedAnswer;
+    const answers = {
+      form: { method: "POST", path: "/install", answer: { status: 500, text: "{}" } },
+      finalize: { method: "POST", path: "/install/wow_classic_era", answer: { status: 500, text: "{}" } },
+      install: { method: "GET", path: "/install/wow_classic_era", answer: { status: 200, text: failed.body.replace("5016", "0") } },
+      tact: { method: "GET", path: "/install/wow_classic_era", answer: { status: 200, text: failed.body } },
+    }[at];
+    const options: EngineOptions = {
+      writesClient: true,
+      answer: (request) => {
+        if (line.up || request.method !== answers.method || request.path !== answers.path) return undefined;
+        if (lost) throw new Error("timed out");
+        return answers.answer;
+      },
+      patchStatus: async (product) => {
+        line.asked.push(product);
+        if (patch) return patch(product);
+        if (!line.up) throw new PatchServiceUnreachable(product, "no connection");
+        return "live";
+      },
+    };
+    return { line, options };
+  }
+
+  const handedOff = (download: InstallDownload) => download.phase === "handoff";
+  const phases = (e: ReturnType<typeof engine>) => e.downloads.map((download) => download.phase).filter((phase, i, all) => phase !== all[i - 1]);
+
+  test.each([
+    ["at the install form (status 500)", "form", ["checkingConnection", "handoff"], "handoff"],
+    ["at the install call", "finalize", ["starting", "checkingConnection", "stopping", "handoff"], "handoff"],
+    ["one step later (state 1200)", "install", ["starting", "preparing", "checkingConnection", "stopping", "handoff"], "started"],
+    ["one step later (state 1200, error 5016 twice)", "tact", ["starting", "preparing", "checkingConnection", "stopping", "handoff"], "started"],
+  ] as const)("%s: the patch service is asked once, and the download ends naming the connection, with nothing left behind", async (_, at, expected, end) => {
+    const { line, options } = network(at);
+    const e = engine(options);
+
+    await e.run();
+
+    const last = await e.download(handedOff);
+    expect(last).toMatchObject({ appId: APPID, versionUid: "wow_classic_era", folder: FOLDER, running: false, error: UNREACHABLE });
+    expect(await e.ended()).toMatchObject({ ended: end, error: end === "handoff" ? UNREACHABLE : null });
+    expect(phases(e)).toEqual([...expected]);
+    expect(line.asked).toEqual(["wow_classic_era"]);
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(false);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    // The log says why, with no URL in it.
+    const checked = logged.filter((line) => line.includes('"connection"'));
+    expect(checked).toHaveLength(1);
+    expect(JSON.parse(checked[0]!)).toMatchObject({ connection: "unreachable", lost: "agent_unexpected", reason: "no connection" });
+    expect(logged.join("\n")).not.toContain("http");
+  });
+
+  test.each([
+    ["at the install form", "form", ["checkingConnection", "handoff"], "handoff"],
+    ["at the install call", "finalize", ["starting", "checkingConnection", "stopping", "handoff"], "handoff"],
+    ["one step later", "install", ["starting", "preparing", "checkingConnection", "stopping", "handoff"], "started"],
+  ] as const)("packets dropped %s: the Agent gives no answer at all, and the download ends naming the connection too", async (_, at, expected, end) => {
+    const { line, options } = network(at, undefined, true);
+    const e = engine(options);
+
+    await e.run();
+
+    expect(await e.download(handedOff)).toMatchObject({ error: UNREACHABLE });
+    expect(await e.ended()).toMatchObject({ ended: end, error: end === "handoff" ? UNREACHABLE : null });
+    expect(phases(e)).toEqual([...expected]);
+    expect(line.asked).toEqual(["wow_classic_era"]);
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(false);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    expect(JSON.parse(logged.find((line) => line.includes('"connection"'))!)).toMatchObject({ connection: "unreachable", lost: "agent_unreachable" });
+  });
+
+  test("the Agent lost one step after the install call, with the patch service answering: it is started again, and the download goes on", async () => {
+    const { line, options } = network("install", async () => "live", true);
+    const e = engine(options);
+    await e.run();
+
+    const resuming = await e.download((download) => download.phase === "resuming");
+    line.up = true;
+
+    expect(resuming).toMatchObject({ running: true, error: null });
+    expect(await e.download(finished)).toMatchObject({ phase: "finished", error: null });
+    expect(phases(e).slice(0, 4)).toEqual(["starting", "preparing", "checkingConnection", "resuming"]);
+  });
+
+  /** A cancelled client the Agent still holds, as any cancel leaves one, and then a start. */
+  async function startWithHeld(patch: (product: string) => Promise<PatchStatus>) {
+    const asked: string[] = [];
+    const e = engine({
+      writesClient: true,
+      leftovers: { uninstallDeferred: "every start" },
+      patchStatus: (product) => {
+        asked.push(product);
+        return patch(product);
+      },
+    });
+    await e.run();
+    await e.ended();
+    await e.download((download) => download.phase === "downloading");
+    expect((await e.cancel()).error).toBeNull();
+    e.runs.length = 0;
+    e.downloads.length = 0;
+    const from = e.agent.now;
+    await e.run();
+    const ended = await e.ended();
+    return { e, asked, ended, tookMs: e.agent.now - from };
+  }
+
+  test("the Agent holding a cancelled client without a connection: the connection is named, not the earlier download, and soon", async () => {
+    const { e, asked, ended, tookMs } = await startWithHeld(async (product) => {
+      throw new PatchServiceUnreachable(product, "no connection");
+    });
+
+    expect(ended).toMatchObject({ step: "agent", ended: "handoff", error: UNREACHABLE });
+    expect(await e.downloadState()).toMatchObject({ phase: "handoff", running: false, error: UNREACHABLE });
+    expect(asked).toEqual(["wow_classic_era"]);
+    // The wait for the Agent to let go, which takes 50 s twice, ends with the check.
+    expect(tookMs).toBeLessThan(45_000);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+  });
+
+  test("the Agent holding a cancelled client with a connection is still what the run names", async () => {
+    const { ended, asked } = await startWithHeld(async () => "live");
+
+    expect(ended).toMatchObject({ ended: "unstarted", error: { code: "forget_held" } });
+    // Once in each of the two Agent starts.
+    expect(asked).toEqual(["wow_classic_era", "wow_classic_era"]);
+  });
+
+  test.each(["form", "finalize", "install"] as const)("with the patch service answering, a start that fails (%s) ends in today's handoff", async (at) => {
+    const { line, options } = network(at, async () => "live");
+    const e = engine(options);
+
+    await e.run();
+
+    expect(await e.download(handedOff)).toMatchObject({ error: { code: "agent_unexpected" } });
+    expect(line.asked).toEqual(["wow_classic_era"]);
+    await e.ended();
+  });
+
+  test("a failure the connection can't cause asks nothing", async () => {
+    const { line, options } = network("form");
+    const e = engine({ ...options, answers: "host" });
+
+    await e.run();
+
+    expect(await e.ended()).toMatchObject({ ended: "handoff", error: { code: "unauthorized" } });
+    expect(line.asked).toEqual([]);
+  });
+
+  test("an unexpected answer once the client downloads keeps what was downloaded, and the pause names the connection", async () => {
+    const { line, options } = network("install");
+    line.up = true;
+    const e = engine(options);
+    await e.run();
+    await e.download((download) => download.phase === "downloading");
+    line.up = false;
+
+    expect(await e.download((download) => download.phase === "paused")).toMatchObject({ pausedBy: "agent", error: UNREACHABLE });
+    expect(line.asked).toEqual(["wow_classic_era"]);
+    // The pause shows before the Agent's stop ends, which takes the helper's mailbox away last: the next test uses the same one.
+    while (existsSync(join(PREFIX, "wowdeck-agent"))) await new Promise((resolve) => setImmediate(resolve));
+  });
+
+  test.each(["form", "finalize", "install"] as const)("the same run again, with the connection back (%s), starts the download from a clean folder", async (at) => {
+    const { line, options } = network(at);
+    const e = engine({ ...options, leftovers: {} });
+    await e.run();
+    await e.download(handedOff);
+    await e.ended();
+    line.up = true;
+    e.runs.length = 0;
+    e.downloads.length = 0;
+
+    expect((await e.run()).error).toBeNull();
+
+    expect(await e.ended()).toMatchObject({ ended: "started" });
+    expect(await e.download(finished)).toMatchObject({ phase: "finished", error: null });
+  });
+
+  test.each([
+    ["form", false],
+    ["finalize", false],
+    ["install", false],
+    ["form", true],
+    ["install", true],
+  ] as const)("a cancel while the connection is checked (%s, packets dropped: %p) doesn't wait for the answer, and another run can start", async (at, lost) => {
+    const { line, options } = network(at, () => new Promise<never>(() => {}), lost);
+    const e = engine(options);
+    await e.run();
+    const checking = await e.download((download) => download.phase === "checkingConnection");
+    expect(checking).toMatchObject({ running: true, actions: { cancel: { accepted: true }, pause: { accepted: false }, resume: { accepted: false } } });
+
+    const cancelled = await e.cancel();
+
+    expect(cancelled.error).toBeNull();
+    expect(cancelled.result!.download).toMatchObject({ phase: "cancelled", error: null });
+    expect(await e.ended()).toMatchObject(at === "install" ? { ended: "started" } : { ended: "cancelled", error: null });
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(false);
+    expect(await e.agent.runner.processes(PREFIX)).toEqual([]);
+    line.up = true;
+    e.runs.length = 0;
+    e.downloads.length = 0;
+    expect((await e.run()).error).toBeNull();
+    expect(await e.ended()).toMatchObject({ ended: "started" });
+    expect(await e.download(finished)).toMatchObject({ phase: "finished" });
+  });
+
+  test("an answer that comes after the cancel changes nothing", async () => {
+    let refuse = (_: Error) => {};
+    const { options } = network("install", () => new Promise<never>((_, reject) => (refuse = reject)));
+    const e = engine(options);
+    await e.run();
+    await e.download((download) => download.phase === "checkingConnection");
+    await e.cancel();
+
+    refuse(new PatchServiceUnreachable("wow_classic_era", "no connection"));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(await e.downloadState()).toMatchObject({ phase: "cancelled", error: null });
+  });
+
+  test("an engine restarted during the check asks again, and removes the partial client as the first would have", async () => {
+    const before = engine(network("install", () => new Promise<never>(() => {})).options);
+    await before.run();
+    await before.download((download) => download.phase === "checkingConnection");
+    before.exit();
+    const { line, options } = network("install");
+    const after = engine({ ...options, agent: before.agent, saved: before.saved });
+
+    await after.restore();
+
+    expect(await after.downloadState()).toMatchObject({ phase: "checkingConnection", running: true });
+    expect(await after.download(handedOff)).toMatchObject({ error: UNREACHABLE });
+    expect(line.asked).toEqual(["wow_classic_era"]);
+    expect(existsSync(join(FOLDER, "_classic_era_"))).toBe(false);
+    expect(after.saved.record).toBeNull();
   });
 });
 

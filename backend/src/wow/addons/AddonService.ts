@@ -17,7 +17,7 @@ import { newAddonRecord } from "../models";
 import { AddonChannelType, AddonDependencyType, type AddonProviderType } from "../types";
 import type { AddonProvider, ScanMatch } from "../providers/addon-provider";
 import type { SourceRequest } from "../catalogue/Catalogue";
-import { InstallError, InstallationUnavailableError, NotFoundError, ProviderError, RecoveryRequiredError, ValidationError } from "../errors";
+import { InstallError, InstallationUnavailableError, NoVersionError, NotFoundError, ProviderError, RecoveryRequiredError, ValidationError } from "../errors";
 import { gameFolderAway } from "./TransactionRecovery";
 import type { ProviderRegistry } from "../providers/provider-registry";
 import type { StateStore } from "../storage/StateStore";
@@ -33,7 +33,7 @@ import { AddonGate } from "./AddonGate";
 import { InstallationRecovery } from "./InstallationRecovery";
 import { RecoveryActions } from "./RecoveryActions";
 import { channelToWire, hasNewerPrerelease, installsFolder, latestFile } from "./releaseChannel";
-import { cacheUsage, clearAll, dropPrevious, keptRelease, readPrevious, restoredSource } from "./RollbackCache";
+import { cacheUsage, clearAll, dropPrevious, keptRelease, keptVersions, readPrevious, restoredSource, staleRollbackPatches, undoesRollback, type PreviousVersion } from "./RollbackCache";
 import { repairSharedFolders } from "./SharedFolderRepair";
 import { AddonListPortability } from "./AddonPortability";
 import { libraryFlagsAfterImport, libraryNeeds, type LibraryNeeds } from "./libraries";
@@ -45,12 +45,15 @@ import { getTocForGameType2 } from "../utils/toc";
 import { addonView, unmanagedFolders, type AddonView } from "./AddonView";
 import { PROVIDER_ID, providerDisplayName } from "../../api/providers";
 import { folderOwner, isDeveloperAddon } from "./folderOwnership";
-import { ownershipChanges } from "./recordOwnership";
+import { ownershipChanges, pickToc } from "./recordOwnership";
 import { needsUpdate, updateStatus } from "./addonStatus";
 import { foundPatch, gonePatch } from "./sourceAnswer";
 import { traceSourceCall } from "./sourceCall";
+import { askForInstall, askSource, rememberSilentSources } from "../net/silentSources";
+import { askInOrder } from "./askInOrder";
 import { asCheckRequests, CHECK_REQUEST_TIMEOUT_MS } from "../net/checkRequests";
-import { folderStatePatch, toWireAddon } from "./wire";
+import { systemClock, type Clock } from "../utils/clock";
+import { folderStatePatch, storedConditionPatch, toWireAddon } from "./wire";
 
 export interface ServiceEvents {
   addonsChanged: (addonIds: string[]) => void;
@@ -206,6 +209,8 @@ export class AddonService {
   readonly portability: AddonListPortability;
   /** The attempt timeout of a check's requests to the sources (checkRequests.ts); tests shorten it. */
   checkRequestTimeoutMs = CHECK_REQUEST_TIMEOUT_MS;
+  /** Runs the head start a source gets before the next ones are asked too (askInOrder.ts); tests pass their own. */
+  clock: Clock = systemClock;
 
   constructor(
     store: StateStore,
@@ -231,6 +236,11 @@ export class AddonService {
     this.portability = new AddonListPortability((installationId) => this.addonsFor(installationId), registry);
   }
 
+  /** One of the update check's questions to a source: its requests are check requests (checkRequests.ts). */
+  #check<T>(provider: AddonProvider, ask: () => Promise<T>): Promise<T> {
+    return askSource(provider.name, () => asCheckRequests(this.checkRequestTimeoutMs, ask));
+  }
+
   // ---- scanning ----
 
   /**
@@ -248,27 +258,32 @@ export class AddonService {
       // The first provider in SCAN_ORDER to match a folder claims it.
       const matches = new Map<string, ScanMatch>();
       const owned = this.#ownedFolders();
-      for (const provider of SCAN_ORDER.flatMap((name) => available.filter((p) => p.name === name))) {
-        const unmatched = folders.filter((f) => !matches.has(f.name) && f.ignoreReason === undefined &&
+      await askInOrder(SCAN_ORDER.flatMap((name) => available.filter((p) => p.name === name)), this.clock, {
+        about: (provider) => folders.filter((f) => !matches.has(f.name) && f.ignoreReason === undefined &&
           !isDeveloperAddon(f, owned) &&
           !folderOwner(f.name, provider.name, available) &&
-          !records.forInstallation(installation.id).some((r) => r.isIgnored && recordFolders(r).includes(f.name)));
-        // The provider's records, so it can report their releases too (ScanMatch.candidates).
-        const providerRecords = records.forInstallation(installation.id)
-          .filter((r) => r.providerName === provider.name && !r.isIgnored && r.externalId)
-          .map((r) => ({ externalId: r.externalId!, installedExternalReleaseId: r.installedExternalReleaseId, folders: recordFolders(r) }));
-        try {
-          const found = await asCheckRequests(this.checkRequestTimeoutMs, () => provider.scan(installation, unmatched, providerRecords));
+          !records.forInstallation(installation.id).some((r) => r.isIgnored && recordFolders(r).includes(f.name))),
+        ask: async (provider, unmatched) => {
+          // The provider's records, so it can report their releases too (ScanMatch.candidates).
+          const providerRecords = records.forInstallation(installation.id)
+            .filter((r) => r.providerName === provider.name && !r.isIgnored && r.externalId)
+            .map((r) => ({ externalId: r.externalId!, installedExternalReleaseId: r.installedExternalReleaseId, folders: recordFolders(r) }));
+          try {
+            return await this.#check(provider, () => provider.scan(installation, unmatched, providerRecords));
+          } catch (err) {
+            // one provider failing must not abort the scan for the others
+            console.error(`[service] provider scan failed for ${provider.name}: ${String(err)}`);
+            return new Map<string, ScanMatch>();
+          }
+        },
+        take: (_provider, _unmatched, found) => {
           for (const [folderName, match] of found) {
             if (!matches.has(folderName)) {
               matches.set(folderName, match);
             }
           }
-        } catch (err) {
-          // one provider failing must not abort the scan for the others
-          console.error(`[service] provider scan failed for ${provider.name}: ${String(err)}`);
-        }
-      }
+        },
+      });
 
       await this.#reconcileRecords(records, installation, folders, matches);
       return this.addonsFor(installation.id);
@@ -335,8 +350,9 @@ export class AddonService {
   async #reconciledView(records: AddonRecords, installation: WowInstallation): Promise<AddonView> {
     await repairSharedFolders(records, installation);
     const folders = await scanAddons(installation);
-    records.patchMany(await this.#folderStatePatches(records, installation, folders));
-    return addonView({ installation, records: records.forInstallation(installation.id), folders, wire: (r) => this.#wire(r) });
+    const kept = await keptVersions(installation, records.forInstallation(installation.id));
+    records.patchMany(this.#folderStatePatches(records, installation, folders, kept));
+    return addonView({ installation, records: records.forInstallation(installation.id), folders, wire: (r) => this.#wire(r, kept.get(r.id)) });
   }
 
   /**
@@ -346,55 +362,32 @@ export class AddonService {
    */
   async #scannedView(records: AddonRecordReader, installation: WowInstallation): Promise<AddonView> {
     const folders = await scanAddons(installation);
+    const kept = await keptVersions(installation, records.forInstallation(installation.id));
     const pending = new Map<string, AddonPatch>();
-    for (const { id, patch } of await this.#folderStatePatches(records, installation, folders)) {
+    for (const { id, patch } of this.#folderStatePatches(records, installation, folders, kept)) {
       pending.set(id, { ...pending.get(id), ...patch });
     }
     const listed = records.forInstallation(installation.id).map((r) => ({ ...r, ...pending.get(r.id) }) as AddonRecord);
-    return addonView({ installation, records: listed, folders, wire: (r) => this.#wire(r) });
+    return addonView({ installation, records: listed, folders, wire: (r) => this.#wire(r, kept.get(r.id)) });
   }
 
-  /** What the list reconciles: folder warnings from the scan, and Roll back labels with no kept copy. */
-  async #folderStatePatches(
+  /** What the list reconciles: folder warnings and versions stored with a TOC condition from the scan, and Roll back labels with no kept copy. */
+  #folderStatePatches(
     records: AddonRecordReader,
     installation: WowInstallation,
     folders: AddonFolder[],
-  ): Promise<{ id: string; patch: AddonPatch }[]> {
+    kept: ReadonlyMap<string, PreviousVersion | null>,
+  ): { id: string; patch: AddonPatch }[] {
     const present = new Set(folders.map((f) => f.name));
+    const byName = new Map(folders.map((f) => [f.name, f]));
     return [
       ...records.forInstallation(installation.id).flatMap((record) => {
-        const patch = folderStatePatch(record, present);
-        return patch ? [{ id: record.id, patch }] : [];
+        const own = recordFolders(record).flatMap((name) => byName.get(name) ?? []);
+        const patch = { ...folderStatePatch(record, present), ...storedConditionPatch(record, pickToc(installation, own)) };
+        return Object.keys(patch).length > 0 ? [{ id: record.id, patch }] : [];
       }),
-      ...await this.#staleRollbackPatches(records, installation),
+      ...staleRollbackPatches(kept),
     ];
-  }
-
-  /**
-   * Rollback labels with no kept copy behind them (#33): the label lives
-   * on the record, but the cache decides whether Roll back can work.
-   * Anything that loses the kept folders without clearing the label (the
-   * cache folder moved, the dot folder deleted by hand, a keep that
-   * failed after removing the old copy) leaves an offer that cannot
-   * work; the list drops it instead of showing it — the same
-   * reconciliation folderStatePatch runs for folder warnings. Costs one
-   * small meta.json read per labelled record; records without a label
-   * (most of them) read nothing.
-   */
-  async #staleRollbackPatches(
-    records: AddonRecordReader,
-    installation: WowInstallation,
-  ): Promise<{ id: string; patch: AddonPatch }[]> {
-    const labeled = records.forInstallation(installation.id).filter((record) => record.rollbackVersion);
-    const checked = await Promise.all(
-      labeled.map(
-        async (record): Promise<{ id: string; patch: AddonPatch } | null> =>
-          (await readPrevious(installation, record.id))
-            ? null
-            : { id: record.id, patch: { rollbackVersion: undefined } },
-      ),
-    );
-    return checked.filter((entry): entry is { id: string; patch: AddonPatch } => entry !== null);
   }
 
   /** A failed operation, broadcast like every finished one, and returned. */
@@ -479,7 +472,7 @@ export class AddonService {
     if (!folderName) {
       throw new ValidationError(`${addon.name} has no folders`);
     }
-    const folder = (await scanAddons(installation)).find((f) => f.name === folderName);
+    const folder = (await this.#foldersNow(installation)).find((f) => f.name === folderName);
     const toc = folder && getTocForGameType2(folder, installation.clientType);
     return { installation, folderName, toc, queries: [toc?.title, addon.name, folderName], ownProvider: addon.providerName };
   }
@@ -547,7 +540,7 @@ export class AddonService {
     if (records.some((a) => a.installedFolderList?.includes(folderName))) {
       throw new ValidationError(`${folderName} is a managed addon folder, not unmanaged`);
     }
-    const folder = unmanagedFolders(await scanAddons(installation), records).find((f) => f.name === folderName);
+    const folder = unmanagedFolders(await this.#foldersNow(installation), records).find((f) => f.name === folderName);
     if (!folder || folder.ignoreReason !== undefined) {
       throw new ValidationError(`${folderName} isn't an unmanaged addon folder`);
     }
@@ -606,39 +599,38 @@ export class AddonService {
         byProvider.set(addon.providerName!, list);
       }
 
-      for (const [providerName, addons] of byProvider) {
-        const provider = this.registry.usable(providerName);
-        if (!provider?.getAll) {
-          continue;
-        }
-        onSource?.(providerName);
-        const answer = await traceSourceCall(installation.displayName, providerName, addons.length, () =>
-          asCheckRequests(this.checkRequestTimeoutMs, () => provider.getAll!(installation, addons.map((a) => a.externalId!))),
-        );
-        onSource?.(null);
-        if (!answer.ok) {
-          failures.push({ installationId: installation.id, providerId: providerName, addons: addons.length, reason: answer.reason });
-          continue;
-        }
-        const { searchResults, gone } = answer.value;
-        const found = new Map(searchResults.map((r) => [r.externalId, r]));
-        const patches: { id: string; patch: AddonPatch }[] = [];
-        let unanswered = 0;
-        for (const addon of addons) {
-          const result = found.get(addon.externalId!);
-          if (result) {
-            patches.push({ id: addon.id, patch: foundPatch(addon, result) });
-          } else if (gone.includes(addon.externalId!)) {
-            patches.push({ id: addon.id, patch: gonePatch(addon) });
-          } else {
-            unanswered++;
+      const sources = [...byProvider.keys()].flatMap((name) => this.registry.usable(name) ?? []).filter((p) => p.getAll);
+      await askInOrder(sources, this.clock, {
+        about: (provider) => byProvider.get(provider.name)!,
+        waiting: (provider) => onSource?.(provider.name),
+        ask: (provider, addons) => traceSourceCall(installation.displayName, provider.name, addons.length, () =>
+          this.#check(provider, () => provider.getAll!(installation, addons.map((a) => a.externalId!)))),
+        take: (provider, addons, answer) => {
+          onSource?.(null);
+          if (!answer.ok) {
+            failures.push({ installationId: installation.id, providerId: provider.name, addons: addons.length, reason: answer.reason });
+            return;
           }
-        }
-        if (answer.partial && unanswered > 0) {
-          failures.push({ installationId: installation.id, providerId: providerName, addons: unanswered, reason: answer.partial });
-        }
-        records.patchMany(patches);
-      }
+          const { searchResults, gone } = answer.value;
+          const found = new Map(searchResults.map((r) => [r.externalId, r]));
+          const patches: { id: string; patch: AddonPatch }[] = [];
+          let unanswered = 0;
+          for (const addon of addons) {
+            const result = found.get(addon.externalId!);
+            if (result) {
+              patches.push({ id: addon.id, patch: foundPatch(addon, result) });
+            } else if (gone.includes(addon.externalId!)) {
+              patches.push({ id: addon.id, patch: gonePatch(addon) });
+            } else {
+              unanswered++;
+            }
+          }
+          if (answer.partial && unanswered > 0) {
+            failures.push({ installationId: installation.id, providerId: provider.name, addons: unanswered, reason: answer.partial });
+          }
+          records.patchMany(patches);
+        },
+      });
 
       const failed = failures.reduce((n, f) => n + f.addons, 0);
       return { updated: managed.length - failed, failed, failures };
@@ -694,8 +686,12 @@ export class AddonService {
   async #installUnlocked(
     records: AddonRecords,
     request: InstallRequest,
-    /** The provider's answer for `externalId`, when the caller has already read it (a dependency). */
-    prefetched?: AddonSearchResult,
+    /**
+     * For an update or a dependency: the provider's answer for `externalId`,
+     * already read, and for a dependency a check of its archive's folders
+     * that throws to refuse it.
+     */
+    read?: { searchResult: AddonSearchResult; checkFolders?: (folders: string[]) => void },
   ): Promise<{ addon: AddonRecord; operation: OperationResult }> {
     const { providerId, externalId, installation } = request;
     const intent = INSTALL_INTENTS[request.intent];
@@ -710,7 +706,7 @@ export class AddonService {
     if (!provider.isValidAddonId(externalId)) {
       throw new ValidationError("That addon id isn't valid");
     }
-    const searchResult = prefetched ?? (await this.#readAddon(provider, externalId, installation));
+    const searchResult = read?.searchResult ?? (await this.#readAddon(provider, externalId, installation));
     this.#requireFolderSource(providerId, (searchResult.files ?? []).flatMap((file) => file.folders));
 
     if (request.channel !== undefined && !provider.allowChannelChange) {
@@ -806,7 +802,10 @@ export class AddonService {
           keepPreviousVersion:
             intent.keepPrevious === "always" || (!!existing && this.store.settings.keepPreviousVersions),
           requiredFolder: mustInstall,
-          validateFolders: (folders) => this.#validateInstallFolders(providerId, folders, installation),
+          validateFolders: (folders) => {
+            read?.checkFolders?.(folders);
+            return this.#validateInstallFolders(providerId, folders, installation);
+          },
           archive: match.archive,
           records,
           recordChange,
@@ -874,6 +873,7 @@ export class AddonService {
    * any folder its latest release installs is already present (a library
    * from another source, or copied by hand, is never replaced, and its
    * record stays as it is: ADR 0009), installed as a library otherwise.
+   * A release that lists no folders is checked on its archive.
    * A read or install that fails is a failed result.
    */
   async #installDependency(
@@ -888,25 +888,44 @@ export class AddonService {
       addonName = dependency.name;
       const folders = latestFile(dependency.files, installation.defaultAddonChannelType)?.folders ?? [];
       const present = await this.#presentFolders(records, installation);
-      if (folders.some((folder) => present.has(folder))) {
+      const isPresent = (names: string[]) => names.some((folder) => present.has(folder));
+      if (isPresent(folders)) {
         return null;
       }
+      let kept = false;
       const { addon, operation } = await this.#installUnlocked(
         records,
         { intent: "dependency", providerId: provider.name, externalId, installation },
-        dependency,
+        {
+          searchResult: dependency,
+          checkFolders: (names) => {
+            kept = isPresent(names);
+            if (kept) throw new ValidationError(`${dependency.name} is already there`);
+          },
+        },
       );
+      if (kept && !operation.recoveryRequired) {
+        return null;
+      }
       return { addon, operation: { ...operation, addonName: addon.name } };
     } catch (err) {
       return { operation: { ...failedOperation(this.#nextOperationId(), null, err), ...(addonName && { addonName }) } };
     }
   }
 
-  /** An addon as its provider lists it now; one with no files is not there. */
+  /** What the provider answers about one addon for an install or update. One that never answers fails as SourceSilentError. */
+  #askAddon(provider: AddonProvider, externalId: string, installation: WowInstallation): Promise<AddonSearchResult | undefined> {
+    return askForInstall(provider.name, () => provider.getById(externalId, installation));
+  }
+
+  /** An addon as its provider lists it now, with a release for the installation; else the error says which of the two is missing. */
   async #readAddon(provider: AddonProvider, externalId: string, installation: WowInstallation): Promise<AddonSearchResult> {
-    const searchResult = await provider.getById(externalId, installation);
-    if (!searchResult?.files?.length) {
+    const searchResult = await this.#askAddon(provider, externalId, installation);
+    if (!searchResult) {
       throw new NotFoundError("addon on provider", externalId);
+    }
+    if (!searchResult.files?.length) {
+      throw new NoVersionError(provider.name, installation.clientType);
     }
     return searchResult;
   }
@@ -974,19 +993,25 @@ export class AddonService {
   /**
    * Update one addon of a list picked before its turn (Update all,
    * automatic updates; AddonUpdates), in one gate turn, if it still
-   * qualifies when the turn comes: one ignored or paused meanwhile is left
-   * alone (null). A refusal (recovery required, provider gone) comes back
-   * as a failed operation, never a throw, so one addon never stops the
-   * rest of a run.
+   * qualifies when the turn comes. One left alone while its update is still
+   * on offer (paused meanwhile) is "skipped"; one without an update any more
+   * (ignored or removed meanwhile) answers null. A refusal (recovery
+   * required, provider gone) comes back as a failed operation, never a
+   * throw, so one addon never stops the rest of a run.
    */
   async updateIfStill(addonId: string, qualifies: (addon: AddonRecord) => boolean): Promise<OperationResult | null> {
     try {
       if (!this.#records.get(addonId)) {
         return null;
       }
-      const updated = await this.#gate.changeAddon(addonId, (records, addon, installation) =>
-        qualifies(addon) ? this.#updateUnlocked(records, addon, installation) : null);
-      return updated?.operation ?? null;
+      return await this.#gate.changeAddon(addonId, async (records, addon, installation) => {
+        if (qualifies(addon)) {
+          return (await this.#updateUnlocked(records, addon, installation)).operation;
+        }
+        return updateStatus(addon, this.registry).canUpdate
+          ? { operationId: this.#nextOperationId(), addonId, status: "skipped", error: null }
+          : null;
+      });
     } catch (err) {
       return failedOperation(this.#nextOperationId(), addonId, err);
     }
@@ -1009,13 +1034,19 @@ export class AddonService {
     // RPC error for an expected failure" rule as install() above.
     let searchResult: AddonSearchResult | undefined;
     try {
-      searchResult = await provider.getById(addon.externalId!, installation);
+      searchResult = await this.#askAddon(provider, addon.externalId!, installation);
     } catch (err) {
       return { addon, operation: this.#fail(this.#nextOperationId(), addonId, err) };
     }
     if (!searchResult?.files?.length) {
       const flagged = records.patch(addonId, gonePatch(addon));
-      const operation = this.#fail(this.#nextOperationId(), addonId, `addon no longer available on ${providerDisplayName(provider.name)}`);
+      const operation = this.#fail(
+        this.#nextOperationId(),
+        addonId,
+        searchResult
+          ? new NoVersionError(provider.name, installation.clientType)
+          : `addon no longer available on ${providerDisplayName(provider.name)}`,
+      );
       return { addon: flagged, operation };
     }
     const metadata = foundPatch(addon, searchResult);
@@ -1045,7 +1076,7 @@ export class AddonService {
       providerId: provider.name,
       externalId: addon.externalId!,
       installation,
-    });
+    }, { searchResult });
   }
 
   /** A change of one installation (a gate turn) that answers with the changed addon's row. */
@@ -1054,7 +1085,7 @@ export class AddonService {
     fn: (records: AddonRecords, installation: WowInstallation) => Promise<{ addon: AddonRecord; operation: OperationResult }>,
   ): Promise<AddonOperation> {
     return this.#gate.change(installationId, async (records, installation) => {
-      const { addon, operation } = await fn(records, installation);
+      const { addon, operation } = await rememberSilentSources(() => fn(records, installation));
       return { addon: await this.#row(records, installation, addon), operation };
     });
   }
@@ -1065,7 +1096,7 @@ export class AddonService {
     fn: (records: AddonRecords, addon: AddonRecord, installation: WowInstallation) => Promise<{ addon: AddonRecord; operation: OperationResult }>,
   ): Promise<AddonOperation> {
     return this.#gate.changeAddon(addonId, async (records, current, installation) => {
-      const { addon, operation } = await fn(records, current, installation);
+      const { addon, operation } = await rememberSilentSources(() => fn(records, current, installation));
       return { addon: await this.#row(records, installation, addon), operation };
     });
   }
@@ -1088,14 +1119,19 @@ export class AddonService {
     return this.#storedView(records, installation).row(addon);
   }
 
-  /** The wire form of a record, with what only the service knows (provider capabilities). */
-  #wire(addon: AddonRecord): Addon {
+  /**
+   * The wire form of a record, with what only the service knows (provider
+   * capabilities, the kept copy when the view read it).
+   */
+  #wire(addon: AddonRecord, kept?: PreviousVersion | null): Addon {
+    const { canUpdate } = updateStatus(addon, this.registry);
     return toWireAddon(addon, {
       canReinstall: this.canReinstall(addon),
       canChangeChannel: this.canChangeChannel(addon),
       allowedChannels: this.registry.usable(addon.providerName)?.permittedChannels?.().map(channelToWire),
       sourceOff: !!addon.providerName && !this.registry.usable(addon.providerName),
-      canUpdate: updateStatus(addon, this.registry).canUpdate,
+      canUpdate,
+      undoesRollback: undoesRollback(addon, kept, canUpdate),
       newlyUpdatedMs: this.store.settings.newlyUpdatedHours * 3_600_000,
     });
   }
@@ -1241,8 +1277,9 @@ export class AddonService {
     }
   }
 
+  /** The kept previous versions; those of an installation that can't be reached don't count. */
   async rollbackStatus(): Promise<{ bytes: number; count: number }> {
-    return cacheUsage(this.installations.list());
+    return cacheUsage(await this.installations.reachable(this.installations.list()));
   }
 
   /**
@@ -1279,7 +1316,7 @@ export class AddonService {
     if (changed.length) {
       this.events.addonsChanged(changed);
     }
-    return cacheUsage(this.installations.list());
+    return this.rollbackStatus();
   }
 
   /**
@@ -1516,7 +1553,8 @@ export class AddonService {
    * An addon's folders in this installation's AddOns (WF-20), main folder
    * first, each with its path and whether it is on disk: a managed record's
    * recorded folders, or an unmanaged addon's (`unmanaged:<folder>`) one
-   * folder, which must be an on-disk folder no record owns.
+   * folder, which must be an on-disk folder no record owns. None is on disk
+   * while the installation can't be reached.
    */
   async addonFolders(
     installation: WowInstallation,
@@ -1529,7 +1567,7 @@ export class AddonService {
       names = recordFolders(record);
     } else if (addonId.startsWith("unmanaged:")) {
       const folderName = addonId.slice("unmanaged:".length);
-      const unmanaged = unmanagedFolders(await scanAddons(installation), this.addonsFor(installation.id));
+      const unmanaged = unmanagedFolders(await this.#foldersNow(installation), this.addonsFor(installation.id));
       if (!unmanaged.some((f) => f.name === folderName)) {
         throw new NotFoundError("addon", addonId);
       }
@@ -1537,13 +1575,19 @@ export class AddonService {
     } else {
       throw new NotFoundError("addon", addonId);
     }
-    const folders = await Promise.all(
-      names.map(async (name) => {
-        const path = joinWithin(addonsPath, name);
-        return { name, path, present: await isDirectory(path) };
-      }),
-    );
+    const reachable = (await this.installations.availabilityOf(installation)) === "available";
+    const folders: Array<{ name: string; path: string; present: boolean }> = [];
+    // One at a time: a drive that dies meanwhile holds one file thread, not one per folder.
+    for (const name of names) {
+      const path = joinWithin(addonsPath, name);
+      folders.push({ name, path, present: reachable && (await isDirectory(path)) });
+    }
     return { addonsPath, folders };
+  }
+
+  /** The installation's addon folders, for a read outside the gate: none while it can't be reached, without reading its drive. */
+  async #foldersNow(installation: WowInstallation): Promise<AddonFolder[]> {
+    return this.installations.readIfAvailable(installation, scanAddons, []);
   }
 
   /** Ignore or stop ignoring one addon (WF-04); waits for a running install, like every record change. */

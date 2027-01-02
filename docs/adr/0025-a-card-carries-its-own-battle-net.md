@@ -69,8 +69,11 @@ wrote such records. The read gets 2 s, as an installation's availability
 check does: a card pulled without unmounting can leave a mount whose reads
 block, and then the card counts as out. A read that never answers keeps one of
 the engine's file threads, and it has only one per CPU. So WoWDeck has at most
-one read under way on each mounted drive. The others wait their turn, and the
-2 s of each start with its own read.
+one such read under way on each mounted drive. The others wait their turn, and
+the 2 s of each start with its own read. A call that reads an installation's or
+a shortcut's files asks here first, and doesn't read them when the drive gives
+no answer (#556). Only the calls already reading when a drive dies hold more
+threads.
 
 A card that is slow, not dead, can also miss the 2 s, for example while the
 Agent writes to a USB stick. When it answers later, WoWDeck checks again as it
@@ -104,7 +107,38 @@ Steam shortcut counts as a link only for its own card's installations.
 Entries from 1.7.0 and before learn their card at the first scan
 or mount with their card in (`docs/installation-detection.md`, "Identity").
 
-Two cards that both have no marker can't be told apart. When Install WoW sets
+Two cards that both have no marker can't be told apart. Deleting is stricter
+(#532). A client download remembers the filesystem it went to, and a cleanup
+deletes only there. It also holds for the uninstall that WoWDeck asks the Agent
+for, since the Agent removes the client folder at the path it knows. The
+filesystem is known by its UUID, which the mount table and udev's links in
+`/dev/disk/by-uuid` give without root. The filesystem of the home folder or of
+`/` counts as internal storage and needs no UUID, so a container without those
+links still cleans up. Every other mounted drive counts as removable, also a
+second internal one, because nothing tells for sure that it can't be swapped.
+When its UUID can't be read, or 1.7.1 or older saved the download, nothing is
+deleted there. The cost is a partial client that the player has to delete.
+
+The right drive can also come back with a client that another machine finished
+(#531). The `product.db` of a Battle.net on internal storage doesn't hear of
+that, so it is evidence only for a card's own Battle.net. For any other drive
+the files have to speak. When a pause stops the Agent, WoWDeck keeps a hash of
+the client's file paths and sizes, with the newest file's time. A cleanup after
+the drive may have been away deletes only when both are unchanged. FAT stores
+local time without a zone, so a shift by whole quarter hours counts as
+unchanged. A client with something in `WTF` or `Interface` always stays, since
+the Agent makes neither folder. The cost is again a partial client that stays,
+for example when the drive was pulled while the Agent still wrote.
+
+Cleaning up on the right drive only wasn't enough (#532, 2027-01-01). Blizzard's
+Agent keeps a cancelled download and carries it on by itself at its next start,
+at the path it knows. On kaptan it did so on another drive at that path three
+times out of three, and replaced 80 files of the client there. So WoWDeck
+doesn't start the Agent while surely another drive is where a given-up download
+went, and a paused download waits for its own drive
+([ADR 0022](0022-install-through-the-agent-api.md)).
+
+When Install WoW sets
 up a card that had no marker, the installations already on it take its new card
 id. When another machine sets up such a card, this machine sees a new card, and
 its old installations stay as Not inserted.

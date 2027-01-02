@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configFromEnv, startEngine } from "../src/engine";
 import { Presence, type PresenceOptions } from "../src/wow/cards/Presence";
+import { waitUntil } from "./helpers/wait-until";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
 const roots: string[] = [];
@@ -101,7 +102,7 @@ test("a folder that doesn't answer in time counts as unreachable", async () => {
   let answer: string | undefined;
   const pending = presence.folder("/run/media/deck/card/World of Warcraft/_retail_").then((a) => (answer = a));
   // The limit starts with the read, once the kernel said which mount it is on.
-  for (let i = 0; i < 1_000 && clock.delays().length === 0; i++) await new Promise((r) => setImmediate(r));
+  await waitUntil(() => clock.delays().length > 0);
   expect(answer).toBeUndefined();
   expect(clock.delays()).toEqual([1500]);
 
@@ -124,7 +125,7 @@ test("a dead mount can't hold up the installation list", async () => {
   dead = true;
 
   const listed = engine.call("installations.list", {});
-  await Bun.sleep(0);
+  await waitUntil(() => clock.delays().length > 0);
   clock.fireAll();
   const { installations } = await listed;
 

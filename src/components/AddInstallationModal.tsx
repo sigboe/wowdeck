@@ -10,8 +10,8 @@ import {
   Focusable,
   ModalRoot,
   TextField,
-  showModal,
 } from "@decky/ui";
+import { focusNextPopup, showModal } from "../popupFocus";
 import type { GameType } from "../types";
 import type { AddInstallationParams, AddInstallationRequest } from "../addWowFolder";
 import { MANUAL_GAME_TYPES, gameTypeLabel } from "../../backend/src/api/gameTypes";
@@ -80,6 +80,7 @@ export function AddInstallationModal({ path, displayName, gameType, onAdd, close
               gameType ? undefined : "This folder isn't a known WoW version. Choose which it is."
             }
             strDefaultLabel="Choose a version"
+            onMenuWillOpen={focusNextPopup}
             rgOptions={GAME_TYPE_OPTIONS}
             selectedOption={clientType}
             onChange={(option) => setClientType(option.data as GameType)}

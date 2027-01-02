@@ -7,7 +7,7 @@
  * Tests replace the runner with a fake.
  */
 
-import { access, existsSync, mkdtemp, readdir, readFile, realpath, rm, stat } from "../fs/disk";
+import { access, existsSync, lstat, mkdtemp, readdir, readFile, realpath, rm, stat } from "../fs/disk";
 import { tmpdir } from "node:os";
 import { X_OK } from "node:constants";
 import { dirname, join } from "node:path";
@@ -85,6 +85,8 @@ export interface RunnerHost {
   spawn(argv: string[], env: Record<string, string>, cwd: string): Promise<{ code: number; diagnostic: string }>;
   /** The processes whose STEAM_COMPAT_DATA_PATH is `compatData`. */
   processes(compatData: string): Promise<PrefixProcess[]>;
+  /** The runtime folders running processes use (XDG_RUNTIME_DIR); null when that can't be told. */
+  runtimeDirsInUse(): Promise<Set<string> | null>;
   kill(pid: number, signal: "SIGTERM" | "SIGKILL"): void;
   wait(ms: number): Promise<void>;
 }
@@ -111,6 +113,12 @@ const STOP_POLL_MS = 500;
  * on kaptan logged "stop_failed" when the stop checked at once).
  */
 const KILL_POLLS = 10;
+
+/** A headless run's private runtime folder in `tmp`, and how mkdtemp names one. */
+const RUNTIME_DIR = "wowdeck-headless-";
+const LEFT_RUNTIME_DIR = new RegExp(`^${RUNTIME_DIR}[A-Za-z0-9]{6}$`);
+/** A runtime folder written to this recently may be of a run that is just starting: it stays. */
+const STARTING_MS = 60_000;
 
 async function firstExecutable(paths: string[]): Promise<string | undefined> {
   for (const path of paths) {
@@ -178,6 +186,57 @@ async function kernelView(procRoot: string, pid: string): Promise<{ name?: strin
   return { ...(comm ? { name: comm.trim() } : {}), ...(state ? { state } : {}) };
 }
 
+/**
+ * The XDG_RUNTIME_DIR of every process under `procRoot` whose environment
+ * can be read. Null when a headless gamescope's can't (one with a
+ * capability hides it from its own user), or the processes can't be listed.
+ */
+export async function runtimeDirsInUse(procRoot: string): Promise<Set<string> | null> {
+  const found = new Set<string>();
+  const names = await readdir(procRoot).catch(() => null);
+  if (!names) return null;
+  for (const name of names) {
+    if (!/^\d+$/.test(name)) continue;
+    const environ = await readFile(join(procRoot, name, "environ"), "utf8").catch(() => null);
+    if (environ === null) {
+      const command = await readFile(join(procRoot, name, "cmdline"), "utf8").catch(() => "");
+      if (command.includes("gamescope") && command.includes("\0headless\0")) return null;
+    }
+    for (const entry of environ?.split("\0") ?? []) {
+      if (entry.startsWith("XDG_RUNTIME_DIR=")) found.add(entry.slice("XDG_RUNTIME_DIR=".length));
+    }
+  }
+  return found;
+}
+
+/**
+ * Remove the runtime folders of headless runs whose engine ended before
+ * them, as a plugin reload during a download leaves one. Only this user's
+ * own folders with mkdtemp's name, that no process uses, and that are older
+ * than `made`, the folder of the run about to start, by STARTING_MS. Never
+ * throws: what stays is looked at again before the next headless run.
+ */
+async function removeLeftRuntimeDirs(host: RunnerHost, made: string): Promise<void> {
+  try {
+    const own = await lstat(made);
+    const left: string[] = [];
+    for (const name of await readdir(host.tmp)) {
+      if (!LEFT_RUNTIME_DIR.test(name)) continue;
+      const path = join(host.tmp, name);
+      const stats = await lstat(path).catch(() => null);
+      if (stats?.isDirectory() && stats.uid === own.uid && own.mtimeMs - stats.mtimeMs > STARTING_MS) left.push(path);
+    }
+    if (left.length === 0) return;
+    const used = await host.runtimeDirsInUse();
+    if (!used) return;
+    const unused = left.filter((path) => !used.has(path));
+    for (const path of unused) await rm(path, { recursive: true, force: true });
+    if (unused.length > 0) log({ headless: "removed_left", folders: unused.length });
+  } catch (err) {
+    log({ headless: "left_failed", code: (err as NodeJS.ErrnoException).code ?? "unknown" });
+  }
+}
+
 /** How a log names a process: its kernel name and state, never its command line. */
 function described(p: PrefixProcess): string {
   return [p.name ?? "?", p.state].filter(Boolean).join(" ");
@@ -199,6 +258,7 @@ export function localRunnerHost(home: string, steam: SteamFolders): RunnerHost {
       return { code: await child.exited, diagnostic };
     },
     processes: (compatData) => prefixProcesses("/proc", compatData),
+    runtimeDirsInUse: () => runtimeDirsInUse("/proc"),
     kill(pid, signal) {
       try {
         process.kill(pid, signal);
@@ -279,8 +339,9 @@ export function localPrefixRunner(host: RunnerHost): PrefixRunner {
       const argv = [...wrapper, runtime, `--verb=${run.verb}`, "--", proton, run.verb, ...run.command];
       if (!gamescope) return outcome(await host.spawn(argv, env, host.home));
       // gamescope's headless backend wants a runtime folder of its own, not the session's.
-      const runtimeDir = await mkdtemp(join(host.tmp, "wowdeck-headless-"));
+      const runtimeDir = await mkdtemp(join(host.tmp, RUNTIME_DIR));
       try {
+        await removeLeftRuntimeDirs(host, runtimeDir);
         return outcome(await host.spawn([gamescope, ...HEADLESS, ...argv], { ...env, XDG_RUNTIME_DIR: runtimeDir }, host.home));
       } finally {
         await rm(runtimeDir, { recursive: true, force: true });

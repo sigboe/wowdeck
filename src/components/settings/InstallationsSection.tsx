@@ -3,7 +3,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { Field, PanelSection, PanelSectionRow } from "@decky/ui";
 import { FaSearchLocation } from "react-icons/fa";
 import type { Installation } from "../../types";
-import { descriptionStyle } from "../../steamTheme";
+import { OPTIONS_FIRST_ROW } from "../../qamState";
+import { STEAM, descriptionStyle } from "../../steamTheme";
 import { pluginToast, toastError } from "../../toast";
 import { confirmRemoveInstallation } from "../confirmRemove";
 import { openInstallationDetails } from "../InstallationDetailsModal";
@@ -11,6 +12,7 @@ import { QAM_DROPDOWN_VALUE } from "../dropdownValue";
 import { FactLine } from "../FactLine";
 import { InstallationSelect } from "../InstallationSelect";
 import { FocusRow } from "../FocusSlot";
+import { PanelLoadingRow } from "../PanelLoadingRow";
 import { runAddWowFolder } from "../addWowFolderUi";
 import { SettingsRow, VIEW, busyIcon } from "./common";
 import {
@@ -18,7 +20,7 @@ import {
   installationJump,
   subscribeInstallationJump,
 } from "../../optionsJump";
-import type { AddonSession } from "../../addonSession";
+import { installationsKnown, type AddonSession } from "../../addonSession";
 
 /** What the section writes and reads: the addon session owns the installation writes. */
 export type InstallationsSession = Pick<
@@ -37,11 +39,19 @@ interface Props {
   installations: Installation[];
   selectedId: string | null;
   session: InstallationsSession;
+  onLoadingFocus?: () => void;
 }
 
 /** The active installation (its details on the Options button), detection and Add WoW folder. */
-export function InstallationsSection({ installations, selectedId, session }: Props) {
-  const { findingWow: detecting } = useSyncExternalStore(session.subscribe, session.get);
+export function InstallationsSection({
+  installations,
+  selectedId,
+  session,
+  onLoadingFocus,
+}: Props) {
+  const sessionState = useSyncExternalStore(session.subscribe, session.get);
+  const { findingWow: detecting } = sessionState;
+  const known = installationsKnown(sessionState);
   const jump = useSyncExternalStore(subscribeInstallationJump, installationJump);
   useEffect(() => clearInstallationJump, []);
   const selected = installations.find((i) => i.id === selectedId) ?? null;
@@ -98,7 +108,7 @@ export function InstallationsSection({ installations, selectedId, session }: Pro
       {installations.length > 0 ? (
         <FocusRow
           view={VIEW}
-          id="activeInstallation"
+          id={OPTIONS_FIRST_ROW.picker}
           actions={
             selected
               ? {
@@ -129,13 +139,21 @@ export function InstallationsSection({ installations, selectedId, session }: Pro
             renderButtonValue={QAM_DROPDOWN_VALUE}
           />
         </FocusRow>
+      ) : known === "waiting" ? (
+        <PanelLoadingRow onFocus={onLoadingFocus} />
       ) : (
         <PanelSectionRow>
-          <div style={descriptionStyle}>No installations yet. Find or add one below.</div>
+          {known === "failed" ? (
+            <div role="alert" style={{ ...descriptionStyle, color: STEAM.danger }}>
+              Couldn&apos;t load your installations
+            </div>
+          ) : (
+            <div style={descriptionStyle}>No installations yet. Find or add one below.</div>
+          )}
         </PanelSectionRow>
       )}
       <SettingsRow
-        id="detect"
+        id={OPTIONS_FIRST_ROW.findWow}
         className={jump !== null ? "wowdeck-source-jump" : undefined}
         style={jump !== null ? { animationDelay: `${jump - Date.now()}ms` } : undefined}
       >

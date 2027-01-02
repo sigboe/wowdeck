@@ -1,4 +1,5 @@
-import { Menu, MenuItem, showContextMenu } from "@decky/ui";
+import { Menu, MenuItem } from "@decky/ui";
+import { showContextMenu } from "../popupFocus";
 
 /**
  * A Steam context menu of choices with the current one marked (dropdown

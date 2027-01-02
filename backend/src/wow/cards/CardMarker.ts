@@ -21,6 +21,7 @@ import { isShortcutBranding } from "../install/Brandings";
 import { WOW_FOLDER } from "../install/InstallCommon";
 import { isRecord } from "../install/Shapes";
 import { CardBattleNet } from "./CardBattleNet";
+import { unlessDriveGone } from "./DriveGone";
 
 /** The marker's file name in the WoW folder. */
 export const CARD_MARKER = "wowdeck.json";
@@ -60,17 +61,6 @@ export async function writeCardMarker(
   });
 }
 
-/** What reading a drive that is going away fails with: it says nothing about what is on it. */
-const DRIVE_GONE = new Set(["EIO", "ENODEV", "ENXIO", "ESTALE", "ESHUTDOWN"]);
-
-/** For a read's catch: `otherwise`, or the error when the drive itself failed. */
-function unlessDriveGone<T>(otherwise: T): (err: unknown) => T {
-  return (err) => {
-    if (DRIVE_GONE.has((err as { code?: string }).code ?? "")) throw err;
-    return otherwise;
-  };
-}
-
 /**
  * The marker in the WoW folder of the card mounted at `mount`; null when
  * there is none, it isn't a marker's shape, or its prefix isn't on the card.
@@ -104,7 +94,10 @@ export async function readCardMarker(mount: string, wowFolder: string): Promise<
  * fails: "no marker" is remembered, so it has to be true.
  */
 export async function findCardMarker(mount: string): Promise<{ wowFolder: string; marker: ReadCardMarker } | null> {
-  for (const wowFolder of [join(mount, WOW_FOLDER), await new CardBattleNet(mount).installFolder()]) {
+  const places = [async () => join(mount, WOW_FOLDER), () => new CardBattleNet(mount).installFolder()];
+  for (const place of places) {
+    // One at a time: a marker at the first place is found also when Battle.net's config can't be read.
+    const wowFolder = await place();
     if (wowFolder === null || !(await onCard(mount, wowFolder))) continue;
     // A link where the WoW folder would be leads off the card.
     if (!(await lstat(wowFolder).then((s) => s.isDirectory(), unlessDriveGone(false)))) continue;

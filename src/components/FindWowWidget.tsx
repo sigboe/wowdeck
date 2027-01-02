@@ -190,6 +190,7 @@ export function FindWowWidget({
         )}
         <InstallProgress
           store={downloads}
+          wizard={installWow.wizard}
           openBattleNet={installWow.openBattleNet}
           confirmCancel={installWow.confirmCancel}
           focus={INSTALL_WOW_ROW}

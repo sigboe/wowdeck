@@ -92,6 +92,46 @@ test("Show in Steam off removes the badge", async () => {
   expect(badge()).toBeNull();
 });
 
+/** Gives `el`, and everything in it, the box `[left, top, width, height]`. */
+function place(el: Element, [left, top, width, height]: [number, number, number, number]) {
+  for (const e of [el, ...Array.from(el.querySelectorAll("*"))]) {
+    e.getBoundingClientRect = () => ({ left, top, width, height }) as DOMRect;
+  }
+}
+
+// The big home tile as Steam draws it (kaptan, 2026-12-31): the art, and
+// beside it the focus glow, a blurred copy of the art behind the tile.
+test.each([
+  ["with focus", "0.5"],
+  ["without focus", "0"],
+])("a home tile %s gets one badge, and its focus glow none", async (_, opacity) => {
+  const body = dom.window.document.body;
+  const img = '<img src="https://steamloopback.host/customimages/42.png">';
+  body.innerHTML = `
+    <div class="item" style="position: relative">
+      <div class="tile" style="position: relative">${img}</div>
+      <div class="glow" style="position: absolute; z-index: -1; opacity: ${opacity};
+        filter: saturate(3) brightness(2) blur(3px)">${img}</div>
+    </div>`;
+  place(body.querySelector(".item")!, [36, 90, 565, 316]);
+  place(body.querySelector(".tile")!, [36, 90, 565, 264]);
+  place(body.querySelector(".glow")!, [-264, 204, 420, 210]);
+  stop = startHomeBadge();
+  await load({ enabled: true, games: [WOW], removed: [], playOwner: "wowdeck" });
+  await settle();
+  const badges = Array.from(body.querySelectorAll(".wowdeck-tile-badge"));
+  expect(badges.map((b) => b.parentElement?.className)).toEqual(["tile"]);
+});
+
+test("an unfocused tile, which Steam dims, still gets its badge", async () => {
+  const tile = dom.window.document.querySelector<HTMLElement>(".tile")!;
+  tile.style.filter = "brightness(0.9)";
+  stop = startHomeBadge();
+  await load({ enabled: true, games: [WOW], removed: [], playOwner: "wowdeck" });
+  await settle();
+  expect(badgeOn(42)).not.toBeNull();
+});
+
 /** The background checks a tile started: summaries asked of the providers. */
 const checks = () => fake.paramsOf("addons.updateSummary").filter((p) => p?.refresh);
 

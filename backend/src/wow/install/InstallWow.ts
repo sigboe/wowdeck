@@ -29,7 +29,7 @@ import type { CardBattleNetOn, MountedCard } from "../cards/Cards";
 import { installableWowClient, installableWowClients } from "../clients";
 import { installedProducts } from "../launch/BattleNetInstalls";
 import { AgentHelper } from "./AgentHelper";
-import { type ClientDownloadDeps, ClientDownloadRunner, type OutsideFact, type RunningAgent } from "./ClientDownloadRunner";
+import { type ClientDownloadDeps, ClientDownloadRunner, type OutsideFact, type RunningAgent, type UnfinishedClient } from "./ClientDownloadRunner";
 import type { InstallCards } from "./InstallCards";
 import { BATTLE_NET_DIR, installableClient, log, refuseOnDroidDeck } from "./InstallCommon";
 import { type InstallForm, readInstallForm } from "./InstallForm";
@@ -54,8 +54,6 @@ export interface InstallWowDeps extends ClientDownloadDeps {
   steamShortcuts: () => Promise<{ appId: number; name?: string }[]>;
   /** Save Blizzard's installer at this path (BattleNetInstaller); throws an EngineError. */
   fetchInstaller: (destination: string) => Promise<void>;
-  /** A patch product live or retired on Blizzard's patch service (PatchVersions.patchStatus). */
-  patchStatus: (patchProduct: string) => Promise<PatchStatus>;
   /**
    * The card module as Install WoW asks it (InstallCards, ADR 0025): each
    * card Battle.net's shortcut's card, its marker and whether it is in, the
@@ -112,6 +110,14 @@ export class InstallWow {
   #busy = false;
   /** The one Agent helper: starting (helper null) or running. */
   #agent: RunningAgent | null = null;
+  /**
+   * By prefix (its compat data folder), the clearing away of the last
+   * helper that ended there by itself (#throughAgent). It ends what runs in
+   * the prefix and takes the mailbox: the next start there waits for it, or
+   * it would lose its own helper and mailbox to it. Another prefix's start
+   * doesn't wait: on a card that stopped answering the clearing can hang.
+   */
+  #clearing = new Map<string, Promise<void>>();
   /** WoWDeck's one client download, through this Agent helper. */
   #downloads: ClientDownloadRunner;
   /** Hears the running setup's steps: the install run that runs it, if any. */
@@ -454,6 +460,7 @@ export class InstallWow {
     const agent: RunningAgent = { appId, card, helper: null, forms: new Map() };
     this.#agent = agent;
     try {
+      await this.#clearing.get(await this.#compatData(appId));
       agent.helper = await AgentHelper.start(this.deps, await this.#compatData(appId), card !== null, cutShort);
     } catch (err) {
       if (this.#agent === agent) this.#agent = null;
@@ -470,6 +477,11 @@ export class InstallWow {
   async restore(): Promise<void> {
     await this.#downloads.restore();
     this.#run.restore();
+  }
+
+  /** The clients scans leave out (ClientDownloadRunner.unfinishedClients). */
+  unfinishedClients(): Promise<UnfinishedClient[]> {
+    return this.#downloads.unfinishedClients();
   }
 
   /**
@@ -509,7 +521,9 @@ export class InstallWow {
     } catch (err) {
       if (agent.helper?.ended && this.#agent === agent) {
         this.#agent = null;
-        await agent.helper.shutDown().catch(() => {});
+        const clearing = agent.helper.shutDown().catch(() => {});
+        this.#clearing.set(agent.helper.compatData, clearing);
+        await clearing;
       }
       throw err;
     }

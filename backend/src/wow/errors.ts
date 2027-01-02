@@ -1,6 +1,8 @@
 /** Domain error types for the addon engine. */
 
 import { PROVIDER_ID, providerDisplayName } from "../api/providers";
+import type { WowClientType } from "./types";
+import { getClientTypeLabel } from "./utils/gametype";
 
 /**
  * What a user reads when something is not found (copy rule C06: no ids, no
@@ -69,6 +71,40 @@ export class ProviderError extends Error {
     // stays on the error for logs.
     super(message);
     this.name = "ProviderError";
+  }
+}
+
+/**
+ * A source's answer without what was asked for. Read as an empty one it
+ * would say the addon is gone. The player gets one plain sentence (C06);
+ * `missing` is for the log.
+ */
+export function unreadableAnswer(provider: string, missing: string): ProviderError {
+  const source = providerDisplayName(provider);
+  console.error(`[providers] ${source}'s answer has no ${missing}`);
+  return new ProviderError(provider, `${source} sent an answer WoWDeck can't read. Try again later`);
+}
+
+/**
+ * The source, or the connection to it, never answered (#543): nothing is
+ * known about the addon. Wire code `source_timeout`.
+ */
+export class SourceSilentError extends ProviderError {
+  constructor(provider: string) {
+    super(provider, `${providerDisplayName(provider)} didn't answer. Check your connection, or try again later`, "source_timeout");
+    this.name = "SourceSilentError";
+  }
+}
+
+/**
+ * The source has the addon, but no release of it for this WoW version. An
+ * addon the source doesn't have is a NotFoundError. Wire code
+ * `no_version_for_client`.
+ */
+export class NoVersionError extends ProviderError {
+  constructor(provider: string, clientType: WowClientType) {
+    super(provider, `This addon has no version for ${getClientTypeLabel(clientType)}`, "no_version_for_client");
+    this.name = "NoVersionError";
   }
 }
 

@@ -144,6 +144,7 @@ export const deckyUiStub = {
     </div>
   ),
   showContextMenu: () => {},
+  getFocusNavController: () => undefined,
   findClassModule: () => undefined,
   findModuleExport: () => undefined,
   TextField: ({ "aria-label": ariaLabel }: { "aria-label"?: string }) =>

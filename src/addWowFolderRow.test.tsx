@@ -18,6 +18,8 @@ const { InstallationsSection } = await import("./components/settings/Installatio
 /** A session stub: the section's seam. No engine is connected in this file. */
 const stubState = {
   installations: [],
+  installationList: "read",
+  stateFile: { status: "readable" },
   addons: [],
   recoveryRequired: {},
   findingWow: false,

@@ -5,7 +5,7 @@
  * parser is WoWDeck's own (upstream matches regular expressions).
  * See docs/tsm-provenance.md and THIRD_PARTY_NOTICES.md. Files are data, never Lua code.
  */
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "../fs/disk";
+import { closeSync, constants, fstatSync, lstat, lstatSync, open, openSync, readSync, type FileHandle, type Stats } from "../fs/disk";
 import { dirname } from "node:path";
 
 /**
@@ -35,6 +35,15 @@ export function safePath(path: string): boolean {
   try {
     for (let part = path; dirname(part) !== part; part = dirname(part)) {
       if (lstatSync(part).isSymbolicLink()) return false;
+    }
+    return true;
+  } catch { return false; }
+}
+/** safePath without blocking the engine while the drive answers. */
+export async function safePathAsync(path: string): Promise<boolean> {
+  try {
+    for (let part = path; dirname(part) !== part; part = dirname(part)) {
+      if ((await lstat(part)).isSymbolicLink()) return false;
     }
     return true;
   } catch { return false; }
@@ -288,46 +297,86 @@ export class SavedVariablesReader {
     let fd: number | undefined;
     try {
       if (!safePath(path)) {
-        this.#cache.delete(path);
-        try { lstatSync(path); } catch (error) { if (code(error) === "ENOENT") return { status: "missing" }; }
-        return { status: "unreadable" };
+        try { lstatSync(path); } catch (error) { if (code(error) === "ENOENT") return this.#refused(path, "missing"); }
+        return this.#refused(path);
       }
       // Never open a FIFO or device: opening one can block the engine.
-      if (!lstatSync(path).isFile()) { this.#cache.delete(path); return { status: "unreadable" }; }
-      fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      if (!lstatSync(path).isFile()) return this.#refused(path);
+      fd = openSync(path, readFlags);
       const st = fstatSync(fd);
-      const version: Version = { mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, ino: st.ino };
-      const cached = this.#cache.get(path);
-      if (cached && sameVersion(cached, version)) { this.#remember(path, cached); return cached.result; }
-      let result: SavedVariablesRead;
-      if (!st.isFile()) result = { status: "unreadable" };
-      else if (st.size > this.#limit) result = { status: "tooLarge" };
-      else {
-        const buffer = Buffer.allocUnsafe(st.size);
-        let length = 0;
-        while (length < st.size) {
-          const read = readSync(fd, buffer, length, st.size - length, length);
-          if (read === 0) break;
-          length += read;
-        }
-        try { result = { status: "ok", globals: parse(length < st.size ? buffer.subarray(0, length) : buffer, this.#skip) }; }
-        catch (error) {
-          // RangeError: nesting deep enough to exhaust the stack.
-          if (!(error instanceof Invalid) && !(error instanceof RangeError)) throw error;
-          result = { status: "invalid" };
-        } finally { forgetLastInput(); }
+      const known = this.#unread(path, st);
+      if (known) return known;
+      const buffer = Buffer.allocUnsafe(st.size);
+      let length = 0;
+      while (length < st.size) {
+        const read = readSync(fd, buffer, length, st.size - length, length);
+        if (read === 0) break;
+        length += read;
       }
-      this.#remember(path, { ...version, result });
-      return result;
+      return this.#parsed(path, st, buffer.subarray(0, length));
     } catch (error) {
-      this.#cache.delete(path);
-      if (code(error) === "ENOENT") return { status: "missing" };
-      console.error("[saved-variables] read failed:", code(error) ?? String(error));
-      return { status: "unreadable" };
+      return this.#failed(path, error);
     } finally { if (fd !== undefined) closeSync(fd); }
+  }
+  /** `read` without blocking the engine while the drive answers; the two share the cache. */
+  async readAsync(path: string): Promise<SavedVariablesRead> {
+    let file: FileHandle | undefined;
+    try {
+      if (!(await safePathAsync(path))) {
+        try { await lstat(path); } catch (error) { if (code(error) === "ENOENT") return this.#refused(path, "missing"); }
+        return this.#refused(path);
+      }
+      if (!(await lstat(path)).isFile()) return this.#refused(path);
+      file = await open(path, readFlags);
+      const st = await file.stat();
+      const known = this.#unread(path, st);
+      if (known) return known;
+      const buffer = Buffer.allocUnsafe(st.size);
+      let length = 0;
+      while (length < st.size) {
+        const { bytesRead } = await file.read(buffer, length, st.size - length, length);
+        if (bytesRead === 0) break;
+        length += bytesRead;
+      }
+      return this.#parsed(path, st, buffer.subarray(0, length));
+    } catch (error) {
+      return this.#failed(path, error);
+    } finally { await file?.close().catch(() => {}); }
+  }
+  /** Not opened: a symlink on the way or not a regular file, unless it is missing. */
+  #refused(path: string, status: "missing" | "unreadable" = "unreadable"): SavedVariablesRead {
+    this.#cache.delete(path);
+    return { status };
+  }
+  /** The result that needs no read of the opened file's contents; undefined when they must be read. */
+  #unread(path: string, st: Stats): SavedVariablesRead | undefined {
+    const cached = this.#cache.get(path);
+    if (cached && sameVersion(cached, st)) { this.#remember(path, cached); return cached.result; }
+    if (!st.isFile()) return this.#keep(path, st, { status: "unreadable" });
+    if (st.size > this.#limit) return this.#keep(path, st, { status: "tooLarge" });
+    return undefined;
+  }
+  #parsed(path: string, st: Stats, bytes: Buffer): SavedVariablesRead {
+    try { return this.#keep(path, st, { status: "ok", globals: parse(bytes, this.#skip) }); }
+    catch (error) {
+      // RangeError: nesting deep enough to exhaust the stack.
+      if (!(error instanceof Invalid) && !(error instanceof RangeError)) throw error;
+      return this.#keep(path, st, { status: "invalid" });
+    } finally { forgetLastInput(); }
+  }
+  #keep(path: string, { mtimeMs, ctimeMs, size, ino }: Stats, result: SavedVariablesRead): SavedVariablesRead {
+    this.#remember(path, { mtimeMs, ctimeMs, size, ino, result });
+    return result;
+  }
+  #failed(path: string, error: unknown): SavedVariablesRead {
+    this.#cache.delete(path);
+    if (code(error) === "ENOENT") return { status: "missing" };
+    console.error("[saved-variables] read failed:", code(error) ?? String(error));
+    return { status: "unreadable" };
   }
 }
 
+const readFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
 const code = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | undefined)?.code;
 
 /**
@@ -351,7 +400,13 @@ const tradeSkillMasterViews = new WeakMap<SavedVariablesRead, TradeSkillMasterSa
  * separately, the raw TSMItemInfoDB table, still encoded as the addon wrote it.
  */
 export function readTradeSkillMaster(path: string, reader = savedVariables): TradeSkillMasterSaved {
-  const result = reader.read(path);
+  return tradeSkillMasterView(reader.read(path));
+}
+/** readTradeSkillMaster without blocking the engine while the drive answers. */
+export async function readTradeSkillMasterAsync(path: string): Promise<TradeSkillMasterSaved> {
+  return tradeSkillMasterView(await savedVariables.readAsync(path));
+}
+function tradeSkillMasterView(result: SavedVariablesRead): TradeSkillMasterSaved {
   if (result.status !== "ok") return result;
   let saved = tradeSkillMasterViews.get(result);
   if (!saved) {

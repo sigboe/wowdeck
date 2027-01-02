@@ -5,9 +5,9 @@ import {
   GamepadButton,
   ModalRoot,
   Navigation,
-  showModal,
   type GamepadEvent,
 } from "@decky/ui";
+import { showModal } from "../popupFocus";
 import { canScroll } from "../scrollEdge";
 import type { DetailsResult, SearchResult } from "../types";
 import { engine } from "../engineLink";

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Presence, type PresenceOptions } from "../src/wow/cards/Presence";
 import { CARD_ID, card } from "./helpers/card";
+import { waitUntil } from "./helpers/wait-until";
 
 const OTHER_CARD_ID = "0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b";
 
@@ -240,7 +241,7 @@ function byHand() {
     },
     /** The read under way, once there is one. */
     async read() {
-      for (let i = 0; i < 1_000 && reads.length === 0; i++) await new Promise((r) => setImmediate(r));
+      await waitUntil(() => reads.length > 0);
       if (reads.length !== 1) throw new Error(`${reads.length} reads under way`);
       return reads.shift()!;
     },

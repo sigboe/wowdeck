@@ -204,6 +204,20 @@ describe("Catalogue.resolveUrlImport", () => {
     await expect(catalogue.resolveUrlImport("https://github.com/owner/doesnotexist", retail)).rejects.toThrow();
   });
 
+  test.each([
+    ["no release for the WoW version", [{ ...ghRelease(), assets: [{ ...ghAsset(), name: "Addon-classic.zip" }] }]],
+    ["no release at all", []],
+  ])("a repository with %s is there: the error names the version (#558)", async (_name, releases) => {
+    const net = {
+      getJson: async (url: string) => (url.includes("/releases") ? releases : ghRepo()),
+    } as unknown as NetworkClient;
+    const { catalogue } = makeCatalogue(net, "svc8");
+    await expect(catalogue.resolveUrlImport("mockauthor/MockAddon", retail)).rejects.toMatchObject({
+      code: "no_version_for_client",
+      message: "This addon has no version for Retail",
+    });
+  });
+
   // Upstream's URL dispatcher never checks provider.enabled (investigation
   // §2, B.3/B.4); the install goes through too, and My Addons tags the
   // addon "Source off" (owner, 2026-10-21).

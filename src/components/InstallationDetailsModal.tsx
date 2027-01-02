@@ -1,3 +1,4 @@
+import { showModal } from "../popupFocus";
 import { RowGlyph } from "./RowGlyph";
 import { useState } from "react";
 import { toastError } from "../toast";
@@ -10,7 +11,6 @@ import {
   Field,
   ToggleField,
   ModalRoot,
-  showModal,
 } from "@decky/ui";
 import { FaSync, FaTrash } from "react-icons/fa";
 import { STEAM, descriptionStyle } from "../steamTheme";

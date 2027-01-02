@@ -1,4 +1,4 @@
-import { useMemo, useRef, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   DialogButton,
   Field,
@@ -22,13 +22,17 @@ import {
   rowQuickAction,
   sortAddons,
 } from "../addonRow";
-import { checkProgressFacts, updateAllRow } from "../text";
+import { checkProgressFacts, RECOVERY_NOTE, updateAllRow } from "../text";
+import { toastError } from "../toast";
 import { UpdateAllRow } from "./UpdateAllRow";
 import { STEAM, descriptionStyle } from "../steamTheme";
 import { MY_ADDONS_FIRST_ROW, QAM_VIEW } from "../qamState";
+import { myAddonsFirstStop } from "../myAddonsFirstStop";
 import { addonSession } from "../session";
 import { recoveryNeededFor } from "../addonSession";
 import { settingsStore } from "../settings";
+import { useRemovedRowFocus } from "../firstFocus";
+import { forgetFocus, rememberedFocus } from "../focusMemory";
 import { FocusSlot, focusTarget, useRefocusWhenLost, useRestoreFocus } from "./FocusSlot";
 import { runAddonAction, showAddonMenu } from "./addonMenu";
 import { openFilterAddonsModal } from "./FilterAddonsModal";
@@ -39,13 +43,16 @@ import { FactLine } from "./FactLine";
 interface Props {
   addons: Addon[];
   loading: boolean;
-  /** Focus the last used row again on mount (guide S21). */
+  /** Focus the last used row again on mount, or the first button (guide S21). */
   restoreRows: boolean;
   /** More than one installation: Update all offers "all installations" (WF-13). */
   multipleInstallations: boolean;
 }
 
 const VIEW = QAM_VIEW.installed;
+
+/** An addon row's key in the focus memory. */
+const rowKey = (addon: Addon) => `addon:${addon.id}`;
 
 /**
  * My Addons in Steam's list model (guide S14-S16): every addon is ONE focus
@@ -56,11 +63,13 @@ const VIEW = QAM_VIEW.installed;
  * needed. Not yet verified on a Deck.
  */
 export function InstalledView({ addons, loading, restoreRows, multipleInstallations }: Props) {
-  useRestoreFocus(VIEW, restoreRows);
   // Module scope (addonSession.ts): a context menu or modal unmounts the
   // panel (G4) while the action it started keeps running.
   const state = useSyncExternalStore(addonSession.subscribe, addonSession.get);
-  const { busy, updatingAll, showIgnored, filter, addonsUnverified } = state;
+  const { busy, updatingAll, showIgnored, filter, addonsUnverified, addonList } = state;
+  // Until the list is read, nothing here counts or judges it (#539).
+  const read = addonList === "read";
+  const reading = loading || addonList === "waiting";
   // Recovery required (#107): the engine refuses addon changes here, so they're off.
   const locked = recoveryNeededFor(state) !== null;
   const { settings } = useSyncExternalStore(settingsStore.subscribe, settingsStore.get);
@@ -83,7 +92,30 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
       ),
     [addons, showIgnored, showLibraries, showUnmanaged, addonsUnverified],
   );
+  // Stays reachable with nothing to update here while ≡ can still update the
+  // other installations.
+  const canUpdateAll = (updates.length > 0 && !locked) || multipleInstallations;
+  // Reachable for ≡ alone: looks switched off, and A says why (#544).
+  const switchedOff = locked && multipleInstallations;
+  // Left on Update all, which is greyed out by now: start as with no row
+  // remembered. Before the rows are built, so none of them is preferred.
+  useState(() => {
+    if (!canUpdateAll && !updatingAll && rememberedFocus(VIEW) === "updateAll") forgetFocus(VIEW);
+  });
+  const firstStop = myAddonsFirstStop({
+    updateAll: (canUpdateAll && !switchedOff) || updatingAll !== null,
+    listKnown: addonList !== "waiting",
+    reading,
+  });
   const visible = useMemo(() => sortAddons(filterAddons(shown, filter)), [shown, filter]);
+  useRemovedRowFocus(
+    VIEW,
+    restoreRows,
+    read ? visible.map(rowKey) : null,
+    (key) => addons.some((a) => rowKey(a) === key),
+    firstStop,
+  );
+  useRestoreFocus(VIEW, restoreRows, firstStop);
 
   const topRef = useRef<HTMLDivElement | null>(null);
   // Update all swaps the toolbar, its spinner row and its bar in one place.
@@ -104,9 +136,11 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
       <PanelSection
         title={
           // A filter says so in the heading, not in an extra row (WF-06).
-          filter
-            ? `Installed (${visible.length} of ${addons.length})`
-            : `Installed (${addons.length})`
+          !read
+            ? "Installed"
+            : filter
+              ? `Installed (${visible.length} of ${addons.length})`
+              : `Installed (${addons.length})`
         }
       >
         <PanelSectionRow>
@@ -122,12 +156,12 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
                 style={{ minWidth: 0, width: "auto", flex: "none", padding: "10px 16px" }}
                 // Glyph only: the accessible name says what it does.
                 aria-label="Check for updates"
-                disabled={loading}
+                disabled={reading}
                 onClick={() => void addonSession.refreshFromProviders()}
                 onOKActionDescription="Check for updates"
                 {...focusTarget(VIEW, MY_ADDONS_FIRST_ROW.refresh)}
               >
-                {loading ? <Spinner style={{ width: "1em" }} /> : <FaSync />}
+                {reading ? <Spinner style={{ width: "1em" }} /> : <FaSync />}
               </DialogButton>
               <DialogButton
                 // Glyph only (owner): the filter lives in a dialog, and the
@@ -153,11 +187,22 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
                 <FaFilter />
               </DialogButton>
               <DialogButton
-                style={{ minWidth: 0, flex: 1 }}
-                // Stays reachable with nothing to update here while ≡ can
-                // still update the other installations.
-                disabled={(updates.length === 0 || locked) && !multipleInstallations}
-                onClick={() => !locked && void actions.updateAll("installation")}
+                // Steam's own class for a disabled button gives its look (sp.css,
+                // 2026-10-27); `disabled` would drop A, and the class alone
+                // drops taps. Without the class only the look is lost (G13).
+                className={switchedOff ? "Disabled" : undefined}
+                style={{
+                  minWidth: 0,
+                  flex: 1,
+                  ...(switchedOff ? { pointerEvents: "auto" } : {}),
+                }}
+                disabled={!canUpdateAll}
+                onClick={() =>
+                  locked
+                    ? // A toast body takes no full stop (C03).
+                      toastError("Couldn't update addons", RECOVERY_NOTE.replace(/\.$/, ""))
+                    : void actions.updateAll("installation")
+                }
                 {...(multipleInstallations
                   ? {
                       onMenuButton: () => void actions.updateAll("all"),
@@ -166,7 +211,11 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
                   : {})}
                 {...focusTarget(VIEW, "updateAll")}
               >
-                {updates.length > 0 ? `Update all (${updates.length})` : "All up to date"}
+                {updates.length > 0
+                  ? `Update all (${updates.length})`
+                  : read
+                    ? "All up to date"
+                    : "Update all"}
               </DialogButton>
             </Focusable>
           )}
@@ -184,7 +233,14 @@ export function InstalledView({ addons, loading, restoreRows, multipleInstallati
         )}
         <div style={{ ...SEPARATOR, margin: "4px 0 0" }} />
 
-        {visible.length === 0 && !loading && (
+        {addonList === "failed" && !loading && (
+          <PanelSectionRow>
+            <div role="alert" style={{ ...descriptionStyle, color: STEAM.danger }}>
+              Couldn&apos;t load addons. Check for updates to try again.
+            </div>
+          </PanelSectionRow>
+        )}
+        {visible.length === 0 && read && !loading && (
           <PanelSectionRow>
             <div style={descriptionStyle}>
               {filter
@@ -271,7 +327,7 @@ function AddonRow({
   const ref = useRef<HTMLDivElement | null>(null);
   // Pause/Resume and the PAUSED tag only mean something with auto-update on.
   const { autoUpdate } = useSyncExternalStore(settingsStore.subscribe, settingsStore.get).settings;
-  const memory = focusTarget(VIEW, `addon:${addon.id}`);
+  const memory = focusTarget(VIEW, rowKey(addon));
   const desc = addonRowDescription(addon, { unverified });
   // Rows that are never updated read like a row that is switched off (S23).
   const greyed = addon.ignored || isUnmanaged(addon);

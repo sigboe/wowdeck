@@ -16,6 +16,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { EngineError } from "../../bridge/jsonl";
 import { agentFolder, BATTLE_NET_CONFIG, BATTLE_NET_DIR } from "../install/InstallCommon";
 import { isRecord } from "../install/Shapes";
+import { unlessDriveGone } from "./DriveGone";
 
 /** The prefix part of a launch option: `STEAM_COMPAT_DATA_PATH="…"`, or unquoted. */
 const COMPAT_DATA_PATH = /STEAM_COMPAT_DATA_PATH=(?:"[^"]*"|\S*)/;
@@ -88,11 +89,16 @@ export class CardBattleNet {
     }
   }
 
-  /** The folder on the card its Battle.net's DefaultInstallPath names (`W:/…`); null for none or one off the card. */
+  /**
+   * The folder on the card its Battle.net's DefaultInstallPath names
+   * (`W:/…`); null for none or one off the card. Throws when the drive fails.
+   */
   async installFolder(): Promise<string | null> {
+    const text = await readFile(join(this.prefix, ...BATTLE_NET_CONFIG), "utf8").catch(unlessDriveGone(null));
+    if (text === null) return null;
     let parsed: unknown;
     try {
-      parsed = JSON.parse(await readFile(join(this.prefix, ...BATTLE_NET_CONFIG), "utf8"));
+      parsed = JSON.parse(text);
     } catch {
       return null;
     }

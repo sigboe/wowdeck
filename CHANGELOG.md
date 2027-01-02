@@ -6,6 +6,35 @@ What's new in each version of WoWDeck Addon Manager. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Reloading or updating WoWDeck no longer takes several seconds longer now and then.
+- On WoW's page in Steam, WoWDeck's boxes no longer stop working when WoWDeck reloads or updates.
+- On WoW's page in Steam, a successful Retry no longer leaves the controller with nothing selected.
+- On Steam's home screen, WoW's tile no longer has a second, blurred badge behind it.
+- In "Play from…", WoW's rows now line up with Steam's own on newer Steam versions.
+- Cancelling or resuming a WoW download no longer damages WoW on another drive or finished on another computer.
+- A WoW download no longer shows up in your installations before it finishes.
+- A WoW download shows its progress again after WoWDeck reloads or updates.
+- Cancelling a WoW download right after pausing or resuming it now works.
+- WoWDeck now says so when a WoW download can't start without a connection.
+- A WoW download that can't go on now pauses and keeps what it downloaded.
+- When a page of Install WoW can't load, the controller now starts on Try again.
+- Your other WoW installations keep working when an SD card stops answering.
+- CurseForge addons are no longer marked as gone, or left out of search, by mistake.
+- When an addon has no version for your WoW version, installing it now says so.
+- The next version of a CurseForge addon no longer repeats the addon's name.
+- WoWInterface's addon texts no longer show formatting codes.
+- Addons such as Plater now show the right version text for your WoW version.
+- After a rollback, "Undo rollback" no longer goes missing from some addons' menus.
+- Update all now leaves an addon alone if you pause it during the run.
+- Checking for updates and installing addons no longer hang for minutes on a dead connection.
+- Turning an addon source off or on now updates your addon list right away.
+- The controller no longer ends up with nothing selected in WoWDeck's tabs, menus and dialogs.
+- Opening WoWDeck right after it starts no longer shows Set up WoW when you have WoW.
+- With several installations, Update all now says when the chosen one needs recovery.
+- On NixOS, Folders now names your file manager correctly, such as Dolphin.
+
 ## [1.7.1] - 2026-12-31
 
 ### Fixed

@@ -18,6 +18,7 @@ import { ProviderRegistry } from "../src/wow/providers/provider-registry";
 import { createStateStore } from "../src/wow/storage/StateStore";
 import { AddonChannelType, WowClientType } from "../src/wow/types";
 import type { AddonFolder, WowInstallation } from "../src/wow/models";
+import { needsUpdate } from "../src/wow/addons/addonStatus";
 import { scannedAddonRecord } from "../src/wow/addons/recordOwnership";
 import { recordedCurseForge, shippedFolder, shippedRelease } from "./helpers/recorded-curseforge";
 
@@ -533,7 +534,7 @@ describe("CurseForge provider", () => {
 
   test("getChangelog returns empty string when the addon has no resolvable file", async () => {
     const addon = cfAddon({ id: 61, name: "NoFiles", latestFiles: [] });
-    const { net } = fakeNet({ mod: { "61": addon }, filesError: true });
+    const { net } = fakeNet({ mod: { "61": addon }, files: { "61": [] } });
     const provider = new CurseForgeProvider(net, () => key);
     expect(await provider.getChangelog("61", retail)).toBe("");
   });
@@ -666,6 +667,24 @@ describe("CurseForge provider", () => {
     expect(match?.latestFile).toMatchObject({ externalId: "501", version: "3.0.16" });
     const record = scannedAddonRecord(match!, era, [folder], folder.tocs[0]);
     expect(record).toMatchObject({ installedExternalReleaseId: "500", externalLatestReleaseId: "501", installedVersion: "3.0.15" });
+  });
+
+  // #542: releases named after the addon. The label is cleaned on both sides and the file ids still decide.
+  test("a release named after the addon shows its version, and only a newer file is an update", async () => {
+    const release = (id: number) => journal(id, { displayName: `Improved Forever 1.0.${id - 500}` });
+    const scanned = async (onDisk: number, latest: number) => {
+      const addon = cfAddon({ id: 1707971, name: "Improved Forever - Controller & Gamepad", latestFiles: [release(latest)] });
+      const { net } = fakeNet({ mods: [addon], fingerprints: { isCacheBuilt: true, exactMatches: [{ id: 1707971, file: release(onDisk) }], partialMatches: [] } });
+      const folder = fingerprintedFolder("DungeonJournal", onDisk * 10);
+      const match = (await new CurseForgeProvider(net, () => key).scan(era, [folder])).get("DungeonJournal")!;
+      return { match, update: needsUpdate(scannedAddonRecord(match, era, [folder], folder.tocs[0])) };
+    };
+    const newest = await scanned(501, 501);
+    expect(newest.match.installedFile).toMatchObject({ externalId: "501", version: "1.0.1" });
+    expect(newest.update).toBe(false);
+    const older = await scanned(501, 502);
+    expect(older.match.latestFile).toMatchObject({ externalId: "502", version: "1.0.2" });
+    expect(older.update).toBe(true);
   });
 
   test("scan's fingerprint match wins over the TOC's project id, and a partial match counts", async () => {
@@ -801,7 +820,6 @@ describe("CurseForge provider", () => {
 
     const matched = scannedAddonRecord((await provider.scan(era, [folder])).get("StaleAddon")!, era, [folder], folder.tocs[0]);
     expect(matched.installedExternalReleaseId).toBeUndefined();
-    const { needsUpdate } = await import("../src/wow/addons/addonStatus");
     expect(needsUpdate(matched)).toBe(true);
   });
 

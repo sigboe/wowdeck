@@ -69,8 +69,8 @@ export class ProviderRegistry {
     return this.all().filter(isUsable);
   }
 
-  /** Called after a provider was turned on or off (setEnabled). */
-  readonly enabledListeners = new Set<() => void>();
+  /** Called with a provider's name after it was turned on or off (setEnabled). */
+  readonly enabledListeners = new Set<(name: string) => void>();
 
   /**
    * Enable/disable a provider and persist the choice (settings
@@ -108,7 +108,7 @@ export class ProviderRegistry {
       }
       this.#store.updateSettings({ enabledProviders: [...list] });
     }
-    for (const listener of this.enabledListeners) listener();
+    for (const listener of this.enabledListeners) listener(name);
     return this.providerInfos();
   }
 

@@ -13,13 +13,16 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { InstallDownload, InstallRunState, RpcEvent } from "../src/api/contracts";
+import type { InstallDownload, Installation, InstallRunState, RpcEvent } from "../src/api/contracts";
 import { assembleEngine, configFromEnv, type EngineConfig } from "../src/engine";
 import type { SavedDownload } from "../src/wow/install/ClientDownload";
 import { FILESYSTEM } from "../src/wow/install/WowFolders";
+import type { WowInstallation } from "../src/wow/models";
+import { WowClientType } from "../src/wow/types";
 import { card, mediaWatch } from "./helpers/card";
 import { FakeAgent, type FakeAgentOptions } from "./helpers/fakeAgent";
 import { writeShortcuts } from "./helpers/steamShortcuts";
+import { waitUntil } from "./helpers/wait-until";
 import { loadCassette, ReplayNetwork } from "./providers/cassette";
 
 const APP_ID = 3434826859;
@@ -45,6 +48,8 @@ interface Setup {
   agent?: (wowFolder: string) => FakeAgentOptions;
   /** A download an earlier engine saved (installWowDownload); `wowFolder` is where the record says the card's is. */
   saved?: (paths: { home: string; wowFolder: string }) => SavedDownload;
+  /** The installation list an earlier engine saved; `cardId` is this card's. */
+  installations?: (paths: { wowFolder: string; cardId: string }) => WowInstallation[];
   /** The card's label now; the record names WoWCard. Another label: relabelled while no engine ran. */
   label?: string;
   /** Out while the engine starts (it lies at `<root>/WoWCard.out`), and mounted again before the mount watch begins. */
@@ -83,7 +88,7 @@ async function cardFixture(setup: Setup = {}) {
   writeFileSync(
     join(data, "state.json"),
     JSON.stringify({
-      installations: [],
+      installations: setup.installations?.({ wowFolder: join(recorded, "World of Warcraft"), cardId: c.cardId }) ?? [],
       addons: [],
       settings: {},
       installWowCards: [{ ...c.record(APP_ID, NAME), mount: recorded }],
@@ -301,7 +306,7 @@ describe("a card relabelled while its download waits for the WoW folder", () => 
     await f.pull();
     await f.until((event) => event.phase === "paused" && event.pausedBy === "wow_folder");
     // The pause stops what ran in the card's prefix, although the helper's mailbox went with the card (#434).
-    for (let i = 0; i < 200 && (await f.agent.runner.processes(f.agent.compatData)).length > 0; i++) await new Promise((r) => setImmediate(r));
+    await waitUntil(async () => (await f.agent.runner.processes(f.agent.compatData)).length === 0);
     expect(await f.agent.runner.processes(f.agent.compatData)).toEqual([]);
 
     // The card's prefix moves with it: the fake Agent is there once it is in.
@@ -505,9 +510,9 @@ describe("a card mounted after the engine started, before its mount watch began 
     });
 
     expect(f.downloads().find((event) => event.phase === "paused")).toMatchObject({ pausedBy: "wow_folder" });
-    // This fake Agent never installed the client, so only the resume itself is looked at, not how it ends.
+    // This fake Agent never installed the client, so only the resume itself is looked at: it can't go on, and is paused.
     expect(await f.until((event) => event.phase === "resuming")).toMatchObject({ folder: f.wowFolder });
-    await f.until(ended);
+    await f.until((event) => event.phase === "paused" && event.pausedBy === "agent");
     expect(f.agent.runs.map((run) => run.compatData)).toContain(f.prefixOf(f.card));
     await f.stop();
   });
@@ -646,6 +651,31 @@ describe("another card at the path of a download's card", () => {
     await f.pullOther();
     await f.insert("WoWCard");
     expect(existsSync(join(f.wowFolder, "_classic_era_"))).toBe(false);
+    await f.stop();
+  });
+
+  test("Find WoW installations adds the other card's client, and a cancel takes only the download's own off the list", async () => {
+    // The download's client, as a scan of 1.7.0 listed it while it downloaded.
+    const entry = (wowFolder: string, id: string, cardId: string): WowInstallation => ({
+      id, cardId, clientType: WowClientType.ClassicEra, location: join(wowFolder, "_classic_era_"), label: "_classic_era_", displayName: id,
+      selected: false, defaultAddonChannelType: 0, source: "detected", autoUpdateEnabled: true, hidden: false, steamGames: [],
+    });
+    const f = await cardFixture({
+      otherCardIn: true,
+      saved: ({ wowFolder }) => ({
+        appId: APP_ID, versionUid: "wow_classic_era", folder: wowFolder, existed: false, sharedExisted: [], phase: "paused", percent: 30,
+        bytes: { done: 1_320_512_703, total: 4_401_709_011 }, playable: false, error: null, pausedBy: "player", folderLost: false,
+      }),
+      installations: ({ wowFolder, cardId }) => [entry(wowFolder, "downloading", cardId)],
+    });
+    const list = async () => ((await f.call("installations.detect")).installations as Installation[]).map((i) => [i.id, i.availability]);
+    const before = await list();
+    expect(before).toEqual([["downloading", "notInserted"], [expect.any(String), "available"]]);
+
+    expect((await f.answer("install.cancel")).error).toBeNull();
+
+    expect((await f.call("installations.list")).installations).toMatchObject([{ id: before[1]![0], availability: "available" }]);
+    expect(f.otherClient()).toBe(true);
     await f.stop();
   });
 

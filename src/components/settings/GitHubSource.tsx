@@ -1,3 +1,4 @@
+import { showModal } from "../../popupFocus";
 import { RowChevron } from "../RowGlyph";
 import { useState, useSyncExternalStore } from "react";
 import {
@@ -12,7 +13,6 @@ import {
   ModalRoot,
   Spinner,
   TextField,
-  showModal,
 } from "@decky/ui";
 
 import { engine } from "../../engineLink";

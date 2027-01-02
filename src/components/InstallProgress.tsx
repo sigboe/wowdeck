@@ -1,9 +1,15 @@
-import { ConfirmModal, Field, PanelSectionRow, showModal, Spinner } from "@decky/ui";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ConfirmModal, Field, PanelSectionRow, Spinner } from "@decky/ui";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { FaPause, FaPlay } from "react-icons/fa";
+import { showModal } from "../popupFocus";
 import { battleNetShortcut } from "../battleNetShortcut";
-import { installDownload as defaultStore, type InstallDownloadStore } from "../installDownload";
+import {
+  installDownload as defaultStore,
+  type DownloadAction,
+  type InstallDownloadStore,
+} from "../installDownload";
 import { clientName, downloadBoxView, downloadView } from "../installDownloadView";
+import { installWow as defaultWizard, type InstallWowStore } from "../installWow";
 import { rememberedFocus, rememberFocus } from "../focusMemory";
 import { descriptionStyle, STEAM, STEAM_FONT } from "../steamTheme";
 import { FactLine } from "./FactLine";
@@ -49,6 +55,8 @@ const confirmWithSteam: ConfirmCancel = ({ title, description }, onOK) => {
 export interface DownloadControlProps {
   /** The download store; the plugin's own unless a test passes one. */
   store?: InstallDownloadStore;
+  /** Install WoW's store, which runs Try again; the plugin's own unless a test passes one. */
+  wizard?: Pick<InstallWowStore, "run" | "tryAgain">;
   /** Start Battle.net's shortcut through Steam (the handoff's button); false when Steam couldn't. */
   openBattleNet?: (appId: number) => boolean;
   confirmCancel?: ConfirmCancel;
@@ -57,20 +65,29 @@ export interface DownloadControlProps {
 /**
  * What every surface of the download does with it: the store's state, and
  * Pause, Resume, a confirmed Cancel (A8: it deletes the partial client)
- * and the handoff's Open Battle.net. The only state of its own is whether
- * Steam refused to open Battle.net.
+ * and the handoff's Open Battle.net or Try again (#577). The only state of
+ * its own is whether Steam refused to open Battle.net.
  */
 function useDownloadControls({
   store = defaultStore,
+  wizard = defaultWizard,
   openBattleNet = (appId) => battleNetShortcut.start(appId),
   confirmCancel = confirmWithSteam,
 }: DownloadControlProps) {
   const state = useSyncExternalStore(store.subscribe, store.get, store.get);
   const [openRefused, setOpenRefused] = useState(false);
   const { download } = state;
+  const run = useSyncExternalStore(wizard.run.subscribe, wizard.run.get, wizard.run.get);
   return {
     ...state,
     openRefused,
+    again: {
+      working: run.phase === "running" && run.versionUid === download?.versionUid,
+      reason: run.phase === "handoff" && run.appId === download?.appId ? run.reason : null,
+    },
+    tryAgain() {
+      if (download) void wizard.tryAgain(download);
+    },
     openBattleNet() {
       if (download) setOpenRefused(!openBattleNet(download.appId));
     },
@@ -119,7 +136,8 @@ const statusStyle = {
  * player words, the bar with bytes, rate and time left while it
  * downloads, who paused it, and Pause, Resume and Cancel as QAM rows
  * (S9, #417). A download that ended in the handoff (ADR 0022) shows the
- * handoff's message with an Open Battle.net row instead, for as long as
+ * handoff's message with an Open Battle.net row instead, or Try again after
+ * a start without a connection (#577), for as long as
  * the engine reports it. Nothing shows once it finished or was cancelled,
  * or while none ever started. It reads
  * the one download store (installDownload.ts) and keeps no state of its
@@ -129,15 +147,24 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
   const controls = useDownloadControls(props);
   const view = downloadView(controls, "qam");
   // A button that goes with the state takes focus memory with it: the row
-  // left in its place takes it, so focus doesn't fall to nothing (S21).
+  // left in its place takes it, so focus doesn't fall to nothing (S21). So
+  // does the progress row, whose own key Install WoW has after a handoff.
+  const shownKind = useRef(view?.kind);
   const shownKeys = view ? view.buttons.map((b) => `.${b.slot}`) : [];
   useEffect(() => {
+    const before = shownKind.current;
+    shownKind.current = view?.kind;
     if (!focus) return;
     const remembered = rememberedFocus(focus.view);
     const prefix = `${focus.key}.`;
-    if (!remembered?.startsWith(prefix)) return;
+    const onProgressRow =
+      remembered === focus.key && before === "progress" && view?.kind === "handoff";
+    if (!remembered || !(onProgressRow || remembered.startsWith(prefix))) return;
     if (shownKeys.includes(remembered.slice(focus.key.length))) return;
-    rememberFocus(focus.view, view?.kind === "handoff" ? `${focus.key}.openBattleNet` : focus.key);
+    rememberFocus(
+      focus.view,
+      view?.kind === "handoff" ? `${focus.key}.${view.handoff.does}` : focus.key,
+    );
   }, [focus?.view, focus?.key, shownKeys.join()]);
   // An action row: Options' row shape, in focus memory under `key` + suffix.
   const row = (suffix: string, children: ReactNode) =>
@@ -169,9 +196,19 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
             {handoff.text}
           </div>
         </PanelSectionRow>
-        {row(
-          ".openBattleNet",
-          <Field focusable label={handoff.button} onClick={controls.openBattleNet} />,
+        {view.buttons.map((b) =>
+          row(
+            `.${b.slot}`,
+            <Field
+              focusable
+              label={b.label}
+              onClick={() => {
+                if (!b.inert) controls[handoff.does]();
+              }}
+            >
+              {b.working ? busyIcon(true) : undefined}
+            </Field>,
+          ),
         )}
         {handoff.refused && (
           <PanelSectionRow>
@@ -239,7 +276,7 @@ export function InstallProgress({ focus, ...props }: InstallProgressProps) {
             label={b.label}
             disabled={b.faded}
             onClick={() => {
-              if (!b.inert && b.does !== "openBattleNet") onClick[b.does]();
+              if (!b.inert && b.does in onClick) onClick[b.does as DownloadAction]();
             }}
           >
             {busyIcon(
@@ -277,6 +314,7 @@ export function InstallProgressBox(props: DownloadControlProps) {
     resume: controls.resume,
     cancel: () => controls.cancel(client),
     openBattleNet: controls.openBattleNet,
+    tryAgain: controls.tryAgain,
   };
   return (
     <SteamPageBox

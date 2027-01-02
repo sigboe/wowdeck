@@ -7,6 +7,7 @@
  */
 
 import type { FoundInstallation, Installation, InstallationAvailability, InstallationPreferences } from "../../api/contracts";
+import type { ClientFolder, UnfinishedClient } from "../install/ClientDownloadRunner";
 import type { RemovedInstallation, WowInstallation } from "../models";
 import type { StateStore } from "../storage/StateStore";
 import { WowClientType } from "../types";
@@ -42,6 +43,14 @@ function noMarkersError(dir: string): ValidationError {
 
 function noAnswerError(): ValidationError {
   return new ValidationError("The drive this folder is on doesn't answer");
+}
+
+function unfinishedError({ state }: UnfinishedClient): ValidationError {
+  return new ValidationError(
+    state === "removing"
+      ? "This WoW client's download didn't finish, and WoWDeck still has to remove its files"
+      : "WoWDeck is still downloading this WoW client. It's added when the download finishes",
+  );
 }
 
 /** A manual installation in a folder whose name says no game type; #identify gives it its id. */
@@ -119,7 +128,9 @@ export class InstallationService {
     /** Called after an installation (and its addon records) was removed. */
     private onRemoved: () => void = () => {},
     /** What is there now, and on which card. */
-    private presence: Pick<Presence, "folder" | "cardOn" | "driveOf" | "drives"> = new Presence({ homeDir: homedir() }),
+    private presence: Pick<Presence, "folder" | "cardOn" | "driveOf" | "drives" | "realPath"> = new Presence({ homeDir: homedir() }),
+    /** Install WoW's clients that aren't whole (ClientDownloadRunner.unfinishedClients): none is added to the list. */
+    private unfinishedClients: () => Promise<UnfinishedClient[]> = async () => [],
   ) {}
 
   /** The installations last found unreachable, each logged once until its folder is back. */
@@ -211,6 +222,11 @@ export class InstallationService {
     }
   }
 
+  /** What `read` finds in the installation's folder; `otherwise` while it can't be reached, without reading its drive. */
+  async readIfAvailable<T>(installation: WowInstallation, read: (installation: WowInstallation) => T | Promise<T>, otherwise: T): Promise<T> {
+    return (await this.availabilityOf(installation)) === "available" ? read(installation) : otherwise;
+  }
+
   /** The ones of these installations whose folders can be reached now: the ones background work runs in. */
   async reachable(installations: WowInstallation[]): Promise<WowInstallation[]> {
     const availability = await Promise.all(installations.map((i) => this.availabilityOf(i)));
@@ -258,7 +274,7 @@ export class InstallationService {
    * again after the next recheck. Detects into the same list as every
    * scan, so a known installation is updated, never added twice.
    */
-  async register(homeDir: string, download: { appId: number; folder: string; clientFolder: string }): Promise<Installation | null | undefined> {
+  async register(homeDir: string, download: ClientFolder): Promise<Installation | null | undefined> {
     const at = normalizePath(join(download.folder, download.clientFolder)).toLowerCase();
     this.store.addInstallWowFolder({ appId: download.appId, folder: normalizePath(download.folder) });
     const { found, silent } = await this.#scan(homeDir, (installation) => installation.location.toLowerCase() === at);
@@ -349,6 +365,59 @@ export class InstallationService {
     return true;
   }
 
+  /** A path to compare with another: its links followed, in lower case as an installation's id is. */
+  async #place(location: string): Promise<string> {
+    return (await this.presence.realPath(location)).toLowerCase();
+  }
+
+  /**
+   * Tells of a location which of Install WoW's unfinished clients is there,
+   * as of now. `byHand`: for a folder the player adds, so not a stranded one:
+   * it may be finished in Battle.net since, and nothing else would add it.
+   */
+  async #unfinished(byHand = false): Promise<(location: string) => Promise<UnfinishedClient | undefined>> {
+    const clients = (await this.unfinishedClients()).filter(({ state }) => !(byHand && state === "stranded"));
+    const places = await Promise.all(clients.map((client) => this.#place(client.location)));
+    return async (location) => {
+      if (clients.length === 0) return undefined;
+      const place = await this.#place(location);
+      return clients.find((_, n) => places[n] === place);
+    };
+  }
+
+  /**
+   * The listed installations that are the client of an Install WoW download,
+   * on the card of its shortcut, or off a card for any other shortcut.
+   */
+  async #listedAs({ appId, folder, clientFolder }: ClientFolder): Promise<WowInstallation[]> {
+    const at = await this.#place(join(folder, clientFolder));
+    const cardId = this.store.installWowCard(appId)?.cardId ?? null;
+    const places = new Map(await Promise.all(this.store.installations.map(async (i) => [i.id, await this.#place(i.location)] as const)));
+    return this.store.installations.filter((i) =>
+      places.get(i.id) === at && (this.presence.driveOf(i.location) === null || this.#isOn(i, cardId)));
+  }
+
+  /** Whether Install WoW's client is in the list. */
+  async lists(client: ClientFolder): Promise<boolean> {
+    return (await this.#listedAs(client)).length > 0;
+  }
+
+  /**
+   * Install WoW gave its client up, and its files: take it off the list with
+   * its addon records, as if it had never been added. So it isn't kept as a
+   * removed installation, and a client installed there later is found as any
+   * other. Answers whether it was in the list.
+   */
+  async forget(client: ClientFolder): Promise<boolean> {
+    const listed = await this.#listedAs(client);
+    for (const { id } of listed) await this.#drop(id, () => undefined);
+    return listed.length > 0;
+  }
+
+  #isListed(id: string): boolean {
+    return this.store.installations.some((i) => i.id === id);
+  }
+
   /**
    * Tell each installation on a drive that never saw its card, and can be
    * reached now, which one it is on: an entry from before card ids, also one
@@ -365,8 +434,10 @@ export class InstallationService {
 
   /**
    * Detect into the list; `restore` says which removed installations found
-   * come back, of those removed before the scan began. Answers how many did,
-   * all it found, and the drives it left out because they didn't answer.
+   * come back, of those removed before the scan began. Install WoW's
+   * unfinished client is added only once it finished; one already listed
+   * stays. Answers how many came back, all it found, and the drives it left
+   * out because they didn't answer.
    */
   async #scan(
     homeDir: string,
@@ -377,6 +448,8 @@ export class InstallationService {
     const removedBefore = new Set(this.store.removedInstallations.map((r) => r.id));
     const wanted = (f: WowInstallation) => removedBefore.has(f.id) && restore(f);
     await this.#learnCards();
+    // Before the disk is read: a client a cancel removes meanwhile still counts as unfinished.
+    const unfinished = await this.#unfinished();
     const drives = await this.presence.drives();
     const silent = new Set<string | null>(drives.silent);
     const detector = new InstallationDetector({
@@ -392,6 +465,7 @@ export class InstallationService {
         silent.add(this.presence.driveOf(installation.location));
         continue;
       }
+      if (!this.#isListed(installation.id) && (await unfinished(installation.location))) continue;
       // Shortcuts of two cards that had the same path both name this folder: only its own card's start it.
       if (this.presence.driveOf(installation.location)) {
         installation.steamGames = installation.steamGames?.filter(({ appId }) => {
@@ -495,8 +569,9 @@ export class InstallationService {
     if (!normalized.startsWith("/") || (await this.#cardIdAt(normalized)) === "no_answer") {
       return [];
     }
-    const found: FoundInstallation[] = [];
+    const found: (FoundInstallation & { fresh: boolean; unfinished: boolean })[] = [];
     const removed = this.store.removedInstallations;
+    const unfinished = await this.#unfinished(true);
     for (const dir of await findFlavorDirs(normalized).catch(() => [] as string[])) {
       const installation = await createInstallationForFlavorDir(dir).catch(() => undefined);
       if (installation && (await this.#identify(installation))) {
@@ -504,6 +579,8 @@ export class InstallationService {
         found.push({
           gameType: getGameTypeForClientType(installation.clientType),
           displayName: saved?.displayName ?? installation.displayName,
+          fresh: !this.#isListed(installation.id),
+          unfinished: (await unfinished(dir)) !== undefined,
         });
       }
     }
@@ -512,9 +589,13 @@ export class InstallationService {
     const here = customInstallation(normalized, WowClientType.None);
     const custom = !found.length && (await this.#identify(here)) ? removed.find((entry) => entry.id === here.id) : undefined;
     if (custom && await classifyFlavorDir(normalized).catch(() => "invalid") !== "invalid") {
-      found.push({ gameType: getGameTypeForClientType(custom.clientType), displayName: custom.displayName });
+      return [{ gameType: getGameTypeForClientType(custom.clientType), displayName: custom.displayName }];
     }
-    return found;
+    // As addManual: an unfinished client is left out beside a new one; alone it is offered, so adding it says why it can't be.
+    const addsOther = found.some((f) => f.fresh && !f.unfinished);
+    return found
+      .filter((f) => !(addsOther && f.fresh && f.unfinished))
+      .map(({ gameType, displayName }) => ({ gameType, displayName }));
   }
 
   /**
@@ -525,7 +606,9 @@ export class InstallationService {
    * accepted silently; addon-data (e.g. an Interface/-only streamed install)
    * is accepted because the user explicitly confirmed it; invalid
    * directories are rejected with a useful error. A clientType override is
-   * allowed for non-flavor directory layouts.
+   * allowed for non-flavor directory layouts. Install WoW's unfinished
+   * client that isn't listed is left out beside another new one, and
+   * refused otherwise.
    */
   async addManual(path: string, opts: { displayName?: string; clientType?: number } = {}): Promise<Installation[]> {
     const normalized = normalizePath(path);
@@ -534,17 +617,25 @@ export class InstallationService {
     }
     if ((await this.#cardIdAt(normalized)) === "no_answer") throw noAnswerError();
     const flavorDirs = await findFlavorDirs(normalized);
+    const unfinished = await this.#unfinished(true);
+    /** An unfinished client left out: the reason to refuse the add when nothing else is new. */
+    let leftOut: UnfinishedClient | undefined;
 
     let created: WowInstallation[];
     if (flavorDirs.length > 0) {
       created = [];
       for (const dir of flavorDirs) {
+        const installation = await createInstallationForFlavorDir(dir);
+        if (installation && !(await this.#identify(installation))) throw noAnswerError();
+        const client = installation && !this.#isListed(installation.id) && (await unfinished(dir));
+        if (client) {
+          leftOut = client;
+          continue;
+        }
         if ((await classifyFlavorDir(dir)) === "invalid") {
           throw noMarkersError(dir);
         }
-        const installation = await createInstallationForFlavorDir(dir);
         if (installation) {
-          if (!(await this.#identify(installation))) throw noAnswerError();
           installation.source = "manual";
           created.push(installation);
         }
@@ -554,11 +645,13 @@ export class InstallationService {
       if (!(await isDirectory(normalized))) {
         throw new ValidationError("That isn't a folder");
       }
+      const custom = customInstallation(normalized, opts.clientType);
+      if (!(await this.#identify(custom))) throw noAnswerError();
+      const client = this.#isListed(custom.id) ? undefined : await unfinished(normalized);
+      if (client) throw unfinishedError(client);
       if ((await classifyFlavorDir(normalized)) === "invalid") {
         throw noMarkersError(normalized);
       }
-      const custom = customInstallation(normalized, opts.clientType);
-      if (!(await this.#identify(custom))) throw noAnswerError();
       created = [custom];
     } else {
       throw new ValidationError(
@@ -566,6 +659,7 @@ export class InstallationService {
       );
     }
 
+    if (leftOut && created.every((c) => this.#isListed(c.id))) throw unfinishedError(leftOut);
     created = restorePreferences(created, this.store.removedInstallations);
 
     // A parent with one new installation is the same naming choice as a
@@ -609,11 +703,19 @@ export class InstallationService {
     if (!installations.some((i) => i.id === id)) {
       throw new NotFoundError("installation", id);
     }
-    await this.removeGuarded(id, () => {
+    await this.#drop(id, () => {
       const gone = this.store.installations.find((i) => i.id === id);
       const removed = this.store.removedInstallations.filter((r) => r.id !== id);
       if (gone) removed.push(removedEntry(gone));
-      this.store.setInstallations(this.store.installations.filter((i) => i.id !== id), removed);
+      return removed;
+    });
+  }
+
+  /** Take `id` off the list with its addon records; `removed` answers the removed installations from then on, undefined for no change. */
+  async #drop(id: string, removed: () => RemovedInstallation[] | undefined): Promise<void> {
+    await this.removeGuarded(id, () => {
+      const list = removed();
+      this.store.setInstallations(this.store.installations.filter((i) => i.id !== id), list);
     });
     this.#known.delete(id);
     if (this.store.settings.selectedInstallationId === id) {
