@@ -102,18 +102,6 @@ export function addonRowDescription(
   return { base, newVersion, flags };
 }
 
-/**
- * S15: after a rollback the kept version is the newer one the user rolled
- * back from, so the update on offer returns to it.
- */
-export function isUndoRollback(addon: Addon): boolean {
-  return (
-    !!addon.previousVersion &&
-    !!addon.updateAvailable &&
-    addon.availableVersion === addon.previousVersion
-  );
-}
-
 export type AddonActionId =
   | "update"
   | "reinstall"
@@ -190,7 +178,7 @@ export function addonActions(addon: Addon, busy: boolean, autoUpdate = false): A
     // Next to the channel choice (owner, 2026-10-16): both pick which release is installed.
     actions.push({
       id: "rollback",
-      label: isUndoRollback(addon)
+      label: addon.undoesRollback
         ? `Undo rollback (${addon.previousVersion})`
         : `Roll back to ${addon.previousVersion}`,
       disabled: busy,

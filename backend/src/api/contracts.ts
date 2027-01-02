@@ -231,6 +231,12 @@ export interface Addon {
   leavesUnneeded: string[];
   /** Version kept from before the last update, for addons.rollback (BEYOND-02); null when none. */
   previousVersion: string | null;
+  /**
+   * addons.rollback returns to the newest release, which an earlier rollback
+   * left: the menu offers "Undo rollback" instead of "Roll back". Decided by
+   * release id, and by the version texts where an id is unknown.
+   */
+  undoesRollback: boolean;
   /** Automatic updates paused for this addon (WF-02): after a rollback to an older version, or by hand. */
   autoUpdatePaused: boolean;
   /**

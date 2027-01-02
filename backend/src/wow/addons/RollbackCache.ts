@@ -7,7 +7,8 @@
  * the folders are. Keeping a version and Roll back itself move folders only
  * through the addon transaction (AddonTransaction.ts); this module reads,
  * measures and drops the cache, and says what of the record goes back
- * with the kept folders (keptRelease, restoredSource).
+ * with the kept folders (keptRelease, restoredSource), and whether going
+ * back to them undoes an earlier Roll back (undoesRollback).
  */
 import { join } from "node:path";
 import { readdir, readFile, stat } from "../fs/disk";
@@ -112,6 +113,24 @@ export function restoredSource(addon: AddonRecord, previous: PreviousVersion): A
     externalLatestReleaseId: release,
     ...(release && { externalId: release, downloadUrl: release }),
   };
+}
+
+/**
+ * Whether Roll back to `kept` undoes an earlier one: the kept version is the
+ * newest release, and not the one on disk. Release ids decide, because the
+ * TOC (the kept version's text) and the source (the newest one's) often
+ * write the same release differently. Where an id is unknown, also when the
+ * copy came from another source or can't be read, the version texts decide.
+ */
+export function undoesRollback(addon: AddonRecord, kept: PreviousVersion | null | undefined, canUpdate: boolean): boolean {
+  if (!addon.rollbackVersion) {
+    return false;
+  }
+  const sameSource = !kept?.source || kept.source.providerName === addon.providerName;
+  if (kept?.releaseId && sameSource && addon.externalLatestReleaseId) {
+    return kept.releaseId === addon.externalLatestReleaseId && kept.releaseId !== addon.installedExternalReleaseId;
+  }
+  return canUpdate && addon.latestVersion === addon.rollbackVersion;
 }
 
 function cacheRoot(installation: WowInstallation): string {

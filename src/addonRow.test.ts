@@ -43,6 +43,7 @@ const base: Addon = {
   neededBy: [],
   leavesUnneeded: [],
   previousVersion: null,
+  undoesRollback: false,
   autoUpdatePaused: false,
   newlyUpdated: false,
   ignoreReason: null,
@@ -381,14 +382,21 @@ describe("roll back (BEYOND-02)", () => {
   test("a rollback that returned the kept newer version offers to undo it (S15)", () => {
     expect(
       addonActions(
-        { ...base, previousVersion: "1.1", updateAvailable: true, availableVersion: "1.1" },
+        {
+          ...base,
+          previousVersion: "1.5",
+          undoesRollback: true,
+          updateAvailable: true,
+          // The source's own text for the same release (#537).
+          availableVersion: "11.1.5.1",
+        },
         false,
       ).find((a) => a.id === "rollback")?.label,
-    ).toBe("Undo rollback (1.1)");
-    // A kept older version while an even newer update is out stays a rollback.
+    ).toBe("Undo rollback (1.5)");
+    // The engine decides, not the version texts.
     expect(
       addonActions(
-        { ...base, previousVersion: "1.0", updateAvailable: true, availableVersion: "1.2" },
+        { ...base, previousVersion: "1.0", updateAvailable: true, availableVersion: "1.0" },
         false,
       ).find((a) => a.id === "rollback")?.label,
     ).toBe("Roll back to 1.0");

@@ -33,7 +33,7 @@ import { AddonGate } from "./AddonGate";
 import { InstallationRecovery } from "./InstallationRecovery";
 import { RecoveryActions } from "./RecoveryActions";
 import { channelToWire, hasNewerPrerelease, installsFolder, latestFile } from "./releaseChannel";
-import { cacheUsage, clearAll, dropPrevious, keptRelease, readPrevious, restoredSource } from "./RollbackCache";
+import { cacheUsage, clearAll, dropPrevious, keptRelease, readPrevious, restoredSource, undoesRollback, type PreviousVersion } from "./RollbackCache";
 import { repairSharedFolders } from "./SharedFolderRepair";
 import { AddonListPortability } from "./AddonPortability";
 import { libraryFlagsAfterImport, libraryNeeds, type LibraryNeeds } from "./libraries";
@@ -154,6 +154,19 @@ function failedOperation(operationId: string, addonId: string | null, err: unkno
       ? { recoveryRequired: true as const }
       : {}),
   };
+}
+
+/**
+ * Rollback labels with no kept copy behind them (#33): the label lives
+ * on the record, but the cache decides whether Roll back can work.
+ * Anything that loses the kept folders without clearing the label (the
+ * cache folder moved, the dot folder deleted by hand, a keep that
+ * failed after removing the old copy) leaves an offer that cannot
+ * work; the list drops it instead of showing it — the same
+ * reconciliation folderStatePatch runs for folder warnings.
+ */
+function staleRollbackPatches(kept: ReadonlyMap<string, PreviousVersion | null>): { id: string; patch: AddonPatch }[] {
+  return [...kept].flatMap(([id, copy]) => (copy ? [] : [{ id, patch: { rollbackVersion: undefined } }]));
 }
 
 /**
@@ -335,8 +348,9 @@ export class AddonService {
   async #reconciledView(records: AddonRecords, installation: WowInstallation): Promise<AddonView> {
     await repairSharedFolders(records, installation);
     const folders = await scanAddons(installation);
-    records.patchMany(await this.#folderStatePatches(records, installation, folders));
-    return addonView({ installation, records: records.forInstallation(installation.id), folders, wire: (r) => this.#wire(r) });
+    const kept = await this.#keptVersions(records, installation);
+    records.patchMany(this.#folderStatePatches(records, installation, folders, kept));
+    return addonView({ installation, records: records.forInstallation(installation.id), folders, wire: (r) => this.#wire(r, kept.get(r.id)) });
   }
 
   /**
@@ -346,20 +360,22 @@ export class AddonService {
    */
   async #scannedView(records: AddonRecordReader, installation: WowInstallation): Promise<AddonView> {
     const folders = await scanAddons(installation);
+    const kept = await this.#keptVersions(records, installation);
     const pending = new Map<string, AddonPatch>();
-    for (const { id, patch } of await this.#folderStatePatches(records, installation, folders)) {
+    for (const { id, patch } of this.#folderStatePatches(records, installation, folders, kept)) {
       pending.set(id, { ...pending.get(id), ...patch });
     }
     const listed = records.forInstallation(installation.id).map((r) => ({ ...r, ...pending.get(r.id) }) as AddonRecord);
-    return addonView({ installation, records: listed, folders, wire: (r) => this.#wire(r) });
+    return addonView({ installation, records: listed, folders, wire: (r) => this.#wire(r, kept.get(r.id)) });
   }
 
   /** What the list reconciles: folder warnings and versions stored with a TOC condition from the scan, and Roll back labels with no kept copy. */
-  async #folderStatePatches(
+  #folderStatePatches(
     records: AddonRecordReader,
     installation: WowInstallation,
     folders: AddonFolder[],
-  ): Promise<{ id: string; patch: AddonPatch }[]> {
+    kept: ReadonlyMap<string, PreviousVersion | null>,
+  ): { id: string; patch: AddonPatch }[] {
     const present = new Set(folders.map((f) => f.name));
     const byName = new Map(folders.map((f) => [f.name, f]));
     return [
@@ -368,35 +384,20 @@ export class AddonService {
         const patch = { ...folderStatePatch(record, present), ...storedConditionPatch(record, pickToc(installation, own)) };
         return Object.keys(patch).length > 0 ? [{ id: record.id, patch }] : [];
       }),
-      ...await this.#staleRollbackPatches(records, installation),
+      ...staleRollbackPatches(kept),
     ];
   }
 
   /**
-   * Rollback labels with no kept copy behind them (#33): the label lives
-   * on the record, but the cache decides whether Roll back can work.
-   * Anything that loses the kept folders without clearing the label (the
-   * cache folder moved, the dot folder deleted by hand, a keep that
-   * failed after removing the old copy) leaves an offer that cannot
-   * work; the list drops it instead of showing it — the same
-   * reconciliation folderStatePatch runs for folder warnings. Costs one
-   * small meta.json read per labelled record; records without a label
+   * The kept copy behind each Roll back label, null when it is gone. Costs
+   * one small meta.json read per labelled record; records without a label
    * (most of them) read nothing.
    */
-  async #staleRollbackPatches(
-    records: AddonRecordReader,
-    installation: WowInstallation,
-  ): Promise<{ id: string; patch: AddonPatch }[]> {
+  async #keptVersions(records: AddonRecordReader, installation: WowInstallation): Promise<Map<string, PreviousVersion | null>> {
     const labeled = records.forInstallation(installation.id).filter((record) => record.rollbackVersion);
-    const checked = await Promise.all(
-      labeled.map(
-        async (record): Promise<{ id: string; patch: AddonPatch } | null> =>
-          (await readPrevious(installation, record.id))
-            ? null
-            : { id: record.id, patch: { rollbackVersion: undefined } },
-      ),
+    return new Map(
+      await Promise.all(labeled.map(async ({ id }): Promise<[string, PreviousVersion | null]> => [id, await readPrevious(installation, id)])),
     );
-    return checked.filter((entry): entry is { id: string; patch: AddonPatch } => entry !== null);
   }
 
   /** A failed operation, broadcast like every finished one, and returned. */
@@ -1117,14 +1118,19 @@ export class AddonService {
     return this.#storedView(records, installation).row(addon);
   }
 
-  /** The wire form of a record, with what only the service knows (provider capabilities). */
-  #wire(addon: AddonRecord): Addon {
+  /**
+   * The wire form of a record, with what only the service knows (provider
+   * capabilities, the kept copy when the view read it).
+   */
+  #wire(addon: AddonRecord, kept?: PreviousVersion | null): Addon {
+    const { canUpdate } = updateStatus(addon, this.registry);
     return toWireAddon(addon, {
       canReinstall: this.canReinstall(addon),
       canChangeChannel: this.canChangeChannel(addon),
       allowedChannels: this.registry.usable(addon.providerName)?.permittedChannels?.().map(channelToWire),
       sourceOff: !!addon.providerName && !this.registry.usable(addon.providerName),
-      canUpdate: updateStatus(addon, this.registry).canUpdate,
+      canUpdate,
+      undoesRollback: undoesRollback(addon, kept, canUpdate),
       newlyUpdatedMs: this.store.settings.newlyUpdatedHours * 3_600_000,
     });
   }

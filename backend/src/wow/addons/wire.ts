@@ -23,6 +23,7 @@ export function toWireAddon(
     canChangeChannel = false,
     sourceOff = false,
     canUpdate = false,
+    undoesRollback = false,
     newlyUpdatedMs = 0,
     now = Date.now(),
   }: {
@@ -32,6 +33,8 @@ export function toWireAddon(
     sourceOff?: boolean;
     /** The update rule's answer (updateStatus.canUpdate). */
     canUpdate?: boolean;
+    /** The kept version is the newest release (RollbackCache.undoesRollback). */
+    undoesRollback?: boolean;
     newlyUpdatedMs?: number;
     now?: number;
   } = {},
@@ -52,6 +55,7 @@ export function toWireAddon(
     neededBy: [],
     leavesUnneeded: [],
     previousVersion: addon.rollbackVersion ?? null,
+    undoesRollback,
     autoUpdatePaused: isAutoUpdatePaused(addon),
     newlyUpdated: !addon.newlyUpdatedInvalidated && addon.lastUpdatedAt !== undefined && now - addon.lastUpdatedAt < newlyUpdatedMs,
     loadOnDemand: addon.isLoadOnDemand,
@@ -107,6 +111,7 @@ export function toWireUnmanaged(folder: AddonFolder, installation: WowInstallati
     neededBy: [],
     leavesUnneeded: [],
     previousVersion: null,
+    undoesRollback: false,
     autoUpdatePaused: false,
     newlyUpdated: false,
     loadOnDemand: toc?.loadOnDemand === "1",

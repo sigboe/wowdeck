@@ -1422,6 +1422,84 @@ describe("previous version and rollback (BEYOND-02)", () => {
     expect(forward.addon).toMatchObject({ version: "1.1.0", previousVersion: "1.0.0" });
   });
 
+  // #537: the source and the TOC often write one release's version differently.
+  describe("whether Roll back undoes a rollback", () => {
+    /** Release r1 rolled back to from r2, whose TOC and source write their own versions. */
+    async function rolledBack(name: string, r2: { source: string; toc: string }) {
+      const f = localFixture(name, [{ id: "800", name: "Roll", version: "1.4", releaseId: "r1", folders: ["Roll"] }]);
+      const { addon } = await f.service.install({ intent: "install", providerId: "WowUpHub", externalId: "800", installation: f.installation });
+      bump(f, r2.source, "r2");
+      f.versions["800"] = r2.toc;
+      await f.updates.refresh(f.installation);
+      const updated = await f.service.updateAddon(addon.id);
+      const back = await f.service.rollback(addon.id);
+      return { f, id: addon.id, updated: updated.addon, back: back.addon };
+    }
+    const metaPath = (f: ReturnType<typeof localFixture>, id: string) => join(f.addonsPath, ".wowdeck", "rollback", id, "meta.json");
+    const editMeta = (f: ReturnType<typeof localFixture>, id: string, change: (meta: Record<string, any>) => void) => {
+      const meta = JSON.parse(readFileSync(metaPath(f, id), "utf-8"));
+      change(meta);
+      writeFileSync(metaPath(f, id), JSON.stringify(meta));
+    };
+
+    test("the newest release kept is an undo, whatever its version texts say", async () => {
+      const { f, id, updated, back } = await rolledBack("undo-ids", { source: "11.1.5.1", toc: "1.5" });
+      expect(updated).toMatchObject({ previousVersion: "1.4", undoesRollback: false });
+      expect(back).toMatchObject({ previousVersion: "1.5", availableVersion: "11.1.5.1", undoesRollback: true });
+      expect(await listed(f, id)).toMatchObject({ undoesRollback: true });
+
+      // Returned to the newest: what is kept now is the older one.
+      expect((await f.service.rollback(id)).addon).toMatchObject({ version: "1.5", previousVersion: "1.4", undoesRollback: false });
+    });
+
+    test("a kept release that is no longer the newest isn't, even when the version texts match", async () => {
+      const { f, id } = await rolledBack("undo-other-id", { source: "1.5", toc: "1.5" });
+      bump(f, "1.5", "r3"); // the author uploaded 1.5 again
+      await f.updates.refresh(f.installation);
+      expect(await listed(f, id)).toMatchObject({ previousVersion: "1.5", availableVersion: "1.5", undoesRollback: false });
+    });
+
+    test("an ignored addon's rollback can be undone too", async () => {
+      const { f, id } = await rolledBack("undo-ignored", { source: "1.5", toc: "1.5" });
+      expect(await f.service.setIgnored(id, true)).toMatchObject({ updateAvailable: false, undoesRollback: true });
+    });
+
+    test("the kept release already on disk is no undo", async () => {
+      const { f, id } = await rolledBack("undo-installed", { source: "1.5", toc: "1.5" });
+      // Another tool updated the folder: a scan then reads r2 as installed.
+      f.store.addons.patch(id, { installedExternalReleaseId: "r2", installedVersion: "1.5" });
+      expect(await listed(f, id)).toMatchObject({ previousVersion: "1.5", undoesRollback: false });
+    });
+
+    test("without a release id the version texts decide", async () => {
+      const same = await rolledBack("undo-texts-same", { source: "1.5", toc: "1.5" });
+      editMeta(same.f, same.id, (meta) => (meta.releaseId = null));
+      expect(await listed(same.f, same.id)).toMatchObject({ undoesRollback: true });
+
+      const other = await rolledBack("undo-texts-other", { source: "11.1.5.1", toc: "1.5" });
+      editMeta(other.f, other.id, (meta) => (meta.releaseId = null));
+      expect(await listed(other.f, other.id)).toMatchObject({ undoesRollback: false });
+    });
+
+    test("another source's release id says nothing: the version texts decide", async () => {
+      const { f, id } = await rolledBack("undo-other-source", { source: "11.1.5.1", toc: "1.5" });
+      editMeta(f, id, (meta) => (meta.source.providerName = "Curse"));
+      expect(await listed(f, id)).toMatchObject({ undoesRollback: false });
+    });
+
+    test("a copy kept without its source, by an older build, is its record's source's", async () => {
+      const { f, id } = await rolledBack("undo-old-copy", { source: "11.1.5.1", toc: "1.5" });
+      editMeta(f, id, (meta) => delete meta.source);
+      expect(await listed(f, id)).toMatchObject({ undoesRollback: true });
+    });
+
+    test("a kept version stored with its TOC condition comes back without it", async () => {
+      const { f, id } = await rolledBack("undo-condition", { source: "1.5", toc: "1.5" });
+      editMeta(f, id, (meta) => (meta.version = "1.5 [AllowLoadGameType standard]"));
+      expect((await f.service.rollback(id)).addon.version).toBe("1.5");
+    });
+  });
+
   // #536: what WoWDeck 1.7.1 stored for an addon with one version per game type.
   test("versions stored with their TOC condition lose it when the list opens", async () => {
     const condition = " [AllowLoadGameType standard]";

@@ -30,6 +30,7 @@ const addon: Addon = {
   neededBy: [],
   leavesUnneeded: [],
   previousVersion: null,
+  undoesRollback: false,
   autoUpdatePaused: false,
   newlyUpdated: false,
   ignoreReason: null,
@@ -333,15 +334,16 @@ describe("addon actions: rollback", () => {
   test("undoing a rollback returns to the newer version", async () => {
     const kept = {
       ...addon,
-      previousVersion: "1.1",
+      previousVersion: "1.5",
+      undoesRollback: true,
       updateAvailable: true,
-      availableVersion: "1.1",
+      availableVersion: "11.1.5.1",
     };
     const h = harness({
-      "addons.rollback": { addon: { ...addon, version: "1.1" }, operation: op("installed") },
+      "addons.rollback": { addon: { ...addon, version: "1.5" }, operation: op("installed") },
     });
     await h.actions.rollback(kept);
-    expect(h.log).toContain("toast Returned Details to 1.1");
+    expect(h.log).toContain("toast Returned Details to 1.5");
   });
 
   test("failed", async () => {
