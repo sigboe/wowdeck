@@ -28,6 +28,8 @@
  * - files[] is ordered stable-first (channel asc, then file id desc) so
  *   the engine's files[0] convention equals upstream's
  *   getLatestFile(Stable).
+ * - A file CurseForge is still processing (`modules: null`) is left out
+ *   while the addon has another for the client; upstream throws on it.
  * - Search also asks a punctuated query with its punctuation as spaces
  *   (searchByQuery).
  */
@@ -167,6 +169,14 @@ function folderFingerprints(file: CfFile): Pick<AddonSearchResultFile, "folderFi
 }
 
 /**
+ * Whether CurseForge is done with the file. For some minutes after a
+ * release it sends `modules: null`: the release's folders aren't known yet.
+ */
+function isProcessed(file: CfFile): boolean {
+  return !!file.modules;
+}
+
+/**
  * Pair a file's versions with the clients CurseForge identified. The live
  * API's sortableGameVersions carry gameVersion and line up with
  * gameVersions; fixtures may omit gameVersion, in which case index order
@@ -299,10 +309,16 @@ export class CurseForgeProvider extends AddonProvider {
    * the dedicated, paginated file list, which returns the true newest
    * file immediately. Used for getById only (the path behind
    * both install and updateAddon's freshness check — the two places
-   * accuracy matters most); search/getAll keep using the snapshot to
-   * avoid an extra request per result. Falls back to the snapshot if
-   * this call fails; when that has no file for the client either, the
-   * failure is thrown. An empty list always means CurseForge answered.
+   * accuracy matters most) and for an addon with a file still being
+   * processed (latestProcessedFiles); search/getAll otherwise keep using
+   * the snapshot to avoid an extra request per result. Falls back to the
+   * snapshot if this call fails; when that has no file for the client
+   * either, the failure is thrown. An empty list always means CurseForge
+   * answered.
+   *
+   * Files still being processed are left out while there is another. The
+   * snapshot keeps them: without them its newest file can be older than
+   * the one installed.
    */
   private async getLatestFilesAuthoritative(
     addon: CfAddon,
@@ -324,7 +340,8 @@ export class CurseForgeProvider extends AddonProvider {
         (f) => f.exposeAsAlternative !== true && this.isCfFileCompatible(f, clientType),
       );
       if (files.length) {
-        return files.sort((a, b) => b.id - a.id);
+        const processed = files.filter(isProcessed);
+        return (processed.length ? processed : files).sort((a, b) => b.id - a.id);
       }
     } catch (err) {
       const listed = this.getLatestFiles(addon, clientType);
@@ -334,6 +351,25 @@ export class CurseForgeProvider extends AddonProvider {
       return listed;
     }
     return this.getLatestFiles(addon, clientType);
+  }
+
+  /**
+   * The snapshot's files for the client, or the file list's when one of
+   * them is still being processed: the snapshot holds few files, and may
+   * have dropped the newest processed one.
+   */
+  private async latestProcessedFiles(addon: CfAddon, clientType: WowClientType): Promise<CfFile[]> {
+    const files = this.getLatestFiles(addon, clientType);
+    return files.every(isProcessed) ? files : this.getLatestFilesAuthoritative(addon, String(addon.id), clientType);
+  }
+
+  /** The addons with a file for the client, in order. */
+  private async toSearchResults(addons: CfAddon[], clientType: WowClientType): Promise<AddonSearchResult[]> {
+    const results = await Promise.all(addons.map(async (addon) => {
+      const files = await this.latestProcessedFiles(addon, clientType);
+      return files.length ? this.toSearchResult(addon, files) : undefined;
+    }));
+    return results.filter((result) => result !== undefined);
   }
 
   // ---- Discover/Browse (CurseForge-specific, not part of the generic
@@ -371,17 +407,7 @@ export class CurseForgeProvider extends AddonProvider {
       `${this.baseUrl}/mods/search`,
       { ...auth, query },
     ));
-    const results: AddonSearchResult[] = [];
-    for (const addon of response?.data ?? []) {
-      const files = this.getLatestFiles(addon, installation.clientType);
-      if (!files.length) {
-        continue;
-      }
-      const searchResult = this.toSearchResult(addon, files);
-      if (searchResult) {
-        results.push(searchResult);
-      }
-    }
+    const results = await this.toSearchResults(response?.data ?? [], installation.clientType);
     return {
       results,
       pagination: response?.pagination ?? { index, pageSize, resultCount: results.length, totalCount: results.length },
@@ -481,22 +507,8 @@ export class CurseForgeProvider extends AddonProvider {
     const filters = spaced && spaced !== query.trim() ? [spaced, query] : [query];
     const answers = await Promise.all(filters.map((filter) => this.searchMods(filter, installation)));
     const seen = new Set<number>();
-    const results: AddonSearchResult[] = [];
-    for (const addon of answers.flat()) {
-      if (seen.has(addon.id)) {
-        continue;
-      }
-      seen.add(addon.id);
-      const files = this.getLatestFiles(addon, installation.clientType);
-      if (!files.length) {
-        continue;
-      }
-      const searchResult = this.toSearchResult(addon, files);
-      if (searchResult) {
-        results.push(searchResult);
-      }
-    }
-    return results;
+    const addons = answers.flat().filter((addon) => !seen.has(addon.id) && seen.add(addon.id));
+    return this.toSearchResults(addons, installation.clientType);
   }
 
   /** One GET /v1/mods/search by name, as upstream's getSearchResults asks it. */
@@ -542,17 +554,17 @@ export class CurseForgeProvider extends AddonProvider {
     if (!addonIds.length) {
       return { searchResults: [], gone: [] };
     }
-    const listed = new Map((await this.modsById(addonIds)).map((mod) => [String(mod.id), mod]));
+    const listed = new Map(await Promise.all((await this.modsById(addonIds)).map(async (mod) =>
+      [String(mod.id), { mod, files: await this.latestProcessedFiles(mod, installation.clientType) }] as const)));
     const searchResults: AddonSearchResult[] = [];
     const gone: string[] = [];
     for (const id of addonIds) {
-      const mod = listed.get(id);
-      const files = mod ? this.getLatestFiles(mod, installation.clientType) : [];
-      if (!mod || !files.length) {
+      const found = listed.get(id);
+      if (!found?.files.length) {
         gone.push(id);
         continue;
       }
-      const result = this.toSearchResult(mod, files);
+      const result = this.toSearchResult(found.mod, found.files);
       if (result) {
         searchResults.push(result);
       }
@@ -617,6 +629,8 @@ export class CurseForgeProvider extends AddonProvider {
 
     const ids = [...new Set(folders.flatMap((f) => f.candidates))];
     const addons = await this.modsById(ids);
+    const latest = new Map(await Promise.all(addons.map(async (mod) =>
+      [mod, await this.latestProcessedFiles(mod, installation.clientType)] as const)));
     // A candidate the fingerprint answer doesn't list: its records' stored
     // releases, one request for all of them.
     const answeredIds = new Set([...answer.exactMatches, ...answer.partialMatches].map((m) => String(m.id)));
@@ -627,7 +641,7 @@ export class CurseForgeProvider extends AddonProvider {
     for (const { folder, answered, candidates } of folders) {
       const reported = candidates.flatMap((id): ScanMatch[] => {
         const mod = addons.find((a) => String(a.id) === id);
-        const compatible = mod ? this.getLatestFiles(mod, installation.clientType) : [];
+        const compatible = (mod && latest.get(mod)) ?? [];
         // A record's addon with no release for this client is still graded
         // (Zbartender for Retail, its folder replaced by Zbartender Forever's).
         const listed = compatible.length || !records.some((r) => r.externalId === id)
@@ -925,7 +939,7 @@ export class CurseForgeProvider extends AddonProvider {
       channelType: channelForReleaseType(f.releaseType),
       version: curseForgeFileVersion(f.displayName, f.fileDate),
       downloadUrl: f.downloadUrl ?? websiteDownloadUrl(modId, f.id),
-      folders: f.modules.map((m) => m.name),
+      folders: (f.modules ?? []).map((m) => m.name),
       ...folderFingerprints(f),
       gameVersion: f.gameVersions[0] ?? "",
       // The full per-file list (CurseForge wire field): a multi-flavor

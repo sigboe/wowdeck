@@ -694,8 +694,11 @@ export class AddonService {
   async #installUnlocked(
     records: AddonRecords,
     request: InstallRequest,
-    /** The provider's answer for `externalId`, when the caller has already read it (a dependency). */
-    prefetched?: AddonSearchResult,
+    /**
+     * For a dependency: the provider's answer for `externalId`, already
+     * read, and a check of its archive's folders that throws to refuse it.
+     */
+    dependency?: { searchResult: AddonSearchResult; checkFolders: (folders: string[]) => void },
   ): Promise<{ addon: AddonRecord; operation: OperationResult }> {
     const { providerId, externalId, installation } = request;
     const intent = INSTALL_INTENTS[request.intent];
@@ -710,7 +713,7 @@ export class AddonService {
     if (!provider.isValidAddonId(externalId)) {
       throw new ValidationError("That addon id isn't valid");
     }
-    const searchResult = prefetched ?? (await this.#readAddon(provider, externalId, installation));
+    const searchResult = dependency?.searchResult ?? (await this.#readAddon(provider, externalId, installation));
     this.#requireFolderSource(providerId, (searchResult.files ?? []).flatMap((file) => file.folders));
 
     if (request.channel !== undefined && !provider.allowChannelChange) {
@@ -806,7 +809,10 @@ export class AddonService {
           keepPreviousVersion:
             intent.keepPrevious === "always" || (!!existing && this.store.settings.keepPreviousVersions),
           requiredFolder: mustInstall,
-          validateFolders: (folders) => this.#validateInstallFolders(providerId, folders, installation),
+          validateFolders: (folders) => {
+            dependency?.checkFolders(folders);
+            return this.#validateInstallFolders(providerId, folders, installation);
+          },
           archive: match.archive,
           records,
           recordChange,
@@ -874,6 +880,7 @@ export class AddonService {
    * any folder its latest release installs is already present (a library
    * from another source, or copied by hand, is never replaced, and its
    * record stays as it is: ADR 0009), installed as a library otherwise.
+   * A release that lists no folders is checked on its archive.
    * A read or install that fails is a failed result.
    */
   async #installDependency(
@@ -888,14 +895,25 @@ export class AddonService {
       addonName = dependency.name;
       const folders = latestFile(dependency.files, installation.defaultAddonChannelType)?.folders ?? [];
       const present = await this.#presentFolders(records, installation);
-      if (folders.some((folder) => present.has(folder))) {
+      const isPresent = (names: string[]) => names.some((folder) => present.has(folder));
+      if (isPresent(folders)) {
         return null;
       }
+      let kept = false;
       const { addon, operation } = await this.#installUnlocked(
         records,
         { intent: "dependency", providerId: provider.name, externalId, installation },
-        dependency,
+        {
+          searchResult: dependency,
+          checkFolders: (names) => {
+            kept = isPresent(names);
+            if (kept) throw new ValidationError(`${dependency.name} is already there`);
+          },
+        },
       );
+      if (kept && !operation.recoveryRequired) {
+        return null;
+      }
       return { addon, operation: { ...operation, addonName: addon.name } };
     } catch (err) {
       return { operation: { ...failedOperation(this.#nextOperationId(), null, err), ...(addonName && { addonName }) } };

@@ -359,6 +359,26 @@ describe("required dependencies", () => {
     });
   }
 
+  // CurseForge lists none while it is still processing the release (#557).
+  test("a library whose release lists no folders is kept when its archive has one on disk, and installed when none is", async () => {
+    const f = fixture("unlisted-folders", {
+      "100": { name: "Main", version: "1", dependencies: ["101", "102"] },
+      "101": { name: "Kept", version: "2", folders: [] },
+      "102": { name: "Fresh", version: "1", folders: [] },
+    });
+    mkdirSync(join(f.addonsA, "Kept"));
+    writeFileSync(join(f.addonsA, "Kept", "core.lua"), "-- by hand\n");
+    writeFileSync(join(f.addonsA, "Kept", "Kept.toc"), "## Title: Kept\n");
+
+    const { operation } = await f.install(f.a, "100");
+    expect(operation).toMatchObject({ status: "installed", error: null });
+    expect(operation.followUps?.map((o) => o.addonName)).toEqual(["Fresh"]);
+    expect(operation.missingRequiredDependencies).toBeUndefined();
+    expect(f.onDisk(f.addonsA, "Kept")).toBe("-- by hand\n");
+    expect(f.onDisk(f.addonsA, "Fresh")).toBe("-- Fresh 1\n");
+    expect(f.store.addons.forInstallation(f.a.id).map((r) => r.name).sort()).toEqual(["Fresh", "Main"]);
+  });
+
   test("reinstall follows the installed release's new requirements; optional and embedded relations do not download", async () => {
     const f = fixture("deep-reinstall", {
       "100": { name: "Main", version: "1" },

@@ -39,7 +39,8 @@ export interface CfFile {
   exposeAsAlternative?: boolean;
   gameVersions: string[];
   sortableGameVersions: CfSortableGameVersion[];
-  modules: CfModule[];
+  /** The release's folders; null for some minutes after the release, while CurseForge processes the file. */
+  modules: CfModule[] | null;
   /** relationType: 1=embedded, 2=optional, 3=required, 4=tool, 5=incompatible, 6=include. */
   dependencies?: { modId: number; relationType: number }[];
 }

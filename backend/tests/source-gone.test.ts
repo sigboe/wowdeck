@@ -15,6 +15,7 @@ import { zipSync } from "fflate";
 import { AddonUpdates } from "../src/wow/addons/AddonUpdates";
 import type { AddonRecord } from "../src/wow/addons/AddonRecords";
 import { needsUpdate } from "../src/wow/addons/addonStatus";
+import { latestFile } from "../src/wow/addons/releaseChannel";
 import { WARNING_NOT_ON_PROVIDER } from "../src/wow/addons/wire";
 import { DownloadService } from "../src/wow/downloads/DownloadService";
 import type { WowAddon, WowInstallation } from "../src/wow/models";
@@ -114,7 +115,7 @@ function stack(provider: AddonProvider, ids: string[]) {
   const flag = (id: string) => store.addons.patch(`record ${id}`, { warningType: WARNING_NOT_ON_PROVIDER });
   const records = () => store.addons.forInstallation("retail");
   const install = (externalId: string) => service.install({ intent: "install", providerId: provider.name, externalId, installation: retail });
-  return { service, install, check: () => updates.refresh(retail), warning, flag, records };
+  return { retail, service, install, check: () => updates.refresh(retail), warning, flag, records };
 }
 
 const HUB = "https://hub.example";
@@ -352,6 +353,81 @@ test("CurseForge's answer without a project doesn't say the addon is gone", asyn
   const { operation } = await service.updateAddon("record 5");
   expect(operation.status).toBe("failed");
   expect(warning("5")).toBeUndefined();
+});
+
+describe("CurseForge is still processing an addon's new release (#557)", () => {
+  /** A Retail release of Kept; without folders it is one CurseForge is still processing (`modules: null`). */
+  const file = (id: number, version: string, folders: string[] | null) => ({
+    id, modId: 5, displayName: version, releaseType: 1, fileDate: `2026-06-${id - 40}T00:00:00Z`,
+    downloadUrl: `http://127.0.0.1:${server.port}/${version}.zip`, gameVersions: ["11.0.2"],
+    modules: folders?.map((name) => ({ name, foldername: name })) ?? null,
+    sortableGameVersions: [{ gameVersionTypeId: 517, gameVersion: "11.0.2", name: "Retail" }],
+  });
+  /** `short`: the project's own short list; `list`: its whole file list, null when it can't be read. */
+  const have = (short: object[], list: object[] | null) => {
+    const mod = { id: 5, name: "Kept", authors: [], latestFiles: short };
+    answers["/v1/mods/search"] = answers["/v1/mods"] = { body: { data: [mod] } };
+    answers["/v1/mods/5"] = { body: { data: mod } };
+    answers["/v1/mods/5/files"] = list ? { body: { data: list } } : { status: 503 };
+    for (const version of ["1.0", "2.0", "3.0"]) {
+      const toc = new TextEncoder().encode(`## Interface: 110002\n## Title: Kept\n## Version: ${version}\n`);
+      answers[`/${version}.zip`] = { file: zipSync({ "Kept/Kept.toc": toc, "Kept_Options/Kept_Options.toc": toc }) };
+    }
+  };
+  const folders = ["Kept", "Kept_Options"];
+  const [old, finished, processing] = [() => file(51, "1.0", folders), () => file(52, "2.0", folders), () => file(53, "3.0", null)];
+
+  const cases = [
+    ["an older one is finished", () => have([processing(), finished()], [processing(), finished(), old()]), "2.0", folders],
+    // CurseForge's short list holds few files: 2.0 may have left it for 3.0.
+    ["the newest finished one is only in the file list", () => have([processing(), old()], [processing(), finished(), old()]), "2.0", folders],
+    ["it is the only one", () => have([processing()], [processing()]), "3.0", []],
+    // Offering 1.0 would take an addon at 2.0 back.
+    ["the file list can't be read", () => have([processing(), old()], null), "3.0", []],
+  ] as const;
+
+  describe.each(cases)("%s", (_name, set, offered, listed) => {
+    const setup = (ids: string[]) => {
+      set();
+      const provider = new CurseForgeProvider(new LocalNetwork(), () => "key");
+      return { provider, ...stack(provider, ids) };
+    };
+    afterEach(() => {
+      expect(quiet.mock.calls.flat().join("\n")).not.toContain("failed to map");
+    });
+
+    test("search lists the addon with that release", async () => {
+      const { provider, retail } = setup([]);
+      const [result, ...others] = await provider.searchByQuery("Kept", retail);
+      expect(others).toEqual([]);
+      expect(latestFile(result!.files, 0)).toMatchObject({ version: offered, folders: listed });
+    });
+
+    test("Install and Reinstall install that release, and the record has its folders", async () => {
+      const { install, service, records } = setup([]);
+      expect((await install("5")).operation).toMatchObject({ status: "installed", error: null });
+      expect(records()).toMatchObject([{ installedVersion: offered }]);
+      expect([...records()[0]!.installedFolderList!].sort()).toEqual(folders);
+
+      expect((await service.reinstall(records()[0]!.id)).operation).toMatchObject({ status: "installed", error: null });
+      expect(records()).toMatchObject([{ installedVersion: offered }]);
+      expect([...records()[0]!.installedFolderList!].sort()).toEqual(folders);
+    });
+
+    test("a check and Update offer that release, and don't mark the addon as gone", async () => {
+      const { check, service, warning, flag, records } = setup(["5"]);
+      flag("5");
+      expect((await check()).failures).toEqual([]);
+      expect(warning("5")).toBeUndefined();
+      expect(records()[0]).toMatchObject({ latestVersion: offered });
+
+      expect((await service.updateAddon("record 5")).operation).toMatchObject({ status: "updated", error: null });
+      expect(records()).toMatchObject([{ installedVersion: offered }]);
+      expect([...records()[0]!.installedFolderList!].sort()).toEqual(folders);
+      await check();
+      expect(needsUpdate(records()[0]!)).toBe(false);
+    });
+  });
 });
 
 describe("a renamed GitHub repository (#518)", () => {
