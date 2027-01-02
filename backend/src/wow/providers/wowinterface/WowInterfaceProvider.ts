@@ -28,6 +28,7 @@ import type { NetworkClient } from "../../net/network";
 import { NetworkError } from "../../net/network";
 import { AddonProvider, type GetAllResult, type ScanMatch } from "../addon-provider";
 import { parseUrlAllowingMissingScheme } from "../url-parsing";
+import { bbcodeToText } from "./bbcode";
 import type { WowiFileDetailsV3, WowiFileDetailsV4 } from "./wowinterface-models";
 import { PROVIDER_ID } from "../../../api/providers";
 import { ProviderError } from "../../errors";
@@ -138,12 +139,12 @@ export class WowInterfaceProvider extends AddonProvider {
 
   override async getDescription(addonId: string): Promise<string | undefined> {
     const [details] = (await this.fetchDetails([addonId])).found;
-    return details?.description ?? "";
+    return bbcodeToText(details?.description ?? "");
   }
 
   override async getChangelog(addonId: string, _installation: WowInstallation): Promise<string | undefined> {
     const [details] = (await this.fetchDetails([addonId])).found;
-    return details?.changeLog ?? "";
+    return bbcodeToText(details?.changeLog ?? "");
   }
 
   // ---- internals ----
@@ -210,7 +211,7 @@ export class WowInterfaceProvider extends AddonProvider {
       externalUrl: `https://www.wowinterface.com/downloads/info${details.id}.html`,
       name: details.title,
       providerName: this.name,
-      summary: details.description,
+      summary: bbcodeToText(details.description ?? ""),
       thumbnailUrl: details.images?.[0]?.thumbUrl ?? "",
       downloadCount: details.downloads,
       files: [file],
